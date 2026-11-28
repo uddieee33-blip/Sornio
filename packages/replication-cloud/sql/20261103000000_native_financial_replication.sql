@@ -557,14 +557,20 @@ END $$;
 -- `permission denied for table businesses`. So enabling RLS cannot break a
 -- reader that works today -- there is no working reader path to break.
 --
--- That is a finding in its own right and it is left alone here, deliberately.
--- `snapshotFromPostgres` calls `hydrateFromPostgres`, which reads all three
--- tables, so a reader-role snapshot would fail today at the first one. Giving
--- the four reader roles the grants and policies they need is a reader-side
--- change with its own acceptance surface (which role may see `phone`,
--- `outstanding_paise`, other devices' generations) and is not something to bolt
--- onto an ingest hardening change. Recorded in the evidence report as an open
--- item so it is not mistaken for done.
+-- That was a finding in its own right and it was deliberately left alone by the
+-- publisher hardening: `snapshotFromPostgres` calls `hydrateFromPostgres`, which
+-- reads all three tables, so a reader-role snapshot failed at the first one.
+-- Giving the four reader roles the grants and policies they need is a
+-- reader-side change with its own acceptance surface (which role may see
+-- `phone`, `outstanding_paise`, other devices' generations), and bolting it onto
+-- an ingest hardening change would have made both harder to review.
+--
+-- It is closed further down in this same file, in the "Reader snapshot
+-- authorization" block, which is the reader-side change with its own gate. What
+-- matters for THIS block is that the reader grants added there do not depend on
+-- anything here being relaxed: they are SELECT-only, they add policies rather
+-- than widening these, and the column-scoped UPDATE grants and *_lock policies
+-- above are untouched.
 --
 -- FORCE matters here for the same reason it matters on acks: without it the
 -- table owner bypasses its own policies, and the migration owner is not the
