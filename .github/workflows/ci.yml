@@ -104,3 +104,10 @@ jobs:
         run: |
           cargo audit --file packages/local-store/Cargo.lock
           cargo audit --file apps/desktop/src-tauri/Cargo.lock
+      # cargo audit matches on the libsqlite3-sys version against the advisory's
+      # `patched` floor, which describes the plain-SQLite bundle. Under
+      # `bundled-sqlcipher` the C amalgamation lags, so assert the SQLite version
+      # that is actually going to be compiled, and that SQLCipher is still the
+      # build in use rather than having been dropped to dodge the advisory.
+      - name: Verify the SQLite that will actually be compiled
+        run: node scripts/verify-native-sqlite.mjs
