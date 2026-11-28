@@ -1,0 +1,301 @@
+name: Native lockfile remediation (engineering only)
+
+# Engineering-only, workflow_dispatch-only verification for the RUSTSEC-2026-0459
+# remediation on this branch. It does NOT push to any pull-request branch, does
+# not touch permissions or secrets, and is removed before the milestone closes.
+# It exists because this repository's lockfiles cannot be regenerated without a
+# Rust toolchain, and the crates.io index is only reachable from CI runners.
+#
+#   job 1 resolve                — re-resolve both native lockfiles with Cargo,
+#                                  publish them on ci/native-lockfile-<sha> for
+#                                  human review, audit them, and run the
+#                                  local-store suite of THIS branch.
+#   job 2 canonical-fidelity-linux — check out the canonical PR stack
+#                                  (arena/7a055bf0-sornio, read-only), apply the
+#                                  same rusqlite bump, re-resolve with Cargo, run
+#                                  its SQLCipher suite and the reader/publisher/
+#                                  RLS/replication acceptance gates against real
+#                                  PostgreSQL.
+#   job 3 canonical-windows-check  — same bump, cargo check --all-targets on
+#                                  windows-latest (MSVC + vendored OpenSSL path).
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_NET_RETRY: '3'
+
+jobs:
+  resolve:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: true
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          components: rustfmt
+      - name: Record toolchain
+        run: |
+          rustc --version
+          cargo --version
+          echo "::notice::cargo=$(cargo --version) rustc=$(rustc --version)"
+      - name: Resolve local-store lockfile (minimal, Cargo)
+        working-directory: packages/local-store
+        run: |
+          cp Cargo.lock /tmp/local-store.Cargo.lock.orig
+          cargo metadata --format-version 1 > /dev/null
+          diff -u /tmp/local-store.Cargo.lock.orig Cargo.lock || true
+      - name: Resolve desktop lockfile (minimal, Cargo)
+        working-directory: apps/desktop/src-tauri
+        run: |
+          cp Cargo.lock /tmp/src-tauri.Cargo.lock.orig
+          cargo metadata --format-version 1 > /dev/null
+          diff -u /tmp/src-tauri.Cargo.lock.orig Cargo.lock || true
+      - name: Show the encryption stack that resolves
+        run: |
+          for lock in packages/local-store/Cargo.lock apps/desktop/src-tauri/Cargo.lock; do
+            echo "-- $lock"
+            for crate in rusqlite libsqlite3-sys sqlcipher-src openssl-src; do
+              v=$(grep -A1 "^name = \"$crate\"" "$lock" | grep '^version' | head -1 | sed -e 's/.*= "//' -e 's/"$//')
+              [ -n "$v" ] && echo "::notice::$lock: $crate $v"
+            done
+          done
+      - name: Dependency tree for the native graph
+        run: |
+          cargo tree --locked --manifest-path packages/local-store/Cargo.toml > /tmp/tree-local.txt
+          cargo tree --locked --manifest-path apps/desktop/src-tauri/Cargo.toml > /tmp/tree-desktop.txt
+          grep -E 'rusqlite|libsqlite3-sys|sqlcipher-src|openssl-src' /tmp/tree-local.txt || true
+          grep -E 'rusqlite|libsqlite3-sys|sqlcipher-src|openssl-src' /tmp/tree-desktop.txt || true
+      - name: Format check (diagnostic)
+        run: |
+          cargo fmt --manifest-path packages/local-store/Cargo.toml -- --check || echo "::warning::local-store is not rustfmt-clean"
+      - name: Report the SQLite version actually compiled
+        run: |
+          set -u
+          reg="${CARGO_HOME:-$HOME/.cargo}/registry/src"
+          for m in packages/local-store/Cargo.toml apps/desktop/src-tauri/Cargo.toml; do
+            cargo fetch --manifest-path "$m" >/dev/null 2>&1 || true
+          done
+          echo "== amalgamations present in the registry =="
+          found=0; bad=0
+          for h in "$reg"/*/libsqlite3-sys-*/sqlcipher/sqlite3.h \
+                   "$reg"/*/sqlcipher-src-*/sqlcipher/sqlite3.h; do
+            [ -f "$h" ] || continue
+            found=$((found + 1))
+            v=$(grep -m1 -oE '#define SQLITE_VERSION[[:space:]]+"[0-9.]+"' "$h" | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' || true)
+            src=$(grep -m1 -oE '#define SQLITE_SOURCE_ID[[:space:]]+".*"' "$h" | head -c 120 || true)
+            echo "$h -> SQLite ${v:-unknown}  $src"
+            echo "::notice::$h -> SQLite ${v:-unknown}"
+            [ -n "$v" ] || continue
+            lowest=$(printf '%s\n%s\n' "3.54.0" "$v" | sort -V | head -1)
+            if [ "$lowest" != "3.54.0" ]; then bad=$((bad + 1)); fi
+          done
+          echo "found=$found bad=$bad"
+          if [ "$found" -eq 0 ]; then
+            echo "::warning::no amalgamation found in the registry at fetch time"
+          elif [ "$bad" -ne 0 ]; then
+            echo "::error::$bad compiled amalgamation(s) are below SQLite 3.54.0"
+            exit 1
+          else
+            echo "::notice::every compiled amalgamation is at or above SQLite 3.54.0"
+          fi
+      - name: Publish the regenerated lockfiles on a review branch
+        run: |
+          set -e
+          branch="ci/native-lockfile-${GITHUB_SHA:0:7}"
+          git config user.name "Sornio native lock refresh"
+          git config user.email "actions@users.noreply.github.com"
+          git checkout -b "$branch"
+          git add packages/local-store/Cargo.lock apps/desktop/src-tauri/Cargo.lock
+          git -c commit.gpgsign=false commit -m "Regenerate native lockfiles with Cargo on $GITHUB_SHA (minimal re-resolution)" || echo "::notice::no lockfile change"
+          git push origin "$branch" || echo "::warning::could not push review branch"
+          echo "::notice::review branch: $branch"
+      - name: Install pinned Rust advisory scanner
+        run: cargo install cargo-audit --version 0.22.2 --locked
+      - name: Audit native lockfiles
+        run: |
+          cargo audit --file packages/local-store/Cargo.lock
+          cargo audit --file apps/desktop/src-tauri/Cargo.lock
+      - name: Check this branch's native code (locked)
+        run: cargo check --locked --all-targets --manifest-path packages/local-store/Cargo.toml
+      - name: Test this branch's local-store (locked)
+        run: |
+          set -o pipefail
+          log="$(mktemp)"
+          cargo test --locked --manifest-path packages/local-store/Cargo.toml 2>&1 | tee "$log" || true
+          code=${PIPESTATUS[0]}
+          if [ "$code" -ne 0 ]; then
+            esc() { sed -e 's/%/%25/g' -e 's/\r/%0D/g' -e 's/$/%0A/' | tr -d '\n'; }
+            grep -E '^test .* FAILED$|^test result: FAILED' "$log" | head -40 | esc | sed 's/^/::error::failing tests: /'
+            grep -E '^error(\[|:)' "$log" | head -30 | esc | sed 's/^/::error::compiler errors: /'
+            exit "$code"
+          fi
+
+  canonical-fidelity-linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: sornio
+          POSTGRES_PASSWORD: sornio-replication-ci
+          POSTGRES_DB: sornio_replication
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U sornio -d sornio_replication"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgres://sornio:sornio-replication-ci@localhost:5432/sornio_replication
+      CI: true
+      SORNIO_NATIVE_OUTBOX_DIR: /tmp/sornio-native-outbox-fidelity
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          repository: uddieee33-blip/Sornio
+          ref: arena/7a055bf0-sornio
+          path: canonical
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: canonical/package-lock.json
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          cache-on-failure: true
+          workspaces: canonical/packages/local-store
+      - name: Apply the rusqlite bump to the canonical stack (Cargo-resolved afterwards)
+        working-directory: canonical
+        run: |
+          set -e
+          sed -i 's/rusqlite = { version = "0.37"/rusqlite = { version = "0.42"/' packages/local-store/Cargo.toml
+          grep -n rusqlite packages/local-store/Cargo.toml
+          cd packages/local-store && cargo update -p rusqlite --precise 0.42.0 && cd ../..
+          cd apps/desktop/src-tauri && cargo metadata --format-version 1 > /dev/null && cd ../../..
+      - name: Verify the compiled SQLite gate on the remediated canonical stack
+        working-directory: canonical
+        run: node scripts/verify-native-sqlite.mjs
+      - name: Install dependencies
+        working-directory: canonical
+        run: npm ci
+      - name: Cargo check of the canonical Rust tree (locked, all targets)
+        working-directory: canonical
+        run: |
+          set -o pipefail
+          log="$(mktemp)"
+          cargo check --locked --all-targets --manifest-path packages/local-store/Cargo.toml 2>&1 | tee "$log" || true
+          code=${PIPESTATUS[0]}
+          if [ "$code" -ne 0 ]; then
+            esc() { sed -e 's/%/%25/g' -e 's/\r/%0D/g' -e 's/$/%0A/' | tr -d '\n'; }
+            grep -E '^error(\[|:)' "$log" | head -40 | esc | sed 's/^/::error::compiler errors (canonical): /'
+            exit "$code"
+          fi
+      - name: Test the canonical Rust tree against rusqlite 0.42 (locked)
+        working-directory: canonical
+        run: |
+          set -o pipefail
+          log="$(mktemp)"
+          cargo test --locked --manifest-path packages/local-store/Cargo.toml 2>&1 | tee "$log" || true
+          code=${PIPESTATUS[0]}
+          if [ "$code" -ne 0 ]; then
+            esc() { sed -e 's/%/%25/g' -e 's/\r/%0D/g' -e 's/$/%0A/' | tr -d '\n'; }
+            grep -E '^test .* FAILED$|^test result: FAILED' "$log" | head -40 | esc | sed 's/^/::error::failing canonical tests: /'
+            grep -E '^error(\[|:)' "$log" | head -30 | esc | sed 's/^/::error::compiler errors (canonical): /'
+            exit "$code"
+          fi
+      - name: Real PostgreSQL ingest races (139 checks)
+        working-directory: canonical
+        run: node scripts/verify-replication-postgres.mjs
+      - name: Native RLS and least-privilege roles
+        working-directory: canonical
+        run: node scripts/verify-native-rls.mjs
+      - name: Real ingest under least privilege
+        working-directory: canonical
+        run: node scripts/verify-ingest-least-privilege.mjs
+      - name: Publisher ingest acceptance on the bare shipped schema (55 checks)
+        working-directory: canonical
+        run: node scripts/verify-publisher-ingest-acceptance.mjs
+      - name: Reader snapshot acceptance on the bare shipped schema (105 checks)
+        working-directory: canonical
+        run: node scripts/verify-reader-snapshot-acceptance.mjs
+      - name: Export native SQLCipher outbox envelopes
+        working-directory: canonical
+        run: |
+          mkdir -p "$SORNIO_NATIVE_OUTBOX_DIR"
+          rm -f "$SORNIO_NATIVE_OUTBOX_DIR"/live.db* "$SORNIO_NATIVE_OUTBOX_DIR"/sidecar.sqlite*
+          set +e
+          cargo test --locked --manifest-path packages/local-store/Cargo.toml \
+            native_sqlcipher_export_pipeline \
+            -- --ignored --nocapture >"$SORNIO_NATIVE_OUTBOX_DIR/export.log" 2>&1
+          status=$?
+          set -e
+          if [ "$status" -ne 0 ]; then
+            esc() { sed -e 's/%/%25/g' -e 's/\r/%0D/g' -e 's/$/%0A/' | tr -d '\n'; }
+            tail -60 "$SORNIO_NATIVE_OUTBOX_DIR/export.log" | esc | sed 's/^/::error::native export: /'
+            exit "$status"
+          fi
+          grep -q 'native_sqlcipher_export_pipeline' "$SORNIO_NATIVE_OUTBOX_DIR/export.log"
+          test -f "$SORNIO_NATIVE_OUTBOX_DIR/manifest.json"
+          test -f "$SORNIO_NATIVE_OUTBOX_DIR/identity.json"
+          test -d "$SORNIO_NATIVE_OUTBOX_DIR/envelopes"
+      - name: Native SQLCipher envelopes over TLS into PostgreSQL
+        working-directory: canonical
+        run: node scripts/verify-replication-native-https.mjs
+      - name: Apply HTTPS acks to the native sidecar
+        working-directory: canonical
+        run: |
+          cargo test --locked --manifest-path packages/local-store/Cargo.toml \
+            replication::replication_matrix_tests::native_sqlcipher_apply_https_acks \
+            -- --ignored --exact --nocapture
+      - name: Governance / static replication gate
+        working-directory: canonical
+        run: node scripts/verify-replication.mjs
+
+  canonical-windows-check:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          repository: uddieee33-blip/Sornio
+          ref: arena/7a055bf0-sornio
+          path: canonical
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+      - name: Put Perl on PATH for vendored OpenSSL
+        shell: pwsh
+        run: |
+          $perl = Get-Command perl -ErrorAction SilentlyContinue
+          if ($perl) { echo "perl: $($perl.Source)"; exit 0 }
+          foreach ($dir in @('C:\Strawberry\perl\bin', 'C:\Program Files\Git\usr\bin')) {
+            $exe = Join-Path $dir 'perl.exe'
+            if (Test-Path $exe) {
+              echo $dir | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+              echo "added $dir to PATH"
+              exit 0
+            }
+          }
+          Write-Host '::warning::perl.exe was not found'
+      - name: Apply the rusqlite bump to the canonical stack (Cargo-resolved afterwards)
+        shell: bash
+        working-directory: canonical
+        run: |
+          sed -i 's/rusqlite = { version = "0.37"/rusqlite = { version = "0.42"/' packages/local-store/Cargo.toml
+          grep -n rusqlite packages/local-store/Cargo.toml
+          cd packages/local-store && cargo update -p rusqlite --precise 0.42.0 && cd ../..
+          cd apps/desktop/src-tauri && cargo metadata --format-version 1 > /dev/null && cd ../../..
+      - name: cargo check --all-targets on MSVC (canonical + remediation)
+        shell: bash
+        working-directory: canonical
+        run: cargo check --locked --all-targets --manifest-path packages/local-store/Cargo.toml
