@@ -439,6 +439,3 @@ jobs:
             { tail -30 "$log" | esc; } | sed 's/^/::error::log tail: /'
           fi
           exit "$code"
-      - name: Build the native scale bridge example
-        shell: bash
-        run: cargo build --release --locked --manifest-path packages/local-store/Cargo.toml --example cashier_review_bridge --target-dir apps/desktop/src-tauri/target
