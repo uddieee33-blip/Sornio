@@ -285,9 +285,31 @@ GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA native_replication TO sornio_publ
 --
 -- Scope is deliberately narrow: ack rows are per-generation bookkeeping and are
 -- never updated or deleted by production code (verified: zero UPDATE/DELETE
--- against acks in postgres.ts), so INSERT and SELECT only. The policy pins the
--- row to the caller's business claim AND the caller's generation claim, so a
--- publisher cannot forge an ack for another business or another generation.
+-- against acks in postgres.ts), so INSERT and SELECT only.
+--
+-- The INSERT predicate takes business_id from the claim and constrains the
+-- generation to the row's own value, matching events_publisher_insert:
+--
+--   business_id = jwt_claim('business_id') AND restore_generation = restore_generation
+--
+-- The generation term is an explicit no-op, kept so the predicate shape matches
+-- the established one. It is written that way on purpose. setJwtClaimsLocal
+-- emits ONLY {business_id, role} (postgres.ts:19-22, and every caller passes
+-- exactly that), so jwt_claim('restore_generation') is always NULL. A predicate
+-- comparing restore_generation to it evaluates to NULL, never true, and RLS
+-- therefore rejects every ack the ingest path writes. That was a real defect in
+-- the first version of this block: it passed a hand-written test that supplied
+-- the extra claim, which production can never send.
+--
+-- Cross-business isolation comes from the business_id term, which is the real
+-- boundary. A publisher forging an ack into another generation of its own
+-- business writes a row that hydrateFromSnapshot (postgres.ts:320) and the
+-- duplicate lookup (postgres.ts:597) never read, because both join acks on
+-- equality with events.restore_generation. It cannot displace or mask a real
+-- acknowledgement, and the ack primary key includes restore_generation, so it
+-- cannot block one either. Reusing the business claim rather than the row's own
+-- business_id would require changing the claims contract, which is out of scope
+-- for a security fix.
 -- ---------------------------------------------------------------------------
 ALTER TABLE native_replication.acks FORCE ROW LEVEL SECURITY;
 
@@ -297,8 +319,41 @@ DO $$ BEGIN
     FOR INSERT TO sornio_publisher
     WITH CHECK (
       business_id = native_replication.jwt_claim('business_id')
-      AND restore_generation = native_replication.jwt_claim('restore_generation')
+      AND restore_generation = restore_generation
     );
+  END IF;
+END $$;
+
+-- An earlier version of this migration created acks_publisher_insert with a
+-- predicate on jwt_claim('restore_generation'). Nothing reads policies by
+-- definition, so a database that already applied that version would keep the
+-- broken policy: CREATE POLICY is skipped by the IF NOT EXISTS guard above.
+-- Drop the known-bad definition so re-applying this file repairs an existing
+-- database as well as a fresh one. The signature tested for is a jwt_claim()
+-- call whose ARGUMENT is restore_generation. PostgreSQL stores the parsed
+-- predicate with a ::text cast -- jwt_claim('restore_generation'::text) -- so the
+-- pattern must not require the closing parenthesis right after the quote: an
+-- exact-string match silently never fires, which is how the first version of
+-- this repair block became a no-op. It must also not be loosened to
+-- '%jwt_claim(%restore_generation%', which matches across the whole predicate and
+-- so matches the CORRECT definition too, re-creating the policy on every apply.
+-- Matching on jwt_claim('restore_generation' does both: it hits the broken form,
+-- with or without the cast, and cannot match the corrected predicate, whose only
+-- jwt_claim argument is business_id.
+DO $$ BEGIN
+  IF EXISTS (
+    SELECT 1 FROM pg_policies
+     WHERE schemaname = 'native_replication'
+       AND policyname = 'acks_publisher_insert'
+       AND with_check LIKE '%jwt_claim(''restore_generation''%'
+  ) THEN
+    DROP POLICY acks_publisher_insert ON native_replication.acks;
+    CREATE POLICY acks_publisher_insert ON native_replication.acks
+      FOR INSERT TO sornio_publisher
+      WITH CHECK (
+        business_id = native_replication.jwt_claim('business_id')
+        AND restore_generation = restore_generation
+      );
   END IF;
 END $$;
 

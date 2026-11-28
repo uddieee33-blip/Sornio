@@ -61,6 +61,13 @@ jobs:
       # policy-less RLS table fails instead of passing by privilege.
       - name: Native RLS and least-privilege roles
         run: node scripts/verify-native-rls.mjs
+      # Structural policy assertions above still let a wrong-but-well-shaped
+      # policy through, and the 139-check suite cannot see privileges at all
+      # because it is a superuser. This drives the real ingestDurable with the
+      # real setJwtClaimsLocal under a real non-superuser role, which is the only
+      # way the acks predicate bug was ever going to surface.
+      - name: Real ingest under least privilege
+        run: node scripts/verify-ingest-least-privilege.mjs
       - name: Export native SQLCipher outbox envelopes
         run: |
           mkdir -p "$SORNIO_NATIVE_OUTBOX_DIR"

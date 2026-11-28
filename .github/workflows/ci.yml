@@ -110,4 +110,12 @@ jobs:
       # that is actually going to be compiled, and that SQLCipher is still the
       # build in use rather than having been dropped to dodge the advisory.
       - name: Verify the SQLite that will actually be compiled
+        # Deliberately not gated on the success of the audit step above. This
+        # check needs no cargo and no compiled output: it parses the two
+        # lockfiles. Left to the implicit `if: success()` it would be skipped
+        # whenever `cargo audit` fails -- and the audit currently always fails
+        # on RUSTSEC-2026-0459, so the diagnostic that explains the advisory
+        # would never run at the moment it is most needed. Run 46155995603
+        # shows exactly that: step 9 failed and this step was skipped.
+        if: always()
         run: node scripts/verify-native-sqlite.mjs

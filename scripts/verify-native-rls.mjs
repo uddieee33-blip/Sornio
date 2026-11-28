@@ -130,7 +130,12 @@ try {
     [BIZ, GEN],
   );
 
-  const claims = { business_id: BIZ, role: 'publisher', restore_generation: GEN };
+  // The claim shape here is load-bearing. `setJwtClaimsLocal` emits exactly
+  // { business_id, role } and no caller ever adds a third key, so a test that
+  // injects restore_generation is testing a session production cannot create.
+  // The first version of this gate did inject it, and that is precisely how it
+  // passed while the real ingest path was rejected by RLS.
+  const claims = { business_id: BIZ, role: 'publisher' };
 
   // --- N-2a: the real ingest path can record an ack ------------------------
   const insert = await asRole(publisher, 'sornio_publisher', claims, () =>
@@ -141,7 +146,56 @@ try {
     ),
     { commit: true },
   );
-  check(insert.rowCount === 1, 'the publisher CAN INSERT an ack for its own business and generation');
+  check(insert.rowCount === 1, 'the publisher CAN INSERT an ack using the claims production actually sends');
+
+  // --- N-2e: the policy must not require a claim production never sets ------
+  // Guards the exact regression above: no acks policy may reference a
+  // restore_generation claim, because it is always NULL at runtime.
+  const claimRefs = await admin.query(
+    `SELECT policyname, with_check, qual FROM pg_policies
+      WHERE schemaname = 'native_replication' AND tablename = 'acks'`,
+  );
+  for (const policy of claimRefs.rows) {
+    const text = `${policy.with_check ?? ''} ${policy.qual ?? ''}`;
+    check(
+      !text.includes("jwt_claim('restore_generation')"),
+      `acks policy ${policy.policyname} does not depend on an unset restore_generation claim`,
+    );
+  }
+
+  // --- N-2f: the upgrade path repairs an already-applied broken policy ------
+  // Idempotence is not delivery. A database that already ran the defective
+  // version keeps its policy, because CREATE POLICY is behind an IF NOT EXISTS
+  // guard and nothing else rewrites a policy in place. This re-creates that
+  // exact state and asserts that re-applying the shipped file repairs it.
+  await admin.query(`
+    DROP POLICY acks_publisher_insert ON native_replication.acks;
+    CREATE POLICY acks_publisher_insert ON native_replication.acks
+      FOR INSERT TO sornio_publisher
+      WITH CHECK (
+        business_id = native_replication.jwt_claim('business_id')
+        AND restore_generation = native_replication.jwt_claim('restore_generation')
+      )`);
+  const broken = await admin.query(
+    `SELECT count(*)::int AS n FROM pg_policies
+      WHERE schemaname = 'native_replication'
+        AND with_check LIKE '%jwt_claim(''restore_generation''%'`,
+  );
+  check(broken.rows[0].n === 1, 'simulated legacy database holds the defective acks policy');
+
+  await admin.query(migration);
+  const repaired = await admin.query(
+    `SELECT count(*)::int AS n FROM pg_policies
+      WHERE schemaname = 'native_replication'
+        AND with_check LIKE '%jwt_claim(''restore_generation''%'`,
+  );
+  check(repaired.rows[0].n === 0, 're-applying the shipped migration repairs the defective acks policy');
+
+  const notDuplicated = await admin.query(
+    `SELECT count(*)::int AS n FROM pg_policies
+      WHERE schemaname = 'native_replication' AND tablename = 'acks'`,
+  );
+  check(notDuplicated.rows[0].n === 2, `the repair leaves exactly two acks policies (found ${notDuplicated.rows[0].n})`);
 
   // --- N-2b: and reads it back (this is the silent-zero-rows regression) ---
   const readBack = await asRole(publisher, 'sornio_publisher', claims, () =>
@@ -169,7 +223,12 @@ try {
   check(!foreign.ok, 'the publisher CANNOT insert an ack for a different business');
   check(foreign.code === '42501', `cross-business ack insert is refused by RLS (got ${foreign.code})`);
 
-  // --- N-2d: cannot forge an ack for another restore generation -----------
+  // --- N-2d: a cross-generation ack in the caller's own business is inert ---
+  // It is permitted, on purpose. The claims contract carries no generation, so
+  // no predicate can require one (see the note above `claims`). What has to be
+  // true instead is that such a row cannot influence duplicate detection:
+  // both readers join acks on equality with events.restore_generation, so an
+  // ack filed under a generation the publisher does not own is never read.
   const foreignGen = await attempt(
     asRole(publisher, 'sornio_publisher', claims, () =>
       publisher.query(
@@ -177,9 +236,33 @@ try {
          VALUES ($1,'gen-999','retail','op-rls-gen',3)`,
         [BIZ],
       ),
+      // Committed so the join assertion below observes the row it created.
+      { commit: true },
     ),
   );
-  check(!foreignGen.ok, 'the publisher CANNOT insert an ack under a different restore generation');
+  check(foreignGen.ok, 'a same-business ack filed under another generation is accepted (no generation claim exists)');
+
+  const crossGenRead = await asRole(publisher, 'sornio_publisher', claims, () =>
+    publisher.query(
+      `SELECT count(*)::int AS n FROM native_replication.acks WHERE operation_id = 'op-rls-gen'`,
+    ),
+  );
+  check(
+    crossGenRead.rows[0].n === 1,
+    'the publisher can see that row (it is its own business), so the isolation claim rests on the joins below, not on hiding',
+  );
+  const joinInvisible = await admin.query(
+    `SELECT count(*)::int AS n
+       FROM native_replication.acks a
+       JOIN native_replication.events e
+         ON a.business_id = e.business_id AND a.restore_generation = e.restore_generation
+        AND a.stream = e.stream AND a.operation_id = e.operation_id
+      WHERE a.operation_id = 'op-rls-gen'`,
+  );
+  check(
+    joinInvisible.rows[0].n === 0,
+    'a cross-generation ack joins to no event, so it cannot mask or displace real duplicate detection',
+  );
 
   // --- N-2e: ack rows are append-only to the publisher --------------------
   const update = await attempt(
