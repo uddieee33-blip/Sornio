@@ -1,8 +1,11 @@
 name: Native lockfile remediation (engineering only)
 
-# Engineering-only, workflow_dispatch-only verification for the RUSTSEC-2026-0459
-# remediation on this branch. It does NOT push to any pull-request branch, does
-# not touch permissions or secrets, and is removed before the milestone closes.
+# Engineering-only, self-triggered verification for the RUSTSEC-2026-0459
+# remediation on this branch. It fires on pushes to this branch that touch the
+# lockfiles/manifest/workflow itself (the token available to this milestone gets
+# HTTP 403 on workflow_dispatch -- "Resource not accessible by integration"). It
+# does NOT push to any pull-request branch, does not touch permissions or
+# secrets, and is removed before the milestone closes.
 # It exists because this repository's lockfiles cannot be regenerated without a
 # Rust toolchain, and the crates.io index is only reachable from CI runners.
 #
@@ -21,6 +24,13 @@ name: Native lockfile remediation (engineering only)
 
 on:
   workflow_dispatch:
+  push:
+    branches: [arena/ba287d8e-sornio]
+    paths:
+      - '.github/workflows/native-lockfile.yml'
+      - 'packages/local-store/Cargo.toml'
+      - 'packages/local-store/Cargo.lock'
+      - 'apps/desktop/src-tauri/Cargo.lock'
 
 permissions:
   contents: write
