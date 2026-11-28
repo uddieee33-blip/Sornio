@@ -373,3 +373,72 @@ jobs:
             grep -E '^error(\[|:)' "$log" | head -40 | esc | sed 's/^/::error::compiler errors (MSVC canonical): /'
             exit "$code"
           fi
+  windows-local-tests:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      CARGO_TERM_COLOR: always
+      RUST_TEST_THREADS: '4'
+      CARGO_BUILD_JOBS: '2'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          cache-on-failure: true
+          workspaces: packages/local-store
+      - name: Put Perl on PATH for vendored OpenSSL
+        shell: pwsh
+        run: |
+          $perl = Get-Command perl -ErrorAction SilentlyContinue
+          if ($perl) { echo "perl: $($perl.Source)"; perl -v; exit 0 }
+          foreach ($dir in @('C:\Strawberry\perl\bin', 'C:\Program Files\Git\usr\bin')) {
+            $exe = Join-Path $dir 'perl.exe'
+            if (Test-Path $exe) {
+              echo $dir | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+              echo "added $dir to PATH"
+              exit 0
+            }
+          }
+          Write-Host '::warning::perl.exe was not found; openssl-src Configure may fail on this runner.'
+      - name: Test encrypted storage, Windows vault and restart behavior (release)
+        shell: bash
+        env:
+          CARGO_TERM_COLOR: never
+        run: |
+          set -o pipefail
+          log="$(mktemp)"
+          cargo test --all-targets --release --locked --manifest-path packages/local-store/Cargo.toml --target-dir apps/desktop/src-tauri/target 2>&1 | tee "$log" || true
+          code=${PIPESTATUS[0]}
+          if [ "$code" -ne 0 ]; then
+            esc() { sed -e 's/%/%25/g' -e 's/\r/%0D/g' -e 's/$/%0A/' | tr -d '\n'; }
+            { grep -E '^test .* FAILED$|^test result: FAILED' "$log" | head -60 | esc; } \
+              | sed 's/^/::error::failing windows tests: /'
+            { grep -E '^error(\[|:)' "$log" | head -30 | esc; } \
+              | sed 's/^/::error::compiler errors: /'
+            { tail -30 "$log" | esc; } | sed 's/^/::error::log tail: /'
+          fi
+          exit "$code"
+      - name: Test encrypted storage in the debug profile (overflow checks active)
+        shell: bash
+        env:
+          CARGO_TERM_COLOR: never
+        run: |
+          set -o pipefail
+          log="$(mktemp)"
+          cargo test --all-targets --locked --manifest-path packages/local-store/Cargo.toml --target-dir apps/desktop/src-tauri/target 2>&1 | tee "$log" || true
+          code=${PIPESTATUS[0]}
+          if [ "$code" -ne 0 ]; then
+            esc() { sed -e 's/%/%25/g' -e 's/\r/%0D/g' -e 's/$/%0A/' | tr -d '\n'; }
+            { grep -E '^test .* FAILED$|^test result: FAILED' "$log" | head -60 | esc; } \
+              | sed 's/^/::error::failing debug windows tests: /'
+            { grep -E '^error(\[|:)' "$log" | head -30 | esc; } \
+              | sed 's/^/::error::compiler errors (debug): /'
+            { tail -30 "$log" | esc; } | sed 's/^/::error::log tail: /'
+          fi
+          exit "$code"
+      - name: Build the native scale bridge example
+        shell: bash
+        run: cargo build --release --locked --manifest-path packages/local-store/Cargo.toml --example cashier_review_bridge --target-dir apps/desktop/src-tauri/target
