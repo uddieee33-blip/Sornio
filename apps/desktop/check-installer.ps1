@@ -1,18 +1,64 @@
 # Ephemeral hosted-runner acceptance only. Never run against a shop profile.
 $ErrorActionPreference = 'Stop'
-if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows') {
-  throw 'Installer lifecycle acceptance requires an ephemeral GitHub-hosted Windows runner.'
-}
+
+# Every check below runs before the lifecycle's first ::notice:: marker, so a
+# failure here used to surface only as "Process completed with exit code 1" with
+# no annotation, no stage, and no evidence file -- which is what made run
+# 46148740752 unclassifiable from the check record alone. The assertions are
+# unchanged; each one now also reports which guard failed and dumps the state it
+# inspected, so the next run diagnoses itself instead of needing raw logs.
+$evidence = Join-Path (Get-Location) 'dist/native-review'
 $installDir = Join-Path $env:LOCALAPPDATA 'SornioPilotAcceptance'
 $dataDir = Join-Path $env:LOCALAPPDATA 'com.sornio.localreview'
+$bundleDir = 'apps/desktop/src-tauri/target/release/bundle/nsis'
+
+function Write-PreflightDiagnostics([string] $guard) {
+  # Written as JSON rather than log lines so it survives in the always()-uploaded
+  # artifact even when raw logs expire, which is the usual case by the time
+  # anyone investigates.
+  $listing = @()
+  if (Test-Path $bundleDir) {
+    $listing = @(Get-ChildItem -LiteralPath $bundleDir -ErrorAction SilentlyContinue |
+      ForEach-Object { @{ name = $_.Name; bytes = $_.Length } })
+  }
+  @{
+    failedGuard = $guard
+    generatedAtUtc = (Get-Date).ToUniversalTime().ToString('o')
+    commitSha = $env:GITHUB_SHA
+    workflowRunId = $env:GITHUB_RUN_ID
+    runnerEnvironment = $env:RUNNER_ENVIRONMENT
+    runnerOs = $env:RUNNER_OS
+    githubActions = $env:GITHUB_ACTIONS
+    installDir = $installDir
+    installDirExists = (Test-Path $installDir)
+    dataDir = $dataDir
+    dataDirExists = (Test-Path $dataDir)
+    bundleDir = $bundleDir
+    bundleDirExists = (Test-Path $bundleDir)
+    installerCount = @($listing).Count
+    bundleContents = $listing
+  } | ConvertTo-Json -Depth 5 | Set-Content (Join-Path $evidence 'installer-preflight.json')
+  Write-Output ("::error::installer preflight failed: $guard")
+}
+
+# The evidence directory is created first so a preflight failure still leaves
+# the artifact upload something to collect.
+New-Item -ItemType Directory -Path $evidence -Force | Out-Null
+
+if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows') {
+  Write-PreflightDiagnostics 'ephemeral Windows runner required'
+  throw 'Installer lifecycle acceptance requires an ephemeral GitHub-hosted Windows runner.'
+}
 if ((Test-Path $installDir) -or (Test-Path $dataDir)) {
+  Write-PreflightDiagnostics 'fresh-runner precondition'
   throw 'Fresh-runner precondition failed. Existing installation/data will not be removed.'
 }
-$installers = @(Get-ChildItem 'apps/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe')
-if ($installers.Count -ne 1) { throw 'Expected exactly one built installer.' }
+$installers = @(Get-ChildItem "$bundleDir/*-setup.exe" -ErrorAction SilentlyContinue)
+if ($installers.Count -ne 1) {
+  Write-PreflightDiagnostics 'exactly one built installer'
+  throw 'Expected exactly one built installer.'
+}
 $installer = $installers[0].FullName
-$evidence = Join-Path (Get-Location) 'dist/native-review'
-New-Item -ItemType Directory -Path $evidence -Force | Out-Null
 $signature = Get-AuthenticodeSignature -LiteralPath $installer
 @{
   artifactSha256 = (Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash

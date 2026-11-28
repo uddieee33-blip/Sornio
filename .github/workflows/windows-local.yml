@@ -154,6 +154,13 @@ jobs:
         # '--verify-preserved'. Fails closed on a nonzero child exit.
         shell: pwsh
         run: pwsh -File apps/desktop/test-invoke-native-check.ps1
+      - name: Test installer preflight diagnostics (no product install needed)
+        # Run 46148740752 failed the lifecycle with no annotation, no stage
+        # marker and a 519-byte evidence artifact, because the guards before the
+        # first Write-Stage threw bare strings. This pins that a preflight
+        # failure now names its guard and records what it inspected.
+        shell: pwsh
+        run: pwsh -File apps/desktop/test-installer-preflight.ps1
       - name: Verify installed offline app, recovery and lifecycle preservation
         shell: pwsh
         run: ./apps/desktop/check-installer.ps1
