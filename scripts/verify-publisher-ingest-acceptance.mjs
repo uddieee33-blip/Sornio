@@ -376,6 +376,132 @@ try {
   );
   check(!ackUpdate.ok && ackUpdate.code === '42501', 'the publisher cannot rewrite ACKs');
 
+  // --- 10b. the lock privilege must not be a write privilege --------------
+  // The publisher holds UPDATE on one column of businesses and devices so that
+  // `SELECT ... FOR UPDATE` is permitted. That grant is only acceptable if it
+  // cannot be used to write anything meaningful. Every statement below is the
+  // exact shape that succeeded before the hardening, so this is the regression
+  // test for that finding, not a restatement of it.
+  const writeAttempts = [
+    ['rename its own business', `UPDATE native_replication.businesses SET business_name='HIJACKED' WHERE business_id='${BIZ}'`],
+    ['repoint its own portal_id', `UPDATE native_replication.businesses SET portal_id='kirana' WHERE business_id='${BIZ}'`],
+    ['rewrite ANOTHER business name', `UPDATE native_replication.businesses SET business_name='PWNED' WHERE business_id='${OTHER}'`],
+    ['bulk-rewrite every business', `UPDATE native_replication.businesses SET business_name='ALL'`],
+    ['promote its own device to owner', `UPDATE native_replication.devices SET role='owner' WHERE device_id='device-0001'`],
+    ['revoke ANOTHER business device', `UPDATE native_replication.devices SET revoked=TRUE WHERE device_id='device-0002'`],
+    ['bulk-revoke every device', `UPDATE native_replication.devices SET revoked=TRUE`],
+    ['re-generation ANOTHER device', `UPDATE native_replication.devices SET restore_generation='gen-9' WHERE device_id='device-0002'`],
+  ];
+  for (const [label, sql] of writeAttempts) {
+    const result = await attempt(() =>
+      asPublisher({ business_id: BIZ, role: 'publisher' }, () => admin.query(sql)),
+    );
+    check(!result.ok && result.code === '42501', `the publisher CANNOT ${label} (42501)`);
+  }
+
+  // ...and the lock those grants exist for must still be taken successfully.
+  const locks = await asPublisher({ business_id: BIZ, role: 'publisher' }, async () => {
+    const b = await admin.query(
+      `SELECT business_id FROM native_replication.businesses WHERE business_id = $1 FOR UPDATE`, [BIZ],
+    );
+    const d = await admin.query(
+      `SELECT device_id FROM native_replication.devices WHERE device_id = 'device-0001' FOR UPDATE`,
+    );
+    return { business: b.rowCount, device: d.rowCount };
+  });
+  check(locks.business === 1, 'SELECT ... FOR UPDATE on its own business still succeeds (the lock is preserved)');
+  check(locks.device === 1, 'SELECT ... FOR UPDATE on its own device still succeeds (the lock is preserved)');
+
+  // --- 10c. RLS now covers the three formerly-unprotected tables ----------
+  const lockTableRls = await admin.query(
+    `SELECT relname, relrowsecurity, relforcerowsecurity
+       FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+      WHERE n.nspname = 'native_replication'
+        AND relname IN ('businesses','devices','stream_heads')`,
+  );
+  check(lockTableRls.rowCount === 3, 'all three formerly-unprotected tables are present');
+  for (const r of lockTableRls.rows) {
+    check(r.relrowsecurity === true, `${r.relname} has RLS enabled`);
+    check(r.relforcerowsecurity === true, `${r.relname} has FORCE RLS (owner cannot bypass)`);
+  }
+
+  const crossTenantRead = await asPublisher({ business_id: BIZ, role: 'publisher' }, () =>
+    admin.query(`SELECT count(*)::int AS n FROM native_replication.businesses WHERE business_id = $1`, [OTHER]),
+  );
+  check(crossTenantRead.rows[0].n === 0, 'RLS hides another business row from the publisher (0 rows, no error)');
+
+  const ownBusinessVisible = await asPublisher({ business_id: BIZ, role: 'publisher' }, () =>
+    admin.query(`SELECT count(*)::int AS n FROM native_replication.businesses WHERE business_id = $1`, [BIZ]),
+  );
+  check(ownBusinessVisible.rows[0].n === 1, 'RLS still shows the publisher its own business row');
+
+  const headForge = await attempt(() =>
+    asPublisher({ business_id: BIZ, role: 'publisher' }, () =>
+      admin.query(
+        `INSERT INTO native_replication.stream_heads(business_id, restore_generation, stream, last_sequence)
+         VALUES ($1, 'gen-1', 'inventory', 5)`, [OTHER],
+      ),
+    ),
+  );
+  check(!headForge.ok && headForge.code === '42501', 'a publisher cannot create a stream head for another business');
+
+  // --- 10d. the row lock is load-bearing: concurrent writers serialise -----
+  // The hardening narrowed UPDATE on businesses/devices to a single column each
+  // while keeping the lock. That is only acceptable if the lock still works, so
+  // this exercises it the way production does: several sessions contending for
+  // the same business row, each doing a read-modify-write on the stream head.
+  // A lost or weakened lock shows up immediately as a final sequence below the
+  // number of committed workers.
+  {
+    const WORKERS = 6;
+    const pool = await Promise.all(Array.from({ length: WORKERS }, async () => {
+      const c = new pg.Client({ connectionString: url });
+      await c.connect();
+      return c;
+    }));
+    try {
+      const worker = async (c) => {
+        await c.query('BEGIN');
+        await c.query(`SET LOCAL ROLE ${ROLE}`);
+        await setJwtClaimsLocal(
+          { query: (q, p2) => c.query(q, p2), exec: (q) => c.query(q) },
+          { business_id: BIZ, role: 'publisher' },
+        );
+        await c.query(
+          `SELECT business_id FROM native_replication.businesses WHERE business_id = $1 FOR UPDATE`, [BIZ],
+        );
+        await c.query(
+          `SELECT device_id FROM native_replication.devices WHERE device_id = 'device-0001' FOR UPDATE`,
+        );
+        await c.query(
+          `INSERT INTO native_replication.stream_heads(business_id, restore_generation, stream, last_sequence)
+           VALUES ($1, $2, 'inventory', 0)
+           ON CONFLICT (business_id, restore_generation, stream) DO NOTHING`, [BIZ, GEN],
+        );
+        await c.query(
+          `UPDATE native_replication.stream_heads SET last_sequence = last_sequence + 1
+            WHERE business_id = $1 AND restore_generation = $2 AND stream = 'inventory'`, [BIZ, GEN],
+        );
+        await c.query('COMMIT');
+      };
+      const results = await Promise.allSettled(pool.map(worker));
+      const committed = results.filter((r) => r.status === 'fulfilled').length;
+      const reasons = [...new Set(results.filter((r) => r.status === 'rejected').map((r) => r.reason.code))];
+      check(committed === WORKERS, `${WORKERS} concurrent lock-holders all commit (got ${committed}${reasons.length ? `, ${reasons.join(',')}` : ''})`);
+
+      const final = await admin.query(
+        `SELECT last_sequence::text AS n FROM native_replication.stream_heads
+          WHERE business_id = $1 AND restore_generation = $2 AND stream = 'inventory'`, [BIZ, GEN],
+      );
+      check(
+        final.rows[0].n === String(WORKERS),
+        `the row lock serialised every read-modify-write: last_sequence ${final.rows[0].n} == ${WORKERS}`,
+      );
+    } finally {
+      await Promise.all(pool.map((c) => c.end().catch(() => {})));
+    }
+  }
+
   // --- 11. hydrateFromPostgres reads back a consistent state --------------
   const hydrated = await asPublisher({ business_id: BIZ, role: 'publisher' }, () =>
     hydrateFromPostgres(db, BIZ),

@@ -409,23 +409,56 @@ GRANT INSERT, SELECT ON native_replication.acks TO sornio_publisher;
 -- it sits beside: those are SELECT-only for the human roles, and this does not
 -- widen them.
 --
--- `businesses`, `devices` and `stream_heads` keep RLS disabled, exactly as they
--- ship today. Enabling it there would require policies for every reader role in
--- the same change and is out of scope for an ingest authorization fix; the gap is
--- recorded in the evidence report rather than silently changed here.
---
--- The tenancy boundary for `businesses` and `devices` therefore rests on grants
--- rather than on RLS: the publisher can lock any row, but the application only
--- ever addresses rows for the business in its envelope, and it cannot write
--- either table at all.
+-- `businesses`, `devices` and `stream_heads` used to carry no RLS at all, which
+-- left their tenancy boundary to grants and to application convention. Both are
+-- too weak to be a database boundary: grants are table-wide, and convention is
+-- not enforced by the server. They now get RLS with FORCE, and a publisher
+-- policy scoped to the same business claim as every other table. See the block
+-- below for why this cannot break an existing reader.
 -- ---------------------------------------------------------------------------
 
 -- Reads and row locks the ingest transaction takes before it touches a stream.
-GRANT SELECT, UPDATE ON native_replication.businesses TO sornio_publisher;
-GRANT SELECT, UPDATE ON native_replication.devices TO sornio_publisher;
+--
+-- Table-wide UPDATE on businesses/devices was the first attempt and it was too
+-- broad: the lock only needed UPDATE privilege, so granting UPDATE on the whole
+-- table also handed the publisher permission to rewrite every column of every
+-- row in every tenant. Measured as sornio_publisher, before this correction:
+--
+--   UPDATE businesses SET business_name='HIJACKED' WHERE business_id = <own>   -> UPDATE 1
+--   UPDATE businesses SET business_name='PWNED'    WHERE business_id = <other> -> UPDATE 1
+--   UPDATE businesses SET business_name='ALL'                                  -> UPDATE 2
+--   UPDATE devices SET role='owner' WHERE device_id = <own>                    -> UPDATE 1
+--   UPDATE devices SET revoked=TRUE WHERE device_id = <other>                  -> UPDATE 1
+--   UPDATE devices SET revoked=TRUE                                            -> UPDATE 2
+--
+-- and with RLS disabled on both tables there was no policy to stop any of it.
+-- The last two are the dangerous ones: a publisher could promote its own device
+-- to the owner role, and could revoke or re-generation every device in every
+-- tenant.
+--
+-- The fix keeps the lock and removes the write. A column-scoped UPDATE grant is
+-- sufficient for `SELECT ... FOR UPDATE` -- measured, not assumed -- so the
+-- publisher is given UPDATE on one column per table that the ingest path never
+-- writes. Row locks still work; rewriting business_name, portal_id, role,
+-- revoked or restore_generation is refused at the privilege layer.
+GRANT SELECT ON native_replication.businesses TO sornio_publisher;
+GRANT SELECT ON native_replication.devices TO sornio_publisher;
+GRANT UPDATE (created_at) ON native_replication.businesses TO sornio_publisher;
+GRANT UPDATE (enrolled_at) ON native_replication.devices TO sornio_publisher;
+
+-- A database hardened by an earlier version of this file still holds the
+-- table-wide UPDATE grants. Column grants are additive, so without this the
+-- broad grant would simply sit alongside the narrow one and nothing would
+-- change. Scoped to the publisher and to these two tables only.
+REVOKE UPDATE ON native_replication.businesses FROM sornio_publisher;
+REVOKE UPDATE ON native_replication.devices FROM sornio_publisher;
+GRANT UPDATE (created_at) ON native_replication.businesses TO sornio_publisher;
+GRANT UPDATE (enrolled_at) ON native_replication.devices TO sornio_publisher;
 
 -- Stream heads: created on first ingest, read FOR UPDATE, advanced on both the
--- new-event and the duplicate-replay paths.
+-- new-event and the duplicate-replay paths. Unlike the two tables above, ingest
+-- genuinely writes this one, so it keeps table-wide INSERT and UPDATE -- the
+-- mutation it permits is exactly the one the workload performs.
 GRANT SELECT, INSERT, UPDATE ON native_replication.stream_heads TO sornio_publisher;
 
 -- Event history: the duplicate lookup reads what earlier ingestions wrote.
@@ -505,5 +538,99 @@ DO $$ BEGIN
   CREATE POLICY events_publisher_select ON native_replication.events
     FOR SELECT TO sornio_publisher
     USING (business_id = native_replication.jwt_claim('business_id'));
+  END IF;
+END $$;
+
+-- ---------------------------------------------------------------------------
+-- Row-level security on the three tables that previously had none (2026-11-28)
+--
+-- businesses, devices and stream_heads shipped with RLS disabled. For a table
+-- with no policy that is invisible until someone holds a grant: reader roles
+-- held none, so nothing broke, and the publisher's boundary rested entirely on
+-- grants plus the application addressing the right rows. Neither is a database
+-- boundary. This enables RLS with FORCE and adds a publisher policy scoped to
+-- the same business claim used everywhere else.
+--
+-- Reader impact, which is the thing that must not break: `sornio_owner`,
+-- `sornio_manager`, `sornio_cashier` and `sornio_auditor` hold NO grant on any
+-- of these three tables. Measured before the change, all four are refused with
+-- `permission denied for table businesses`. So enabling RLS cannot break a
+-- reader that works today -- there is no working reader path to break.
+--
+-- That is a finding in its own right and it is left alone here, deliberately.
+-- `snapshotFromPostgres` calls `hydrateFromPostgres`, which reads all three
+-- tables, so a reader-role snapshot would fail today at the first one. Giving
+-- the four reader roles the grants and policies they need is a reader-side
+-- change with its own acceptance surface (which role may see `phone`,
+-- `outstanding_paise`, other devices' generations) and is not something to bolt
+-- onto an ingest hardening change. Recorded in the evidence report as an open
+-- item so it is not mistaken for done.
+--
+-- FORCE matters here for the same reason it matters on acks: without it the
+-- table owner bypasses its own policies, and the migration owner is not the
+-- publisher but is still a role in this database.
+-- ---------------------------------------------------------------------------
+ALTER TABLE native_replication.businesses ENABLE ROW LEVEL SECURITY;
+ALTER TABLE native_replication.businesses FORCE ROW LEVEL SECURITY;
+ALTER TABLE native_replication.devices ENABLE ROW LEVEL SECURITY;
+ALTER TABLE native_replication.devices FORCE ROW LEVEL SECURITY;
+ALTER TABLE native_replication.stream_heads ENABLE ROW LEVEL SECURITY;
+ALTER TABLE native_replication.stream_heads FORCE ROW LEVEL SECURITY;
+
+-- PostgreSQL requires an UPDATE policy, not merely a SELECT policy, before a
+-- row may be locked with `SELECT ... FOR UPDATE`. Measured on 16.2: with a SELECT
+-- policy only, the lock silently matched zero rows and ingest then failed with
+-- UNAUTHENTICATED ("This business is not enrolled"); adding the UPDATE policy
+-- made the same statement return the row.
+--
+-- This is a policy-layer requirement and it does NOT hand back the write
+-- privilege that was just removed: a policy says which rows a permitted
+-- operation may touch, while the column-scoped GRANT above decides whether the
+-- operation is permitted at all. The negative control proves the separation --
+-- with both policies in place, `UPDATE businesses SET business_name = ...` is
+-- still refused with 42501 because business_name is not granted.
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'native_replication' AND policyname = 'businesses_publisher') THEN
+  CREATE POLICY businesses_publisher ON native_replication.businesses
+    FOR SELECT TO sornio_publisher
+    USING (business_id = native_replication.jwt_claim('business_id'));
+  END IF;
+END $$;
+
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'native_replication' AND policyname = 'businesses_publisher_lock') THEN
+  CREATE POLICY businesses_publisher_lock ON native_replication.businesses
+    FOR UPDATE TO sornio_publisher
+    USING (business_id = native_replication.jwt_claim('business_id'))
+    WITH CHECK (business_id = native_replication.jwt_claim('business_id'));
+  END IF;
+END $$;
+
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'native_replication' AND policyname = 'devices_publisher') THEN
+  CREATE POLICY devices_publisher ON native_replication.devices
+    FOR SELECT TO sornio_publisher
+    USING (business_id = native_replication.jwt_claim('business_id'));
+  END IF;
+END $$;
+
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'native_replication' AND policyname = 'devices_publisher_lock') THEN
+  CREATE POLICY devices_publisher_lock ON native_replication.devices
+    FOR UPDATE TO sornio_publisher
+    USING (business_id = native_replication.jwt_claim('business_id'))
+    WITH CHECK (business_id = native_replication.jwt_claim('business_id'));
+  END IF;
+END $$;
+
+-- stream_heads is written by ingest, so it takes FOR ALL rather than FOR SELECT.
+-- The WITH CHECK is what stops a publisher from creating a head for another
+-- business; the USING is what stops it reading one.
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'native_replication' AND policyname = 'stream_heads_publisher') THEN
+  CREATE POLICY stream_heads_publisher ON native_replication.stream_heads
+    FOR ALL TO sornio_publisher
+    USING (business_id = native_replication.jwt_claim('business_id'))
+    WITH CHECK (business_id = native_replication.jwt_claim('business_id'));
   END IF;
 END $$;
