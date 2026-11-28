@@ -27,17 +27,23 @@
  *     production never sends.
  *   * No superuser bypass. Every reader assertion runs inside `SET LOCAL ROLE`.
  *
- * ONE DELIBERATE NON-PASS
- * -----------------------
- * A cashier snapshot fails closed with 42501 and this gate ASSERTS that
- * failure. `buildCompanionSnapshot` hides customers from a cashier in
- * TypeScript, but hydration is shared with the publisher and selects
- * `customers.phone`. Granting a cashier table-wide SELECT would make every
- * customer's phone number one query away with only an application filter in
- * front of it. The column-scoped grant refuses it at the privilege layer
- * instead. Making the cashier snapshot work needs a role-aware hydration
- * projection, which is a change to the publisher path and out of scope here.
- * If a future change grants the cashier `phone`, `fail-closed` below fails.
+ * THE CASHIER PROJECTION
+ * ----------------------
+ * A cashier snapshot must now COMPLETE, and this gate asserts that it
+ * does so without the restricted fields ever being read.
+ * `hydrateFromPostgres` is role-aware: for a cashier it never selects
+ * `customers.phone`, never selects `customer_statements` (the cashier
+ * holds no grant for that table) and never selects the raw event log
+ * (a `customer.saved` payload embeds the phone). The column-scoped
+ * grant remains the database boundary underneath that choice, so
+ * reintroducing `phone` into the cashier statement fails here twice:
+ * once as 42501 under the real cashier role, and once as a leaked
+ * value in the store hydrated over a superuser connection, where the
+ * database would have allowed the read the code must not make.
+ * The companion snapshot's cashier shape is unchanged product
+ * behaviour: no customer list, no statements, outstanding withheld.
+ * What changed is only that hydration no longer reads what the
+ * snapshot was already entitled not to show.
  *
  * Fails closed without DATABASE_URL. Exit 0 pass, 1 fail, 2 cannot evaluate.
  *
@@ -108,7 +114,7 @@ execFileSync(
 
 const {
   ingestDurable, setJwtClaimsLocal, buildEnvelope, snapshotFromPostgres,
-  buildCompanionSnapshot, rotatePublisherGeneration,
+  buildCompanionSnapshot, rotatePublisherGeneration, hydrateFromPostgres,
 } = require(join(out, 'replication-cloud/src/index.js'));
 const { parseCompanionSnapshot } = require(join(out, 'mobile-contracts/src/validation.js'));
 
@@ -259,11 +265,48 @@ try {
     `SELECT count(*)::int AS n FROM native_replication.events WHERE business_id = $1`, [BIZ]);
   check(written.rows[0].n === 3, 'the real publisher ingested three events for the business under test');
 
+  // A real customer event through the same publisher path. This matters
+  // twice: the customers row below is projected (and its phone persisted)
+  // by production code, and the event log now genuinely contains the
+  // phone inside a `customer.saved` payload -- the copy of the restricted
+  // field that a naive "just don't select customers.phone" fix would
+  // still load into a cashier's store.
+  const customerEnvelope = buildEnvelope(
+    publisherPrincipal(),
+    {
+      stream: 'customer', sequence: 1, operationId: 'cust-a1', occurredAtIso: ISO,
+      payload: {
+        version: 1, kind: 'customer.saved', operationId: 'cust-a1',
+        value: {
+          id: 'cust-a1', name: 'Ravi Kumar', phone: '+919000000001',
+          creditLimitPaise: 200000, balancePaise: '50000',
+        },
+      },
+    },
+    digest,
+  );
+  await asRole('publisher', { business_id: BIZ, role: 'publisher' }, () =>
+    ingestDurable(db, publisherPrincipal(), customerEnvelope, digest, NOW), { commit: true });
+  const projectedCustomer = await admin.query(
+    `SELECT phone, outstanding_paise::text AS outstanding FROM native_replication.customers
+      WHERE business_id = $1 AND customer_id = 'cust-a1'`, [BIZ]);
+  check(projectedCustomer.rows[0]?.phone === '+919000000001',
+    'the real publisher projected and persisted the customer, phone included (full projection intact)');
+  check(projectedCustomer.rows[0]?.outstanding === '50000',
+    'the projected customer carries the outstanding balance a cashier legitimately needs');
+
   await admin.query(
     `INSERT INTO native_replication.customers(business_id, customer_id, name, phone, outstanding_paise)
-     VALUES ($1, 'cust-a1', 'Ravi Kumar', '+919000000001', 50000),
-            ($2, 'cust-b2', 'Sita Devi',  '+919000000002',  7000)`,
-    [BIZ, OTHER],
+     VALUES ($1, 'cust-b2', 'Sita Devi',  '+919000000002',  7000)`,
+    [OTHER],
+  );
+  // One detailed statement line for Ravi: owner/manager/auditor data that
+  // must survive for them and must never be selected for a cashier.
+  await admin.query(
+    `INSERT INTO native_replication.customer_statements(
+       business_id, customer_id, line_id, occurred_at, narrative, amount_paise, direction)
+     VALUES ($1, 'cust-a1', 'stmt-a1-1', $2::timestamptz, 'Credit sale', 50000, 'debit')`,
+    [BIZ, ISO],
   );
 
   // --- 3. each intended reader completes its legitimate snapshot -----------
@@ -280,14 +323,74 @@ try {
     check(snap.customers[0]?.id === 'cust-a1', `${role} snapshot customer belongs to its own tenant`);
   }
 
-  // --- 4. a cashier fails closed on PII, by privilege ----------------------
-  // Not a regression: the grant deliberately withholds customers.phone.
-  const cashierSnap = await attempt(() => asRole('cashier', { business_id: BIZ, role: 'cashier' }, () =>
-    snapshotFromPostgres(db, readerPrincipal('cashier'), ISO, NOW, buildCompanionSnapshot)));
-  check(!cashierSnap.ok, 'a cashier snapshot fails closed rather than reading customer PII');
-  check(cashierSnap.code === '42501', 'the cashier refusal is a privilege refusal, not a silent empty result');
+  // --- 4. a cashier completes its snapshot without restricted data --------
+  // The legitimate cashier workflow: the real snapshot path, the real
+  // cashier role, production claims. It must succeed, and the object it
+  // produces must contain neither tenant's phone number anywhere.
+  const cashierSnap = await asRole('cashier', { business_id: BIZ, role: 'cashier' }, async () =>
+    parseCompanionSnapshot(await snapshotFromPostgres(
+      db, readerPrincipal('cashier'), ISO, NOW, buildCompanionSnapshot)));
+  check(cashierSnap.businessId === BIZ, 'a cashier snapshot now completes for its own business');
+  check(cashierSnap.role === 'cashier', 'a cashier snapshot reports the cashier role');
+  check(cashierSnap.activity.length === 3, 'a cashier snapshot reconstructs the three posted invoices (sales hydration works)');
+  check(cashierSnap.customers.length === 0, 'a cashier snapshot still lists no customers (snapshot shape unchanged)');
+  check(Object.keys(cashierSnap.statements).length === 0, 'a cashier snapshot contains no customer statement lines');
+  check(cashierSnap.overview.outstandingCreditPaise === '0', 'a cashier snapshot still withholds the outstanding aggregate');
+  const cashierSnapJson = JSON.stringify(cashierSnap);
+  check(!cashierSnapJson.includes('919000000001') && !cashierSnapJson.includes('919000000002'),
+    'no restricted phone number appears anywhere in the cashier snapshot object');
 
-  // The column grant is the thing doing the work: everything but phone.
+  // Hydration itself, under the real cashier role: the checkout fields
+  // arrive, the restricted fields were never selected.
+  const bigintReplacer = (_key, value) => (typeof value === 'bigint' ? value.toString() : value);
+  const cashierStore = await asRole('cashier', { business_id: BIZ, role: 'cashier' }, () =>
+    hydrateFromPostgres(db, BIZ, { role: 'cashier' }));
+  check(cashierStore.customerDataRestricted === true, 'a cashier hydration is marked restricted');
+  const cashierCustomer = [...cashierStore.customers.values()][0];
+  check(cashierStore.customers.size === 1, 'a cashier hydration returns its own tenant\u2019s customer');
+  check(cashierCustomer?.customerId === 'cust-a1' && cashierCustomer?.name === 'Ravi Kumar',
+    'a cashier hydrates the customer identity and name needed at the till');
+  check(cashierCustomer?.outstandingPaise === 50000n && cashierCustomer?.creditLimitPaise === 200000n,
+    'a cashier hydrates outstanding and credit limit needed to decide a credit sale');
+  check(cashierCustomer?.phone === null,
+    'a cashier hydration carries phone as null: not read for this audience, not asserted absent');
+  check(cashierStore.invoices.size === 3, 'a cashier hydration returns the posted invoices checkout operates on');
+  check(cashierStore.statements.size === 0, 'a cashier hydration selects no statement lines (not "no history exists")');
+  check(cashierStore.events.length === 0, 'a cashier hydration selects no raw event payloads (which can embed a phone)');
+  const cashierStoreJson = JSON.stringify(
+    {
+      customers: [...cashierStore.customers.values()],
+      statements: [...cashierStore.statements.values()],
+      events: cashierStore.events,
+      invoices: [...cashierStore.invoices.values()],
+    },
+    bigintReplacer,
+  );
+  check(!cashierStoreJson.includes('919000000001'),
+    'the restricted phone never enters the cashier\u2019s hydrated store, in any field');
+
+  // The same restricted hydration over the connecting superuser, where
+  // the database would happily return the phone: the code must still
+  // not select it. This is what makes reintroducing `phone` into the
+  // cashier statement fail even before the grant is consulted.
+  const cashierStorePrivileged = await hydrateFromPostgres(db, BIZ, { role: 'cashier' });
+  const privilegedCustomer = [...cashierStorePrivileged.customers.values()][0];
+  check(privilegedCustomer?.phone === null && cashierStorePrivileged.events.length === 0,
+    'cashier hydration does not select restricted fields even on a privileged connection');
+  check(!JSON.stringify(cashierStorePrivileged.events).includes('919000000001'),
+    'no event payload carrying a phone is loaded for a cashier, privileged connection or not');
+
+  // The full projection is untouched for the roles entitled to it.
+  const ownerStore = await asRole('owner', { business_id: BIZ, role: 'owner' }, () =>
+    hydrateFromPostgres(db, BIZ, { role: 'owner' }));
+  const ownerCustomer = [...ownerStore.customers.values()][0];
+  check(ownerCustomer?.phone === '+919000000001', 'an owner hydration retains the customer phone');
+  check(ownerStore.statements.size === 1, 'an owner hydration retains customer statement lines');
+  check(ownerStore.events.length === 4, 'an owner hydration retains the raw event log');
+  check(ownerStore.customerDataRestricted === false, 'an owner hydration is the full projection');
+
+  // The column grant is the database boundary underneath: everything
+  // but phone, refused at the privilege layer, not filtered later.
   const cashierColumns = await asRole('cashier', { business_id: BIZ, role: 'cashier' }, async () => {
     const readable = await admin.query(
       `SELECT customer_id, name, outstanding_paise FROM native_replication.customers WHERE business_id = $1`, [BIZ]);
@@ -296,9 +399,8 @@ try {
   check(cashierColumns.length === 1, 'a cashier may read the non-PII customer columns under RLS');
 
   // ...and everything a cashier's hydration is supposed to read, it can. Without
-  // this, revoking a cashier grant is invisible: the snapshot is expected to fail
-  // on `phone` anyway, so a second missing privilege would hide behind the first
-  // expected failure. Measured as the number of rows the cashier sees of its own
+  // this, revoking a cashier grant is invisible behind another expected
+  // failure. Measured as the number of rows the cashier sees of its own
   // tenant, which must be non-zero for each table it holds a grant on.
   const cashierReads = await asRole('cashier', { business_id: BIZ, role: 'cashier' }, async () => {
     const reads = {};
@@ -337,6 +439,20 @@ try {
     check(cross.value.customers.length === 1 && cross.value.customers[0].id === 'cust-b2',
       `${role}'s OTHER snapshot contains only OTHER's customer`);
   }
+
+  // The cashier form of the same read: a legitimate snapshot of OTHER,
+  // containing none of BIZ, and no phone from either tenant.
+  const cashierCross = await asRole('cashier', { business_id: OTHER, role: 'cashier' }, async () =>
+    parseCompanionSnapshot(await snapshotFromPostgres(
+      db, readerPrincipal('cashier', OTHER), ISO, NOW, buildCompanionSnapshot)));
+  check(cashierCross.activity.length === 0, 'a cashier\u2019s OTHER snapshot contains none of BIZ\u2019s invoices');
+  check(cashierCross.customers.length === 0, 'a cashier\u2019s OTHER snapshot lists no customers');
+  check(!JSON.stringify(cashierCross).includes('919000000'),
+    'a cashier\u2019s OTHER snapshot contains neither tenant\u2019s phone number');
+  const cashierCrossStore = await asRole('cashier', { business_id: OTHER, role: 'cashier' }, () =>
+    hydrateFromPostgres(db, OTHER, { role: 'cashier' }));
+  check([...cashierCrossStore.customers.values()][0]?.name === 'Sita Devi',
+    'a cashier hydrates only the claimed tenant\u2019s customer (cross-tenant customer is invisible)');
 
   // The boundary itself: a reader whose CLAIM is one tenant cannot read another's rows.
   // A refusal (42501) is a stricter pass than zero rows: a cashier genuinely holds

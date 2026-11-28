@@ -8,6 +8,7 @@ export {
   ingestEnvelopeSql,
   ingestDurable,
   hydrateFromPostgres,
+  type HydrateFromPostgresOptions,
   applyReplicationMigration,
   enrollSql,
   enrollPrivileged,

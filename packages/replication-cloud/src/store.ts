@@ -35,6 +35,14 @@ export type InventoryRow = {
 export type CustomerRow = {
   customerId: string;
   name: string;
+  /**
+   * `null` has two distinct meanings and callers must not conflate them:
+   * in a full hydration it means the customer has no phone on file; in a
+   * restricted (cashier) hydration it means the phone was never read from
+   * the database and is unknown to this audience. Only a full hydration
+   * may assert that a customer has no phone. See
+   * `CloudStore.customerDataRestricted`.
+   */
   phone: string | null;
   outstandingPaise: bigint;
   creditLimitPaise: bigint | null;
@@ -44,6 +52,16 @@ export type CustomerRow = {
 export type StoredEvent = Envelope & { cursor: string };
 
 export class CloudStore {
+  /**
+   * True when this store was hydrated for a restricted audience (cashier):
+   * customer phones were not selected, customer statement lines were not
+   * selected, and raw event payloads (which can embed a phone in a
+   * `customer.saved` envelope) were not selected. Such a store is a
+   * read-only snapshot source. It must never be fed to
+   * `persistProjections`, which writes the full customer row back and
+   * would otherwise erase the phone and statements it never read.
+   */
+  customerDataRestricted = false;
   businesses = new Map<string, { name: string; portalId: Principal['portalId'] }>();
   devices = new Map<string, Principal>();
   events: StoredEvent[] = [];
@@ -114,6 +132,7 @@ export class CloudStore {
 
   clone(): CloudStore {
     const copy = new CloudStore();
+    copy.customerDataRestricted = this.customerDataRestricted;
     copy.businesses = new Map(this.businesses);
     copy.devices = new Map([...this.devices].map(([key, value]) => [key, { ...value }]));
     copy.events = this.events.map((event) => ({ ...event }));
@@ -141,6 +160,7 @@ export class CloudStore {
   }
 
   adopt(other: CloudStore): void {
+    this.customerDataRestricted = other.customerDataRestricted;
     this.businesses = other.businesses;
     this.devices = other.devices;
     this.events = other.events;

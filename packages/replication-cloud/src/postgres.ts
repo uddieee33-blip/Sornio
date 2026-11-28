@@ -2,7 +2,7 @@ import { requirePublisher, requireReader } from './auth';
 import { parseEnvelope } from './envelope';
 import { projectEvent } from './project';
 import { CloudStore, tenantKey } from './store';
-import { ReplicationError, STREAMS, type DigestFn, type IngestAck, type Principal, type StreamName } from './types';
+import { ReplicationError, STREAMS, type DeviceRole, type DigestFn, type IngestAck, type Principal, type StreamName } from './types';
 
 export type SqlQueryResult<T> = { rows: T[] };
 
@@ -265,8 +265,55 @@ async function rotateInTransaction(
   }
 }
 
-export async function hydrateFromPostgres(db: SqlDatabase, businessId: string): Promise<CloudStore> {
+export type HydrateFromPostgresOptions = {
+  /**
+   * The authenticated audience this hydration serves. This is not a
+   * display preference: it decides which SQL statements run at all.
+   *
+   * - `cashier` selects the restricted projection (see
+   *   `hydrateFromPostgres`): the `customers.phone` column, customer
+   *   statement lines and raw event payloads are never selected, so
+   *   restricted data cannot enter the resulting store even on a
+   *   connection whose database role could have read it.
+   * - Every other role, and an omitted role, selects the full
+   *   projection. The full projection is the internal/persistence
+   *   shape: `ingestDurable` rebuilds the store it projects onto and
+   *   writes back, so it must retain `phone` and statements or
+   *   `persistProjections` would erase them. Callers serving a reader
+   *   must pass the reader's role; `snapshotFromPostgres` does.
+   *   Under a real cashier database connection an accidental full
+   *   hydration still fails closed with 42501, because the column
+   *   grant withholds `phone` and no statement grant exists.
+   */
+  role?: DeviceRole;
+};
+
+/**
+ * Rebuild a business's store from PostgreSQL.
+ *
+ * Field access by audience (hydration query, not snapshot filtering):
+ *
+ * | Data | publisher / owner / manager / auditor | cashier |
+ * |---|---|---|
+ * | business, devices, stream heads, cursor | full | full |
+ * | invoices (posted rows under RLS) | full | full: counterparty, customer id, tenders and amounts are what the till and the activity feed operate on |
+ * | pending retail, inventory | full | full |
+ * | customers | `customer_id, name, phone, outstanding, credit limit, last activity` | `customer_id, name, outstanding, credit limit, last activity` — `phone` is not selected; the row's `phone` is `null` meaning *unknown to this audience*, not *absent* |
+ * | customer statements | full | not selected (detailed per-customer ledger history is owner/manager/auditor data, and the cashier holds no grant for the table) |
+ * | raw events / acks | full | not selected (a `customer.saved` event payload embeds `phone`, and the companion snapshot derives activity from invoices, never from the event log) |
+ *
+ * A restricted store is marked `customerDataRestricted` and
+ * `persistProjections` refuses it, so the fields it never read can
+ * never be written back as if they were empty.
+ */
+export async function hydrateFromPostgres(
+  db: SqlDatabase,
+  businessId: string,
+  options: HydrateFromPostgresOptions = {},
+): Promise<CloudStore> {
   const store = new CloudStore();
+  const restricted = options.role === 'cashier';
+  store.customerDataRestricted = restricted;
   const businesses = await db.query<BusinessRow>(
     `SELECT business_id, business_name, portal_id FROM native_replication.businesses WHERE business_id = $1`,
     [businessId],
@@ -302,44 +349,55 @@ export async function hydrateFromPostgres(db: SqlDatabase, businessId: string): 
     [businessId],
   );
   if (cursor.rows[0]) store.cursorByBusiness.set(businessId, asBigInt(cursor.rows[0].cursor));
-  const events = await db.query<{
-    operation_id: string;
-    payload_sha256: string;
-    cursor: string | null;
-    stream: StreamName;
-    stream_sequence: unknown;
-    restore_generation: string;
-    event_type: string;
-    payload: unknown;
-    occurred_at: string;
-    device_id: string;
-  }>(
-    `SELECT e.operation_id, e.payload_sha256, a.cursor, e.stream, e.stream_sequence, e.restore_generation,
-            e.event_type, e.payload, e.occurred_at::text, e.device_id
-     FROM native_replication.events e
-     LEFT JOIN native_replication.acks a
-       ON a.business_id = e.business_id AND a.restore_generation = e.restore_generation
-      AND a.stream = e.stream AND a.operation_id = e.operation_id
-     WHERE e.business_id = $1`,
-    [businessId],
-  );
-  for (const row of events.rows) {
-    const stored = {
-      schemaVersion: 1 as const,
-      businessId,
-      deviceId: row.device_id,
-      restoreGeneration: row.restore_generation,
-      stream: row.stream,
-      streamSequence: String(row.stream_sequence),
-      operationId: row.operation_id,
-      eventType: row.event_type,
-      payload: row.payload,
-      occurredAtIso: asIso(row.occurred_at),
-      payloadSha256: row.payload_sha256,
-      cursor: row.cursor ?? '0',
-    };
-    store.events.push(stored);
-    store.byOperation.set(store.operationKey(businessId, row.stream, row.operation_id), stored);
+  // Restricted hydration does not select the raw event log at all. A
+  // `customer.saved` envelope embeds the customer's phone in its payload,
+  // so selecting `events.payload` for a cashier would bring the very
+  // field the column grant withholds into this process, merely in a
+  // different column. The companion snapshot and the till derive
+  // activity from `invoices`; only the full (publisher/internal)
+  // hydration needs the event log for dedup and projection rebuilds.
+  // For a restricted store, an empty `events`/`byOperation` therefore
+  // means "not hydrated for this audience", never "no events exist".
+  if (!restricted) {
+    const events = await db.query<{
+      operation_id: string;
+      payload_sha256: string;
+      cursor: string | null;
+      stream: StreamName;
+      stream_sequence: unknown;
+      restore_generation: string;
+      event_type: string;
+      payload: unknown;
+      occurred_at: string;
+      device_id: string;
+    }>(
+      `SELECT e.operation_id, e.payload_sha256, a.cursor, e.stream, e.stream_sequence, e.restore_generation,
+              e.event_type, e.payload, e.occurred_at::text, e.device_id
+       FROM native_replication.events e
+       LEFT JOIN native_replication.acks a
+         ON a.business_id = e.business_id AND a.restore_generation = e.restore_generation
+        AND a.stream = e.stream AND a.operation_id = e.operation_id
+       WHERE e.business_id = $1`,
+      [businessId],
+    );
+    for (const row of events.rows) {
+      const stored = {
+        schemaVersion: 1 as const,
+        businessId,
+        deviceId: row.device_id,
+        restoreGeneration: row.restore_generation,
+        stream: row.stream,
+        streamSequence: String(row.stream_sequence),
+        operationId: row.operation_id,
+        eventType: row.event_type,
+        payload: row.payload,
+        occurredAtIso: asIso(row.occurred_at),
+        payloadSha256: row.payload_sha256,
+        cursor: row.cursor ?? '0',
+      };
+      store.events.push(stored);
+      store.byOperation.set(store.operationKey(businessId, row.stream, row.operation_id), stored);
+    }
   }
   const invoices = await db.query<Record<string, unknown>>(
     `SELECT invoice_id, billing_operation_id, retail_operation_id, occurred_at::text, counterparty, customer_id,
@@ -393,26 +451,49 @@ export async function hydrateFromPostgres(db: SqlDatabase, businessId: string): 
       updatedAtIso: asIso(row.updated_at),
     });
   }
-  const customers = await db.query<Record<string, unknown>>(
-    `SELECT customer_id, name, phone, outstanding_paise, credit_limit_paise, last_activity_at::text
-     FROM native_replication.customers WHERE business_id = $1`,
-    [businessId],
-  );
+  // The customer projection is where the audience decides the SQL, not
+  // the snapshot. A cashier's checkout work needs the customer's
+  // identity, name, outstanding balance and credit limit; it never
+  // needs the phone. The restricted statement therefore does not name
+  // the `phone` column at all (the database independently refuses it:
+  // the cashier's grant is column-scoped), and the resulting row's
+  // `phone: null` means "not read for this audience".
+  const customers = restricted
+    ? await db.query<Record<string, unknown>>(
+        `SELECT customer_id, name, outstanding_paise, credit_limit_paise, last_activity_at::text
+         FROM native_replication.customers WHERE business_id = $1`,
+        [businessId],
+      )
+    : await db.query<Record<string, unknown>>(
+        `SELECT customer_id, name, phone, outstanding_paise, credit_limit_paise, last_activity_at::text
+         FROM native_replication.customers WHERE business_id = $1`,
+        [businessId],
+      );
   for (const row of customers.rows) {
     store.customers.set(tenantKey(businessId, String(row.customer_id)), {
       customerId: String(row.customer_id),
       name: String(row.name),
+      // A restricted row has no `phone` key at all (it was not
+      // selected), so this is `null` by construction, not by filtering
+      // a value that was read.
       phone: row.phone == null ? null : String(row.phone),
       outstandingPaise: asBigInt(row.outstanding_paise),
       creditLimitPaise: row.credit_limit_paise == null ? null : asBigInt(row.credit_limit_paise),
       lastActivityIso: row.last_activity_at == null ? null : asIso(row.last_activity_at),
     });
   }
-  const statements = await db.query<Record<string, unknown>>(
-    `SELECT customer_id, line_id, occurred_at::text, narrative, amount_paise, direction
-     FROM native_replication.customer_statements WHERE business_id = $1`,
-    [businessId],
-  );
+  // Statement lines are the customer's detailed ledger history. A
+  // cashier holds no grant on the table, so even attempting this
+  // statement would fail the whole hydration; the restricted
+  // projection does not run it. An empty `statements` map in a
+  // restricted store means "not hydrated", not "no history exists".
+  const statements = restricted
+    ? { rows: [] as Record<string, unknown>[] }
+    : await db.query<Record<string, unknown>>(
+        `SELECT customer_id, line_id, occurred_at::text, narrative, amount_paise, direction
+         FROM native_replication.customer_statements WHERE business_id = $1`,
+        [businessId],
+      );
   for (const row of statements.rows) {
     const key = tenantKey(businessId, String(row.customer_id));
     const lines = store.statements.get(key) ?? [];
@@ -429,6 +510,17 @@ export async function hydrateFromPostgres(db: SqlDatabase, businessId: string): 
 }
 
 async function persistProjections(db: SqlDatabase, businessId: string, store: CloudStore): Promise<void> {
+  // A restricted store never read `customers.phone`, statement lines or
+  // event payloads. Writing it back would persist those unknowns as
+  // erasures (the customer upsert below writes `phone` unconditionally
+  // and statements are deleted and re-inserted), so refuse rather than
+  // let a reader-shaped store become a destructive writer by accident.
+  if (store.customerDataRestricted) {
+    throw new ReplicationError(
+      'FORBIDDEN',
+      'A restricted (cashier) hydration must not be persisted: it never read the restricted customer fields.',
+    );
+  }
   const prefix = `${businessId}|`;
   for (const [key, invoice] of store.invoices) {
     if (!key.startsWith(prefix)) continue;
@@ -663,7 +755,11 @@ async function ingestDurableAttempt(
       if (sequence <= last) throw new ReplicationError('DUPLICATE_SEQUENCE', 'Stream sequence already committed.');
       throw new ReplicationError('GAP', 'Stream sequence skipped a gap.');
     }
-    const working = await hydrateFromPostgres(db, publisher.businessId);
+    // Ingest is the internal persistence path: it projects onto this
+    // store and writes it back, so it explicitly takes the full
+    // projection (phone and statements included) under the publisher's
+    // own grants. Never a restricted reader projection.
+    const working = await hydrateFromPostgres(db, publisher.businessId, { role: publisher.role });
     working.registerDevice(publisher);
     const cursor = working.nextCursor(publisher.businessId);
     projectEvent(working, envelope);
@@ -733,7 +829,11 @@ export async function snapshotFromPostgres(
   nowMs: number,
   build: (store: CloudStore, principal: Principal, nowIso: string, nowMs: number) => unknown,
 ): Promise<unknown> {
-  const store = await hydrateFromPostgres(db, principal.businessId);
+  // The reader's own authenticated role decides the hydration
+  // projection before any customer data is read, so a cashier's
+  // snapshot is built from a store the restricted fields never
+  // entered — the withholding is in the SQL, not in a later filter.
+  const store = await hydrateFromPostgres(db, principal.businessId, { role: principal.role });
   requireReader(store, principal, nowMs);
   return build(store, principal, nowIso, nowMs);
 }

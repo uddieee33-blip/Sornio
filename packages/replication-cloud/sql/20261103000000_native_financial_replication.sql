@@ -718,13 +718,14 @@ END $$;
 -- except `phone`. Measured on 16.2: the scoped read succeeds, and both
 -- `SELECT phone` and `SELECT *` are refused with 42501.
 --
--- CONSEQUENCE, NOT GLOSSED OVER: hydration as a cashier therefore fails closed
--- with 42501, because the shared query selects `phone`. A cashier snapshot does
--- not work today and is NOT made to work by granting the PII away. Closing it
--- properly needs hydration to project customer columns per role, which changes
--- the publisher path this milestone must not touch. It is recorded as a named,
--- tested limitation, and `verify-reader-snapshot-acceptance.mjs` asserts the
--- refusal so a future table-wide grant to a cashier fails the gate.
+-- CONSEQUENCE, RESOLVED WITHOUT GRANTING THE PII AWAY: hydration is now
+-- role-aware in `hydrateFromPostgres`. A cashier's statements never name
+-- `phone`, never touch `customer_statements` (no grant exists for it) and
+-- never select the raw event log (a `customer.saved` payload embeds the
+-- phone). The grant above is still the database boundary, not application
+-- filtering, and `verify-reader-snapshot-acceptance.mjs` asserts both that
+-- a cashier snapshot now completes and that a future table-wide grant to
+-- a cashier fails the gate.
 --
 -- NO POLICY-LESS GRANT, ANYWHERE
 -- ------------------------------
