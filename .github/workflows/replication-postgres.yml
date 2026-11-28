@@ -68,6 +68,16 @@ jobs:
       # way the acks predicate bug was ever going to surface.
       - name: Real ingest under least privilege
         run: node scripts/verify-ingest-least-privilege.mjs
+      # Stage 5 acceptance. Everything above either connects as POSTGRES_USER,
+      # where privileges and RLS do not apply, or grants itself what it needs to
+      # isolate one property. This one applies the migration and nothing else,
+      # then drives the real ingestDurable and the real setJwtClaimsLocal as a
+      # non-superuser and asserts the full lifecycle: ingest, ACK persistence,
+      # projection cursor, duplicate delivery, retry, rollback and tenant
+      # isolation. If the shipped authorization contract is insufficient, this
+      # fails and the reason names the missing privilege or policy.
+      - name: Publisher ingest acceptance on the bare shipped schema
+        run: node scripts/verify-publisher-ingest-acceptance.mjs
       - name: Export native SQLCipher outbox envelopes
         run: |
           mkdir -p "$SORNIO_NATIVE_OUTBOX_DIR"

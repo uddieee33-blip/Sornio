@@ -366,3 +366,144 @@ DO $$ BEGIN
 END $$;
 
 GRANT INSERT, SELECT ON native_replication.acks TO sornio_publisher;
+
+-- ---------------------------------------------------------------------------
+-- Publisher least-privilege closure for the ingest path (2026-11-28)
+--
+-- Everything above describes the schema and the reader roles. This block finishes
+-- the publisher, which until now held INSERT on `events` and (from the acks fix)
+-- INSERT/SELECT on `acks` and nothing else. The real `ingestDurable` touches
+-- eighteen table/operation pairs in one transaction; measurement against a fresh
+-- copy of this file showed it failing at the very first statement:
+--
+--   INGEST FAILED: 42501 | permission denied for table businesses
+--
+-- The grants below are derived by tracing the actual statements in
+-- packages/replication-cloud/src/postgres.ts, not by granting everything. Each
+-- line records why it exists, and three privileges are deliberately absent:
+--
+--   * No DELETE on events or acks -- both are append-only by contract, and the
+--     ingest path issues no DELETE against them.
+--   * No DELETE on invoices, inventory or customers -- publishProjections uses
+--     INSERT ... ON CONFLICT DO UPDATE for those, never DELETE.
+--   * No grants on businesses or devices beyond what FOR UPDATE needs. Ingest
+--     never writes them; it only takes row locks, which PostgreSQL checks as
+--     UPDATE privilege.
+--
+-- UPDATE on businesses and devices is the unintuitive one and is not a mistake:
+-- `SELECT ... FOR UPDATE` is refused without it, measured on PostgreSQL 16.2:
+--   GRANT SELECT only  -> ERROR: permission denied for table businesses
+--   GRANT SELECT,UPDATE -> succeeds
+-- The publisher can take those locks but cannot alter the rows: no UPDATE
+-- statement against either table exists in the ingest path, and both tables
+-- carry column-level invariants the publisher never satisfies (businesses has
+-- NOT NULL business_name/portal_id; devices is written only by enrollSql, which
+-- is not on this path).
+--
+-- RLS. Eight of the eleven tables carry FORCE ROW LEVEL SECURITY. A forced table
+-- with no policy for the caller admits nothing, so the projection tables need
+-- publisher policies or the ingest cannot persist what it projected. Each policy
+-- is scoped FOR ALL TO sornio_publisher with both USING and WITH CHECK pinned to
+-- the caller's business claim, so the publisher cannot read or write another
+-- business's rows in either direction. This is narrower than the reader policies
+-- it sits beside: those are SELECT-only for the human roles, and this does not
+-- widen them.
+--
+-- `businesses`, `devices` and `stream_heads` keep RLS disabled, exactly as they
+-- ship today. Enabling it there would require policies for every reader role in
+-- the same change and is out of scope for an ingest authorization fix; the gap is
+-- recorded in the evidence report rather than silently changed here.
+--
+-- The tenancy boundary for `businesses` and `devices` therefore rests on grants
+-- rather than on RLS: the publisher can lock any row, but the application only
+-- ever addresses rows for the business in its envelope, and it cannot write
+-- either table at all.
+-- ---------------------------------------------------------------------------
+
+-- Reads and row locks the ingest transaction takes before it touches a stream.
+GRANT SELECT, UPDATE ON native_replication.businesses TO sornio_publisher;
+GRANT SELECT, UPDATE ON native_replication.devices TO sornio_publisher;
+
+-- Stream heads: created on first ingest, read FOR UPDATE, advanced on both the
+-- new-event and the duplicate-replay paths.
+GRANT SELECT, INSERT, UPDATE ON native_replication.stream_heads TO sornio_publisher;
+
+-- Event history: the duplicate lookup reads what earlier ingestions wrote.
+-- INSERT was already granted above; this adds only the missing SELECT.
+GRANT SELECT ON native_replication.events TO sornio_publisher;
+
+-- Projection cursor: INSERT ... ON CONFLICT DO UPDATE, once per ingest.
+GRANT SELECT, INSERT, UPDATE ON native_replication.projection_cursor TO sornio_publisher;
+
+-- Projection tables written by persistProjections, which runs inside the ingest
+-- transaction. pending_retail and customer_statements are cleared and rewritten,
+-- so they need DELETE; invoices, inventory and customers are upserted and do not.
+GRANT SELECT, INSERT, UPDATE, DELETE ON native_replication.invoices TO sornio_publisher;
+GRANT SELECT, INSERT, UPDATE, DELETE ON native_replication.pending_retail TO sornio_publisher;
+GRANT SELECT, INSERT, UPDATE, DELETE ON native_replication.inventory TO sornio_publisher;
+GRANT SELECT, INSERT, UPDATE, DELETE ON native_replication.customers TO sornio_publisher;
+GRANT SELECT, INSERT, UPDATE, DELETE ON native_replication.customer_statements TO sornio_publisher;
+
+-- Publisher policies for the forced tables it writes. One policy per table,
+-- FOR ALL, both directions pinned to the business claim. Written through a loop
+-- over an explicit table list so the shape cannot drift between tables, and
+-- guarded so re-application is a no-op and never duplicates a policy.
+DO $$
+DECLARE
+  target text;
+BEGIN
+  FOREACH target IN ARRAY ARRAY[
+    'projection_cursor', 'invoices', 'pending_retail',
+    'inventory', 'customers', 'customer_statements'
+  ] LOOP
+    CONTINUE WHEN EXISTS (
+      SELECT 1 FROM pg_policies
+       WHERE schemaname = 'native_replication'
+         AND tablename = target
+         AND policyname = target || '_publisher'
+    );
+    EXECUTE format(
+      'CREATE POLICY %I ON native_replication.%I FOR ALL TO sornio_publisher
+         USING (business_id = native_replication.jwt_claim(''business_id''))
+         WITH CHECK (business_id = native_replication.jwt_claim(''business_id''))',
+      target || '_publisher', target
+    );
+  END LOOP;
+END $$;
+
+-- ---------------------------------------------------------------------------
+-- Publisher read policy on the event log (2026-11-28)
+--
+-- This one is a correctness fix, not just a privilege fix, and it is the same
+-- defect class as the acks policy above.
+--
+-- `events` carries FORCE ROW LEVEL SECURITY with a single INSERT policy for the
+-- publisher. Ingest's duplicate check reads it:
+--
+--   SELECT e.payload_sha256, a.cursor
+--     FROM native_replication.events e
+--     LEFT JOIN native_replication.acks a ON ... (postgres.ts:595-603)
+--
+-- With no SELECT policy the publisher sees zero rows. An already-ingested
+-- operation is then indistinguishable from a new one, the duplicate branch is
+-- never entered, and execution falls through to the sequence-head check, which
+-- rejects it as DUPLICATE_SEQUENCE. Measured on PostgreSQL 16.2: one event row
+-- exists, and the publisher's SELECT COUNT(*) returns 0 with no error.
+--
+-- The practical consequence is that a lost-ack retry cannot be answered
+-- idempotently: the caller gets a hard failure instead of the original cursor.
+-- That is a retry-path defect in a financial replication client, not a cosmetic
+-- one, and it is invisible to every gate that connects as POSTGRES_USER.
+--
+-- SELECT only. The publisher must not be able to rewrite or remove the log; both
+-- are asserted in verify-publisher-ingest-acceptance.mjs and refuse with 42501.
+-- The predicate is the business claim, matching events_publisher_insert, so the
+-- publisher can read its own tenant's log and nothing else.
+-- ---------------------------------------------------------------------------
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'native_replication' AND policyname = 'events_publisher_select') THEN
+  CREATE POLICY events_publisher_select ON native_replication.events
+    FOR SELECT TO sornio_publisher
+    USING (business_id = native_replication.jwt_claim('business_id'));
+  END IF;
+END $$;

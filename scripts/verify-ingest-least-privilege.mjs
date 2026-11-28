@@ -125,51 +125,7 @@ try {
      VALUES ('device-0001', $1, 'publisher', $2)`,
     [BIZ, GEN],
   );
-  // The migration ships no grant on `businesses`; the ingest path reads it to
-  // resolve the enrolled device. Granted here only so this gate can reach the
-  // acks policy it is actually testing. The gap is reported, not hidden.
-  await admin.query(`GRANT SELECT, UPDATE ON native_replication.businesses TO sornio_publisher`);
-  await admin.query(`GRANT SELECT, INSERT, UPDATE ON native_replication.devices TO sornio_publisher`);
-  await admin.query(`GRANT SELECT, INSERT, UPDATE ON native_replication.stream_heads TO sornio_publisher`);
-  await admin.query(`GRANT SELECT, INSERT ON native_replication.events TO sornio_publisher`);
-  await admin.query(`GRANT SELECT, INSERT, UPDATE ON native_replication.projection_cursor TO sornio_publisher`);
-  await admin.query(`GRANT SELECT, INSERT, UPDATE, DELETE ON native_replication.invoices TO sornio_publisher`);
-  await admin.query(`GRANT SELECT, INSERT, UPDATE, DELETE ON native_replication.pending_retail TO sornio_publisher`);
-  await admin.query(`GRANT SELECT, INSERT, UPDATE, DELETE ON native_replication.inventory TO sornio_publisher`);
-  await admin.query(`GRANT SELECT, INSERT, UPDATE, DELETE ON native_replication.customers TO sornio_publisher`);
-  await admin.query(`GRANT SELECT, INSERT, UPDATE, DELETE ON native_replication.customer_statements TO sornio_publisher`);
 
-  // PRE-EXISTING GAP, not introduced by the acks fix and reported rather than
-  // hidden: `projection_cursor` has FORCE RLS and a readers policy for
-  // owner/manager/cashier/auditor, but no policy admitting sornio_publisher,
-  // and ingestDurable writes its cursor. Added here only so this gate can reach
-  // the acks assertion it exists to make. A publisher policy for that table is
-  // a separate remediation.
-  await admin.query(`
-    DO $$ BEGIN
-      IF NOT EXISTS (SELECT 1 FROM pg_policies
-                      WHERE schemaname='native_replication' AND policyname='lp_cursor_shim') THEN
-        CREATE POLICY lp_cursor_shim ON native_replication.projection_cursor
-          FOR ALL TO sornio_publisher
-          USING (business_id = native_replication.jwt_claim('business_id'))
-          WITH CHECK (business_id = native_replication.jwt_claim('business_id'));
-      END IF;
-    END $$;`);
-  // Same pre-existing gap on the projection tables: they carry read policies for
-  // the reader roles but none admits the publisher, which persists projections
-  // on every ingest. Shimmed here for the same documented reason.
-  for (const table of ['invoices', 'pending_retail', 'inventory', 'customers', 'customer_statements']) {
-    await admin.query(`
-      DO $$ BEGIN
-        IF NOT EXISTS (SELECT 1 FROM pg_policies
-                        WHERE schemaname='native_replication' AND policyname='lp_' || '${table}' || '_shim') THEN
-          EXECUTE format(
-            'CREATE POLICY lp_%I_shim ON native_replication.%I FOR ALL TO sornio_publisher
-               USING (business_id = native_replication.jwt_claim(''business_id''))
-               WITH CHECK (business_id = native_replication.jwt_claim(''business_id''))', '${table}', '${table}');
-        END IF;
-      END $$;`);
-  }
 
   const principal = {
     businessId: BIZ,
