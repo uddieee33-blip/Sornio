@@ -634,3 +634,194 @@ DO $$ BEGIN
     WITH CHECK (business_id = native_replication.jwt_claim('business_id'));
   END IF;
 END $$;
+
+-- ===========================================================================
+-- Reader snapshot authorization (2026-11-28)
+--
+-- WHY THIS EXISTS
+-- ---------------
+-- `snapshotFromPostgres` calls `hydrateFromPostgres`, which reads ten tables.
+-- Measured on PostgreSQL 16.2 against the schema as it stands above, driving
+-- the real `snapshotFromPostgres` + `buildCompanionSnapshot` under each real
+-- role:
+--
+--   owner    FAILED  42501: permission denied for table businesses
+--   manager  FAILED  42501: permission denied for table businesses
+--   cashier  FAILED  42501: permission denied for table businesses
+--   auditor  FAILED  42501: permission denied for table businesses
+--
+-- The four human roles held no working reader path at all. The publisher
+-- hardening recorded that as an open item; it is closed here.
+--
+-- WHAT A READER ACTUALLY NEEDS, DERIVED FROM THE CALL SITE
+-- -------------------------------------------------------
+-- `hydrateFromPostgres` (postgres.ts:268-436) applies `WHERE business_id = $1`
+-- to every one of its ten statements and issues no INSERT, UPDATE, DELETE or
+-- FOR UPDATE anywhere. A reader is therefore exactly a SELECT principal.
+--
+-- The one subtlety is that hydration is shared. `ingestDurable` calls the same
+-- function (postgres.ts:666) to rebuild the store it is about to project onto,
+-- so the reader grants are the *same reads* the publisher already performs and
+-- already holds. Granting them cannot widen what the publisher can do, and it
+-- cannot narrow it either: nothing below touches a publisher policy or a
+-- publisher grant, and the column-scoped UPDATE on businesses/devices and the
+-- *_publisher_lock policies are untouched.
+--
+-- Two tables deserve a note because a blanket "readers need SELECT" would get
+-- them wrong:
+--
+--   * `events` and `acks` are read by hydration ONLY through the LEFT JOIN that
+--     reconstructs each event's cursor. `buildCompanionSnapshot` never touches
+--     `store.events`, `store.byOperation` or `store.streamHead` (verified: zero
+--     references), so they affect no snapshot field. They are still required,
+--     because the join is in the query hydration runs.
+--   * `pending_retail` and unposted `invoices` are the incomplete-allocation
+--     half of the ledger. `buildCompanionSnapshot` reports them only as a count
+--     and an "incomplete allocation" alert for an owner or auditor, never as
+--     rows. The pre-existing `invoices_readers` policy restricts readers to
+--     `allocation_status = 'posted'`, which is why unposted rows stay invisible
+--     to them; the pending count is still computed from `pending_retail`.
+--
+-- READ ONE BUSINESS, NEVER MANY
+-- -----------------------------
+-- Every reader policy below is
+-- `business_id = native_replication.jwt_claim('business_id')`, the identical
+-- predicate shape as the publisher policies above. No policy admits more than
+-- one tenant, and no reader is granted anything on a table without a tenant
+-- column. A reader holding `business_id = A` reads A and only A.
+--
+-- CROSS-BUSINESS ACCESS: NONE, DELIBERATELY
+-- -----------------------------------------
+-- No reader role in this architecture legitimately spans businesses.
+-- `rotatePublisherGeneration` is the one operation that moves a business, and
+-- it is a write: it locks `businesses` and `devices` FOR UPDATE and updates
+-- `devices.restore_generation`. It is not a reader operation, no reader grant
+-- below permits it, and it is NOT widened here.
+--
+-- THE CASHIER PII LIMIT, STATED PLAINLY
+-- -------------------------------------
+-- `canSeeCustomers('cashier')` is false, so `buildCompanionSnapshot` returns an
+-- empty customer list to a cashier. But hydration is shared, so the query the
+-- cashier's connection runs still selects `name, phone, outstanding_paise, ...`
+-- for every customer row of the business. A table-wide SELECT on `customers`
+-- for a cashier would put every customer's phone number one query away, with
+-- only a TypeScript filter in between -- the exact "application convention as a
+-- security boundary" this milestone forbids.
+--
+-- So `customers` is column-scoped: a cashier holds SELECT on every column
+-- except `phone`. Measured on 16.2: the scoped read succeeds, and both
+-- `SELECT phone` and `SELECT *` are refused with 42501.
+--
+-- CONSEQUENCE, NOT GLOSSED OVER: hydration as a cashier therefore fails closed
+-- with 42501, because the shared query selects `phone`. A cashier snapshot does
+-- not work today and is NOT made to work by granting the PII away. Closing it
+-- properly needs hydration to project customer columns per role, which changes
+-- the publisher path this milestone must not touch. It is recorded as a named,
+-- tested limitation, and `verify-reader-snapshot-acceptance.mjs` asserts the
+-- refusal so a future table-wide grant to a cashier fails the gate.
+--
+-- NO POLICY-LESS GRANT, ANYWHERE
+-- ------------------------------
+-- A grant on a FORCE-RLS table with no matching policy returns ZERO ROWS
+-- silently, with no error (measured on 16.2). That failure mode is why the
+-- `acks` defect survived an entire gate suite. Every grant below is paired with
+-- a policy for the same role in the same block, and the acceptance gate asserts
+-- the pairing rather than trusting it.
+-- ---------------------------------------------------------------------------
+
+-- Reads only, matching hydrateFromPostgres statement for statement.
+GRANT SELECT ON native_replication.businesses TO sornio_owner, sornio_manager, sornio_cashier, sornio_auditor;
+
+-- The device roster: a reader resolves its own credential and restore
+-- generation against it. Read-only; nothing below permits writing any of it.
+GRANT SELECT ON native_replication.devices TO sornio_owner, sornio_manager, sornio_cashier, sornio_auditor;
+
+GRANT SELECT ON native_replication.stream_heads TO sornio_owner, sornio_manager, sornio_cashier, sornio_auditor;
+GRANT SELECT ON native_replication.events TO sornio_owner, sornio_manager, sornio_cashier, sornio_auditor;
+GRANT SELECT ON native_replication.acks TO sornio_owner, sornio_manager, sornio_cashier, sornio_auditor;
+
+-- Already held by owner/auditor (see the reader grants near the top of the
+-- file); manager and cashier need it to compute the pending-retail count.
+GRANT SELECT ON native_replication.pending_retail TO sornio_manager, sornio_cashier;
+
+-- Column-scoped for a cashier, for the reason in THE CASHIER PII LIMIT above.
+-- This is the exact projection at postgres.ts:400-402 minus `phone`.
+GRANT SELECT (business_id, customer_id, name, outstanding_paise, credit_limit_paise, last_activity_at)
+  ON native_replication.customers TO sornio_cashier;
+
+-- Reader SELECT policies for the tables that had none for these roles. Written
+-- through a loop over an explicit role list so the predicate cannot drift, and
+-- guarded so re-application is a no-op and never duplicates a policy.
+DO $$
+DECLARE
+  target text;
+  reader text;
+BEGIN
+  FOREACH target IN ARRAY ARRAY['businesses', 'devices', 'stream_heads', 'events', 'acks'] LOOP
+    FOREACH reader IN ARRAY ARRAY['sornio_owner', 'sornio_manager', 'sornio_auditor'] LOOP
+      CONTINUE WHEN EXISTS (
+        SELECT 1 FROM pg_policies
+         WHERE schemaname = 'native_replication'
+           AND tablename = target
+           AND policyname = target || '_' || reader
+      );
+      EXECUTE format(
+        'CREATE POLICY %I ON native_replication.%I FOR SELECT TO %I
+           USING (business_id = native_replication.jwt_claim(''business_id''))',
+        target || '_' || reader, target, reader
+      );
+    END LOOP;
+  END LOOP;
+
+  -- Cashier gets the same policies except on `customers`, where the column grant
+  -- already decides the columns and the table is covered by policies elsewhere.
+  FOREACH target IN ARRAY ARRAY['businesses', 'devices', 'stream_heads', 'events', 'acks'] LOOP
+    CONTINUE WHEN EXISTS (
+      SELECT 1 FROM pg_policies
+       WHERE schemaname = 'native_replication'
+         AND tablename = target
+         AND policyname = target || '_sornio_cashier'
+    );
+    EXECUTE format(
+      'CREATE POLICY %I ON native_replication.%I FOR SELECT TO %I
+         USING (business_id = native_replication.jwt_claim(''business_id''))',
+      target || '_sornio_cashier', target, 'sornio_cashier'
+    );
+  END LOOP;
+
+  -- customers for a cashier. Without this the column grant above would be a
+  -- DANGLING grant: `customers_restricted` covers owner, manager and auditor
+  -- only, so a cashier statement would match no policy and return zero rows
+  -- silently, which reads as an empty customer list rather than a refusal.
+  -- Measured on 16.2 before this policy existed: the scoped read returned 0
+  -- rows for a business that definitely had a customer row. The column grant
+  -- still withholds `phone`; this policy decides which ROWS.
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_policies
+     WHERE schemaname = 'native_replication'
+       AND tablename = 'customers'
+       AND policyname = 'customers_sornio_cashier'
+  ) THEN
+    EXECUTE format(
+      'CREATE POLICY %I ON native_replication.customers FOR SELECT TO %I
+         USING (business_id = native_replication.jwt_claim(''business_id''))',
+      'customers_sornio_cashier', 'sornio_cashier'
+    );
+  END IF;
+
+  -- pending_retail: manager and cashier only, matching the grant above.
+  -- owner and auditor are already covered by pending_retail_hidden.
+  FOREACH reader IN ARRAY ARRAY['sornio_manager', 'sornio_cashier'] LOOP
+    CONTINUE WHEN EXISTS (
+      SELECT 1 FROM pg_policies
+       WHERE schemaname = 'native_replication'
+         AND tablename = 'pending_retail'
+         AND policyname = 'pending_retail_' || reader
+    );
+    EXECUTE format(
+      'CREATE POLICY %I ON native_replication.pending_retail FOR SELECT TO %I
+         USING (business_id = native_replication.jwt_claim(''business_id''))',
+      'pending_retail_' || reader, reader
+    );
+  END LOOP;
+END $$;

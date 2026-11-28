@@ -191,11 +191,33 @@ try {
   );
   check(repaired.rows[0].n === 0, 're-applying the shipped migration repairs the defective acks policy');
 
+  // The invariant this originally expressed as "exactly two policies on acks" is
+  // really "re-applying the migration never duplicates a policy". A table-wide
+  // count could only express that while `acks` had exactly the two publisher
+  // policies; the reader snapshot authorization added one SELECT policy per
+  // human role, so the count moved without the invariant changing. Asserted
+  // directly instead, and across the whole schema rather than one table, which
+  // is strictly stronger than the count it replaces.
   const notDuplicated = await admin.query(
-    `SELECT count(*)::int AS n FROM pg_policies
-      WHERE schemaname = 'native_replication' AND tablename = 'acks'`,
+    `SELECT tablename, policyname, count(*)::int AS n
+       FROM pg_policies WHERE schemaname = 'native_replication'
+      GROUP BY tablename, policyname HAVING count(*) > 1`,
   );
-  check(notDuplicated.rows[0].n === 2, `the repair leaves exactly two acks policies (found ${notDuplicated.rows[0].n})`);
+  check(
+    notDuplicated.rows.length === 0,
+    `re-application duplicates no policy (duplicated: ${
+      notDuplicated.rows.map((r) => `${r.tablename}.${r.policyname}`).join(', ') || 'none'})`,
+  );
+
+  const publisherAckPolicies = await admin.query(
+    `SELECT policyname FROM pg_policies
+      WHERE schemaname = 'native_replication' AND tablename = 'acks'
+        AND 'sornio_publisher' = ANY (roles) ORDER BY policyname`,
+  );
+  check(
+    publisherAckPolicies.rows.map((r) => r.policyname).join(',') === 'acks_publisher_insert,acks_publisher_select',
+    'acks carries exactly the two publisher policies (one INSERT, one SELECT)',
+  );
 
   // --- N-2b: and reads it back (this is the silent-zero-rows regression) ---
   const readBack = await asRole(publisher, 'sornio_publisher', claims, () =>
@@ -307,13 +329,34 @@ try {
   // --- N-2h: cashier cannot read customer PII ----------------------------
   const cashier = new pg.Client({ connectionString: url });
   await cashier.connect();
+  // The invariant is PII, not table access. The reader snapshot authorization
+  // gives a cashier column-scoped SELECT on `customers` (every column except
+  // `phone`) because hydration is shared with the publisher and the cashier's
+  // snapshot must fail closed rather than be handed the PII. So the precise
+  // assertion is that `phone` is refused while the non-PII columns remain
+  // readable; asserting "cannot read the table" would now fail on a grant that
+  // is deliberately narrower than the table.
   const pii = await attempt(
     asRole(cashier, 'sornio_cashier', { business_id: BIZ, role: 'cashier' }, () =>
-      cashier.query('SELECT count(*) FROM native_replication.customers'),
+      cashier.query('SELECT phone FROM native_replication.customers'),
     ),
   );
+  check(!pii.ok, 'a cashier cannot read customers.phone (PII stays with owner/manager/auditor)');
+
+  const piiStar = await attempt(
+    asRole(cashier, 'sornio_cashier', { business_id: BIZ, role: 'cashier' }, () =>
+      cashier.query('SELECT * FROM native_replication.customers'),
+    ),
+  );
+  check(!piiStar.ok, 'a cashier cannot SELECT * from customers, so PII cannot be reached by widening the projection');
+
+  const nonPii = await attempt(
+    asRole(cashier, 'sornio_cashier', { business_id: BIZ, role: 'cashier' }, () =>
+      cashier.query('SELECT customer_id, name FROM native_replication.customers'),
+    ),
+  );
+  check(nonPii.ok, 'a cashier CAN read the non-PII customer columns (the column grant is narrower than the table, not absent)');
   await cashier.end();
-  check(!pii.ok, 'a cashier cannot read the customers table (PII stays with owner/manager/auditor)');
 
   console.log(`verify-native-rls: ${checks} checks passed on server PostgreSQL`);
 } catch (error) {

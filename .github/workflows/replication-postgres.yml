@@ -8,6 +8,7 @@ on:
       - 'scripts/verify-replication-postgres.mjs'
       - 'scripts/verify-replication-native-https.mjs'
       - 'scripts/verify-replication.mjs'
+      - 'scripts/verify-reader-snapshot-acceptance.mjs'
       - '.github/workflows/replication-postgres.yml'
   workflow_dispatch:
 permissions:
@@ -78,6 +79,17 @@ jobs:
       # fails and the reason names the missing privilege or policy.
       - name: Publisher ingest acceptance on the bare shipped schema
         run: node scripts/verify-publisher-ingest-acceptance.mjs
+      # The mirror of the gate above for the read side. Every other gate here is
+      # written from the publisher's point of view, and until this one existed the
+      # four human roles could not run `snapshotFromPostgres` at all -- each was
+      # refused with 42501 on the first table hydration touches. This applies the
+      # migration and nothing else, then drives the real snapshotFromPostgres and
+      # the real setJwtClaimsLocal under each real reader role, and asserts the
+      # tenant boundary, the absence of any write privilege, the cashier's
+      # column-scoped PII refusal, and that every reader grant has a matching
+      # policy (a grant without one returns zero rows silently).
+      - name: Reader snapshot acceptance on the bare shipped schema
+        run: node scripts/verify-reader-snapshot-acceptance.mjs
       - name: Export native SQLCipher outbox envelopes
         run: |
           mkdir -p "$SORNIO_NATIVE_OUTBOX_DIR"
