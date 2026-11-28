@@ -455,13 +455,34 @@ try {
       `SELECT COUNT(*)::int AS n FROM native_replication.invoices WHERE allocation_status = 'posted'`,
     );
     check(seen.rows[0].n === 7, 'cashier of this business sees the seven posted native invoices');
-    let cashierCustomers = false;
+    // The invariant is the restricted field, not the table. The reader
+    // authorization deliberately gives a cashier column-scoped SELECT on
+    // `customers` (every column except `phone`) so cashier hydration can
+    // run; asserting "cannot read the ledger" via `customer_id` tested a
+    // grant shape that no longer exists. Assert the precise property,
+    // the same re-expression verify-native-rls already carries. Each
+    // refused probe runs behind a SAVEPOINT so the refusal does not
+    // abort the surrounding transaction for the next probe.
+    const nonPii = await admin.query('SELECT customer_id FROM native_replication.customers');
+    check(nonPii.rows.length > 0, 'cashier role CAN read the non-PII customer columns its hydration selects');
+    let cashierPhone = false;
+    await admin.query('SAVEPOINT cashier_phone_probe');
     try {
-      await admin.query('SELECT customer_id FROM native_replication.customers');
+      await admin.query('SELECT phone FROM native_replication.customers');
     } catch {
-      cashierCustomers = true;
+      cashierPhone = true;
+      await admin.query('ROLLBACK TO SAVEPOINT cashier_phone_probe');
     }
-    check(cashierCustomers, 'cashier role cannot read the native customer ledger');
+    check(cashierPhone, 'cashier role cannot read native customer phone numbers');
+    let cashierStar = false;
+    await admin.query('SAVEPOINT cashier_star_probe');
+    try {
+      await admin.query('SELECT * FROM native_replication.customers');
+    } catch {
+      cashierStar = true;
+      await admin.query('ROLLBACK TO SAVEPOINT cashier_star_probe');
+    }
+    check(cashierStar, 'cashier role cannot widen its customer read with SELECT *');
   } finally {
     await admin.query('ROLLBACK');
   }
