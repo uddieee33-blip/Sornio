@@ -128,13 +128,20 @@ jobs:
           echo "::notice::review branch: $branch"
       - name: Install pinned Rust advisory scanner
         run: cargo install cargo-audit --version 0.22.2 --locked
-      - name: Audit native lockfiles
-        run: |
-          cargo audit --file packages/local-store/Cargo.lock
-          cargo audit --file apps/desktop/src-tauri/Cargo.lock
       - name: Check this branch's native code (locked)
-        run: cargo check --locked --all-targets --manifest-path packages/local-store/Cargo.toml
+        if: always()
+        run: |
+          set -o pipefail
+          log="$(mktemp)"
+          cargo check --locked --all-targets --manifest-path packages/local-store/Cargo.toml 2>&1 | tee "$log" || true
+          code=${PIPESTATUS[0]}
+          if [ "$code" -ne 0 ]; then
+            esc() { sed -e 's/%/%25/g' -e 's/\r/%0D/g' -e 's/$/%0A/' | tr -d '\n'; }
+            grep -E '^error(\[|:)' "$log" | head -40 | esc | sed 's/^/::error::compiler errors: /'
+            exit "$code"
+          fi
       - name: Test this branch's local-store (locked)
+        if: always()
         run: |
           set -o pipefail
           log="$(mktemp)"
@@ -145,6 +152,54 @@ jobs:
             grep -E '^test .* FAILED$|^test result: FAILED' "$log" | head -40 | esc | sed 's/^/::error::failing tests: /'
             grep -E '^error(\[|:)' "$log" | head -30 | esc | sed 's/^/::error::compiler errors: /'
             exit "$code"
+          fi
+      - name: Audit native lockfiles (JSON evidence on the review branch)
+        if: always()
+        run: |
+          set +e
+          cargo audit --file packages/local-store/Cargo.lock --format json > /tmp/audit-local.json
+          local_code=$?
+          cargo audit --file apps/desktop/src-tauri/Cargo.lock --format json > /tmp/audit-desktop.json
+          desktop_code=$?
+          set -e
+          python3 - <<'PYEOF'
+          import json, sys
+          for name in ("local", "desktop"):
+              path = "/tmp/audit-%s.json" % name
+              try:
+                  with open(path) as fh:
+                      doc = json.load(fh)
+              except Exception as exc:
+                  print("::warning::audit-%s.json unreadable: %s" % (name, exc))
+                  continue
+              vulns = doc.get("vulnerabilities", {})
+              lst = vulns.get("list", [])
+              print("::notice::audit-%s: %d vulnerabilities" % (name, len(lst)))
+              for item in lst:
+                  advisory = item.get("advisory", {})
+                  print("::error::audit-%s: %s (%s) %s" % (
+                      name, advisory.get("id"), advisory.get("package"), advisory.get("title")))
+              for key, warn in doc.get("warnings", {}).items():
+                  for item in warn:
+                      print("::warning::audit-%s %s: %s" % (name, key, item))
+          PYEOF
+          branch="ci/native-lockfile-${GITHUB_SHA:0:7}"
+          git config user.name "Sornio native lock refresh"
+          git config user.email "actions@users.noreply.github.com"
+          git fetch origin "$branch" || true
+          if git checkout "$branch" 2>/dev/null; then
+            cp /tmp/audit-local.json packages/local-store/audit-rustsec.json
+            cp /tmp/audit-desktop.json apps/desktop/src-tauri/audit-rustsec.json
+            git add packages/local-store/audit-rustsec.json apps/desktop/src-tauri/audit-rustsec.json
+            git -c commit.gpgsign=false commit -m "Attach cargo audit JSON evidence (run $GITHUB_RUN_ID)" || true
+            git push origin "$branch" || true
+            git checkout - 2>/dev/null || true
+          else
+            echo "::warning::review branch $branch not found; audit JSON kept in logs only"
+          fi
+          if [ "$local_code" -ne 0 ] || [ "$desktop_code" -ne 0 ]; then
+            echo "::error::cargo audit exit codes: local=$local_code desktop=$desktop_code"
+            exit 1
           fi
 
   canonical-fidelity-linux:
@@ -308,4 +363,13 @@ jobs:
       - name: cargo check --all-targets on MSVC (canonical + remediation)
         shell: bash
         working-directory: canonical
-        run: cargo check --locked --all-targets --manifest-path packages/local-store/Cargo.toml
+        run: |
+          set -o pipefail
+          log="$(mktemp)"
+          cargo check --locked --all-targets --manifest-path packages/local-store/Cargo.toml 2>&1 | tee "$log" || true
+          code=${PIPESTATUS[0]}
+          if [ "$code" -ne 0 ]; then
+            esc() { sed -e 's/%/%25/g' -e 's/\r/%0D/g' -e 's/$/%0A/' | tr -d '\n'; }
+            grep -E '^error(\[|:)' "$log" | head -40 | esc | sed 's/^/::error::compiler errors (MSVC canonical): /'
+            exit "$code"
+          fi
