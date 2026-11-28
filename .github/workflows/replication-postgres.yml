@@ -55,6 +55,12 @@ jobs:
         run: npm ci
       - name: Real PostgreSQL ingest races
         run: node scripts/verify-replication-postgres.mjs
+      # The gate above connects as the POSTGRES_USER superuser, which bypasses
+      # both table grants and row-level security. This gate therefore runs the
+      # real least-privilege roles with JWT claims, so a missing grant or a
+      # policy-less RLS table fails instead of passing by privilege.
+      - name: Native RLS and least-privilege roles
+        run: node scripts/verify-native-rls.mjs
       - name: Export native SQLCipher outbox envelopes
         run: |
           mkdir -p "$SORNIO_NATIVE_OUTBOX_DIR"

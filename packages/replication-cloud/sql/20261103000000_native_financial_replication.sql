@@ -263,3 +263,51 @@ GRANT SELECT ON native_replication.invoices, native_replication.posted_invoices,
 GRANT SELECT ON native_replication.customers, native_replication.customer_statements TO sornio_owner, sornio_manager, sornio_auditor;
 GRANT SELECT ON native_replication.pending_retail TO sornio_owner, sornio_auditor;
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA native_replication TO sornio_publisher;
+
+-- ---------------------------------------------------------------------------
+-- Ack table: least-privilege and RLS closure (2026-11-28)
+--
+-- `acks` previously had ROW LEVEL SECURITY enabled WITHOUT FORCE and WITHOUT any
+-- policy, while the publisher held only USAGE/SELECT on sequences and INSERT on
+-- `events`. Two defects followed:
+--
+--   1. `ingestDurable` writes acks on the success path (INSERT) and reads them in
+--      hydrateFromSnapshot (LEFT JOIN acks). The publisher was therefore refused
+--      outright by grants. Once granted, RLS then denied everything, because a
+--      table with RLS enabled and zero policies permits no rows at all.
+--   2. Under a genuinely non-superuser connection that second failure is SILENT:
+--      a policy-less SELECT returns zero rows with no error, so the duplicate
+--      detection in hydrateFromSnapshot would quietly stop seeing prior acks.
+--
+-- Neither was observable in CI: replication-postgres.yml connects as the
+-- POSTGRES_USER superuser, which bypasses both grants and RLS. The 139-check
+-- gate passed by privilege, not by policy.
+--
+-- Scope is deliberately narrow: ack rows are per-generation bookkeeping and are
+-- never updated or deleted by production code (verified: zero UPDATE/DELETE
+-- against acks in postgres.ts), so INSERT and SELECT only. The policy pins the
+-- row to the caller's business claim AND the caller's generation claim, so a
+-- publisher cannot forge an ack for another business or another generation.
+-- ---------------------------------------------------------------------------
+ALTER TABLE native_replication.acks FORCE ROW LEVEL SECURITY;
+
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'native_replication' AND policyname = 'acks_publisher_insert') THEN
+  CREATE POLICY acks_publisher_insert ON native_replication.acks
+    FOR INSERT TO sornio_publisher
+    WITH CHECK (
+      business_id = native_replication.jwt_claim('business_id')
+      AND restore_generation = native_replication.jwt_claim('restore_generation')
+    );
+  END IF;
+END $$;
+
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'native_replication' AND policyname = 'acks_publisher_select') THEN
+  CREATE POLICY acks_publisher_select ON native_replication.acks
+    FOR SELECT TO sornio_publisher
+    USING (business_id = native_replication.jwt_claim('business_id'));
+  END IF;
+END $$;
+
+GRANT INSERT, SELECT ON native_replication.acks TO sornio_publisher;
