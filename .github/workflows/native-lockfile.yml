@@ -236,20 +236,33 @@ jobs:
           done
       - name: Seed fixture A (SQLCipher 4.6.1, shipping engine)
         run: |
-          set -e
-          cd /tmp/legacy-ship/packages/local-store && cargo fetch --locked
-          cd /tmp/creator-ship
-          cargo generate-lockfile
-          cargo run --release -- /tmp/legacy-fixtures/a
+          set -o pipefail
+          esc() { sed -e 's/%/%25/g' -e 's/\r/%0D/g' -e 's/$/%0A/' | tr -d '\n'; }
+          run_step() {
+            local label="$1"; shift
+            local log="$(mktemp)"
+            "$@" >"$log" 2>&1 || { local code=$?;
+              echo "::error::$label failed with exit $code"
+              tail -120 "$log" | esc | sed "s/^/::error::$label: /"
+              exit "$code"; }
+          }
+          run_step fetch-ship bash -c 'cd /tmp/legacy-ship/packages/local-store && cargo fetch --locked'
+          run_step genlock-ship bash -c 'cd /tmp/creator-ship && cargo generate-lockfile'
+          run_step build-ship bash -c 'cd /tmp/creator-ship && cargo build --release'
+          /tmp/creator-ship/target/release/legacy-creator /tmp/legacy-fixtures/a || { echo "::error::creator-ship run failed"; exit 1; }
           ls -la /tmp/legacy-fixtures/a
       - name: Seed fixture B (SQLCipher 4.19.x)
         run: |
-          set -e
-          cd /tmp/legacy-419/packages/local-store && cargo generate-lockfile && cargo fetch
+          esc() { sed -e 's/%/%25/g' -e 's/\r/%0D/g' -e 's/$/%0A/' | tr -d '\n'; }
+          set -o pipefail
+          log="$(mktemp)"
+          cd /tmp/legacy-419/packages/local-store
+          cargo generate-lockfile >"$log" 2>&1 || { code=$?; echo "::error::genlock-419 failed ($code)"; tail -80 "$log" | esc | sed 's/^/::error::genlock-419: /'; exit "$code"; }
           grep -E '^name = "(rusqlite|libsqlite3-sys|sqlcipher-src)"' -A2 Cargo.lock | grep -E 'name|version'
           cd /tmp/creator-419
-          cargo generate-lockfile
-          cargo run --release -- /tmp/legacy-fixtures/b
+          cargo generate-lockfile >"$log" 2>&1 || { code=$?; echo "::error::genlock-419-creator failed ($code)"; tail -80 "$log" | esc | sed 's/^/::error::genlock-419-creator: /'; exit "$code"; }
+          cargo build --release >"$log" 2>&1 || { code=$?; echo "::error::build-419 failed ($code)"; tail -120 "$log" | esc | sed 's/^/::error::build-419: /'; exit "$code"; }
+          /tmp/creator-419/target/release/legacy-creator /tmp/legacy-fixtures/b || { echo "::error::creator-419 run failed"; exit 1; }
           ls -la /tmp/legacy-fixtures/b
       - name: Report the exact SQLite/SQLCipher builds that produced the fixtures
         run: |
