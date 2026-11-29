@@ -36,7 +36,7 @@ this environment permits.
 What prevents acceptance:
 
 1. **This exact SHA has never compiled.** No cargo in this environment; this branch has **zero
-   CI runs** for any of its 32 commits (the branch triggers no CI workflow — `ci.yml`/
+   CI runs** for any of its 34 commits (the branch triggers no CI workflow — `ci.yml`/
    `windows-local.yml` run on `push` to `main` and on PRs into enumerated bases only).
 2. **The only Windows evidence is red.** On the patch-identical sibling (`a7851fd`, PR #204),
    `local-windows` failed at step 17 (`cargo build --release --locked --example
@@ -75,7 +75,7 @@ this document was written):
 | `git rev-parse HEAD` | `f91fbccd48dd1d06099a17ee2ffe1e352d60e481` ✓ matches the mission's last reported HEAD |
 | `git status --short --branch` | clean, `arena/ba287d8e-sornio` ✓ |
 | `git merge-base HEAD main` | `1cc5c798…` — **main is a full ancestor of HEAD**; nothing on main is missing here |
-| `git log --oneline main..HEAD` | 32 commits; **code surface: RUSTSEC lockfile remediation (`4d1a832` rusqlite 0.42 / RUSTSEC-2026-0459, `13f15dc` url 2.5.9 + cookie 0.18.3 / RUSTSEC-2026-0592,-0594), M2 IST business-day fixes/tests, directory-fsync durability fix, E0308 + fmt fixes, docs** |
+| `git log --oneline main..HEAD` | 34 commits; **code surface: RUSTSEC lockfile remediation (`4d1a832` rusqlite 0.42 / RUSTSEC-2026-0459, `13f15dc` url 2.5.9 + cookie 0.18.3 / RUSTSEC-2026-0592,-0594), M2 IST business-day fixes/tests, directory-fsync durability fix, E0308 + fmt fixes, docs** |
 | `git diff main..HEAD --name-only \| grep -v docs/` | `Cargo.lock` ×2, `packages/local-store/{Cargo.toml,src/{payments,customers,lib,recovery}.rs,src/recovery/tests.rs,src/date_boundary_tests.rs}`, `scripts/verify-native-sqlite.mjs` — **no `apps/`, `components/`, `lib/`, `locales/`, or UI files: zero UX redesign (§11 complied, by construction)** |
 | Working tree | clean; no uncommitted artifacts |
 | Main, PR #203, PR #204, all branches & evidence | **untouched** — no merge, push, close, delete, force-push performed by this session |
@@ -519,7 +519,7 @@ Statuses per mandate: PASS · FAIL · BLOCKED · NOT RUN · INFERRED. “Sibling
 | 17 | Power-loss durability | **BLOCKED** | Dependency: power-cut harness (programmable PSU or pull-the-plug rig + NTFS and ReFS volumes) **does not exist**; sync/fsync evidence is explicitly not accepted as proof |
 | 18 | Offline retail workflow | **INFERRED** | Zero network deps in local-store (inspected); all retail flows local; PWA path exists (`verify:pwa`); end-to-end offline session NOT executed here |
 | 19 | Windows installer | **INFERRED (build) / NOT RUN (accept)** | Sibling step 12 `npm run desktop:build` green in all 4 runs (Windows) — the Tauri bundle builds; **installation itself, Inno Setup `desktop/windows/setup.iss` packaging, and install-from-scratch are NOT RUN anywhere**; PR-line installer line red/not integrated |
-| 20 | Upgrade/reinstall | **NOT RUN** | Dependency: installed-app acceptance on Windows (VM or physical) with prior-version database upgrade (12→13 in-place) and reinstall preserving data; does not exist for this SHA; PR #201 Phase-23 upgrade leg SKIPPED |
+| 20 | Upgrade/reinstall | **NOT RUN** | Dependency: installed-app acceptance on Windows (VM or physical) with in-place migration upgrade (…→v12 on this tree; …→v13/v23 if the Phase-5/22 lines are integrated first) and reinstall preserving data; does not exist for this SHA; PR #201 Phase-23 upgrade leg SKIPPED |
 | 21 | Performance at scale | **INFERRED** | §8 — executed this session at 10k products/50k invoices (stock SQLite/Linux): integrity 42 ms, attribution 21 ms, join 9 ms, RSS 57 MB; **not Windows, not SQLCipher crypto path, not concurrency** |
 | 22 | RBAC/auditability | **INFERRED** | Permission matrix + owner-immobility + audit append-only triggers (one executed here); argon2id; 24 authorization tests present; sibling CI green |
 | 23 | Browser CI | **INFERRED** | Sibling `workspace-browser.yml` step 8 **PASS** 10:21:50Z on `a7851fd`; **this branch has no CI runs at all**; not re-runnable from here |
@@ -575,10 +575,10 @@ immediately upon attribution.
    financial verification (PR #198/#201 line) with its adversarial suite green, or obtain written
    sign-off that "structural snapshot validity" (this tree) is the accepted restore bar — rows
    13/14 flip to PASS only on that signed decision.
-5. **Execute migrations** (0→13 fresh, 12→13 in-place on a seeded legacy DB, NewerSchema rejection)
+5. **Execute migrations** (0→12 fresh, an 8→9-style seeded legacy upgrade exercising the credit_entries rebuild, NewerSchema rejection; and, if the lines land first, 12→13/…→23)
    in CI; paste run IDs. Row 15 flips to PASS.
 6. **Windows installed-app pass**: package, install on clean VM, run install→backup→restore→upgrade
-   (12→13) cycle, reinstall-with-data, document. Rows 19/20 → PASS.
+   (…→v12 here, or higher if integrated) cycle at the integrated schema level, reinstall-with-data, document. Rows 19/20 → PASS.
 7. **Power-cut rig**: at minimum pull-the-plug × N on NTFS and ReFS with pre/post
    `PRAGMA integrity_check` + `cipher_integrity_check` + full ledger reconciliation. Row 17 → PASS
    or formally waived in writing.
