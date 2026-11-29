@@ -30,6 +30,10 @@ pub enum StoreError {
         "Backup could not be verified. Check the recovery passphrase and keep the original file."
     )]
     InvalidBackup,
+    #[error(
+        "The backup failed financial consistency checks. Nothing was restored. Keep the original files and contact support."
+    )]
+    RecoveryFinancialInconsistent,
     #[error("Use a separate recovery passphrase of 14–128 characters.")]
     InvalidRecoveryPassword,
     #[error("This backup belongs to another business.")]

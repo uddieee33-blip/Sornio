@@ -1321,3 +1321,168 @@ fn forced_termination_during_publication_leaves_complete_backup_or_none() {
     let p = preview(&mut reopened, &dest, SECRET, LOGIN).unwrap();
     assert_eq!(p.schema_version, SCHEMA_VERSION);
 }
+
+fn open_archive(path: &Path) -> Connection {
+    let db = Connection::open(path).unwrap();
+    db.pragma_update(None, "key", SECRET).unwrap();
+    db
+}
+
+#[test]
+fn financial_verify_accepts_a_healthy_archive() {
+    let d = tempfile::tempdir().unwrap();
+    let mut s = seeded(&d.path().join("live"));
+    s.post_invoice(sale("verify-ok", 1)).unwrap();
+    let backup = d.path().join("healthy.sorniobackup");
+    export(&mut s, &backup, SECRET).unwrap();
+    let db = open_archive(&backup);
+    assert_eq!(financial_verify(&db), Ok(()));
+}
+
+#[test]
+fn financial_verify_flags_an_unbalanced_retail_journal() {
+    let d = tempfile::tempdir().unwrap();
+    let mut s = seeded(&d.path().join("live"));
+    // A row no application path writes; the manifest digest stays valid,
+    // only the bookkeeping is wrong.
+    s.0.execute(
+        "INSERT INTO local_retail_journal(operation_id, account, amount) VALUES('adversarial-imbalance', 'revenue', 12345)",
+        [],
+    )
+    .unwrap();
+    let backup = d.path().join("imbalanced.sorniobackup");
+    export(&mut s, &backup, SECRET).unwrap();
+    let db = open_archive(&backup);
+    assert_eq!(
+        financial_verify(&db),
+        Err("journal is not balanced per operation")
+    );
+    drop(db);
+    // Preview must fail closed; nothing about the target store may change.
+    assert!(matches!(
+        preview(&mut s, &backup, SECRET, LOGIN),
+        Err(StoreError::RecoveryFinancialInconsistent)
+    ));
+}
+
+#[test]
+fn financial_verify_flags_deleted_history_by_the_high_water_mark() {
+    let d = tempfile::tempdir().unwrap();
+    let mut s = seeded(&d.path().join("live"));
+    s.post_invoice(sale("hw-check", 1)).unwrap();
+    s.0.execute_batch("UPDATE sqlite_sequence SET seq = seq + 500 WHERE name = 'local_invoices'")
+        .unwrap();
+    let backup = d.path().join("highwater.sorniobackup");
+    export(&mut s, &backup, SECRET).unwrap();
+    let db = open_archive(&backup);
+    assert_eq!(
+        financial_verify(&db),
+        Err("AUTOINCREMENT high-water mark exceeds max(sequence) (rows deleted)")
+    );
+    drop(db);
+    assert!(matches!(
+        preview(&mut s, &backup, SECRET, LOGIN),
+        Err(StoreError::RecoveryFinancialInconsistent)
+    ));
+}
+
+#[test]
+fn financial_verify_flags_a_sequence_gap() {
+    // Minimal synthetic store: spine tables plus their no_update/no_delete
+    // triggers are all financial_verify requires; local_invoices carries
+    // rows 1 and 3 with row 2 missing.
+    let db = Connection::open_in_memory().unwrap();
+    db.execute_batch(
+        "CREATE TABLE local_products (id TEXT PRIMARY KEY, revision INTEGER, stock_milli INTEGER);
+         CREATE TABLE local_invoices (sequence INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL, payload TEXT NOT NULL);
+         CREATE TABLE local_invoice_stock (invoice_id TEXT NOT NULL, product_id TEXT NOT NULL, quantity_milli INTEGER NOT NULL, before_milli INTEGER NOT NULL, after_milli INTEGER NOT NULL);
+         CREATE TABLE local_billing_ledger (invoice_id TEXT NOT NULL, account TEXT NOT NULL, amount_paise INTEGER NOT NULL, PRIMARY KEY(invoice_id, account));
+         CREATE TABLE local_billing_audit (invoice_id TEXT NOT NULL PRIMARY KEY);
+         CREATE TRIGGER local_invoices_no_update BEFORE UPDATE ON local_invoices BEGIN SELECT RAISE(ABORT, 'x'); END;
+         CREATE TRIGGER local_invoices_no_delete BEFORE DELETE ON local_invoices BEGIN SELECT RAISE(ABORT, 'x'); END;
+         CREATE TRIGGER local_invoice_stock_no_update BEFORE UPDATE ON local_invoice_stock BEGIN SELECT RAISE(ABORT, 'x'); END;
+         CREATE TRIGGER local_invoice_stock_no_delete BEFORE DELETE ON local_invoice_stock BEGIN SELECT RAISE(ABORT, 'x'); END;
+         CREATE TRIGGER local_billing_ledger_no_update BEFORE UPDATE ON local_billing_ledger BEGIN SELECT RAISE(ABORT, 'x'); END;
+         CREATE TRIGGER local_billing_ledger_no_delete BEFORE DELETE ON local_billing_ledger BEGIN SELECT RAISE(ABORT, 'x'); END;
+         CREATE TRIGGER local_billing_audit_no_update BEFORE UPDATE ON local_billing_audit BEGIN SELECT RAISE(ABORT, 'x'); END;
+         CREATE TRIGGER local_billing_audit_no_delete BEFORE DELETE ON local_billing_audit BEGIN SELECT RAISE(ABORT, 'x'); END;
+         INSERT INTO local_products VALUES ('p1', 1, 1000);
+         INSERT INTO local_invoices(sequence, id, payload) VALUES (1, 'a', '{\"createdAt\": \"2026-01-01T00:00:00Z\"}');
+         INSERT INTO local_invoices(sequence, id, payload) VALUES (3, 'c', '{\"createdAt\": \"2026-01-01T00:00:00Z\"}');",
+    )
+    .unwrap();
+    assert_eq!(
+        financial_verify(&db),
+        Err("sequence conservation violated (rows are missing)")
+    );
+}
+
+#[test]
+fn financial_verify_flags_invoice_payload_without_created_at() {
+    let d = tempfile::tempdir().unwrap();
+    let mut s = seeded(&d.path().join("live"));
+    s.0.execute(
+        "INSERT INTO local_invoices(id, request, payload) VALUES('no-created-at', 'request', '{\"totalPaise\":1}')",
+        [],
+    )
+    .unwrap();
+    let backup = d.path().join("payload.sorniobackup");
+    export(&mut s, &backup, SECRET).unwrap();
+    let db = open_archive(&backup);
+    assert_eq!(
+        financial_verify(&db),
+        Err("invoice payload is malformed or missing createdAt")
+    );
+}
+
+#[test]
+fn financial_verify_flags_orphan_ledger_rows() {
+    let d = tempfile::tempdir().unwrap();
+    let mut s = seeded(&d.path().join("live"));
+    s.0.pragma_update(None, "foreign_keys", "OFF").unwrap();
+    // Balanced against each other so the journal check passes and the
+    // orphan check is what fires.
+    s.0.execute(
+        "INSERT INTO local_billing_ledger(invoice_id, account, amount_paise) VALUES('ghost', 'revenue', 100)",
+        [],
+    )
+    .unwrap();
+    s.0.execute(
+        "INSERT INTO local_billing_ledger(invoice_id, account, amount_paise) VALUES('ghost', 'receivables', -100)",
+        [],
+    )
+    .unwrap();
+    assert_eq!(
+        financial_verify(&s.0),
+        Err("orphan cross-reference in financial tables")
+    );
+}
+
+#[test]
+fn restore_refuses_a_financially_broken_archive_swapped_after_preview() {
+    let d = tempfile::tempdir().unwrap();
+    let mut live = seeded(&d.path().join("live"));
+
+    let mut healthy_source = seeded(&d.path().join("healthy-source"));
+    healthy_source.post_invoice(sale("swap-ok", 1)).unwrap();
+    let backup = d.path().join("swap.sorniobackup");
+    export(&mut healthy_source, &backup, SECRET).unwrap();
+
+    let mut broken_source = seeded(&d.path().join("broken-source"));
+    broken_source
+        .0
+        .execute(
+            "INSERT INTO local_retail_journal(operation_id, account, amount) VALUES('adversarial-imbalance', 'revenue', 777)",
+            [],
+        )
+        .unwrap();
+    let broken = d.path().join("broken.sorniobackup");
+    export(&mut broken_source, &broken, SECRET).unwrap();
+
+    let v = preview(&mut live, &backup, SECRET, LOGIN).unwrap();
+    // Swap the archive for the broken one after preview, before restore.
+    std::fs::copy(&broken, &backup).unwrap();
+    let err = restore(&mut live, &backup, d.path(), SECRET, LOGIN, &v, &v.confirmation)
+        .unwrap_err();
+    assert!(matches!(err, StoreError::RecoveryFinancialInconsistent));
+}

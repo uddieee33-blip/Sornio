@@ -1,6 +1,6 @@
 //! Versioned SQLCipher snapshots. No plaintext database, device key export, or password reset.
 use crate::{Store, StoreError, SCHEMA_VERSION};
-use rusqlite::{params, types::ValueRef, Connection, OpenFlags, TransactionBehavior};
+use rusqlite::{params, types::ValueRef, Connection, OpenFlags, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
@@ -229,6 +229,192 @@ fn integrity(db: &Connection) -> Result<(), StoreError> {
     }
     Ok(())
 }
+/// Financial-content verification of a staged recovery image, fail-closed.
+///
+/// The manifest digest proves the archive is self-consistent with its own
+/// manifest; it does not prove the archive's bookkeeping balances. These
+/// checks close that gap inside the native restore path: any violated
+/// invariant aborts the restore before the destructive import (and before
+/// the preview is accepted). Mirrors `scripts/verify-restored-store.py`,
+/// which can only inspect plain SQLite exports; this runs in Rust against
+/// the SQLCipher staged archive before any row is rejected or kept.
+///
+/// Returns `Err(&'static str)` naming the failed invariant for diagnostics;
+/// the public error is `StoreError::RecoveryFinancialInconsistent` and
+/// carries no row data. Checks are version-aware: legacy archives
+/// (schema 5/6/11) lack the customer/retail tables, so those checks run
+/// only when the table exists. The spine checks always apply.
+fn financial_verify(db: &Connection) -> Result<(), &'static str> {
+    fn has_table(db: &Connection, name: &str) -> bool {
+        db.query_row(
+            "SELECT count(*) FROM sqlite_master WHERE type='table' AND name=?1",
+            [name],
+            |r| r.get::<_, i64>(0),
+        )
+        .map(|n| n == 1)
+        .unwrap_or(false)
+    }
+    fn scalar(db: &Connection, sql: &str) -> Result<i64, &'static str> {
+        db.query_row(sql, [], |r| r.get(0))
+            .map_err(|_| "financial invariant query failed")
+    }
+    // The financial spine must exist in every archive version we accept.
+    for required in [
+        "local_products",
+        "local_invoices",
+        "local_invoice_stock",
+        "local_billing_ledger",
+        "local_billing_audit",
+    ] {
+        if !has_table(db, required) {
+            return Err("core financial table is missing");
+        }
+    }
+    // 1. Append-only triggers on every financial history table present.
+    //    validate() already proves this for supported versions via schema
+    //    equality; re-checked here as defense-in-depth for future tables.
+    for table in [
+        "local_invoices",
+        "local_invoice_stock",
+        "local_billing_ledger",
+        "local_billing_audit",
+        "local_inventory_events",
+        "local_customer_ops",
+        "local_credit_entries",
+        "local_customer_journal",
+        "local_retail_payments",
+        "local_retail_journal",
+        "local_retail_ops",
+    ] {
+        if !has_table(db, table) {
+            continue;
+        }
+        for guard in ["no_update", "no_delete"] {
+            let n = db
+                .query_row(
+                    "SELECT count(*) FROM sqlite_master WHERE type='trigger' AND tbl_name=?1 AND lower(name) LIKE ?2",
+                    params![table, format!("%{guard}%")],
+                    |r| r.get::<_, i64>(0),
+                )
+                .map_err(|_| "trigger guard query failed")?;
+            if n < 1 {
+                return Err("financial history table lacks append-only triggers");
+            }
+        }
+    }
+    // 2. Double-entry journals must balance per operation.
+    for (table, key, amount) in [
+        ("local_billing_ledger", "invoice_id", "amount_paise"),
+        ("local_customer_journal", "operation_id", "amount_paise"),
+        ("local_retail_journal", "operation_id", "amount"),
+    ] {
+        if !has_table(db, table) {
+            continue;
+        }
+        let sql = format!(
+            "SELECT count(*) FROM (SELECT {key} FROM {table} GROUP BY {key} HAVING SUM({amount}) <> 0 LIMIT 1)"
+        );
+        if scalar(db, &sql)? != 0 {
+            return Err("journal is not balanced per operation");
+        }
+    }
+    // 3. No orphan money-carrying cross-references.
+    for sql in [
+        "SELECT count(*) FROM local_invoice_stock s LEFT JOIN local_invoices i ON i.id = s.invoice_id WHERE i.id IS NULL",
+        "SELECT count(*) FROM local_invoice_stock s LEFT JOIN local_products p ON p.id = s.product_id WHERE p.id IS NULL",
+        "SELECT count(*) FROM local_billing_ledger l LEFT JOIN local_invoices i ON i.id = l.invoice_id WHERE i.id IS NULL",
+        "SELECT count(*) FROM local_billing_audit a LEFT JOIN local_invoices i ON i.id = a.invoice_id WHERE i.id IS NULL",
+    ] {
+        if scalar(db, sql)? != 0 {
+            return Err("orphan cross-reference in financial tables");
+        }
+    }
+    if has_table(db, "local_customers") {
+        const LEDGER_CUSTOMERS: &str = "SELECT count(*) FROM local_billing_ledger l LEFT JOIN local_customers c ON c.id = l.customer_id WHERE l.customer_id IS NOT NULL AND c.id IS NULL";
+        if scalar(db, LEDGER_CUSTOMERS)? != 0 {
+            return Err("orphan cross-reference in financial tables");
+        }
+    }
+    if has_table(db, "local_credit_entries") {
+        const CREDIT_INVOICES: &str = "SELECT count(*) FROM local_credit_entries e LEFT JOIN local_invoices i ON i.id = e.invoice_id WHERE e.invoice_id IS NOT NULL AND i.id IS NULL";
+        const CREDIT_CUSTOMERS: &str = "SELECT count(*) FROM local_credit_entries e LEFT JOIN local_customers c ON c.id = e.customer_id WHERE c.id IS NULL";
+        const CREDIT_REVERSE: &str = "SELECT count(*) FROM local_credit_entries e LEFT JOIN local_credit_entries r ON r.operation_id = e.reverse_of AND r.customer_id = e.customer_id WHERE e.reverse_of IS NOT NULL AND r.sequence IS NULL";
+        if scalar(db, CREDIT_INVOICES)? != 0 || scalar(db, CREDIT_CUSTOMERS)? != 0 || scalar(db, CREDIT_REVERSE)? != 0 {
+            return Err("orphan cross-reference in financial tables");
+        }
+    }
+    // 4. Stock arithmetic and product fences.
+    const STOCK_FENCE: &str = "SELECT count(*) FROM local_invoice_stock WHERE after_milli <> before_milli - quantity_milli";
+    const NEGATIVE_STOCK: &str = "SELECT count(*) FROM local_products WHERE stock_milli < 0";
+    const BAD_REVISION: &str = "SELECT count(*) FROM local_products WHERE revision < 1";
+    if scalar(db, STOCK_FENCE)? != 0 {
+        return Err("invoice stock rows violate after = before - quantity");
+    }
+    if scalar(db, NEGATIVE_STOCK)? != 0 {
+        return Err("negative product stock");
+    }
+    if scalar(db, BAD_REVISION)? != 0 {
+        return Err("product revision fence violated");
+    }
+    // 5. Integer paise only, never zero, within the native cap.
+    for (table, column) in [
+        ("local_billing_ledger", "amount_paise"),
+        ("local_credit_entries", "amount_paise"),
+        ("local_customer_journal", "amount_paise"),
+        ("local_retail_journal", "amount"),
+    ] {
+        if !has_table(db, table) {
+            continue;
+        }
+        let sql = format!(
+            "SELECT count(*) FROM {table} WHERE typeof({column}) <> 'integer' OR {column} = 0 OR ABS({column}) > 9000000000000"
+        );
+        if scalar(db, &sql)? != 0 {
+            return Err("non-integer, zero or over-cap amount in a money column");
+        }
+    }
+    // 6. Sequence conservation: contiguity and the AUTOINCREMENT high-water mark.
+    for table in ["local_invoices", "local_credit_entries"] {
+        if !has_table(db, table) {
+            continue;
+        }
+        let sql = format!("SELECT count(*), COALESCE(MIN(sequence), 0), COALESCE(MAX(sequence), 0) FROM {table}");
+        let (n, lo, hi): (i64, i64, i64) = db
+            .query_row(&sql, [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .map_err(|_| "sequence query failed")?;
+        if n > 0 && n != hi - lo + 1 {
+            return Err("sequence conservation violated (rows are missing)");
+        }
+        let high_water: Option<i64> = db
+            .query_row("SELECT seq FROM sqlite_sequence WHERE name=?1", [table], |r| r.get(0))
+            .optional()
+            .map_err(|_| "sequence high-water query failed")?;
+        if let Some(mark) = high_water {
+            if mark > hi {
+                return Err("AUTOINCREMENT high-water mark exceeds max(sequence) (rows deleted)");
+            }
+        }
+    }
+    // 7. A khata sale entry must equal the immutable invoice payload it came
+    //    from. Full-credit invoices (payload tender='credit') are the only
+    //    case where the entry must equal the whole invoice total; split
+    //    cash/UPI/card+credit sales are skipped, so this never blocks a
+    //    legitimate restore. The invoice payload itself is immutable
+    //    (trigger-guarded), so it is a trustworthy cross-check source.
+    if has_table(db, "local_credit_entries") {
+        const SALE_VS_PAYLOAD: &str = "SELECT count(*) FROM local_credit_entries e JOIN local_invoices i ON i.id = e.invoice_id WHERE e.kind = 'sale' AND json_extract(i.payload, '$.tender') = 'credit' AND e.amount_paise <> CAST(json_extract(i.payload, '$.totalPaise') AS INTEGER)";
+        if scalar(db, SALE_VS_PAYLOAD)? != 0 {
+            return Err("khata sale entry differs from the invoice total it came from");
+        }
+    }
+    // 8. Invoice payloads must be valid JSON with a commerce-day stamp.
+    const PAYLOAD: &str = "SELECT count(*) FROM local_invoices WHERE json_valid(payload) = 0 OR typeof(json_extract(payload, '$.createdAt')) <> 'text'";
+    if scalar(db, PAYLOAD)? != 0 {
+        return Err("invoice payload is malformed or missing createdAt");
+    }
+    Ok(())
+}
+
 fn audit(
     db: &Connection,
     action: &str,
@@ -676,6 +862,9 @@ fn verified(source: &Path, secret: &str, original_password: &str) -> Result<Veri
     if page_size != "4096" || pages.checked_mul(4096) != i64::try_from(n).ok() {
         return Err(StoreError::InvalidBackup);
     }
+    // Fail-closed: the archive's own bookkeeping must balance before we
+    // accept a preview or start the destructive import.
+    financial_verify(&db).map_err(|_| StoreError::RecoveryFinancialInconsistent)?;
     let mut preview = details(&db, &manifest, file_hash(file.path())?)?;
     preview.file_path = file.path().to_string_lossy().into_owned();
     drop(db);
