@@ -315,7 +315,7 @@ jobs:
           use crate::access::Workspace;
           use crate::billing::Tender;
           use crate::catalog::AddProduct;
-          use crate::{Draft, Store};
+          use crate::Store;
           use std::fs;
           use std::path::{Path, PathBuf};
 
@@ -379,7 +379,6 @@ jobs:
               record("foreign_keys=ON (set by open)".to_string());
 
               // 2) Read records back.
-              stage!("workspace");
               let mut ws = Workspace::new(store);
               ws.login("owner", OWNER_PW).expect("owner login on legacy fixture");
               let snap = ws.load().expect("draft readable");
@@ -446,7 +445,6 @@ jobs:
                   .pragma_query_value(None, "user_version", |r| r.get(0))
                   .expect("user_version readable after reopen");
               assert_eq!(uv, 12);
-              stage!("workspace");
               let mut ws = Workspace::new(store);
               ws.login("owner", OWNER_PW).expect("re-login after reopen");
               assert_eq!(ws.list_products().expect("products after reopen").len(), 3);
@@ -457,7 +455,6 @@ jobs:
               let work_b = scratch.join("work-b.db");
               fresh_copy(fixture, &work_b).expect("copy for backup phase");
               let store = Store::open(&work_b, &key).expect("open for backup");
-              stage!("workspace");
               let mut ws = Workspace::new(store);
               ws.login("owner", OWNER_PW).expect("login for backup");
               let backup = fixture_root().join(format!("legacy-{tag}.sorniobackup"));
@@ -498,7 +495,6 @@ jobs:
               record(format!("restore committed: {receipt}"));
               drop(ws);
               let store = Store::open(&work_b, &key).expect("reopen after restore");
-              stage!("workspace");
               let mut ws = Workspace::new(store);
               ws.login("owner", OWNER_PW).expect("login after restore");
               assert_eq!(
