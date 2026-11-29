@@ -12,7 +12,7 @@ permissions:
 jobs:
   local-windows:
     runs-on: windows-latest
-    timeout-minutes: 60
+    timeout-minutes: 120
     env:
       CARGO_TERM_COLOR: always
       RUST_TEST_THREADS: '4'
@@ -127,13 +127,17 @@ jobs:
         run: |
           set -o pipefail
           log="$(mktemp)"
+          echo "::notice::rust_debug starting; cargo: $(cargo --version 2>&1); free disk: $(df -h . | tail -1 | tr -s ' ')"
           set +e
           cargo test --all-targets --locked --manifest-path packages/local-store/Cargo.toml --target-dir apps/desktop/src-tauri/target 2>&1 | tee "$log"
           code=${PIPESTATUS[0]}
           set -e
+          bytes=$(wc -c < "$log" 2>/dev/null || echo '?')
+          echo "::notice::rust_debug cargo pipeline exit code: $code; captured bytes: $bytes"
           if [ "$code" -ne 0 ]; then
             sed -e 's/\x1b\[[0-9;]*m//g' "$log" > "$log.clean"
             esc() { sed -e 's/%/%25/g' -e 's/\r/%0D/g' -e 's/$/%0A/' | tr -d '\n'; }
+            echo "::error::rust_debug cargo pipeline exit code: $code; captured bytes: $bytes"
             { grep -E '^test .* FAILED$|^test result: FAILED' "$log.clean" | head -60 | esc; } \
               | sed 's/^/::error::failing debug-profile tests: /'
             { grep -E '^error(\[|:)' "$log.clean" | head -30 | esc; } \
