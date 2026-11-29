@@ -76,11 +76,13 @@ jobs:
         run: |
           set -o pipefail
           log="$(mktemp)"
-          # `|| true` keeps the runner's default `bash -eo pipefail` from
-          # aborting before the diagnostics below; the real exit code is
-          # still captured from PIPESTATUS.
-          cargo test --all-targets --release --locked --manifest-path packages/local-store/Cargo.toml --target-dir apps/desktop/src-tauri/target 2>&1 | tee "$log" || true
+          # `set +e` keeps the runner's default `bash -e` from aborting before
+          # the diagnostics below; the pipeline's real exit code is captured
+          # from PIPESTATUS immediately after the pipeline executes.
+          set +e
+          cargo test --all-targets --release --locked --manifest-path packages/local-store/Cargo.toml --target-dir apps/desktop/src-tauri/target 2>&1 | tee "$log"
           code=${PIPESTATUS[0]}
+          set -e
           if [ "$code" -ne 0 ]; then
             sed -e 's/\x1b\[[0-9;]*m//g' "$log" > "$log.clean"
             esc() { sed -e 's/%/%25/g' -e 's/\r/%0D/g' -e 's/$/%0A/' | tr -d '\n'; }
@@ -104,8 +106,10 @@ jobs:
         run: |
           set -o pipefail
           log="$(mktemp)"
-          cargo test --all-targets --locked --manifest-path packages/local-store/Cargo.toml --target-dir apps/desktop/src-tauri/target 2>&1 | tee "$log" || true
+          set +e
+          cargo test --all-targets --locked --manifest-path packages/local-store/Cargo.toml --target-dir apps/desktop/src-tauri/target 2>&1 | tee "$log"
           code=${PIPESTATUS[0]}
+          set -e
           if [ "$code" -ne 0 ]; then
             sed -e 's/\x1b\[[0-9;]*m//g' "$log" > "$log.clean"
             esc() { sed -e 's/%/%25/g' -e 's/\r/%0D/g' -e 's/$/%0A/' | tr -d '\n'; }
@@ -125,8 +129,10 @@ jobs:
         run: |
           set -o pipefail
           log="$(mktemp)"
-          npm run desktop:build --prefix apps/desktop 2>&1 | tee "$log" || true
+          set +e
+          npm run desktop:build --prefix apps/desktop 2>&1 | tee "$log"
           code=${PIPESTATUS[0]}
+          set -e
           if [ "$code" -ne 0 ]; then
             sed -e 's/\x1b\[[0-9;]*m//g' "$log" > "$log.clean"
             esc() { sed -e 's/%/%25/g' -e 's/\r/%0D/g' -e 's/$/%0A/' | tr -d '\n'; }

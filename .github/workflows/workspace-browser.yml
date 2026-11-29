@@ -61,8 +61,10 @@ jobs:
           run_tests() {
             local profile="$1"; shift
             local log; log="$(mktemp)"
-            cargo test --all-targets --locked --manifest-path packages/local-store/Cargo.toml "$@" 2>&1 | tee "$log" || true
+            set +e
+            cargo test --all-targets --locked --manifest-path packages/local-store/Cargo.toml "$@" 2>&1 | tee "$log"
             local code=${PIPESTATUS[0]}
+            set -e
             if [ "$code" -ne 0 ]; then
               sed -e 's/\x1b\[[0-9;]*m//g' "$log" > "$log.clean"
               { grep -E '^test .* FAILED$|^test result: FAILED' "$log.clean" | head -60 | esc; } \
@@ -101,8 +103,10 @@ jobs:
             sleep 1
           done
           log=/tmp/sornio-browser-acceptance.log
-          NODE_PATH="$RUNNER_TEMP/sornio-browser/node_modules" node scripts/verify-workspace-browser.cjs 2>&1 | tee "$log" || true
+          set +e
+          NODE_PATH="$RUNNER_TEMP/sornio-browser/node_modules" node scripts/verify-workspace-browser.cjs 2>&1 | tee "$log"
           code=${PIPESTATUS[0]}
+          set -e
           if [ "$code" -ne 0 ]; then
             { tail -40 "$log"; echo '--- server log tail ---'; tail -20 /tmp/sornio-server.log; } \
               | sed -e 's/%/%25/g' -e 's/\r/%0D/g' -e 's/$/%0A/' | tr -d '\n' \
@@ -128,8 +132,10 @@ jobs:
           : > "$log"
           run_check() {
             local name="$1"; shift
-            node "apps/desktop/$name.cjs" "$@" 2>&1 | tee -a "$log" || true
+            set +e
+            node "apps/desktop/$name.cjs" "$@" 2>&1 | tee -a "$log"
             local code=${PIPESTATUS[0]}
+            set -e
             if [ "$code" -ne 0 ]; then
               tail -40 "$log" | sed -e 's/%/%25/g' -e 's/\r/%0D/g' -e 's/$/%0A/' | tr -d '\n' \
                 | sed "s/^/::error::desktop UI check $name failed: /"
