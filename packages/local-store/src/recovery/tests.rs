@@ -1159,7 +1159,11 @@ fn publish_fault_flush_failure_prevents_publication_and_leaves_destination_absen
     let leftover: Vec<_> = fs::read_dir(d.path())
         .unwrap()
         .filter_map(|e| e.ok())
-        .filter(|e| e.file_name().to_string_lossy().starts_with(".sornio-encrypted-"))
+        .filter(|e| {
+            e.file_name()
+                .to_string_lossy()
+                .starts_with(".sornio-encrypted-")
+        })
         .collect();
     assert!(leftover.is_empty());
     // Export prepared but never published; the store remains fully usable.
@@ -1222,7 +1226,16 @@ fn publish_fault_directory_sync_failure_reports_error_and_backup_is_complete() {
     let mut reopened = w.into_recovery_store();
     let p2 = preview(&mut reopened, &p, SECRET, LOGIN).unwrap();
     assert_eq!(p2.schema_version, SCHEMA_VERSION);
-    restore(&mut reopened, &p, d.path(), SECRET, LOGIN, &p2, &p2.confirmation).unwrap();
+    restore(
+        &mut reopened,
+        &p,
+        d.path(),
+        SECRET,
+        LOGIN,
+        &p2,
+        &p2.confirmation,
+    )
+    .unwrap();
     assert_eq!(reopened.list_invoices(0).unwrap().len(), 1);
 }
 

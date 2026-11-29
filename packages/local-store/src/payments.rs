@@ -2072,11 +2072,11 @@ impl Store {
     }
 }
 #[cfg(test)]
+#[path = "date_boundary_tests.rs"]
+mod date_boundary;
+#[cfg(test)]
 #[path = "phase3_reliability_tests.rs"]
 mod phase3;
 #[cfg(test)]
 #[path = "payments_tests.rs"]
 mod tests;
-#[cfg(test)]
-#[path = "date_boundary_tests.rs"]
-mod date_boundary;
