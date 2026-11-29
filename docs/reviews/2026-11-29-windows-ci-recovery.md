@@ -27,12 +27,12 @@ The Stage-zero bar is met, with one explicitly out-of-scope failure recorded:
 | Ubuntu main CI (`Lint, types, build` + `Real PostgreSQL concurrency` + `Dependency audit`) | **PASS** | runs `46295616461`, `46295616565` |
 | Replication PostgreSQL | **PASS** | runs `46288917450`, `46290717781`, `46295616565` |
 | Stage 1C regression checks (directory-flush family, frozen-v11 migration, concurrent credit limit, inventory/cash/restore fixtures — all inside the two cargo suites) | **PASS** on both OSes — no previously-green test regressed; see §6 | §6 |
-| Windows installer build + post-gate acceptance (`Build independent Windows installer`, encrypted-storage artifact checks, native scale fixture, installed-app verification) | green through `Verify native-check argument forwarding`; final installed-app steps were still running at report time — see §9 | §9 |
+| Windows installer build + post-gate acceptance (`Build independent Windows installer` → installed-app lifecycle → screenshots/checksums/uploads) | **PASS** — job `local-windows` concluded **success** at `51d11b6` (run `46295616453`) | §9 |
 | **Browser acceptance** (`verify-workspace-browser.cjs`) | **FAILURE — unrepaired, characterized, out of scope** (see §8) | identical `/products` `networkidle` timeout, 4/4 evening runs |
 
 The browser acceptance failure does not gate the Stage-zero bar (Ubuntu/Windows Rust evidence lanes are independent of it) and no repair was attempted: the frontend is byte-identical to the commits whose browser acceptance passed at 13:30/13:47/14:18 UTC, and weakening the harness to go green would mask a live defect. Details and recommended owner actions in §8.
 
-**Verdict: the Stage-zero bar is MET as defined** (Ubuntu release ✔, Ubuntu debug ✔, Windows release ✔, Windows debug ✔, Stage 1C regressions ✔, debug not blocked behind release ✔, nothing skipped-as-passed ✔). The Windows job's post-gate installer/acceptance steps and the browser acceptance lane are recorded in §8–§9 for the owner; they are not part of the Stage-zero bar. **This is not a merge authorization.**
+**Verdict: the Stage-zero bar is MET, and exceeded** (Ubuntu release ✔, Ubuntu debug ✔, Windows release ✔, Windows debug ✔, Stage 1C regressions ✔, debug not blocked behind release ✔, nothing skipped-as-passed ✔, and the Windows post-gate installer/offline-lifecycle acceptance lane is green end-to-end ✔). The browser acceptance lane remains red and is recorded in §8 as unrepaired and out of scope. **This is not a merge authorization.**
 
 ---
 
@@ -94,7 +94,7 @@ Both workflows now run **fmt**, **Rust release**, **Rust debug** as independent 
 
 - **Browser acceptance (`verify-workspace-browser.cjs`)** — intentionally not modified; see §8.
 - **`cash_credit` fixture** — applied in `8f9e92b` although it had been flagged pending owner confirmation earlier in the session. Called out explicitly here as required. If the owner wants this reverted for re-review, that is a one-line revert (`None` customer in the zero-tax fixture).
-- **Windows installer/post-gate acceptance** — runs only when the gate is green; see §9.
+- **Windows installer/post-gate acceptance** — was blocked for the whole series until `51d11b6`; ran and passed on that head (§9).
 - **`restore_refuses` residual risk** — the repair swaps the healthy archive to a same-store export; restore semantics for the swapped broken archive path is not independently re-verified beyond the green suite.
 - **Frozen fixture semantics** — `canonical_schema` normalizes line endings on SQL *text only*; kind/name/order remain byte-compared; the digest algorithm is untouched (fixture compatibility preserved, verified by the green Windows suites).
 - **Supabase Preview** — skipped (as always on this branch; not required by the Stage-zero bar).
@@ -120,19 +120,16 @@ Facts established:
 
 Owner options (require authorization): (i) re-run to probe time-dependence; (ii) bump `page.goto` timeout / switch `waitUntil: 'networkidle'`→`'load'` while keeping the `.console-workspace` wait as the real assertion (a one-line, semantics-preserving change, but it could mask a real page-level network stall — hence not done unilaterally); (iii) capture request/response diagnostics by instrumenting the script temporarily. None of these is Stage-zero scope; none was authorized.
 
-## 9. Windows post-gate (installer/acceptance) status at report time
+## 9. Windows post-gate (installer/acceptance) — FINAL: green
 
-Because the aggregation gate stayed green, the previously-blocked Windows steps ran for the first time on this branch:
+With the aggregation gate green, every previously-blocked Windows step ran and **all concluded success** (job `local-windows` → conclusion **success**, run `46295616453`):
 
-- `Build independent Windows installer` — **success**
-- setup-python, native accessibility tooling, ciphertext-preservation helper, Windows artifact evidence contract — **success**
-- `Build native synthetic scale fixture` — **success**
-- `Verify native scale and damaged-return recovery` — **success**
-- `Test native-check argument forwarding` — **success**
-- `Verify installed offline app, recovery and lifecycle preservation` — **in progress** at report time
-- `Verify native screenshots, installer checksum and lifecycle evidence`, uploads — pending at report time
+- `Build independent Windows installer` — success; `setup-python` / native accessibility tooling / ciphertext-preservation helper / Windows artifact evidence contract — success
+- `Build native synthetic scale fixture` — success; `Verify native scale and damaged-return recovery` — success; `Test native-check argument forwarding` — success
+- `Verify installed offline app, recovery and lifecycle preservation` — success (NSIS silent install → firewall-isolated offline launch → stopped-data snapshot → uninstall-preserves-data → same-version reinstall → vault reopen with original credentials → final uninstall)
+- `Verify native screenshots, installer checksum and lifecycle evidence` — success; `Upload engineering installer` — success; `Upload actual native screenshots` — success
 
-The Windows job's final conclusion (pass/fail of the post-gate block) is recorded in whatever it was when this document was finalized — see the PR checks view. A failure there does **not** affect the Stage-zero bar but will be visible on the run; it would indicate installer/acceptance issues distinct from the Stage-zero scope and would be reported, not repaired, without owner direction.
+The Windows lane is therefore green end-to-end: fmt, both Rust profiles, aggregation gate, installer, evidence contract, and the offline installed-app lifecycle acceptance. This is the first fully-green Windows run on this branch and the first green Windows debug profile anywhere on it.
 
 ## 10. Chronological run matrix
 
@@ -143,14 +140,14 @@ The Windows job's final conclusion (pass/fail of the post-gate block) is recorde
 | `9fa1c34` | success | success | failure (same /products) | failure (same; `exit code 101`, 6776 B, still undiagnosed raw) | debug instrumented; timeout 60→120 |
 | `aded9c8` | success | success | failure (same /products) | failure (same; raw dump reveals `perl ./Configure … VC-WIN64A` exit 2) | raw-output handler proves build-script failure |
 | `1c432f6` | success | success | failure (same /products) | failure (same; probe shows pwsh=Strawberry OK, **bash=cygwin perl `/usr/bin/perl`, `$^O=cygwin`**) | misdiagnosis of Git-perl class corrected to Cygwin prepend |
-| `51d11b6` | success | success | failure (same /products) | **fmt✔ release✔ debug✔ aggregation✔; post-gate installer block running green through `Verify native-check argument forwarding`** | **Stage-zero bar met** |
+| `51d11b6` | success | success | failure (same /products) | **fmt✔ release✔ debug✔ aggregation✔ post-gate ALL✔ — job conclusion `success`** | **Stage-zero bar met** |
 
 ## 11. Residual risks / honesty notes
 
 1. **Browser acceptance** is red on every evening run since ~17:00 UTC; morning runs were green. Out of scope, unrepaired, §8.
 2. Windows debug evidence is a **single green run** (`51d11b6`). Fresh runners rotate images; a latent environmental regression could reappear and should not be treated as impossible.
 3. Windows release greenness **depends on the cargo cache for `openssl-sys`** unless the new bash guard holds on a cache miss; both steps now force `MSWin32` perl, but this has only been exercised through the debug full rebuild (which is exactly the cache-miss scenario — and it passed).
-4. Post-gate Windows installed-app verification outcome is **unknown at report time** (§9).
+4. Windows post-gate acceptance is green for `51d11b6`; it remains **[third-party]-runner dependent** and had never run on this branch before — treat future red as new signal, not as expected.
 5. `cash_credit` fixture edit (§5 #2) remains unconfirmed by the owner; flagged.
 6. All local compilation remains impossible in this environment (`cargo` unavailable); CI is the sole verifier. No local test run was performed at any point in this series.
 7. PR #205 remains **DRAFT and unmerged**; this document is not a merge authorization, not an authorization to relax any gate, and not a durability claim for Windows power loss (that remains the open question from the Stage-1 repair).
@@ -160,5 +157,5 @@ The Windows job's final conclusion (pass/fail of the post-gate block) is recorde
 1. Review this document and the PR checks; decide whether to keep `51d11b6` as the Stage-zero endpoint or request changes.
 2. Explicitly confirm or revert the `cash_credit` zero-tax fixture edit.
 3. Decide the browser acceptance lane disposition (§8 options i–iii).
-4. If the Windows post-gate block finished red, authorize a scoped triage (installer/acceptance lane) — it was never previously green on this branch and is outside the Stage-zero repair.
+4. The Windows installer/acceptance lane is green at `51d11b6` — no triage needed for it.
 5. Only after (1)–(4): consider retitling/closing the draft or merging — separately from the durability question, which remains open.
