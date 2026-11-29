@@ -469,12 +469,6 @@ jobs:
                   "backup export: id={} invoices={} ledger_entries={} schema={}",
                   preview.backup_id, preview.invoices, preview.ledger_entries, preview.schema_version
               ));
-              let preview2 = ws
-                  .preview_backup(&backup, OWNER_PW, RECOVERY_PW, OWNER_PW)
-                  .expect("preview verifies");
-              assert_eq!(preview2.file_sha256, preview.file_sha256);
-              assert_eq!(preview2.backup_id, preview.backup_id);
-              record("backup preview: digest matches export".to_string());
               let _doomed = ws
                   .add_product(AddProduct {
                       operation_id: "battery-pre-restore-0002".into(),
@@ -487,6 +481,14 @@ jobs:
                   .expect("pre-restore mutation");
               ws.acknowledge_inventory("battery-pre-restore-0002").expect("acknowledge doomed item");
               assert_eq!(ws.list_products().expect("products pre-restore").len(), 3);
+              // preview AFTER the mutation so its current_fingerprint matches the
+              // live database when restore re-verifies it (RecoveryChanged otherwise).
+              let preview2 = ws
+                  .preview_backup(&backup, OWNER_PW, RECOVERY_PW, OWNER_PW)
+                  .expect("preview verifies");
+              assert_eq!(preview2.file_sha256, preview.file_sha256);
+              assert_eq!(preview2.backup_id, preview.backup_id);
+              record("backup preview: digest matches export".to_string());
               let safety_dir = scratch.join("safety");
               let confirmation = preview2.confirmation.clone();
               let receipt = ws
@@ -581,7 +583,8 @@ jobs:
           cargo test --locked --manifest-path packages/local-store/Cargo.toml __legacy_battery -- --nocapture --test-threads=1 2>&1 | tee "$log" || true
           code=${PIPESTATUS[0]}
           if [ "$code" -ne 0 ]; then
-            grep -E 'BATTERY\[|^test .* FAILED$|^test result: FAILED|^error(\[|:)|panicked' "$log" | head -60 | esc | sed 's/^/::error::battery: /'
+            grep -E 'BATTERY\[|^test .* FAILED$|^test result: FAILED|^error(\[|:)|panicked|failures:' "$log" | head -60 | esc | sed 's/^/::error::battery: /'
+            tail -80 "$log" | esc | sed 's/^/::error::battery-tail: /'
             exit "$code"
           fi
           grep -E '^test result: ok' "$log" | esc | sed 's/^/::notice::battery-result: /'
