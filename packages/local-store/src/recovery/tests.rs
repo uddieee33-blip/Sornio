@@ -1293,6 +1293,54 @@ fn sync_parent_directory_accepts_a_real_directory() {
 }
 
 #[test]
+fn sync_parent_directory_accepts_a_newly_created_subdirectory() {
+    // Real filesystem, real helper: a parent directory created moments ago
+    // (nested under the temp root) must sync through the same code path as an
+    // existing directory. No power-loss durability is asserted here.
+    let d = tempfile::tempdir().unwrap();
+    let parent = d.path().join("nested").join("inner");
+    fs::create_dir_all(&parent).unwrap();
+    let dest = parent.join("dir-sync.bin");
+    fs::write(&dest, b"x").unwrap();
+    let outcome = sync_parent_directory(&dest);
+    #[cfg(windows)]
+    {
+        let detail = LAST_PUBLISH_DIAGNOSIS.with(|slot| slot.borrow().clone());
+        assert!(
+            outcome.is_ok(),
+            "sync_parent_directory newly-created-directory probe failed: {}",
+            detail.as_deref().unwrap_or("no diagnostic was emitted")
+        );
+    }
+    #[cfg(not(windows))]
+    {
+        assert!(outcome.is_ok());
+    }
+}
+
+#[test]
+fn sync_parent_directory_fails_closed_when_parent_does_not_exist() {
+    // Real failure path through the production helper, not a mock: the parent
+    // directory is absent, so the directory open must fail and the helper must
+    // report the error instead of succeeding. On Windows the implementation
+    // fails inside CreateFileW (ERROR_PATH_NOT_FOUND); the diagnostic
+    // breadcrumb must name that call — not FlushFileBuffers.
+    let d = tempfile::tempdir().unwrap();
+    let dest = d.path().join("no-such-parent-sornio-probe").join("dir-sync.bin");
+    let outcome = sync_parent_directory(&dest);
+    assert!(outcome.is_err(), "missing parent must never report success");
+    #[cfg(windows)]
+    {
+        let detail = LAST_PUBLISH_DIAGNOSIS.with(|slot| slot.borrow().clone());
+        let detail = detail.unwrap_or_default();
+        assert!(
+            detail.contains("api=CreateFileW"),
+            "expected CreateFileW failure breadcrumb, got: {detail}"
+        );
+    }
+}
+
+#[test]
 fn forced_termination_during_publication_leaves_complete_backup_or_none() {
     let d = tempfile::tempdir().unwrap();
     let mut s = seeded(&d.path().join("live"));

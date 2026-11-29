@@ -797,10 +797,10 @@ fn volume_filesystem(
 fn sync_parent_directory(destination: &Path) -> Result<(), StoreError> {
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::Foundation::{
-        CloseHandle, GetLastError, HANDLE, INVALID_HANDLE_VALUE,
+        CloseHandle, GetLastError, GENERIC_WRITE, HANDLE, INVALID_HANDLE_VALUE,
     };
     use windows_sys::Win32::Storage::FileSystem::{
-        CreateFileW, FlushFileBuffers, FILE_FLAG_BACKUP_SEMANTICS, FILE_LIST_DIRECTORY,
+        CreateFileW, FlushFileBuffers, FILE_FLAG_BACKUP_SEMANTICS,
         FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
     };
     let parent = destination.parent().ok_or(StoreError::BackupStorage)?;
@@ -815,7 +815,7 @@ fn sync_parent_directory(destination: &Path) -> Result<(), StoreError> {
     let handle = unsafe {
         CreateFileW(
             wide.as_ptr(),
-            FILE_LIST_DIRECTORY,
+            GENERIC_WRITE,
             FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
             std::ptr::null(),
             OPEN_EXISTING,
