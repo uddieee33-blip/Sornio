@@ -256,11 +256,22 @@ fn now(db: &Connection) -> Result<String, StoreError> {
         })?,
     )
 }
+// Business-day attribution is pinned to India Standard Time (UTC+5:30) by
+// BUSINESS_DAY_UTC_OFFSET (see lib.rs). `created_at` values are stored in UTC;
+// the IST shift is applied at read/attribution time, never to the stored value.
 pub(crate) fn today(db: &Connection) -> Result<String, StoreError> {
-    Ok(db.query_row("SELECT date('now','+330 minutes')", [], |r| r.get(0))?)
+    Ok(db.query_row(
+        &format!("SELECT date('now','{}')", crate::BUSINESS_DAY_UTC_OFFSET),
+        [],
+        |r| r.get(0),
+    )?)
 }
 fn day_at(db: &Connection, date: &str) -> Result<String, StoreError> {
-    Ok(db.query_row("SELECT date(?1,'+330 minutes')", [date], |r| r.get(0))?)
+    Ok(db.query_row(
+        &format!("SELECT date(?1,'{}')", crate::BUSINESS_DAY_UTC_OFFSET),
+        [date],
+        |r| r.get(0),
+    )?)
 }
 fn valid_day(db: &Connection, day: &str) -> Result<(), StoreError> {
     if day.len() != 10
@@ -2066,3 +2077,6 @@ mod phase3;
 #[cfg(test)]
 #[path = "payments_tests.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "date_boundary_tests.rs"]
+mod date_boundary;

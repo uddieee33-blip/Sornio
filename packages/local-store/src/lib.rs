@@ -150,6 +150,15 @@ pub struct SavedCopy {
 const SCHEMA_VERSION: i64 = 12;
 const HISTORY_LIMIT: i64 = 20;
 
+/// Business-day attribution is pinned to India Standard Time (UTC+5:30), the
+/// launch market for this product. The offset is recorded as a single, named
+/// constant so the choice is visible, reviewable and pinned by tests rather
+/// than scattered as literal SQL fragments; see
+/// docs/reviews/independent-audit-2026-10-31.md (finding M2). Any shop outside
+/// UTC+5:30 (or any change to IST rules) must turn this into a business
+/// setting first — never edit the value silently.
+pub(crate) const BUSINESS_DAY_UTC_OFFSET: &str = "+330 minutes";
+
 pub struct Store(Connection, Option<identity::Session>);
 
 impl Store {
