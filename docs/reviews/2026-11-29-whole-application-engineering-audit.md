@@ -313,3 +313,16 @@ See `docs/reviews/2026-11-29-whole-application-acceptance-matrix.md` for the ful
 `git` (status/log/diff/merge-base/rev-list/ls-remote/show) · `gh api` (runs, checks re-verified) · `npm run` (17 suites incl. typecheck, lint, build, verify:money/business-domain/local-schema/accounting/security/desktop-contract/windows-release/recovery/reliability/operating-database/workspace/billing/inventory/import/scanning/onboarding/profile/financial-shim) · `node /tmp/m2-verify/*.mjs` (migration_chain 22/22; v9_rebuild_check 12/12; scale ×2; DDL battery 8/8) · `npm audit --omit=dev --audit-level=high` (root 1 moderate, apps/desktop 0) · workflow YAML parse (9 workflows OK) · Rust: **none — no toolchain** · Windows: **none — no machine** · PostgreSQL: not re-run locally (suite is CI-bound) · Browser: not re-run locally (suite is CI-bound)
 
 **Explicit non-evidence:** nothing in this document is a Rust test pass, a Windows test pass, an installer execution, a power-cut, or a pilot observation. Where this text says "green", the row's own evidence cell says where and when.
+
+---
+
+## Post-audit amendments (2026-11-29, later session — HEAD `7972562`)
+
+Material corrections and new evidence; prior sections preserved verbatim above.
+
+1. **§8 Security row changed:** the moderate `next` advisory (16.0.0–16.4.4) is **resolved** — deliberate patch upgrade `16.4.3 → 16.4.6` (`93b767f`), `npm audit --omit=dev` = **0 vulnerabilities**; production build exit 0; typecheck clean. No `--force` used anywhere.
+2. **Stage C / row 5 — purchasing tests DID execute on Windows** (2026-11-16, run 43866309734, runner …739, steps 12/13 SUCCESS on the exact head `98d285c` incl. `purchasing_tests.rs`). The failure is the installed-app lifecycle (step 23, 7m23s) and its cascade step 24. Our branch still cannot merge purchasing (schema v13–v22 lineage owned by #198); integration proceeds only via merge order — see `2026-11-29-supplier-payables-integration-audit.md` (new). "Purchasing never executed anywhere" is withdrawn.
+3. **Stage E / row 8 — operational restore-side verifier shipped:** `scripts/verify-restored-store.py` (35 checks, read-only, `npm run verify:restored-store`), tamper-proven on five corrupted fixtures (journal flip, invoice deletion, khata flip, mid-sequence deletion, highest-row deletion + missing trigger) — see `2026-11-29-financial-integrity-acceptance.md` (new). Native in-path wiring (Rust, `verified()` hook, digest-bound manifest) remains designed-not-applied (no toolchain).
+4. **Stage F:** kill -9 WAL harness executed (Linux; not power-cut) — `2026-11-29-windows-installed-app-readiness.md` (new). Windows durability claims unchanged: none beyond code review until a physical cut happens.
+5. **New exact artifacts:** candidate is now `93b767f` for product code (13 dependency delta) + `271f688`/`c0710da`/`7972562` tooling/docs; master `npm run verify` re-run **exit 0** at the new candidate; scale re-measured (checkout-shaped tx ~0.22 ms) with methodology notes; **discounts confirmed MISSING at every layer** (was previously unexamined).
+6. **New consolidated verdict:** `docs/reviews/2026-11-29-sornio-whole-application-final-verdict.md` — 21-category matrix; **verdict remains C**; exact closure set restated (A1 step-17 authorization → integrated-tree native tests → installed-app acceptance → hardware → pilot).
