@@ -466,7 +466,10 @@ pub(crate) fn post_sale(
         return Err(StoreError::CreditLimit);
     }
     let due: String = tx.query_row(
-        &format!("SELECT date(?1,'{}',printf('+%d days',?2))", crate::BUSINESS_DAY_UTC_OFFSET),
+        &format!(
+            "SELECT date(?1,'{}',printf('+%d days',?2))",
+            crate::BUSINESS_DAY_UTC_OFFSET
+        ),
         params![invoice.created_at, c.credit_days],
         |r| r.get(0),
     )?;
@@ -535,7 +538,10 @@ pub(crate) fn post_split_credit(
         return Err(StoreError::CreditLimit);
     }
     let due: String = tx.query_row(
-        &format!("SELECT date(?1,'{}',printf('+%d days',?2))", crate::BUSINESS_DAY_UTC_OFFSET),
+        &format!(
+            "SELECT date(?1,'{}',printf('+%d days',?2))",
+            crate::BUSINESS_DAY_UTC_OFFSET
+        ),
         params![invoice.created_at, c.credit_days],
         |r| r.get(0),
     )?;

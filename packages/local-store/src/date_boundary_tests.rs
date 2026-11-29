@@ -76,8 +76,17 @@ fn future_business_day_is_rejected() {
 #[test]
 fn malformed_day_is_rejected() {
     let conn = Connection::open_in_memory().unwrap();
-    for bad in ["2026-11-280", "26-11-28", "2026/11/28", "2026-1-28", "2026-11-2 "] {
-        assert!(valid_day(&conn, bad).is_err(), "expected {bad:?} to be rejected");
+    for bad in [
+        "2026-11-280",
+        "26-11-28",
+        "2026/11/28",
+        "2026-1-28",
+        "2026-11-2 ",
+    ] {
+        assert!(
+            valid_day(&conn, bad).is_err(),
+            "expected {bad:?} to be rejected"
+        );
     }
 }
 
@@ -87,11 +96,11 @@ fn past_business_day_is_accepted() {
     assert!(valid_day(&conn, "2026-11-28").is_ok());
 }
 
-//! M2 audit expansion (2026-11): independent date-boundary assertions for the
-//! IST business day. Expected values in these tests are derived from first
-//! principles (IST = UTC+05:30, fixed offset), never from the implementation's
-//! own algorithm, so a regression in the attribution rule fails the test rather
-//! than self-confirming.
+// M2 audit expansion (2026-11): independent date-boundary assertions for the
+// IST business day. Expected values in these tests are derived from first
+// principles (IST = UTC+05:30, fixed offset), never from the implementation's
+// own algorithm, so a regression in the attribution rule fails the test rather
+// than self-confirming.
 
 #[test]
 fn month_end_ist_midnight_attributes_to_next_month() {
@@ -244,7 +253,9 @@ fn date_range_query_around_ist_midnight_attributes_both_sides() {
     let offset = crate::BUSINESS_DAY_UTC_OFFSET;
     let day28: i64 = conn
         .query_row(
-            &format!("SELECT count(*) FROM events WHERE date(created_at,'{offset}') = '2026-11-28'"),
+            &format!(
+                "SELECT count(*) FROM events WHERE date(created_at,'{offset}') = '2026-11-28'"
+            ),
             [],
             |r| r.get(0),
         )
@@ -252,7 +263,9 @@ fn date_range_query_around_ist_midnight_attributes_both_sides() {
     assert_eq!(day28, 2);
     let day29: i64 = conn
         .query_row(
-            &format!("SELECT count(*) FROM events WHERE date(created_at,'{offset}') = '2026-11-29'"),
+            &format!(
+                "SELECT count(*) FROM events WHERE date(created_at,'{offset}') = '2026-11-29'"
+            ),
             [],
             |r| r.get(0),
         )
@@ -280,7 +293,10 @@ fn date_range_query_around_ist_midnight_attributes_both_sides() {
         .collect::<Result<_, _>>()
         .unwrap();
     days.dedup();
-    assert_eq!(days, vec!["2026-11-28".to_string(), "2026-11-29".to_string()]);
+    assert_eq!(
+        days,
+        vec!["2026-11-28".to_string(), "2026-11-29".to_string()]
+    );
 }
 
 #[test]
