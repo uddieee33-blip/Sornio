@@ -421,7 +421,8 @@ fn crash_worker() {
     let mut w = Workspace::new(Store::open(&root.join("live"), KEY).unwrap());
     w.unlock(LOGIN).unwrap();
     let mut s = w.into_recovery_store();
-    if std::env::var("SORNIO_RECOVERY_CRASH_PHASE").unwrap() == "backup" {
+    let phase = std::env::var("SORNIO_RECOVERY_CRASH_PHASE").unwrap();
+    if phase == "backup" || phase == "publishing" {
         export(&mut s, &root.join("interrupted.sorniobackup"), SECRET).unwrap();
     } else {
         let p = preview(&mut s, &root.join("backup"), SECRET, LOGIN).unwrap();
@@ -1177,4 +1178,168 @@ fn duplicate_restore_with_old_preview_cannot_replace_the_workspace_twice() {
     ));
     assert_eq!(digest(&s.0).unwrap(), before);
     assert_eq!(generation(&s.0).unwrap(), epoch);
+}
+
+#[test]
+fn publish_fault_flush_failure_prevents_publication_and_leaves_destination_absent() {
+    let d = tempfile::tempdir().unwrap();
+    let mut s = seeded(&d.path().join("live"));
+    s.post_invoice(sale("flush-sale", 1)).unwrap();
+    let p = d.path().join("published.sorniobackup");
+    set_publish_fault(1);
+    assert!(export(&mut s, &p, SECRET).is_err());
+    set_publish_fault(0);
+    assert!(!p.exists());
+    // The failed temp file is destroyed by drop, never left behind.
+    let leftover: Vec<_> = fs::read_dir(d.path())
+        .unwrap()
+        .filter_map(|e| e.ok())
+        .filter(|e| e.file_name().to_string_lossy().starts_with(".sornio-encrypted-"))
+        .collect();
+    assert!(leftover.is_empty());
+    // Export prepared but never published; the store remains fully usable.
+    assert_eq!(count(&s.0, "local_recovery_audit"), 1);
+    assert_eq!(s.list_invoices(0).unwrap().len(), 1);
+}
+
+#[test]
+fn publish_fault_rename_failure_leaves_destination_absent_and_preserves_existing() {
+    let d = tempfile::tempdir().unwrap();
+    let mut s = seeded(&d.path().join("live"));
+    s.post_invoice(sale("rename-sale", 1)).unwrap();
+    // Fault before the rename: nothing is published.
+    let fresh = d.path().join("fresh.sorniobackup");
+    set_publish_fault(2);
+    assert!(export(&mut s, &fresh, SECRET).is_err());
+    set_publish_fault(0);
+    assert!(!fresh.exists());
+    // Fault before the rename with a pre-existing destination: preserved byte-for-byte.
+    let existing = d.path().join("existing.sorniobackup");
+    fs::write(&existing, b"prior bytes").unwrap();
+    set_publish_fault(2);
+    assert!(export(&mut s, &existing, SECRET).is_err());
+    set_publish_fault(0);
+    assert_eq!(fs::read(&existing).unwrap(), b"prior bytes");
+}
+
+#[test]
+fn export_never_replaces_an_existing_destination() {
+    // Real persist_noclobber path, no fault injection: the destination is never replaced.
+    let d = tempfile::tempdir().unwrap();
+    let mut s = seeded(&d.path().join("live"));
+    let p = d.path().join("keep.sorniobackup");
+    fs::write(&p, b"prior bytes").unwrap();
+    assert!(export(&mut s, &p, SECRET).is_err());
+    assert_eq!(fs::read(&p).unwrap(), b"prior bytes");
+}
+
+#[test]
+fn publish_fault_directory_sync_failure_reports_error_and_backup_is_complete() {
+    let d = tempfile::tempdir().unwrap();
+    let mut s = seeded(&d.path().join("live"));
+    s.post_invoice(sale("durable-sale", 3)).unwrap();
+    let p = d.path().join("published.sorniobackup");
+    set_publish_fault(3);
+    let failed = export(&mut s, &p, SECRET);
+    set_publish_fault(0);
+    // Durability of the directory entry is unconfirmed, so the failure is surfaced.
+    assert!(failed.is_err());
+    // The rename had already committed; the file must be complete and valid, never partial.
+    assert!(p.exists());
+    let previewed = preview(&mut s, &p, SECRET, LOGIN).unwrap();
+    assert_eq!(previewed.schema_version, SCHEMA_VERSION);
+    // Restart recovery: reopen the store, verify the backup again and restore it.
+    drop(s);
+    let store = Store::open(&d.path().join("live"), KEY).unwrap();
+    assert_eq!(store.list_invoices(0).unwrap().len(), 1);
+    let mut w = Workspace::new(store);
+    w.unlock(LOGIN).unwrap();
+    let mut reopened = w.into_recovery_store();
+    let p2 = preview(&mut reopened, &p, SECRET, LOGIN).unwrap();
+    assert_eq!(p2.schema_version, SCHEMA_VERSION);
+    restore(&mut reopened, &p, d.path(), SECRET, LOGIN, &p2, &p2.confirmation).unwrap();
+    assert_eq!(reopened.list_invoices(0).unwrap().len(), 1);
+}
+
+#[test]
+fn repeated_export_to_fresh_destinations_both_verify_and_same_destination_is_refused() {
+    let d = tempfile::tempdir().unwrap();
+    let mut s = seeded(&d.path().join("live"));
+    s.post_invoice(sale("rep-sale", 1)).unwrap();
+    let first = d.path().join("one.sorniobackup");
+    let second = d.path().join("two.sorniobackup");
+    export(&mut s, &first, SECRET).unwrap();
+    export(&mut s, &second, SECRET).unwrap();
+    let v1 = preview(&mut s, &first, SECRET, LOGIN).unwrap();
+    let v2 = preview(&mut s, &second, SECRET, LOGIN).unwrap();
+    assert_eq!(v1.schema_version, SCHEMA_VERSION);
+    assert_eq!(v2.schema_version, SCHEMA_VERSION);
+    // Republishing to the same destination is refused; the original backup is preserved.
+    let before = fs::read(&first).unwrap();
+    assert!(export(&mut s, &first, SECRET).is_err());
+    assert_eq!(fs::read(&first).unwrap(), before);
+}
+
+#[test]
+fn export_to_nonexistent_parent_fails_fast_without_creating_anything() {
+    let d = tempfile::tempdir().unwrap();
+    let mut s = seeded(&d.path().join("live"));
+    let missing = d.path().join("absent-parent").join("backup.sorniobackup");
+    assert!(export(&mut s, &missing, SECRET).is_err());
+    assert!(!missing.exists());
+}
+
+#[test]
+fn sync_parent_directory_accepts_a_real_directory() {
+    // Exercises the platform implementation on the real filesystem: the Unix
+    // directory fsync, or on Windows the CreateFileW(FILE_FLAG_BACKUP_SEMANTICS)
+    // + FlushFileBuffers path. No power-loss durability is asserted here.
+    let d = tempfile::tempdir().unwrap();
+    let dest = d.path().join("dir-sync.bin");
+    fs::write(&dest, b"x").unwrap();
+    assert!(sync_parent_directory(&dest).is_ok());
+}
+
+#[test]
+fn forced_termination_during_publication_leaves_complete_backup_or_none() {
+    let d = tempfile::tempdir().unwrap();
+    let mut s = seeded(&d.path().join("live"));
+    s.post_invoice(sale("boundary-sale", 1)).unwrap();
+    drop(s);
+    let marker = d.path().join("at-publishing");
+    let dest = d.path().join("interrupted.sorniobackup");
+    let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "recovery::tests::crash_worker",
+            "--ignored",
+            "--nocapture",
+        ])
+        .env("SORNIO_RECOVERY_TEST_ROOT", d.path())
+        .env("SORNIO_RECOVERY_CRASH_PHASE", "publishing")
+        .env("SORNIO_RECOVERY_CRASH_MARKER", &marker)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while !marker.exists() && std::time::Instant::now() < deadline {
+        assert!(
+            child.try_wait().unwrap().is_none(),
+            "Worker exited before publishing boundary"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert!(marker.exists(), "Worker did not reach publishing boundary");
+    child.kill().unwrap();
+    child.wait().unwrap();
+    let store = Store::open(&d.path().join("live"), KEY).unwrap();
+    assert_eq!(store.list_invoices(0).unwrap().len(), 1);
+    integrity(&store.0).unwrap();
+    let mut w = Workspace::new(store);
+    w.unlock(LOGIN).unwrap();
+    let mut reopened = w.into_recovery_store();
+    // The rename had already committed, so the destination must verify end-to-end.
+    let p = preview(&mut reopened, &dest, SECRET, LOGIN).unwrap();
+    assert_eq!(p.schema_version, SCHEMA_VERSION);
 }

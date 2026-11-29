@@ -1135,15 +1135,129 @@ fn crash_point(phase: &str) {
         }
     }
 }
+/// Publication stages, for test-only fault injection. Not present in production builds.
+#[cfg(test)]
+const PUBLISH_FAULT_FLUSH: u8 = 1;
+#[cfg(test)]
+const PUBLISH_FAULT_RENAME: u8 = 2;
+#[cfg(test)]
+const PUBLISH_FAULT_DIR_SYNC: u8 = 3;
+#[cfg(test)]
+thread_local! {
+    static PUBLISH_FAULT: std::cell::Cell<u8> = const { std::cell::Cell::new(0) };
+}
+#[cfg(test)]
+pub(crate) fn set_publish_fault(stage: u8) {
+    PUBLISH_FAULT.with(|f| f.set(stage));
+}
+#[cfg(test)]
+fn publish_fault() -> u8 {
+    PUBLISH_FAULT.with(|f| f.get())
+}
+
+/// Publish a fully written, verified backup atomically and durably.
+///
+/// Stage order:
+/// 1. Flush the temporary file's contents to the storage device.
+/// 2. Atomic, non-replacing rename into `destination` (`persist_noclobber`).
+///    An existing destination is never overwritten or replaced.
+/// 3. Durability of the rename itself: flush the owning directory's metadata
+///    (`sync_parent_directory`, platform specific).
+///
+/// If (3) fails, the backup at `destination` is complete — its contents were
+/// flushed in (1) and the rename in (2) is atomic — but the directory entry is
+/// not known to be durable. The failure is reported, never silently
+/// swallowed, and callers must not claim a verified backup on that path.
 fn publish(temp: NamedTempFile, destination: &Path) -> Result<(), StoreError> {
+    #[cfg(test)]
+    if publish_fault() == PUBLISH_FAULT_FLUSH {
+        // Fault injected before the temp file is flushed: the temp file is
+        // dropped here, destroying it; the destination is untouched.
+        return Err(StoreError::BackupStorage);
+    }
     storage(temp.as_file().sync_all())?;
+    #[cfg(test)]
+    if publish_fault() == PUBLISH_FAULT_RENAME {
+        // Fault injected before the rename: nothing has been published and
+        // any pre-existing destination is fully preserved.
+        return Err(StoreError::BackupStorage);
+    }
     temp.persist_noclobber(destination)
         .map_err(|_| StoreError::BackupStorage)?;
-    #[cfg(unix)]
+    #[cfg(test)]
+    crash_point("publishing");
+    #[cfg(test)]
+    if publish_fault() == PUBLISH_FAULT_DIR_SYNC {
+        // Fault injected after the rename: the complete file is committed at
+        // the destination but durability of the directory entry is unconfirmed.
+        return Err(StoreError::BackupStorage);
+    }
+    sync_parent_directory(destination)
+}
+
+#[cfg(unix)]
+fn sync_parent_directory(destination: &Path) -> Result<(), StoreError> {
     storage(
         File::open(destination.parent().ok_or(StoreError::BackupStorage)?)
             .and_then(|f| f.sync_all()),
-    )?;
+    )
+}
+
+/// Windows has no std directory fsync: `File::open` cannot open directories,
+/// and `tempfile`'s `persist_noclobber` renames via `MoveFileExW` *without*
+/// `MOVEFILE_WRITE_THROUGH`, so the rename is atomic but not guaranteed
+/// durable across a power failure. The supported equivalent is to open the
+/// parent directory with `FILE_FLAG_BACKUP_SEMANTICS` and `FlushFileBuffers`
+/// the handle, which flushes the directory metadata on NTFS/ReFS.
+///
+/// Deliberate limits: this makes the directory entry durable on a healthy
+/// NTFS/ReFS volume with functioning write-through hardware. It is NOT a
+/// substitute for a power-cut test, and no power-loss durability claim is
+/// made for Windows from this code path alone.
+///
+/// Failure semantics match the Unix path: an error here means the backup is
+/// complete at `destination` but the directory entry is not known durable.
+/// The error is reported to the caller; the file is never reported as a
+/// verified success on this path.
+#[cfg(windows)]
+fn sync_parent_directory(destination: &Path) -> Result<(), StoreError> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::Storage::FileSystem::{
+        CreateFileW, FILE_FLAG_BACKUP_SEMANTICS, FILE_LIST_DIRECTORY, FILE_SHARE_DELETE,
+        FILE_SHARE_READ, FILE_SHARE_WRITE, FlushFileBuffers, OPEN_EXISTING,
+    };
+    let parent = destination.parent().ok_or(StoreError::BackupStorage)?;
+    let wide: Vec<u16> = parent
+        .as_os_str()
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect();
+    // SAFETY: `wide` is a NUL-terminated UTF-16 buffer that outlives the call;
+    // lpSecurityAttributes is null (default security) and the template handle
+    // is NULL (unused). The returned handle is owned solely by this function.
+    let handle = unsafe {
+        CreateFileW(
+            wide.as_ptr(),
+            FILE_LIST_DIRECTORY,
+            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+            std::ptr::null(),
+            OPEN_EXISTING,
+            FILE_FLAG_BACKUP_SEMANTICS,
+            0 as HANDLE,
+        )
+    };
+    if handle == INVALID_HANDLE_VALUE {
+        return Err(StoreError::BackupStorage);
+    }
+    // SAFETY: `handle` is a valid, open directory handle owned by this
+    // function; CloseHandle is called exactly once on every path below.
+    let flushed = unsafe { FlushFileBuffers(handle) };
+    // SAFETY: same ownership as above.
+    let closed = unsafe { CloseHandle(handle) };
+    if flushed == 0 || closed == 0 {
+        return Err(StoreError::BackupStorage);
+    }
     Ok(())
 }
 pub(crate) fn export(
