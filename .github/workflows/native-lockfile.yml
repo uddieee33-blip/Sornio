@@ -160,6 +160,7 @@ jobs:
           use sornio_local_store::catalog::AddProduct;
           use sornio_local_store::{Draft, Store};
           use std::path::Path;
+          macro_rules! stage { ($n:expr) => { eprintln!("STAGE: {}", $n); } }
           fn main() -> Result<(), Box<dyn std::error::Error>> {
               let out = std::env::args().nth(1).expect("output dir");
               std::fs::create_dir_all(&out).map_err(|e| format!("cannot create {out}: {e}"))?;
@@ -168,8 +169,11 @@ jobs:
               let _ = std::fs::remove_file(&db);
               let _ = std::fs::remove_file(Path::new(&out).join("fixture.db-wal"));
               let _ = std::fs::remove_file(Path::new(&out).join("fixture.db-shm"));
+              stage!("open");
               let store = Store::open(&db, &key)?;
+              stage!("workspace");
               let mut ws = Workspace::new(store);
+              stage!("provision_owner");
               ws.provision_owner(
                   OwnerSetup {
                       business_name: "Legacy Fixture Bakery".into(),
@@ -179,6 +183,7 @@ jobs:
                   },
                   "legacy-owner-password-fixture-1",
               )?;
+              stage!("save");
               ws.save(
                   0,
                   Draft {
@@ -187,6 +192,7 @@ jobs:
                       note: "Legacy fixture rows for the upgraded build to read.".into(),
                   },
               )?;
+              stage!("add_product p1");
               let p1 = ws.add_product(AddProduct {
                   operation_id: "fixture-op-0001".into(),
                   name: "Whole Wheat Loaf".into(),
@@ -195,6 +201,7 @@ jobs:
                   unit_price_paise: 4500,
                   opening_stock_milli: 25_000,
               })?;
+              stage!("add_product p2");
               let _p2 = ws.add_product(AddProduct {
                   operation_id: "fixture-op-0002".into(),
                   name: "Brown Rice 1kg".into(),
@@ -203,6 +210,7 @@ jobs:
                   unit_price_paise: 9000,
                   opening_stock_milli: 40_000,
               })?;
+              stage!("post_invoice");
               let inv = ws.post_invoice(PostInvoice {
                   operation_id: "fixture-op-0003".into(),
                   lines: vec![BillLine {
@@ -249,7 +257,17 @@ jobs:
           run_step fetch-ship bash -c 'cd /tmp/legacy-ship/packages/local-store && cargo fetch --locked'
           run_step genlock-ship bash -c 'cd /tmp/creator-ship && cargo generate-lockfile'
           run_step build-ship bash -c 'cd /tmp/creator-ship && cargo build --release'
-          /tmp/creator-ship/target/release/legacy-creator /tmp/legacy-fixtures/a || { echo "::error::creator-ship run failed"; exit 1; }
+          set +e
+          /tmp/creator-ship/target/release/legacy-creator /tmp/legacy-fixtures/a >/tmp/creator-a.log 2>&1
+          code=$?
+          set -e
+          if [ "$code" -ne 0 ]; then
+            echo "::error::creator-ship exit $code"
+            esc2() { sed -e 's/%/%25/g' -e 's/\r/%0D/g' -e 's/$/%0A/' | tr -d '\n'; }
+            cat /tmp/creator-a.log | esc2 | sed 's/^/::error::creator-ship: /'
+            exit "$code"
+          fi
+          cat /tmp/creator-a.log
           ls -la /tmp/legacy-fixtures/a
       - name: Seed fixture B (SQLCipher 4.19.x)
         run: |
@@ -262,7 +280,16 @@ jobs:
           cd /tmp/creator-419
           cargo generate-lockfile >"$log" 2>&1 || { code=$?; echo "::error::genlock-419-creator failed ($code)"; tail -80 "$log" | esc | sed 's/^/::error::genlock-419-creator: /'; exit "$code"; }
           cargo build --release >"$log" 2>&1 || { code=$?; echo "::error::build-419 failed ($code)"; tail -120 "$log" | esc | sed 's/^/::error::build-419: /'; exit "$code"; }
-          /tmp/creator-419/target/release/legacy-creator /tmp/legacy-fixtures/b || { echo "::error::creator-419 run failed"; exit 1; }
+          set +e
+          /tmp/creator-419/target/release/legacy-creator /tmp/legacy-fixtures/b >/tmp/creator-b.log 2>&1
+          code=$?
+          set -e
+          if [ "$code" -ne 0 ]; then
+            echo "::error::creator-419 exit $code"
+            cat /tmp/creator-b.log | esc | sed 's/^/::error::creator-419: /'
+            exit "$code"
+          fi
+          cat /tmp/creator-b.log
           ls -la /tmp/legacy-fixtures/b
       - name: Report the exact SQLite/SQLCipher builds that produced the fixtures
         run: |
@@ -348,6 +375,7 @@ jobs:
               record("foreign_keys=ON (set by open)".to_string());
 
               // 2) Read records back.
+              stage!("workspace");
               let mut ws = Workspace::new(store);
               ws.login("owner", OWNER_PW).expect("owner login on legacy fixture");
               let snap = ws.load().expect("draft readable");
@@ -413,6 +441,7 @@ jobs:
                   .pragma_query_value(None, "user_version", |r| r.get(0))
                   .expect("user_version readable after reopen");
               assert_eq!(uv, 12);
+              stage!("workspace");
               let mut ws = Workspace::new(store);
               ws.login("owner", OWNER_PW).expect("re-login after reopen");
               assert_eq!(ws.list_products().expect("products after reopen").len(), 3);
@@ -423,6 +452,7 @@ jobs:
               let work_b = scratch.join("work-b.db");
               fresh_copy(fixture, &work_b).expect("copy for backup phase");
               let store = Store::open(&work_b, &key).expect("open for backup");
+              stage!("workspace");
               let mut ws = Workspace::new(store);
               ws.login("owner", OWNER_PW).expect("login for backup");
               let backup = fixture_root().join(format!("legacy-{tag}.sorniobackup"));
@@ -462,6 +492,7 @@ jobs:
               record(format!("restore committed: {receipt}"));
               drop(ws);
               let store = Store::open(&work_b, &key).expect("reopen after restore");
+              stage!("workspace");
               let mut ws = Workspace::new(store);
               ws.login("owner", OWNER_PW).expect("login after restore");
               assert_eq!(
