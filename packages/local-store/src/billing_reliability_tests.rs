@@ -191,14 +191,7 @@ fn cash_credit_and_zero_tax_ledgers_are_correct_per_invoice() {
             "receivables",
             5579,
         ),
-        (
-            "zero-tax",
-            Tender::Cash,
-            0,
-            None,
-            "cash",
-            5313,
-        ),
+        ("zero-tax", Tender::Cash, 0, None, "cash", 5313),
     ] {
         let mut request = bill(&store, id);
         request.tender = tender;
