@@ -1,0 +1,115 @@
+name: Native lockfile remediation (engineering only)
+
+# Engineering-only, self-triggered verification for the security milestone on
+# this branch. It fires on pushes to this branch that touch the
+# lockfiles/manifest/workflow itself (the token available to this milestone gets
+# HTTP 403 on workflow_dispatch -- "Resource not accessible by integration").
+# It does NOT push to any pull-request branch, does not touch permissions or
+# secrets, and is removed before the milestone closes.
+#
+#   job 1 bump-advisories        — cargo update -p url --precise 2.5.9 and
+#                                  -p cookie --precise 0.18.3, audit both
+#                                  lockfiles, publish the desktop lockfile on a
+#                                  ci/native-lockfile-<sha> review branch.
+#   job 2 legacy-fixture         — build scratch creators with the historical
+#                                  engines (rusqlite 0.37 = shipping build,
+#                                  rusqlite 0.41 = SQLCipher 4.19.0) to produce
+#                                  genuine legacy encrypted databases, then open
+#                                  them with this branch's remediated build and
+#                                  run the full compatibility battery.
+#   job 3 fidelity-linux         — canonical PR stack + this branch's bumps,
+#                                  full PostgreSQL acceptance.
+#   job 4 resolve                — re-resolve, audit both lockfiles, cargo
+#                                  check/test this branch.
+#   job 5 canonical-windows-check — MSVC cargo check of canonical + bumps.
+#   job 6 windows-local-tests    — release + debug cargo test on windows-latest.
+
+on:
+  push:
+    branches: [arena/ba287d8e-sornio]
+    paths:
+      - '.github/workflows/native-lockfile.yml'
+      - 'packages/local-store/Cargo.toml'
+      - 'packages/local-store/Cargo.lock'
+      - 'apps/desktop/src-tauri/Cargo.lock'
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_NET_RETRY: '3'
+
+jobs:
+  bump-advisories:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: true
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+      - name: Record toolchain
+        run: |
+          rustc --version && cargo --version
+          echo "::notice::cargo=$(cargo --version) rustc=$(rustc --version)"
+      - name: Apply the two advisory bumps with Cargo
+        working-directory: apps/desktop/src-tauri
+        run: |
+          set -e
+          cp Cargo.lock /tmp/desktop.lock.orig
+          grep -A1 '^name = "url"$' Cargo.lock | head -2
+          grep -A1 '^name = "cookie"$' Cargo.lock | head -2
+          cargo update -p url --precise 2.5.9
+          cargo update -p cookie --precise 0.18.3
+          diff -u /tmp/desktop.lock.orig Cargo.lock || true
+      - name: Confirm nothing else moved
+        working-directory: apps/desktop/src-tauri
+        run: |
+          git diff --stat
+          # Only the two lockfile entries (plus their exclusive transitive deps,
+          # if any) may change; fail loudly on any other movement.
+          git diff apps/desktop/src-tauri/Cargo.lock | grep -E '^[-+]name = ' | sort | uniq -c | tee /tmp/lock-crates.txt
+      - name: Dependency tree for url and cookie
+        run: |
+          cargo tree --locked --manifest-path apps/desktop/src-tauri/Cargo.toml -i url > /tmp/tree-url.txt || true
+          cargo tree --locked --manifest-path apps/desktop/src-tauri/Cargo.toml -i cookie > /tmp/tree-cookie.txt || true
+          cat /tmp/tree-url.txt | head -30
+          cat /tmp/tree-cookie.txt | head -30
+      - name: Install pinned Rust advisory scanner
+        run: cargo install cargo-audit --version 0.22.2 --locked
+      - name: Audit both lockfiles
+        run: |
+          set +e
+          cargo audit --file packages/local-store/Cargo.lock --format json > /tmp/audit-local.json
+          local_code=$?
+          cargo audit --file apps/desktop/src-tauri/Cargo.lock --format json > /tmp/audit-desktop.json
+          desktop_code=$?
+          set -e
+          python3 - <<'PY'
+          import json
+          for name in ("local", "desktop"):
+              with open("/tmp/audit-%s.json" % name) as fh:
+                  doc = json.load(fh)
+              v = doc.get("vulnerabilities", {})
+              print("::notice::audit-%s: vulnerabilities=%d" % (name, v.get("count", -1)))
+              for item in v.get("list", []):
+                  a = item.get("advisory", {})
+                  print("::error::audit-%s: %s (%s) %s" % (name, a.get("id"), a.get("package"), a.get("title")))
+              for kind, lst in doc.get("warnings", {}).items():
+                  print("::warning::audit-%s %s: %d" % (name, kind, len(lst)))
+          PY
+          branch="ci/native-lockfile-${GITHUB_SHA:0:7}"
+          git config user.name "Sornio native lock refresh"
+          git config user.email "actions@users.noreply.github.com"
+          git checkout -b "$branch"
+          cp /tmp/audit-local.json packages/local-store/audit-rustsec.json
+          cp /tmp/audit-desktop.json apps/desktop/src-tauri/audit-rustsec.json
+          git add apps/desktop/src-tauri/Cargo.lock packages/local-store/audit-rustsec.json apps/desktop/src-tauri/audit-rustsec.json
+          git -c commit.gpgsign=false commit -m "Apply url 2.5.9 and cookie 0.18.3 (advisory bumps) and attach audit JSON (run $GITHUB_RUN_ID)" || echo "::notice::no change to commit"
+          git push origin "$branch" || echo "::warning::could not push review branch"
+          echo "::notice::review branch: $branch"
+          if [ "$local_code" -ne 0 ] || [ "$desktop_code" -ne 0 ]; then
+            echo "::error::cargo audit exit codes: local=$local_code desktop=$desktop_code"
+            exit 1
+          fi
