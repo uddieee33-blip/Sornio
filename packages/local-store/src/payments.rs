@@ -961,7 +961,7 @@ fn summary(
     let mut digital = 0i128;
     let mut pending = 0i128;
     let mut matched = 0i128;
-    let mut q=db.prepare("SELECT p.id FROM local_retail_payments p JOIN local_invoice_actors a ON a.invoice_id=p.invoice_id WHERE a.actor_id=?1 AND date(p.created_at,'+330 minutes')=?2")?;
+    let mut q=db.prepare(&format!("SELECT p.id FROM local_retail_payments p JOIN local_invoice_actors a ON a.invoice_id=p.invoice_id WHERE a.actor_id=?1 AND date(p.created_at,'{}')=?2", crate::BUSINESS_DAY_UTC_OFFSET))?;
     for pid in q.query_map(params![id, day], |r| r.get::<_, String>(0))? {
         let p = state(db, &pid?)?;
         if p.method == "cash" {
@@ -1843,7 +1843,7 @@ impl Store {
             ),
         );
         {
-            let mut q=tx.prepare("SELECT p.id,p.created_at,COALESCE(a.actor_id,'legacy-unattributed') FROM local_retail_payments p LEFT JOIN local_invoice_actors a ON a.invoice_id=p.invoice_id WHERE date(p.created_at,'+330 minutes')=?1 ORDER BY p.rowid")?;
+            let mut q=tx.prepare(&format!("SELECT p.id,p.created_at,COALESCE(a.actor_id,'legacy-unattributed') FROM local_retail_payments p LEFT JOIN local_invoice_actors a ON a.invoice_id=p.invoice_id WHERE date(p.created_at,'{}')=?1 ORDER BY p.rowid", crate::BUSINESS_DAY_UTC_OFFSET))?;
             for row in q.query_map([day], |r| {
                 Ok((
                     r.get::<_, String>(0)?,
@@ -1986,7 +1986,7 @@ impl Store {
             }
         }
         {
-            let sql="SELECT l.invoice_id,l.account,l.amount_paise,json_extract(i.payload,'$.createdAt'),COALESCE(a.actor_id,'legacy-unattributed'),l.invoice_id FROM local_billing_ledger l JOIN local_invoices i ON i.id=l.invoice_id LEFT JOIN local_invoice_actors a ON a.invoice_id=i.id WHERE date(json_extract(i.payload,'$.createdAt'),'+330 minutes')=?1 UNION ALL SELECT j.operation_id,j.account,j.amount_paise,json_extract(o.payload,'$.createdAt'),COALESCE((SELECT actor_id FROM local_identity_audit WHERE target=j.operation_id AND action='credit.posted' ORDER BY sequence LIMIT 1),'legacy-unattributed'),'' FROM local_customer_journal j JOIN local_customer_ops o ON o.operation_id=j.operation_id WHERE date(json_extract(o.payload,'$.createdAt'),'+330 minutes')=?1 UNION ALL SELECT j.operation_id,j.account,j.amount,a.created_at,COALESCE(a.actor_id,'legacy-unattributed'),COALESCE((SELECT invoice_id FROM local_retail_returns WHERE id=j.operation_id),(SELECT invoice_id FROM local_retail_payments WHERE id=json_extract(o.request,'$.action.paymentId')),json_extract(o.request,'$.action.invoice.operationId'),'') FROM local_retail_journal j JOIN local_retail_activity a ON a.operation_id=j.operation_id LEFT JOIN local_retail_ops o ON o.id=j.operation_id WHERE a.day=?1";
+            let sql=format!("SELECT l.invoice_id,l.account,l.amount_paise,json_extract(i.payload,'$.createdAt'),COALESCE(a.actor_id,'legacy-unattributed'),l.invoice_id FROM local_billing_ledger l JOIN local_invoices i ON i.id=l.invoice_id LEFT JOIN local_invoice_actors a ON a.invoice_id=i.id WHERE date(json_extract(i.payload,'$.createdAt'),'{}')=?1 UNION ALL SELECT j.operation_id,j.account,j.amount_paise,json_extract(o.payload,'$.createdAt'),COALESCE((SELECT actor_id FROM local_identity_audit WHERE target=j.operation_id AND action='credit.posted' ORDER BY sequence LIMIT 1),'legacy-unattributed'),'' FROM local_customer_journal j JOIN local_customer_ops o ON o.operation_id=j.operation_id WHERE date(json_extract(o.payload,'$.createdAt'),'{}')=?1 UNION ALL SELECT j.operation_id,j.account,j.amount,a.created_at,COALESCE(a.actor_id,'legacy-unattributed'),COALESCE((SELECT invoice_id FROM local_retail_returns WHERE id=j.operation_id),(SELECT invoice_id FROM local_retail_payments WHERE id=json_extract(o.request,'$.action.paymentId')),json_extract(o.request,'$.action.invoice.operationId'),'') FROM local_retail_journal j JOIN local_retail_activity a ON a.operation_id=j.operation_id LEFT JOIN local_retail_ops o ON o.id=j.operation_id WHERE a.day=?1", crate::BUSINESS_DAY_UTC_OFFSET, crate::BUSINESS_DAY_UTC_OFFSET);
             let mut q = tx.prepare(sql)?;
             for row in q.query_map([day], |r| {
                 Ok((
