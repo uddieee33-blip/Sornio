@@ -135,16 +135,17 @@ jobs:
           bytes=$(wc -c < "$log" 2>/dev/null || echo '?')
           echo "::notice::rust_debug cargo pipeline exit code: $code; captured bytes: $bytes"
           if [ "$code" -ne 0 ]; then
-            sed -e 's/\x1b\[[0-9;]*m//g' "$log" > "$log.clean"
             esc() { sed -e 's/%/%25/g' -e 's/\r/%0D/g' -e 's/$/%0A/' | tr -d '\n'; }
             echo "::error::rust_debug cargo pipeline exit code: $code; captured bytes: $bytes"
-            { grep -E '^test .* FAILED$|^test result: FAILED' "$log.clean" | head -60 | esc; } \
-              | sed 's/^/::error::failing debug-profile tests: /'
-            { grep -E '^error(\[|:)' "$log.clean" | head -30 | esc; } \
-              | sed 's/^/::error::compiler errors (debug): /'
-            { awk '/^failures:$/{f=1} f' "$log.clean" | grep -vE '^test .* ok$' | head -120 | esc; } \
-              | sed 's/^/::error::debug failure details: /'
-            { tail -30 "$log.clean" | esc; } | sed 's/^/::error::debug log tail: /'
+            echo '--- raw cargo output start ---'
+            cat "$log"
+            echo '--- raw cargo output end ---'
+            # Bounded annotations: first and last bytes of whatever cargo
+            # printed, as two single-line %0A-joined ::error:: lines so the
+            # content survives even when the failing log has no line structure
+            # matching test-report patterns.
+            { head -c 2000 "$log" | esc; } | sed 's/^/::error::debug log first 2000 bytes: /'
+            { tail -c 4000 "$log" | esc; } | sed 's/^/::error::debug log last 4000 bytes: /'
           fi
           exit "$code"
       - name: Fail the job if fmt or either Rust profile failed
