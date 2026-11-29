@@ -416,7 +416,7 @@ pub(crate) fn migrate(tx: &Transaction<'_>) -> Result<(), StoreError> {
         }
     }
     tx.execute("INSERT INTO local_customers(id,name,credit_limit_paise,credit_days,revision) SELECT DISTINCT customer_id,customer_id,NULL,30,1 FROM local_billing_ledger WHERE account='receivables'",[])?;
-    tx.execute("INSERT INTO local_credit_entries(operation_id,customer_id,kind,amount_paise,due_on,invoice_id,reason,created_at) SELECT l.invoice_id,l.customer_id,'sale',l.amount_paise,date(json_extract(i.payload,'$.createdAt'),'+330 minutes','+30 days'),l.invoice_id,'Migrated credit sale',json_extract(i.payload,'$.createdAt') FROM local_billing_ledger l JOIN local_invoices i ON i.id=l.invoice_id WHERE l.account='receivables' ORDER BY i.sequence",[])?;
+    tx.execute(&format!("INSERT INTO local_credit_entries(operation_id,customer_id,kind,amount_paise,due_on,invoice_id,reason,created_at) SELECT l.invoice_id,l.customer_id,'sale',l.amount_paise,date(json_extract(i.payload,'$.createdAt'),'{}','+30 days'),l.invoice_id,'Migrated credit sale',json_extract(i.payload,'$.createdAt') FROM local_billing_ledger l JOIN local_invoices i ON i.id=l.invoice_id WHERE l.account='receivables' ORDER BY i.sequence", crate::BUSINESS_DAY_UTC_OFFSET),[])?;
     Ok(())
 }
 /// Called inside the original invoice transaction. The original invoice JSON is unchanged.
@@ -459,7 +459,7 @@ pub(crate) fn post_sale(
         return Err(StoreError::CreditLimit);
     }
     let due: String = tx.query_row(
-        "SELECT date(?1,'+330 minutes',printf('+%d days',?2))",
+        &format!("SELECT date(?1,'{}',printf('+%d days',?2))", crate::BUSINESS_DAY_UTC_OFFSET),
         params![invoice.created_at, c.credit_days],
         |r| r.get(0),
     )?;
@@ -528,7 +528,7 @@ pub(crate) fn post_split_credit(
         return Err(StoreError::CreditLimit);
     }
     let due: String = tx.query_row(
-        "SELECT date(?1,'+330 minutes',printf('+%d days',?2))",
+        &format!("SELECT date(?1,'{}',printf('+%d days',?2))", crate::BUSINESS_DAY_UTC_OFFSET),
         params![invoice.created_at, c.credit_days],
         |r| r.get(0),
     )?;
@@ -1085,7 +1085,7 @@ impl Store {
         for e in &s.entries {
             html.push_str(&format!(
                 "<tr><td>{}</td><td>{}<br>{}<br>{}<br>Invoice: {} · Reverses: {}</td><td>{}</td><td>{}</td><td>{}</td></tr>",
-                escape(&tx.query_row::<String, _, _>("SELECT strftime('%d/%m/%Y %H:%M',?1,'+330 minutes')", [&e.created_at], |r| r.get(0))?),
+                escape(&tx.query_row::<String, _, _>(&format!("SELECT strftime('%d/%m/%Y %H:%M',?1,'{}')", crate::BUSINESS_DAY_UTC_OFFSET), [&e.created_at], |r| r.get(0))?),
                 escape(&e.kind),
                 escape(&e.operation_id),
                 escape(&e.reason),
