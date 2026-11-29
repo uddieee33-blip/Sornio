@@ -1483,7 +1483,15 @@ fn restore_refuses_a_financially_broken_archive_swapped_after_preview() {
     let v = preview(&mut live, &backup, SECRET, LOGIN).unwrap();
     // Swap the archive for the broken one after preview, before restore.
     std::fs::copy(&broken, &backup).unwrap();
-    let err = restore(&mut live, &backup, d.path(), SECRET, LOGIN, &v, &v.confirmation)
-        .unwrap_err();
+    let err = restore(
+        &mut live,
+        &backup,
+        d.path(),
+        SECRET,
+        LOGIN,
+        &v,
+        &v.confirmation,
+    )
+    .unwrap_err();
     assert!(matches!(err, StoreError::RecoveryFinancialInconsistent));
 }
