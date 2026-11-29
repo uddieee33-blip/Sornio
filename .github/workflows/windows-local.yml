@@ -50,14 +50,16 @@ jobs:
           exit 1
       - name: Put a Windows-native Perl on PATH for vendored OpenSSL
         # openssl-src Configure (sqlcipher-vendored-openssl) shells out to
-        # `perl ./Configure`. windows-latest can ship TWO perls: Strawberry
-        # ($^O = MSWin32, the one OpenSSL's MSVC Configure target supports) and
-        # Git's minimal MSYS2 perl ($^O = msys, missing core modules such as
-        # File::Spec/Cwd that Configure requires). The Git perl can win PATH
-        # resolution; Configure then dies with exit code 2 ("Can't locate ... in
-        # @INC"), which is exactly the debug-profile failure observed on
-        # 2026-11-29 (release stayed green only because its openssl-sys artifacts
-        # were restored from the cargo cache and Configure never re-ran).
+        # `perl ./Configure`. windows-latest ships TWO perls: Strawberry
+        # ($^O = MSWin32, the one OpenSSL's VC-WIN64A Configure target
+        # supports) and Git for Windows' Cygwin perl ($^O = cygwin), which Git
+        # Bash hard-prepends for bash steps. Observed on 2026-11-29 (head
+        # 1c432f6): pwsh resolves `perl` to Strawberry, but Git Bash resolves
+        # it to /usr/bin/perl ($^O=cygwin), and Configure VC-WIN64A then exits
+        # 2 — the debug-profile failure (the release profile stayed green only
+        # because its openssl-sys artifacts were restored from the cargo cache
+        # and Configure never re-ran; a cache-miss release build would fail
+        # identically).
         # This step therefore PROBES, not just probes-for-existence: it picks the
         # first perl that (a) reports $^O == 'MSWin32' and (b) loads the core
         # modules Configure needs, preferring Strawberry over whatever PATH
@@ -129,6 +131,20 @@ jobs:
         run: |
           set -o pipefail
           log="$(mktemp)"
+          # The release profile usually avoids a fresh Configure via the cargo
+          # cache; this keeps a cache-miss release build working too.
+          # Git Bash hard-prepends its own /usr/bin (cygwin perl, $^O=cygwin),
+          # which exits 2 on OpenSSL's VC-WIN64A Configure. Strawberry Perl
+          # (MSWin32) is what the vendored build needs; put it first and fail
+          # loudly if it is not usable instead of silently using a perl that
+          # cannot configure OpenSSL.
+          strawberry=/c/Strawberry/perl/bin
+          if [ -x "$strawberry/perl.exe" ] && [ "$( "$strawberry/perl.exe" -e 'print $^O' 2>/dev/null )" = "MSWin32" ]; then
+            export PATH="$strawberry:$PATH"
+          else
+            echo "::error::Strawberry Perl (MSWin32) is not usable at $strawberry; vendored OpenSSL cannot be configured by the Git Bash perl. See the 'Put Windows-native Perl on PATH' step."
+            exit 1
+          fi
           # `set +e` keeps the runner's default `bash -e` from aborting before
           # the diagnostics below; the pipeline's real exit code is captured
           # from PIPESTATUS immediately after the pipeline executes.
@@ -163,8 +179,19 @@ jobs:
         run: |
           set -o pipefail
           log="$(mktemp)"
-          echo "::notice::rust_debug starting; cargo: $(cargo --version 2>&1); free disk: $(df -h . | tail -1 | tr -s ' ')"
-          echo "::notice::rust_debug perl resolution: $(which perl 2>/dev/null || echo 'perl NOT on PATH'); $^O probe: $(perl -e 'print $^O' 2>/dev/null || echo 'perl probe failed')"
+          # Git Bash hard-prepends its own /usr/bin (cygwin perl, $^O=cygwin),
+          # which exits 2 on OpenSSL's VC-WIN64A Configure. Strawberry Perl
+          # (MSWin32) is what the vendored build needs; put it first and fail
+          # loudly if it is not usable instead of silently using a perl that
+          # cannot configure OpenSSL.
+          strawberry=/c/Strawberry/perl/bin
+          if [ -x "$strawberry/perl.exe" ] && [ "$( "$strawberry/perl.exe" -e 'print $^O' 2>/dev/null )" = "MSWin32" ]; then
+            export PATH="$strawberry:$PATH"
+          else
+            echo "::error::Strawberry Perl (MSWin32) is not usable at $strawberry; vendored OpenSSL cannot be configured by the Git Bash perl. See the 'Put Windows-native Perl on PATH' step."
+            exit 1
+          fi
+          echo "::notice::rust_debug starting; cargo: $(cargo --version 2>&1); free disk: $(df -h . | tail -1 | tr -s ' '); perl: $(which perl) ($^O probe: $(perl -e 'print $^O'))"
           set +e
           cargo test --all-targets --locked --manifest-path packages/local-store/Cargo.toml --target-dir apps/desktop/src-tauri/target 2>&1 | tee "$log"
           code=${PIPESTATUS[0]}
