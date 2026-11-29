@@ -43,6 +43,7 @@
     "verify:team-database": "node scripts/verify-team-database.mjs",
     "verify:onboarding": "node scripts/verify-onboarding.mjs",
     "verify:financial-shim": "node scripts/verify-financial-shim.mjs",
+    "verify:restored-store": "python3 scripts/verify-restored-store.py",
     "verify:reliability": "node scripts/verify-reliability.cjs",
     "verify:operating-database": "node scripts/verify-operating-database.mjs",
     "verify:shopkeeper": "node scripts/verify-shopkeeper.mjs",
