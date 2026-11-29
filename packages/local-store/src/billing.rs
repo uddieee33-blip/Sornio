@@ -573,18 +573,20 @@ mod tests {
             let result = store.post_invoice(request);
             if let Some(expected) = fixture.get("result") {
                 let invoice = result.unwrap();
-                assert_eq!(
-                    serde_json::json!({
-                        "lineTotalsPaise": invoice.lines.iter().map(|line| line.total_paise).collect::<Vec<_>>(),
-                        "subtotalPaise": invoice.subtotal_paise,
-                        "taxPaise": invoice.tax_paise,
-                        "discountPaise": invoice.discount_paise,
-                        "totalPaise": invoice.total_paise,
-                    }),
-                    *expected,
-                    "{}",
-                    fixture["name"]
-                );
+                let actual = serde_json::json!({
+                    "lineTotalsPaise": invoice.lines.iter().map(|line| line.total_paise).collect::<Vec<_>>(),
+                    "subtotalPaise": invoice.subtotal_paise,
+                    "taxPaise": invoice.tax_paise,
+                    "discountPaise": invoice.discount_paise,
+                    "totalPaise": invoice.total_paise,
+                });
+                // The shared fixture contract (scripts/verify-native-invoice.mjs)
+                // checks each key present in a calculation's `result` object and
+                // ignores absent keys; keep the Rust harness identical so legacy
+                // undiscounted fixtures need not enumerate discountPaise.
+                for (key, value) in expected.as_object().unwrap() {
+                    assert_eq!(&actual[key], value, "{}: {}", fixture["name"], key);
+                }
             } else {
                 assert!(
                     matches!(result, Err(StoreError::InvalidInvoice)),

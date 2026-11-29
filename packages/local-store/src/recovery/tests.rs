@@ -1207,7 +1207,7 @@ fn export_never_replaces_an_existing_destination() {
 fn publish_fault_directory_sync_failure_reports_error_and_backup_is_complete() {
     let d = tempfile::tempdir().unwrap();
     let mut s = seeded(&d.path().join("live"));
-    s.post_invoice(sale("durable-sale", 3)).unwrap();
+    s.post_invoice(sale("durable-sale", 1)).unwrap();
     let p = d.path().join("published.sorniobackup");
     set_publish_fault(3);
     let failed = export(&mut s, &p, SECRET);
@@ -1528,10 +1528,13 @@ fn restore_refuses_a_financially_broken_archive_swapped_after_preview() {
     let d = tempfile::tempdir().unwrap();
     let mut live = seeded(&d.path().join("live"));
 
-    let mut healthy_source = seeded(&d.path().join("healthy-source"));
-    healthy_source.post_invoice(sale("swap-ok", 1)).unwrap();
+    // The healthy archive previewed here must belong to the SAME business as
+    // `live`, otherwise preview legitimately refuses it with BackupBusinessMismatch
+    // and the swap-then-restore re-verification under test is never reached. Export
+    // from `live` itself so the only difference after the swap is the archive bytes.
+    live.post_invoice(sale("swap-ok", 1)).unwrap();
     let backup = d.path().join("swap.sorniobackup");
-    export(&mut healthy_source, &backup, SECRET).unwrap();
+    export(&mut live, &backup, SECRET).unwrap();
 
     let mut broken_source = seeded(&d.path().join("broken-source"));
     broken_source

@@ -752,12 +752,33 @@ fn concurrent_credit_limit_never_exceeds_customer_cap() {
     let d = tempfile::tempdir().unwrap();
     let path = d.path().join("s.db");
     let mut a = seed(&path);
+    // Two distinct products, one per racer: the shared-product stock revision
+    // fence would deterministically preempt the customer-credit serialization
+    // this test exists to exercise. The customer row's revision compare-and-swap
+    // is the intended linearization point for the cap.
+    a.add_product(AddProduct {
+        operation_id: "beans".into(),
+        name: "Beans".into(),
+        sku: "BEANS".into(),
+        unit: "kg".into(),
+        unit_price_paise: 10000,
+        opening_stock_milli: 100000,
+    })
+    .unwrap();
     a.save_customer(customer("c1", Some(50000))).unwrap();
     let mut b = authenticated(&path);
-    let left = cash_or_credit(&a, "credit-a", Tender::Credit, Some("c1"));
-    let right = cash_or_credit(&b, "credit-b", Tender::Credit, Some("c1"));
-    let mut left = left;
-    let mut right = right;
+    let mut left = cash_or_credit(&a, "credit-a", Tender::Credit, Some("c1"));
+    let mut right = cash_or_credit(&b, "credit-b", Tender::Credit, Some("c1"));
+    right.lines[0] = BillLine {
+        product_id: "beans".into(),
+        expected_revision: b.list_products()
+            .unwrap()
+            .into_iter()
+            .find(|p| p.id == "beans")
+            .unwrap()
+            .revision,
+        quantity_milli: 4000,
+    };
     left.lines[0].quantity_milli = 4000;
     right.lines[0].quantity_milli = 4000;
     let barrier = std::sync::Arc::new(std::sync::Barrier::new(2));
@@ -781,7 +802,9 @@ fn concurrent_credit_limit_never_exceeds_customer_cap() {
     assert!(debt <= 50000, "customer debt {debt} exceeded ₹500 cap");
     assert_eq!(debt, 40000);
     assert_eq!(b.list_invoices(0).unwrap().len(), 1);
-    assert_eq!(b.list_products().unwrap()[0].stock_milli, 96000);
+    let mut stocks: Vec<i64> = b.list_products().unwrap().iter().map(|p| p.stock_milli).collect();
+    stocks.sort_unstable();
+    assert_eq!(stocks, vec![96000, 100000]);
 }
 
 #[test]

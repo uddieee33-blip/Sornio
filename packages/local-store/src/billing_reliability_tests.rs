@@ -195,7 +195,7 @@ fn cash_credit_and_zero_tax_ledgers_are_correct_per_invoice() {
             "zero-tax",
             Tender::Cash,
             0,
-            Some("customer-1"),
+            None,
             "cash",
             5313,
         ),
