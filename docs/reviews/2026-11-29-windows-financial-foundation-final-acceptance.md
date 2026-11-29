@@ -7,7 +7,8 @@ Do not pilot. Do not release. Do not treat this document as production approval.
 | | |
 |---|---|
 | **Branch under acceptance** | `arena/ba287d8e-sornio` |
-| **SHA under acceptance** | `f91fbccd48dd1d06099a17ee2ffe1e352d60e481` (`f91fbcc`) |
+| **Code under acceptance** | `f91fbccd48dd1d06099a17ee2ffe1e352d60e481` (`f91fbcc`) |
+| **SHA hosting this report** | `f9ab887` — docs-only after `f91fbcc` (this report itself and its self-audit fixes; zero code/CI effect) |
 | **Upstream base** | `main` @ `1cc5c798d1eada9a16463213b0776c01e99d36f9` (fully contained in HEAD) |
 | **Relation to CI-tested sibling** | `arena/7a055bf0-sornio` @ `a7851fd` (PR #204) — **patch-identical for the M2 changeset** (Stage 8 §6 audit), **divergent otherwise**: a7851fd additionally carries the Phase-5 durable-recovery engine (~4,300 lines, not in this tree) — see §2 |
 | **Date / timezone** | 2026-11-29, UTC (acceptance executed ~11:00–11:45Z) |
@@ -80,7 +81,7 @@ this document was written):
 | Working tree | clean; no uncommitted artifacts |
 | Main, PR #203, PR #204, all branches & evidence | **untouched** — no merge, push, close, delete, force-push performed by this session |
 | CI runs on `arena/ba287d8e-sornio` | 14 total, **all** on the pre-M2 "Native lockfile remediation" engineering workflow (06a9431 success 08:18Z); **none** for `68bcc3c`…`f91fbcc` — branch triggers no CI |
-| Push record | this session pushed `de8f6bb..f91fbcc` (recovery report) and verified remote SHA |
+| Push record | this session pushed `de8f6bb..f91fbcc` (recovery report), then this acceptance report (`b10211f`) and its two self-audit corrections (`ce059c9`, `f9ab887`); remote SHA verified after each push |
 
 Branch/PR topology (verified via `gh api` / `gh pr`):
 
