@@ -258,7 +258,10 @@ and would fail-closed otherwise; the FFI block itself was validated by review on
 
 ## 8. Push record (this session)
 
-- `arena/ba287d8e-sornio`: `335cda1..0209ed4` (fast-forward, non-forced), verified after push.
+- `arena/ba287d8e-sornio`: `335cda1..0209ed4` (fast-forward, non-forced), verified after push;
+  then this report (`0209ed4..`). See git history for the exact report commit.
+- `gh run rerun 46251355677 --failed` attempted and refused ("cannot be rerun; its workflow
+  file may be broken"); no substitute actions taken, nothing merged, nothing re-fired.
 - Nothing else pushed anywhere. `main`, PR #204, PR #203, evidence branches — untouched.
 
 ## 9. Exact verdict and re-test criteria
@@ -286,8 +289,15 @@ Until then: **PR #204 stays draft, nothing merges, no release, no deploy.**
 
 ## 10. Maintainer actions (exact next steps)
 
-1. Re-run the failed `local-windows` job on `a7851fd`: `gh run rerun 46251355677 --failed`
-   (or push any new head and let PR synchronize re-fire it; ~2h50m windows job budget applies).
+1. Re-obtain Windows evidence for `a7851fd` (or a new head): `gh run rerun 46251355677
+   --failed` was attempted on 2026-11-29 and **refused by GitHub** ("run 46251355677 cannot
+   be rerun; its workflow file may be broken"). Fallbacks, in order of least invasiveness:
+   (a) the maintainer pushes any new head to the PR branch and lets PR synchronize re-fire
+   `windows-local`; (b) the maintainer triggers `windows-local` via `workflow_dispatch`
+   (available in the workflow; `gh workflow run` is 403 in this environment); (c) after an
+   explicit maintainer decision, a diagnostic-only workflow edit (step 17 → `shell: bash`
+   + `tee` + `::error::` capture) on the PR branch so the next run is self-describing.
+   Do NOT close/merge the PR to force re-evidence; do NOT weaken any gate.
 2. If green → re-record the verdict (B at worst, A if all steps green with evidence links) in a
    follow-up addendum referencing the exact head; proceed with the normal PR #204 review path.
 3. If red with visible diagnostics → triage infrastructure vs genuine defect on the step-17
