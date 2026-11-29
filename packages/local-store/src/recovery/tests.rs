@@ -1326,7 +1326,10 @@ fn sync_parent_directory_fails_closed_when_parent_does_not_exist() {
     // fails inside CreateFileW (ERROR_PATH_NOT_FOUND); the diagnostic
     // breadcrumb must name that call — not FlushFileBuffers.
     let d = tempfile::tempdir().unwrap();
-    let dest = d.path().join("no-such-parent-sornio-probe").join("dir-sync.bin");
+    let dest = d
+        .path()
+        .join("no-such-parent-sornio-probe")
+        .join("dir-sync.bin");
     let outcome = sync_parent_directory(&dest);
     assert!(outcome.is_err(), "missing parent must never report success");
     #[cfg(windows)]

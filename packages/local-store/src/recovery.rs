@@ -750,9 +750,7 @@ fn publish_diagnosis(api: &str, code: u32, filesystem: Option<String>) {
 /// Best-effort filesystem name for the volume behind an open directory
 /// handle. Diagnostic only; never fails the caller.
 #[cfg(windows)]
-fn volume_filesystem(
-    handle: windows_sys::Win32::Foundation::HANDLE,
-) -> Option<String> {
+fn volume_filesystem(handle: windows_sys::Win32::Foundation::HANDLE) -> Option<String> {
     use windows_sys::Win32::Storage::FileSystem::GetVolumeInformationByHandleW;
     let mut filesystem = [0u16; 32];
     // SAFETY: `handle` is a valid open handle owned by the caller; the buffer
@@ -772,10 +770,12 @@ fn volume_filesystem(
     if ok == 0 {
         return None;
     }
-    let len = filesystem.iter().position(|&c| c == 0).unwrap_or(filesystem.len());
+    let len = filesystem
+        .iter()
+        .position(|&c| c == 0)
+        .unwrap_or(filesystem.len());
     Some(String::from_utf16_lossy(&filesystem[..len]))
 }
-
 
 /// Windows has no std directory fsync: `File::open` cannot open directories,
 /// and `tempfile`'s `persist_noclobber` renames via `MoveFileExW` *without*
@@ -800,8 +800,8 @@ fn sync_parent_directory(destination: &Path) -> Result<(), StoreError> {
         CloseHandle, GetLastError, GENERIC_WRITE, HANDLE, INVALID_HANDLE_VALUE,
     };
     use windows_sys::Win32::Storage::FileSystem::{
-        CreateFileW, FlushFileBuffers, FILE_FLAG_BACKUP_SEMANTICS,
-        FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
+        CreateFileW, FlushFileBuffers, FILE_FLAG_BACKUP_SEMANTICS, FILE_SHARE_DELETE,
+        FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
     };
     let parent = destination.parent().ok_or(StoreError::BackupStorage)?;
     let wide: Vec<u16> = parent
