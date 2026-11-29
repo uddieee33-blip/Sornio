@@ -587,6 +587,25 @@ jobs:
             exit "$code"
           fi
 
+      - name: Publish battery report and engine provenance as annotations
+        if: always()
+        run: |
+          esc() { sed -e 's/%/%25/g' -e 's/\r/%0D/g' -e 's/$/%0A/' | tr -d '\n'; }
+          for f in /tmp/legacy-fixtures/battery-*.txt /tmp/creator-a.log /tmp/creator-b.log; do
+            [ -f "$f" ] || continue
+            cat "$f" | esc | sed "s/^/::notice::$(basename "$f"): /"
+          done
+          reg="${CARGO_HOME:-$HOME/.cargo}/registry/src"
+          for h in "$reg"/*/sqlcipher-src-*/sqlcipher/sqlite3.c "$reg"/*/libsqlite3-sys-*/sqlcipher/sqlite3.c; do
+            [ -f "$h" ] || continue
+            sq=$(grep -m1 -oE '#define SQLITE_VERSION[[:space:]]+"[0-9.]+"' "$h" | grep -oE '[0-9.]+' || true)
+            sv=$(grep -m1 -E '#define CIPHER_VERSION_NUMBER' "$h" || true)
+            echo "::notice::amalgamation $h -> SQLite ${sq:-unknown} | ${sv:-no cipher marker}"
+          done
+          if [ -f /tmp/legacy-419/packages/local-store/Cargo.lock ]; then
+            grep -E '^name = "(rusqlite|libsqlite3-sys|sqlcipher-src)"' -A2 /tmp/legacy-419/packages/local-store/Cargo.lock | grep -E 'name|version' | tr '\n' ' ' | sed 's/^/::notice::fixture-B provenance: /'
+            echo
+          fi
       - name: Collect evidence artifacts
         if: always()
         run: |
