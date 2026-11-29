@@ -145,7 +145,15 @@ jobs:
       - name: Test Windows artifact evidence contract
         run: python -m unittest discover -s apps/desktop -p test_windows_evidence.py
       - name: Build native synthetic scale fixture
-        run: cargo build --release --locked --manifest-path packages/local-store/Cargo.toml --example cashier_review_bridge --target-dir apps/desktop/src-tauri/target
+        # 2026-11-29 step-17 incident: default-pwsh step failed in ≤3 s with exit 1 and
+        # zero diagnostics while cargo (status = stderr) was green in the same job's
+        # bash steps. Run as bash like the sibling cargo steps; tee the full stderr;
+        # preserve the exact command and exit-code contract.
+        shell: bash
+        run: |
+          set -o pipefail
+          cargo --version && pwd && ls packages/local-store/examples/
+          cargo build --release --locked --manifest-path packages/local-store/Cargo.toml --example cashier_review_bridge --target-dir apps/desktop/src-tauri/target 2>&1 | tee /tmp/cashier_bridge_build.log || { code=$?; echo "::error::step 17 failed: cargo exit $code — see the teed log; full output follows"; cat /tmp/cashier_bridge_build.log; exit "$code"; }
       - name: Verify native scale and damaged-return recovery
         run: python apps/desktop/check-native-scale.py --bridge apps/desktop/src-tauri/target/release/examples/cashier_review_bridge.exe --output dist/native-review/native-scale.json
       - name: Test native-check argument forwarding (no product install needed)
