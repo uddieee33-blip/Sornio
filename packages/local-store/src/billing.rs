@@ -552,7 +552,10 @@ mod tests {
             let mut request = bill();
             request.lines.clear();
             request.tax_basis_points = fixture["taxBasisPoints"].as_i64().unwrap();
-            request.discount_paise = fixture.get("discountPaise").and_then(|value| value.as_i64()).unwrap_or(0);
+            request.discount_paise = fixture
+                .get("discountPaise")
+                .and_then(|value| value.as_i64())
+                .unwrap_or(0);
             for (index, line) in fixture["lines"].as_array().unwrap().iter().enumerate() {
                 let mut item = product();
                 item.operation_id = format!("item-{index}");

@@ -1,6 +1,8 @@
 //! Versioned SQLCipher snapshots. No plaintext database, device key export, or password reset.
 use crate::{Store, StoreError, SCHEMA_VERSION};
-use rusqlite::{params, types::ValueRef, Connection, OpenFlags, OptionalExtension, TransactionBehavior};
+use rusqlite::{
+    params, types::ValueRef, Connection, OpenFlags, OptionalExtension, TransactionBehavior,
+};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
@@ -339,7 +341,10 @@ fn financial_verify(db: &Connection) -> Result<(), &'static str> {
         const CREDIT_INVOICES: &str = "SELECT count(*) FROM local_credit_entries e LEFT JOIN local_invoices i ON i.id = e.invoice_id WHERE e.invoice_id IS NOT NULL AND i.id IS NULL";
         const CREDIT_CUSTOMERS: &str = "SELECT count(*) FROM local_credit_entries e LEFT JOIN local_customers c ON c.id = e.customer_id WHERE c.id IS NULL";
         const CREDIT_REVERSE: &str = "SELECT count(*) FROM local_credit_entries e LEFT JOIN local_credit_entries r ON r.operation_id = e.reverse_of AND r.customer_id = e.customer_id WHERE e.reverse_of IS NOT NULL AND r.sequence IS NULL";
-        if scalar(db, CREDIT_INVOICES)? != 0 || scalar(db, CREDIT_CUSTOMERS)? != 0 || scalar(db, CREDIT_REVERSE)? != 0 {
+        if scalar(db, CREDIT_INVOICES)? != 0
+            || scalar(db, CREDIT_CUSTOMERS)? != 0
+            || scalar(db, CREDIT_REVERSE)? != 0
+        {
             return Err("orphan cross-reference in financial tables");
         }
     }
@@ -378,7 +383,9 @@ fn financial_verify(db: &Connection) -> Result<(), &'static str> {
         if !has_table(db, table) {
             continue;
         }
-        let sql = format!("SELECT count(*), COALESCE(MIN(sequence), 0), COALESCE(MAX(sequence), 0) FROM {table}");
+        let sql = format!(
+            "SELECT count(*), COALESCE(MIN(sequence), 0), COALESCE(MAX(sequence), 0) FROM {table}"
+        );
         let (n, lo, hi): (i64, i64, i64) = db
             .query_row(&sql, [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
             .map_err(|_| "sequence query failed")?;
@@ -386,7 +393,11 @@ fn financial_verify(db: &Connection) -> Result<(), &'static str> {
             return Err("sequence conservation violated (rows are missing)");
         }
         let high_water: Option<i64> = db
-            .query_row("SELECT seq FROM sqlite_sequence WHERE name=?1", [table], |r| r.get(0))
+            .query_row(
+                "SELECT seq FROM sqlite_sequence WHERE name=?1",
+                [table],
+                |r| r.get(0),
+            )
             .optional()
             .map_err(|_| "sequence high-water query failed")?;
         if let Some(mark) = high_water {

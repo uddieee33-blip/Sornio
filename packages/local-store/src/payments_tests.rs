@@ -1875,7 +1875,10 @@ fn discounted_sale_return_prorates_net_merchandise_and_tax() {
     assert_eq!(q.tax_paise, 500);
     assert_eq!(q.total_paise, 8500);
     assert_eq!(
-        q.suggested_refunds.iter().map(|p| p.amount_paise).sum::<i64>(),
+        q.suggested_refunds
+            .iter()
+            .map(|p| p.amount_paise)
+            .sum::<i64>(),
         8500
     );
     // The full refund posts exactly once, consuming the original cash payment.
