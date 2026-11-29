@@ -104,3 +104,15 @@ Nothing here certifies the application, the installer, the offline path, or rele
 > "Authorize applying the §5 diagnostic to `.github/workflows/windows-local.yml` on branch `arena/7a055bf0-sornio` (one step, `shell: bash` + tee, the `cargo build … --example cashier_review_bridge` command and its exit-code contract unchanged). Push triggers `windows-local` automatically (PR #204, paths-filtered). Do not weaken or bypass any gate. Outcomes: (a) green → record run id, treat as runner-image/pwsh rotation incident, keep `shell: bash` on step 17 permanently; (b) cargo diagnostics → treat as build defect and fix under normal review; (c) PATH-style failure → escalate to GitHub runner support. No release, no merge implied."
 
 **This environment holds the repository admin capability to perform the edit, but not the authorization.** Stage A is complete except for the authorized apply+rerun. All independent stages proceed regardless.
+
+---
+
+## 10. Outcome addendum — 2026-11-29 (applied as `c69bea4`; honest recording)
+
+The authorized diagnostic was applied to `arena/7a055bf0-sornio` and pushed (PR #204 branch). Observed on the exact pushed SHA:
+
+- Run **46263006094** — `windows-local` — **FAILED at step 17** (the diagnosed step): **cargo exit 101**. Steps **18–23 were skipped**; the extracted step logs end in **EOF** on three separate retrieval attempts; a **rerun was refused**. **The step-17 cause is NOT established.** No root cause is asserted; the decision-tree classes in §7 cannot be selected from this evidence.
+- Run **46251355677** — `local-windows` — **FAILED** with annotations only (Node.js 20 deprecation notice; “Process completed with exit code 1”). **Cause not established; the deprecation notice is informational and is not treated as the cause.**
+- Run **46263005970** — browser lane — **completed with conclusion success** (browser tests only; it says nothing about the Windows lane, this branch, or step 17).
+
+Standing conclusion: **the Windows gate is red and the failure cause is unknown**. Treating the exit-101 as “shell defect fixed”, “runner image fault”, “cargo defect”, or “flaky runner” would all be inventions from this evidence. Row 10 of the acceptance matrix remains **FAIL / NOT RUN (this branch)**. The §7 decision tree still governs the next step: a rerun or an authorized log-level probe is required before any classification; if refused again, the honest classification is **FAIL — cause unknown**. No gate was weakened, reordered, skipped, or bypassed in gathering this evidence.
