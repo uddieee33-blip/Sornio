@@ -55,7 +55,9 @@ What prevents acceptance:
 5. **Phase-5 durable-recovery engine is absent** (it exists only on the sibling/PR line):
    restore-side financial verification, recovery fencing, and operation-identity
    `(business, stream, operation)` are not in this tree.
-6. **Historical migrations are inspection-verified only** (12→13 additive LAN authority; see §5).
+6. **Historical migrations are inspection-verified + DDL-harness-verified only** — the one
+   non-additive step (v9 `local_credit_entries` rebuild) passed a 12/12 stock-SQLite DDL
+   harness this session, but no migration ran end-to-end on this tree (no cargo); see §5.
 7. **Power-loss durability, printer/scanner hardware, installer, upgrade/reinstall, and the
    supervised retail pilot remain BLOCKED/NOT RUN.**
 
@@ -252,9 +254,9 @@ financial integrity is **absent**, not merely unverified.
 
 ---
 
-## 5. Migration & upgrade-safety audit (§6) — inspection only
+## 5. Migration & upgrade-safety audit (§6) — inspection + partial DDL execution
 
-Fresh path `user_version=0 → 12` (single `Immediate` tx, `lib.rs:201-262`), each step gated on a
+Fresh path `user_version=0 → 12` (single `Immediate` tx, `lib.rs:201-265`), each step gated on a
 **re-read `locked_version` after the write lock is held** (`locked>SCHEMA_VERSION → NewerSchema`,
 fail-closed):
 
@@ -270,11 +272,19 @@ fail-closed):
 7. `<7` → identity (`local_identity`, `local_principals`, `local_identity_audit`,
    `local_invoice_actors`; owner-immobility & audit append-only triggers;
    `local_checkout.actor_id` added), `=7`;
-8. `<8` → customers (5 tables + 10 triggers + **the single DML migration in the whole path**:
-   backfill `local_customers` from `local_billing_ledger WHERE account='receivables'` and
-   `local_credit_entries` sale rows from the same join — additive, idempotent replay against
-   fresh tables, no financial row is mutated), `=8`;
-9. `<9` → payments/retail (17 tables + trigger loops + legacy credit-cash activity replay), `=9`;
+8. `<8` → customers (5 tables + 10 triggers + two INSERT-SELECT backfills from
+   `local_billing_ledger WHERE account='receivables'`: seed `local_customers`, then
+   `local_credit_entries` sale rows joined to `local_invoices` — additive INTO NEW tables;
+   existing financial rows are never mutated), `=8`;
+9. `<9` → payments/retail (17 tables + trigger loops + legacy credit-cash activity replay
+   **and one non-additive rebuild**: `local_credit_entries` is recreated with a widened
+   `kind` CHECK (adds `'return'`) — `CREATE TABLE …_new`, copy `INSERT INTO … SELECT *`
+   (rows and `sequence` preserved), `DROP TABLE local_credit_entries`,
+   `ALTER TABLE … RENAME`, indexes recreated (`credit_sale_once`, `credit_reverse_once`,
+   `customer_credit_history`, `credit_invoice_links`) — payments.rs:1718, executed inside the
+   migration transaction, row-preserving; this is the ONLY DROP of a financial table in the
+   production migration path, and the only place a committed rows-set is copied wholesale),
+   `=9`;
 10. `<10` → inventory receipts (`local_inventory_{actors,pending,outbox}` + triggers), `=10`;
 11. `<11` → recovery identity (`local_recovery_identity`, `local_recovery_audit`; scope check:
     generation bound to `local_identity.business_id`, mismatch → `BackupBusinessMismatch`;
@@ -282,17 +292,29 @@ fail-closed):
 12. `<12` → LAN authority (`local_lan_devices`, `local_lan_operations`; device identity immutable,
     revocation-not-deletion, `read_only|cashier` capability enum), `=12` — **final level**.
 
-Properties verified by inspection: **no DROP TABLE anywhere in production migration code** (only
-test fixtures drop — e.g. `version_one_migration_preserves_draft_and_seeds_history` resets to
-`user_version=1` behind `#[cfg(test)]`); every step additive; `NewerSchema` rejects future versions
-at open, including mid-migration via the `locked_version` re-read; committed data is never
-deleted or rewritten (`local_billing_ledger` backfill is INSERT-SELECT into a *new* table already
-populated only by this step).
+Properties verified by inspection **and one executed DDL harness**: every step is additive
+except the single v9 `local_credit_entries` rebuild above; test fixtures drop freely
+(`#[cfg(test)]` only, e.g. `version_one_migration_preserves_draft_and_seeds_history` resets to
+`user_version=1` behind cfg(test)); `NewerSchema` rejects future versions at open, including
+mid-migration via the `locked_version` re-read; the only wholesale row copy is the v8→v9
+`INSERT INTO local_credit_entries_new SELECT *`, which was **executed this session** against a
+v8-shaped database (`/tmp/m2-verify/v9_rebuild_check.mjs`, stock SQLite, 12/12 PASS):
+rows preserved 2/2, `sequence` values preserved exactly, `sqlite_sequence` preserved,
+all four indexes recreated, widened `kind` enum enforced before/after, `UNIQUE(operation_id,
+customer_id)` and `invoice_id` FK still enforced after the rebuild. The full store-level
+execution of the 8→9 upgrade with financial rows (`v8_migration_preserves_financial_rows_and_
+seeds_legacy_cash_activity`, payments_tests.rs:1173) **exists in this tree, has not been executed
+here (no cargo), and is executed green on the sibling CI lineage** (a7851fd carries the identical
+test; its cargo test legs pass). Migration DML sites, complete inventory: v7 `INSERT INTO
+local_invoice_actors SELECT` (attribution seed), v8 customers backfills ×2, v9 credit_entries
+rebuild + legacy credit-cash activity INSERT, v10 `local_inventory_actors` seed, v11 recovery
+identity seed. No production migration step deletes a committed financial row; none rewrites one
+either (the rebuild drops/recreates the container, not the values).
 
-**Gaps:** (i) **zero execution evidence on this tree** — no cargo, and the migration path has not
-been run here; every `Store::open` re-runs the gates but CI/runtime never executed for this SHA
-(§1); sibling CI executes the path implicitly on every test open and is green, but its schema text
-is v13, not v12; (ii) **v13 (Phase-5 recovery fence: restore-side financial verification,
+**Gaps:** (i) **no end-to-end execution evidence on this tree** — no cargo; every `Store::open`
+re-runs the gates but nothing has run for this SHA (§1); sibling CI executes the path implicitly
+on every test open and is green (its schema text is v13, a superset containing this entire path
+incl. the v9 rebuild and the v8_migration test); (ii) **v13 (Phase-5 recovery fence: restore-side financial verification,
 `final_financial_tests`/`phase5_tests`, operation-identity `(business, stream, operation)`) and v23
 (Phase-22: purchasing/restaurant/kitchen/staff-access/schema-rollback auditor) are entirely absent**
 from this tree and cannot be audited here; (iii) downgrade story — intentionally none
@@ -301,7 +323,9 @@ construction (first open migrates) — carried forward from Stage 8; (v) `worksp
 (20-row `saved_copies` read cap via `HISTORY_LIMIT`, but the table itself is never pruned) —
 documented, not a correctness defect.
 
-**Status: INFERRED (inspection). No execution evidence for migrations on this tree.**
+**Status: INFERRED.** Executed: the single non-additive DDL step's semantics (12/12, stock
+SQLite). Not executed: the full `Store::open` migration path, the v8_migration store-level test,
+and any Windows-variant run.
 
 ## 6. Date-boundary & business-day correctness (M2 carry-in)
 
@@ -454,6 +478,7 @@ maintainer-line CI + lockfile state, disclosed as not re-executed).
 | 1 | `gh api` runs/PRs inventory; PR #204 checks; dispatch attempt | this session, network | recorded in §1 |
 | 2 | DDL adversarial battery (8 checks) via `node:sqlite` harness on production DDL | this machine, 2026-11-29 | **8/8 PASS** (output §8) |
 | 3 | Scale fixture 10k products / 50k invoices | this machine, 2026-11-29 | executed; timings §8 |
+| 3b | v8→v9 `local_credit_entries` rebuild DDL (rows/sequence/indexes/CHECK/FK) | this machine, 2026-11-29 | **12/12 PASS** (§5) |
 | 4 | `npm audit --omit=dev --audit-level=high` (root; apps/desktop) | this machine, 2026-11-29 | 1 moderate (root); **0** (desktop) |
 | 5 | Workflow YAML validation (9 workflows) | this machine, 2026-11-29 | all parse |
 | 6 | Stage 8 local suites (pre-compaction, this machine) | 2026-11-29 | native-sqlite 10/10; atomicity 5/5; WAL/integrity 8/8; date-boundary 17/17 (older suite) |
@@ -489,7 +514,7 @@ Statuses per mandate: PASS · FAIL · BLOCKED · NOT RUN · INFERRED. “Sibling
 | 12 | WAL recovery | **INFERRED** | 8/8 local WAL/checkpoint/integrity (this machine, stock SQLite); recovery suite green on sibling CI (steps 10–11 Windows, step 7 browser); Windows forced-termination NOT re-verified (step 17/18 red/blocked) |
 | 13 | Backup consistency | **INFERRED** | Export = in-transaction `sqlcipher_export` + manifest + SHA-256 + `cipher_integrity_check` (inspection); publication durability fix d17ea7f present with fault-injection tests; sibling CI executed the suite green; this SHA: not executed; Windows publication never compiled |
 | 14 | Restore consistency | **INFERRED** | Owner-password + Settings gate, digest/page-count/cipher verification inspected; restore never executed for this SHA; **restore-side financial verification (Phase-5 engine) absent from this tree** — only structural validity is demonstrable here |
-| 15 | Historical migrations | **INFERRED** | §5 inspection: additive-only 0→**12** (this branch = main's level), single DML backfill at v8 (customers), `NewerSchema` fail-closed, lock-re-read pattern; **not executed**; Phase-5 v13 and Phase-22 v23 histories unavailable here |
+| 15 | Historical migrations | **INFERRED** | §5: additive-only 0→**12** except the single v9 `local_credit_entries` rebuild — its DDL semantics **executed 12/12** this session (stock SQLite); store-level `v8_migration_preserves_*` test present, not executed here, green on sibling CI; `NewerSchema` fail-closed; Phase-5 v13 / Phase-22 v23 histories absent here |
 | 16 | Windows directory durability | **INFERRED** | d17ea7f `sync_parent_directory` FFI (flush owning dir) — code present, **never compiled or executed on any controlled machine**; Windows FFI validated by review only |
 | 17 | Power-loss durability | **BLOCKED** | Dependency: power-cut harness (programmable PSU or pull-the-plug rig + NTFS and ReFS volumes) **does not exist**; sync/fsync evidence is explicitly not accepted as proof |
 | 18 | Offline retail workflow | **INFERRED** | Zero network deps in local-store (inspected); all retail flows local; PWA path exists (`verify:pwa`); end-to-end offline session NOT executed here |
@@ -600,8 +625,8 @@ artifact of this session (plus nothing else).
   billing 15, catalog 6, checkout 6, replication_matrix 4)
 - DDL surface: 76 `CREATE` statements / 25 tables extracted by `/tmp/m2-verify/extract_ddl.py`
   (regex; format-driven DDL and trigger loops enumerated in §3/§5)
-- Executed harness outputs: §8 (this file), plus Stage-8 suite (17/17 5/5 8/8 10/10) — all prior
-  reports byte-preserved
+- Executed harness outputs: §8 and §5 (12/12 v9-rebuild DDL semantics), plus Stage-8 suite
+  (17/17 5/5 8/8 10/10) — all prior reports byte-preserved
 - Local tooling: Node v22.22.3 · 2× Xeon 2.60GHz · 4.1 GB RAM · linux 6.1.158+ · Python 3 · no cargo
 
 ## Appendix B — commands executed this session
@@ -609,7 +634,7 @@ artifact of this session (plus nothing else).
 `git rev-parse HEAD` · `git status --short --branch` · `git log`/`git diff` (stat, name-only, three-dot) ·
 `git merge-base` ×4 · `git ls-remote` (main, P203, P204, ba287d8e) · `git ls-tree` · `gh api`
 (actions/runs by branch & by head_sha ×5, PR list) · `gh pr view`/`gh pr checks` (198,199,201,203,204) ·
-`node /tmp/m2-verify/scale_and_adversarial.mjs` · `npm audit --omit=dev --audit-level=high` (root &
+`node /tmp/m2-verify/scale_and_adversarial.mjs` · `node /tmp/m2-verify/v9_rebuild_check.mjs` · `npm audit --omit=dev --audit-level=high` (root &
 apps/desktop) · python3 YAML parse of 9 workflows · `grep`/`sed` source reads across
 `billing.rs`, `customers.rs`, `catalog.rs`, `checkout.rs`, `recovery.rs`, `lib.rs`, `identity*`,
 `payments.rs`, `*-schema.sql` (all read-only; first harness FAIL (`trigger: invoice UPDATE`) traced to a
