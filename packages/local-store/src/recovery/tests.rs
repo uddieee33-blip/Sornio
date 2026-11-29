@@ -1276,7 +1276,20 @@ fn sync_parent_directory_accepts_a_real_directory() {
     let d = tempfile::tempdir().unwrap();
     let dest = d.path().join("dir-sync.bin");
     fs::write(&dest, b"x").unwrap();
-    assert!(sync_parent_directory(&dest).is_ok());
+    let outcome = sync_parent_directory(&dest);
+    #[cfg(windows)]
+    {
+        let detail = LAST_PUBLISH_DIAGNOSIS.with(|slot| slot.borrow().clone());
+        assert!(
+            outcome.is_ok(),
+            "sync_parent_directory real-directory probe failed: {}",
+            detail.as_deref().unwrap_or("no diagnostic was emitted")
+        );
+    }
+    #[cfg(not(windows))]
+    {
+        assert!(outcome.is_ok());
+    }
 }
 
 #[test]

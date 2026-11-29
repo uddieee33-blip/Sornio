@@ -702,6 +702,81 @@ fn sync_parent_directory(destination: &Path) -> Result<(), StoreError> {
     )
 }
 
+/// Diagnostic breadcrumb for CI annotations and the real-filesystem probe
+/// in tests. Set ONLY on the failure path; never read on success.
+#[cfg(windows)]
+thread_local! {
+    static LAST_PUBLISH_DIAGNOSIS: std::cell::RefCell<Option<String>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Report the exact failing Win32 call with the immediate GetLastError
+/// snapshot and the runner's filesystem/environment. Success/failure
+/// semantics of the caller are unchanged; this only annotates.
+#[cfg(windows)]
+fn publish_diagnosis(api: &str, code: u32, filesystem: Option<String>) {
+    let desc = match code {
+        1 => "ERROR_INVALID_FUNCTION",
+        2 => "ERROR_FILE_NOT_FOUND",
+        3 => "ERROR_PATH_NOT_FOUND",
+        5 => "ERROR_ACCESS_DENIED",
+        6 => "ERROR_INVALID_HANDLE",
+        21 => "ERROR_NOT_READY",
+        32 => "ERROR_SHARING_VIOLATION",
+        50 => "ERROR_NOT_SUPPORTED",
+        80 => "ERROR_FILE_EXISTS",
+        87 => "ERROR_INVALID_PARAMETER",
+        183 => "ERROR_ALREADY_EXISTS",
+        _ => "WIN32_ERROR_UNMAPPED",
+    };
+    let runner = |key: &str| std::env::var(key).unwrap_or_else(|_| "unavailable".to_string());
+    let filesystem = filesystem.unwrap_or_else(|| "unavailable".to_string());
+    let line = format!(
+        "sornio-windows-durability api={api} last_error={code} ({desc}) filesystem={filesystem} runner_os={runner_os} runner_arch={runner_arch} image_os={image_os} processor_arch={processor_arch} family={family} arch={arch} build={build}",
+        runner_os = runner("RUNNER_OS"),
+        runner_arch = runner("RUNNER_ARCH"),
+        image_os = runner("ImageOS"),
+        processor_arch = runner("PROCESSOR_ARCHITECTURE"),
+        family = std::env::consts::FAMILY,
+        arch = std::env::consts::ARCH,
+        build = std::env::consts::OS,
+    );
+    // Workflow command so the failing call is visible in the check record even
+    // when raw logs expire; one line, no absolute paths, no secrets.
+    eprintln!("::error::{line}");
+    LAST_PUBLISH_DIAGNOSIS.with(|slot| *slot.borrow_mut() = Some(line));
+}
+
+/// Best-effort filesystem name for the volume behind an open directory
+/// handle. Diagnostic only; never fails the caller.
+#[cfg(windows)]
+fn volume_filesystem(
+    handle: windows_sys::Win32::Foundation::HANDLE,
+) -> Option<String> {
+    use windows_sys::Win32::Storage::FileSystem::GetVolumeInformationByHandleW;
+    let mut filesystem = [0u16; 32];
+    // SAFETY: `handle` is a valid open handle owned by the caller; the buffer
+    // outlives the call; on success `filesystem` holds a NUL-terminated name.
+    let ok = unsafe {
+        GetVolumeInformationByHandleW(
+            handle,
+            std::ptr::null_mut(),
+            0,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            filesystem.as_mut_ptr(),
+            filesystem.len() as u32,
+        )
+    };
+    if ok == 0 {
+        return None;
+    }
+    let len = filesystem.iter().position(|&c| c == 0).unwrap_or(filesystem.len());
+    Some(String::from_utf16_lossy(&filesystem[..len]))
+}
+
+
 /// Windows has no std directory fsync: `File::open` cannot open directories,
 /// and `tempfile`'s `persist_noclobber` renames via `MoveFileExW` *without*
 /// `MOVEFILE_WRITE_THROUGH`, so the rename is atomic but not guaranteed
@@ -721,7 +796,9 @@ fn sync_parent_directory(destination: &Path) -> Result<(), StoreError> {
 #[cfg(windows)]
 fn sync_parent_directory(destination: &Path) -> Result<(), StoreError> {
     use std::os::windows::ffi::OsStrExt;
-    use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::Foundation::{
+        CloseHandle, GetLastError, HANDLE, INVALID_HANDLE_VALUE,
+    };
     use windows_sys::Win32::Storage::FileSystem::{
         CreateFileW, FlushFileBuffers, FILE_FLAG_BACKUP_SEMANTICS, FILE_LIST_DIRECTORY,
         FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
@@ -747,14 +824,36 @@ fn sync_parent_directory(destination: &Path) -> Result<(), StoreError> {
         )
     };
     if handle == INVALID_HANDLE_VALUE {
+        // GetLastError is captured immediately, before any other Win32 call.
+        let code = unsafe { GetLastError() };
+        publish_diagnosis("CreateFileW", code, None);
         return Err(StoreError::BackupStorage);
     }
+    let filesystem = volume_filesystem(handle);
     // SAFETY: `handle` is a valid, open directory handle owned by this
-    // function; CloseHandle is called exactly once on every path below.
+    // function; it is closed exactly once, below, on every path.
     let flushed = unsafe { FlushFileBuffers(handle) };
-    // SAFETY: same ownership as above.
+    // GetLastError is captured immediately, before CloseHandle can overwrite it.
+    let flush_error = if flushed == 0 {
+        Some(unsafe { GetLastError() })
+    } else {
+        None
+    };
+    // SAFETY: same ownership as above; the handle is closed exactly once here.
     let closed = unsafe { CloseHandle(handle) };
-    if flushed == 0 || closed == 0 {
+    let close_error = if closed == 0 {
+        // GetLastError is captured immediately, before further calls.
+        Some(unsafe { GetLastError() })
+    } else {
+        None
+    };
+    if let Some(code) = flush_error {
+        publish_diagnosis("FlushFileBuffers", code, filesystem.clone());
+    }
+    if let Some(code) = close_error {
+        publish_diagnosis("CloseHandle", code, filesystem);
+    }
+    if flush_error.is_some() || close_error.is_some() {
         return Err(StoreError::BackupStorage);
     }
     Ok(())
