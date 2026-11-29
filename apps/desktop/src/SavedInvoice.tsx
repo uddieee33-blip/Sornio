@@ -14,7 +14,7 @@ export type ReceiptPayment = { id: string; method: string; amountPaise: number; 
 // replaced by today's business name, prices or settlement status.
 function snapshot(invoice: Invoice) {
   return JSON.stringify([invoice.id, invoice.invoiceNumber ?? null, invoice.businessId ?? null, invoice.businessName ?? null,
-    invoice.createdAt, invoice.tender, invoice.customerId, invoice.taxBasisPoints, invoice.subtotalPaise, invoice.taxPaise, invoice.totalPaise,
+    invoice.createdAt, invoice.tender, invoice.customerId, invoice.taxBasisPoints, invoice.subtotalPaise, invoice.taxPaise, invoice.totalPaise, (invoice.discountPaise ?? null),
     invoice.lines.map(l => [l.productId, l.name, l.unit, l.quantityMilli, l.unitPricePaise, l.totalPaise])]);
 }
 
@@ -84,7 +84,11 @@ export function SavedInvoice({ invoice, payments, username }: {
       <ul aria-label="Saved invoice items">{invoice.lines.map((line, index) => <li key={`${line.productId}-${index}`}>
         <span>{line.name} · {quantity(line.quantityMilli)} {line.unit} × {money(line.unitPricePaise)}</span><strong>{money(line.totalPaise)}</strong>
       </li>)}</ul>
-      <p>{translate('Discounts: not recorded in this invoice.')}</p>
+      {invoice.discountPaise === undefined
+        ? <p>{translate('Discounts: not recorded in this invoice.')}</p>
+        : invoice.discountPaise > 0
+          ? <p>{translate('Discount:')} −{money(invoice.discountPaise)}</p>
+          : null}
       <p>{translate('Subtotal:')} {money(invoice.subtotalPaise)} {translate('· Tax:')} {money(invoice.taxPaise)} ({invoice.taxBasisPoints / 100}%)</p>
       <p className="checkout-total">{translate('Saved total:')} {money(invoice.totalPaise)}</p>
       <p>{translate('Original sale record. Later collections, returns and refunds appear in the customer and payment records.')}</p>

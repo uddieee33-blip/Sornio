@@ -46,6 +46,8 @@ export function postSale(
     description: string;
     date: string;
     taxRate?: number;
+    /** Bill-level merchandise discount in integer paise. Optional; omitted = 0. */
+    discountPaise?: number;
     credit?: boolean;
   },
 ) {
@@ -68,16 +70,22 @@ export function postSale(
   const rate = input.taxRate ?? 0;
   const taxBasisPoints = Number.isFinite(rate) ? parseFixedDecimal(String(rate), 2) : null;
   if (taxBasisPoints === null || taxBasisPoints > 10000) throw new Error('Tax rate must be between 0 and 100.');
+  const discountPaise = input.discountPaise ?? 0;
+  if (!Number.isSafeInteger(discountPaise) || discountPaise < 0 || discountPaise > NATIVE_INVOICE_MAX) {
+    throw new Error('Discount must be a whole paise amount between zero and the native cap.');
+  }
   if (fixedLines.every((l) => l.unitPricePaise === 0)) throw new Error('Sale total must be greater than zero.');
 
   let calculated: ReturnType<typeof calculateNativeInvoice>;
   try {
-    calculated = calculateNativeInvoice(fixedLines, taxBasisPoints);
-  } catch {
+    calculated = calculateNativeInvoice(fixedLines, taxBasisPoints, discountPaise);
+  } catch (error) {
+    if (error instanceof Error && error.message.includes('discount')) throw new Error(error.message);
     throw new Error('Every line needs a valid quantity and price.');
   }
   if (calculated.subtotalPaise <= 0) throw new Error('Sale total must be greater than zero.');
 
+  const revenuePaise = calculated.subtotalPaise - calculated.discountPaise;
   const subtotal = calculated.subtotalPaise / 100,
     tax = calculated.taxPaise / 100,
     total = calculated.totalPaise / 100;
@@ -118,7 +126,7 @@ export function postSale(
       saleEntry !== undefined &&
       settlementEntry !== undefined &&
       itemsMatch &&
-      parseFixedDecimal(String(saleEntry.amount), 2) === calculated.subtotalPaise &&
+      parseFixedDecimal(String(saleEntry.amount), 2) === revenuePaise &&
       (calculated.taxPaise > 0
         ? taxEntry !== undefined && parseFixedDecimal(String(taxEntry.amount), 2) === calculated.taxPaise
         : taxEntry === undefined) &&
@@ -126,10 +134,12 @@ export function postSale(
       saleEntry.paymentMethod === input.method &&
       (saleEntry.customerId ?? undefined) === input.customerId &&
       (saleEntry.invoiceId ?? undefined) === input.invoiceId;
+    // The settlement leg always equals the full total; the revenue leg is net of any discount.
     if (!matchesReplay) throw new Error('Every line needs a valid quantity and price.');
     return {
       subtotal,
       tax,
+      discount: calculated.discountPaise / 100,
       total,
       stockChanges: current.stockMovements.filter((m) => m.reference === reference && m.reason === 'sale'),
       transactions: current.transactions,
@@ -186,7 +196,7 @@ export function postSale(
   const entries: Transaction[] = [
     tx({
       type: 'sale',
-      amount: subtotal,
+      amount: revenuePaise / 100,
       paymentMethod: input.method,
       items: input.lines
         .filter((l) => l.productId)
@@ -239,6 +249,7 @@ export function postSale(
   return {
     subtotal,
     tax,
+    discount: calculated.discountPaise / 100,
     total,
     stockChanges,
     transactions: [...current.transactions, ...entries],

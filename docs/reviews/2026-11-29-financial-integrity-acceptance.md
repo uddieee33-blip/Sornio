@@ -1,6 +1,8 @@
 # Sornio — financial integrity acceptance
 ## Stage D/E of the whole-application recovery — 2026-11-29, candidate HEAD `c0710da` (code `93b767f`)
 
+> **Revision 2026-11-29 (Stage 3, branch `arena/ba287d8e-sornio`):** F3 (discounts) is now **IMPLEMENTED on this branch, NOT proven** — see revised F3 below and the updated §5 table row. Native compile/tests for it have **not** been executed (no Rust toolchain on this machine); JS contract/verifier evidence is recorded as EXEC. Nothing in this file claims Windows/CI proof for Stage-3 code.
+
 Honest ledger of financial verification. Evidence classes: **EXEC** = executed this session on this machine (Linux) · **INSP** = source-inspected · **CI-WIN** = executed on a Windows runner (sibling line, recorded with run IDs) · **NOT RUN** = not executed for this SHA anywhere. Nothing below claims an A or B. Financial invariants were never relaxed to make anything pass.
 
 ## 1. Headline findings
@@ -9,7 +11,7 @@ Honest ledger of financial verification. Evidence classes: **EXEC** = executed t
 |---|---|---|
 | F1 | `lib/financial-engine.ts` fabricated financials (0.42 cost ratio; clamped profits; hardcoded ₹18,000/₹12,000 receivables/payables) — **fixed** `1f23276`, regression pin `48050a6` (`npm run verify:financial-shim`, 10/10) | **FIXED, verified** |
 | F2 | Restore path cannot identify financial corruption today (structural validation only; FKs OFF during import; no ledger/sequence verification) | **Confirmed gap; operational verifier shipped (F5); native wiring specified** |
-| F3 | **Discounts do not exist** at any layer (console, native, contracts, sibling lines) — the claim "supports discounts" would be false | **MISSING — documented, not built blind** |
+| F3 | **Discounts do not exist** (original finding) — now **implemented on branch `arena/ba287d8e-sornio` (Stage 3)**: bill-level flat markdown in integer paise, tax computed on the pre-discount subtotal, net revenue posted, returns prorate merchandise net of the discount | **IMPLEMENTED, NOT RUN (native CI pending); owner sign-off required** |
 | F4 | Migration-chain harnesses must re-create credit-history triggers after the v9 rebuild exactly as production does; prior harness copy lagged (production `payments::migrate` is correct) | **Harness corrected; chain re-run 22/22; no product defect** |
 | F5 | New read-only restored-store verifier `scripts/verify-restored-store.py` — 35 checks, read-only, tamper-proven | **SHIPPED, executed** |
 | F6 | Sequence conservation catches mid-gaps; **sqlite_sequence high-water mark** catches deletion of the *highest*-numbered invoice/khata rows — added during tamper testing | **Implemented + proven** |
@@ -45,7 +47,7 @@ Honest ledger of financial verification. Evidence classes: **EXEC** = executed t
 | Retry ≠ double-charge/double-decrement | **EXEC (JS/desktop-contract)** | op-id replay equality (raw request byte compare, INSP); F8 retry op-id reuse 37/37 ✓; `credit_sale_once`/`credit_reverse_once` unique indexes executed ✓; native retry storms CI-WIN sibling green |
 | Stock decrement consistency | **EXEC** | `after == before − qty` identity executed (fixture + verifier check 8); repeated-lines grouping executed (accounting 64) |
 | Negative-stock policy | **PASS** | revision-fence decrement + non-negative CHECK executed 8/8 battery; oversold alert fires, none false-positive ✓ |
-| Discounts | **MISSING at every layer** | exhaustive grep (rs/ts/tsx/sql/mjs) → zero implementations; see roadmap Phase B-9 |
+| Discounts | **Implemented Stage-3 (2026-11-29), JS EXEC / native INSP only — native compile NOT RUN here, CI evidence pending** | Contract: `discountPaise` optional integer paise (`validateNativeInvoiceRequest`, Rust `PostInvoice`), native `post_into` nets `total` and posts revenue net of discount, receipt/CSV/posting/return-proration updated; fixtures pinned in `native-invoice-contract.json` (both suites); see Stage-3 design note in §7 |
 | Tax | **PASS (paise-exact)** | half-paise line rounding ✓; invoice tax keeps paise ✓; slab/HSN config absent (scope, Stage G) |
 | Split tender / UPI | **INSP + DDL EXEC / native NOT RUN** | sums-exact parts check (INSP); retail settlement tables + triggers executed; JS tender checks ✓ |
 | UPI / cash partial payments | **EXEC (JS) / native NOT RUN** | "only successful payments reduce bill", "collection limit leaves payments untouched", "settling part-paid bill records remaining cash" ✓ |
@@ -65,7 +67,20 @@ Honest ledger of financial verification. Evidence classes: **EXEC** = executed t
 2. Installed-app acceptance & power-cut durability — needs Windows hardware/VM (`…windows-installed-app-readiness.md`); `kill -9` WAL test executed and passing here is **not** a power-cut test.
 3. Purchasing/supplier payables — merge-order integration (Stage C).
 4. Native restore-verifier wiring (§4 plan) + digest binding.
-5. Discounts implementation (invoice contract change + native path + permission) — product-scope decision required from owner.
+5. Discounts — **implemented on this branch (Stage 3), not yet proven**: native compile/tests outstanding; **owner scope decision still required** (bill-level flat markdown vs per-line; tax-on-subtotal vs tax-on-discounted base; confirmation of the existing `Sell` permission covering discounted sales; GST tax-invoice wording). See §7.
 6. Historical DB fixtures in-repo + SQLCipher-path test matrix — toolchain/runner required.
+
+## 7. Stage 3 — discount design (branch `arena/ba287d8e-sornio`, 2026-11-29)
+
+**Mechanism implemented.** A *bill-level* markdown field `discountPaise` (optional, integer paise, `0..=NATIVE_INVOICE_MAX`; absent = 0) on the shared invoice contract:
+
+- `packages/business-domain/src/native-invoice.ts` — `NativeInvoiceRequest.discountPaise?: number`; `calculateNativeInvoice(lines, taxBasisPoints, discountPaise = 0)` returns `discountPaise`; **a discount ≥ the merchandise subtotal is refused** (leaves ≥ 1 paise net merchandise, matching the native writer's `subtotal > 0` rule); tax is computed on the **pre-discount subtotal** (the existing tax engine is unchanged; GST-on-discounted-base is an owner/GST decision, not decided here).
+- `packages/local-store/src/billing.rs` — Rust mirror (`#[serde(default)] discount_paise`, omitted from serialization when 0 so prepared-checkpoint bytes stay compatible); `validate()` bounds it; `post_into` refuses `discount >= subtotal`, posts `total = subtotal + tax − discount`, posts the **revenue ledger leg net of discount** (`-[subtotal − discount]`); `local_invoices.payload` (trigger-immutable) stores `discountPaise`.
+- Returns (`payments.rs`) prorate **merchandise net of discount**: full return refunds exactly what the customer paid; partial returns prorate `round(net × cumulative / subtotal)`; tax prorates on the full pre-discount base (unchanged rule). Refund can never exceed money collected.
+- Web accounting path (`lib/accounting-posting.ts`) accepts optional integer `discountPaise`, books revenue net, settlement at full total, replay comparison uses net revenue; no web UI calls it (unchanged behaviour for existing callers).
+- UI (desktop `CheckoutPanel.tsx`): `Discount (₹)` input on the checkout screen; preview/review/confirm render discount when > 0; request carries `discountPaise` only when > 0; recovery/F8 checkpoint round-trips the discount; receipt (`SavedInvoice.tsx`) shows the stored discount (legacy invoices without the field keep the honest “Discounts: not recorded” line); Punjabi `pa.json` + `pa` locale catalogues updated.
+- Fixtures: `native-invoice-contract.json` gained 9 request fixtures + 5 calculation fixtures (round-trips and refusals pinned for both TS and Rust suites); `verify-native-money.mjs` random property run now includes random discounts; `verify-accounting.mjs` gained a discount scenario (net revenue, settlement, replay idempotency, over-discount refusal).
+
+**Honest limits.** (a) Native Rust compile/tests for this code are **NOT RUN** on this machine — `npm run verify` exit 0 covers the JS/TS slice and the fixtures; the Rust suite runs only in CI (`local-windows` / sibling lanes) or on a Rust-equipped machine. (b) Cloud replication stores only `totalPaise` (net of discount) and has no discount column — **cloud/mobile analytics cannot report discount volume**; that is a reporting gap, not silently filled (see Stage 5). (c) CSV exports carry no discount column — documented; no fabricated column was added. (d) No separate permission was introduced — discounted sales use the existing `Sell` permission; if the owner wants a discount-authorisation role, that is a new permission + native guard (owner decision). (e) Web invoice composer (`lib/invoices.ts` / `invoice-composer.tsx`) is a parallel authority and was deliberately **not** extended with UI; only the shared math and the accounting posting path changed. (f) GST tax-invoice wording/ledger treatment of discounts (pre- vs post-supply) remains an open compliance question; the receipt does not claim GST-invoice compliance.
 
 **Attestation:** no financial invariant was weakened, skipped, or bypassed anywhere in this work; the two financial-code edits made this session strictly remove fabricated behavior (F1/F5/F6 add checks; F7 patch-only). All tamper experiments ran on throwaway copies under /tmp; original fixtures untouched.

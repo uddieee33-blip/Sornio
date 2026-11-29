@@ -15,7 +15,7 @@ try {
   const { calculateNativeInvoice: calculate, validateNativeInvoiceRequest: validate } = require(join(out, 'native-invoice.js'));
   for (const f of fixture('native-invoices')) {
     assert.deepEqual(calculate([{ quantityMilli: f.quantity, unitPricePaise: f.price }], f.bps), {
-      lineTotalsPaise: [f.line], subtotalPaise: f.line, taxPaise: f.tax, totalPaise: f.total,
+      lineTotalsPaise: [f.line], subtotalPaise: f.line, taxPaise: f.tax, discountPaise: 0, totalPaise: f.total,
     });
   }
   const contract = fixture('native-invoice-contract');
@@ -24,8 +24,12 @@ try {
     else assert.throws(() => validate(f.input), Error, f.name);
   }
   for (const f of contract.calculations) {
-    if (f.result) assert.deepEqual(calculate(f.lines, f.taxBasisPoints), f.result, f.name);
-    else assert.throws(() => calculate(f.lines, f.taxBasisPoints), Error, f.name);
+    if (f.result) {
+      const actual = calculate(f.lines, f.taxBasisPoints, f.discountPaise ?? 0);
+      for (const [key, value] of Object.entries(f.result)) assert.deepEqual(actual[key], value, f.name);
+    } else {
+      assert.throws(() => calculate(f.lines, f.taxBasisPoints, f.discountPaise ?? 0), Error, f.name);
+    }
   }
   const base = contract.requests[0].input;
   const hundred = { ...base, lines: Array.from({ length: 100 }, () => ({ ...base.lines[0] })) };

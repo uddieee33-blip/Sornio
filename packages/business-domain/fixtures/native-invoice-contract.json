@@ -44,7 +44,16 @@
     {"name": "settlement: renderer paid flag", "valid": false, "input": {"operationId": "bill-1", "lines": [{"productId": "rice", "expectedRevision": 1, "quantityMilli": 1250}], "taxBasisPoints": 500, "tender": "cash", "customerId": null, "paid": true}},
     {"name": "settlement: renderer payment status", "valid": false, "input": {"operationId": "bill-1", "lines": [{"productId": "rice", "expectedRevision": 1, "quantityMilli": 1250}], "taxBasisPoints": 500, "tender": "cash", "customerId": null, "paymentStatus": "paid"}},
     {"name": "settlement: renderer verification claim", "valid": false, "input": {"operationId": "bill-1", "lines": [{"productId": "rice", "expectedRevision": 1, "quantityMilli": 1250}], "taxBasisPoints": 500, "tender": "cash", "customerId": null, "verified": true}},
-    {"name": "settlement: credit with settlement claim", "valid": false, "input": {"operationId": "bill-1", "lines": [{"productId": "rice", "expectedRevision": 1, "quantityMilli": 1250}], "taxBasisPoints": 500, "tender": "credit", "customerId": "customer-1", "paid": true}}
+    {"name": "settlement: credit with settlement claim", "valid": false, "input": {"operationId": "bill-1", "lines": [{"productId": "rice", "expectedRevision": 1, "quantityMilli": 1250}], "taxBasisPoints": 500, "tender": "credit", "customerId": "customer-1", "paid": true}},
+    {"name": "valid discount", "valid": true, "input": {"operationId": "bill-1", "lines": [{"productId": "rice", "expectedRevision": 1, "quantityMilli": 1250}], "taxBasisPoints": 500, "discountPaise": 250, "tender": "cash", "customerId": null}},
+    {"name": "valid maximum discount", "valid": true, "input": {"operationId": "bill-1", "lines": [{"productId": "rice", "expectedRevision": 1, "quantityMilli": 1250}], "taxBasisPoints": 500, "discountPaise": 9000000000000, "tender": "cash", "customerId": null}},
+    {"name": "valid zero discount", "valid": true, "input": {"operationId": "bill-1", "lines": [{"productId": "rice", "expectedRevision": 1, "quantityMilli": 1250}], "taxBasisPoints": 500, "discountPaise": 0, "tender": "cash", "customerId": null}},
+    {"name": "negative discount", "valid": false, "input": {"operationId": "bill-1", "lines": [{"productId": "rice", "expectedRevision": 1, "quantityMilli": 1250}], "taxBasisPoints": 500, "discountPaise": -1, "tender": "cash", "customerId": null}},
+    {"name": "fractional discount", "valid": false, "input": {"operationId": "bill-1", "lines": [{"productId": "rice", "expectedRevision": 1, "quantityMilli": 1250}], "taxBasisPoints": 500, "discountPaise": 1.5, "tender": "cash", "customerId": null}},
+    {"name": "over-cap discount", "valid": false, "input": {"operationId": "bill-1", "lines": [{"productId": "rice", "expectedRevision": 1, "quantityMilli": 1250}], "taxBasisPoints": 500, "discountPaise": 9000000000001, "tender": "cash", "customerId": null}},
+    {"name": "unsafe discount", "valid": false, "input": {"operationId": "bill-1", "lines": [{"productId": "rice", "expectedRevision": 1, "quantityMilli": 1250}], "taxBasisPoints": 500, "discountPaise": 9007199254740992, "tender": "cash", "customerId": null}},
+    {"name": "string discount", "valid": false, "input": {"operationId": "bill-1", "lines": [{"productId": "rice", "expectedRevision": 1, "quantityMilli": 1250}], "taxBasisPoints": 500, "discountPaise": "100", "tender": "cash", "customerId": null}},
+    {"name": "renderer discount together with renderer total is still refused", "valid": false, "input": {"operationId": "bill-1", "lines": [{"productId": "rice", "expectedRevision": 1, "quantityMilli": 1250}], "taxBasisPoints": 500, "discountPaise": 100, "tender": "cash", "customerId": null, "totalPaise": 1}}
   ],
   "calculations": [
     {"name": "round each half-paise line before summing", "lines": [{"quantityMilli": 500, "unitPricePaise": 1}, {"quantityMilli": 500, "unitPricePaise": 1}], "taxBasisPoints": 5000, "result": {"lineTotalsPaise": [1, 1], "subtotalPaise": 2, "taxPaise": 1, "totalPaise": 3}},
@@ -54,6 +63,11 @@
     {"name": "aggregate overflow", "lines": [{"quantityMilli": 1000, "unitPricePaise": 5000000000000}, {"quantityMilli": 1000, "unitPricePaise": 5000000000000}], "taxBasisPoints": 0},
     {"name": "total plus tax overflow", "lines": [{"quantityMilli": 1000, "unitPricePaise": 9000000000000}], "taxBasisPoints": 1},
     {"name": "line overflow", "lines": [{"quantityMilli": 9000000000000, "unitPricePaise": 9000000000000}], "taxBasisPoints": 0},
-    {"name": "all zero", "lines": [{"quantityMilli": 1000, "unitPricePaise": 0}], "taxBasisPoints": 0}
+    {"name": "all zero", "lines": [{"quantityMilli": 1000, "unitPricePaise": 0}], "taxBasisPoints": 0},
+    {"name": "bill-level discount nets the merchandise only", "lines": [{"quantityMilli": 1000, "unitPricePaise": 10000}], "taxBasisPoints": 500, "discountPaise": 2000, "result": {"lineTotalsPaise": [10000], "subtotalPaise": 10000, "taxPaise": 500, "discountPaise": 2000, "totalPaise": 8500}},
+    {"name": "maximum discount leaves one paise of merchandise", "lines": [{"quantityMilli": 1000, "unitPricePaise": 100}], "taxBasisPoints": 0, "discountPaise": 99, "result": {"lineTotalsPaise": [100], "subtotalPaise": 100, "taxPaise": 0, "discountPaise": 99, "totalPaise": 1}},
+    {"name": "zero discount is identical to an undiscounted bill", "lines": [{"quantityMilli": 1000, "unitPricePaise": 10000}], "taxBasisPoints": 500, "discountPaise": 0, "result": {"lineTotalsPaise": [10000], "subtotalPaise": 10000, "taxPaise": 500, "discountPaise": 0, "totalPaise": 10500}},
+    {"name": "discount equal to the subtotal is refused", "lines": [{"quantityMilli": 1000, "unitPricePaise": 10000}], "taxBasisPoints": 0, "discountPaise": 10000},
+    {"name": "discount larger than the subtotal is refused", "lines": [{"quantityMilli": 1000, "unitPricePaise": 10000}], "taxBasisPoints": 0, "discountPaise": 10001}
   ]
 }

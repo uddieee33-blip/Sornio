@@ -137,6 +137,7 @@ fn refund_and_repayment_race_conserves_cash_debt_and_damaged_stock() {
             quantity_milli: 1000,
         }],
         tax_basis_points: 0,
+        discount_paise: 0,
         tender: Tender::Credit,
         customer_id: Some("customer".into()),
     })
@@ -252,6 +253,7 @@ fn concurrent_successful_invoices_receive_distinct_durable_numbers() {
             quantity_milli: 1000,
         }],
         tax_basis_points: 0,
+        discount_paise: 0,
         tender: Tender::Cash,
         customer_id: None,
     };
@@ -418,6 +420,7 @@ fn sale_req(s: &Store, id: &str, parts: &[(&str, i64)]) -> Request {
                     quantity_milli: 1000,
                 }],
                 tax_basis_points: 0,
+                discount_paise: 0,
                 tender: Tender::Retail,
                 customer_id: None,
             },
@@ -729,6 +732,7 @@ fn every_return_write_and_audit_failure_roll_back_stock_journals_and_retry() {
                     quantity_milli: 1000,
                 }],
                 tax_basis_points: 0,
+                discount_paise: 0,
                 tender: Tender::Cash,
                 customer_id: None,
             })
@@ -778,6 +782,7 @@ fn cash_and_credit_customer_returns_keep_existing_ledger_totals_consistent() {
             quantity_milli: 1000,
         }],
         tax_basis_points: 0,
+        discount_paise: 0,
         tender: Tender::Credit,
         customer_id: Some("c1".into()),
     })
@@ -1182,6 +1187,7 @@ fn v8_migration_preserves_financial_rows_and_seeds_legacy_cash_activity() {
             quantity_milli: 1000,
         }],
         tax_basis_points: 500,
+        discount_paise: 0,
         tender: Tender::Cash,
         customer_id: None,
     })
@@ -1204,6 +1210,7 @@ fn v8_migration_preserves_financial_rows_and_seeds_legacy_cash_activity() {
             quantity_milli: 500,
         }],
         tax_basis_points: 500,
+        discount_paise: 0,
         tender: Tender::Credit,
         customer_id: Some("c1".into()),
     })
@@ -1595,6 +1602,7 @@ fn split_sale_req(s: &Store, id: &str, customer: Option<&str>, parts: &[(&str, i
                     quantity_milli: 10000,
                 }],
                 tax_basis_points: 0,
+                discount_paise: 0,
                 tender: Tender::Retail,
                 customer_id: customer.map(str::to_owned),
             },
@@ -1822,5 +1830,113 @@ fn split_sale_repayment_and_credit_return_reconcile_without_duplicates() {
     let saved = snapshots(&s);
     assert_eq!(s.post_retail(ret).unwrap(), out);
     assert_eq!(snapshots(&s), saved);
+    journals_balance(&s);
+}
+
+#[test]
+fn discounted_sale_return_prorates_net_merchandise_and_tax() {
+    let d = tempfile::tempdir().unwrap();
+    let path = d.path().join("s.db");
+    let mut s = seed(&path);
+    // 1 kg of rice at ₹100, 5% GST, ₹20 bill-level discount:
+    // subtotal 10000, tax 500, discount 2000, total 8500. Cash paid: 8500.
+    let request = req(
+        "disc-sale",
+        Action::Sale {
+            invoice: PostInvoice {
+                operation_id: "disc-sale".into(),
+                lines: vec![BillLine {
+                    product_id: "rice".into(),
+                    expected_revision: s.list_products().unwrap()[0].revision,
+                    quantity_milli: 1000,
+                }],
+                tax_basis_points: 500,
+                discount_paise: 2000,
+                tender: Tender::Retail,
+                customer_id: None,
+            },
+            payments: vec![PaymentPart {
+                id: "disc-sale-p0".into(),
+                method: "cash".into(),
+                amount_paise: 8500,
+                reference: String::new(),
+            }],
+        },
+    );
+    perform(&mut s, request);
+    // Full return: refund can never exceed what the customer paid.
+    let full = vec![ReturnLine {
+        line_index: 0,
+        quantity_milli: 1000,
+        disposition: Default::default(),
+    }];
+    let q = quote(&s.0, "disc-sale", &full).unwrap();
+    assert_eq!(q.subtotal_paise, 8000);
+    assert_eq!(q.tax_paise, 500);
+    assert_eq!(q.total_paise, 8500);
+    assert_eq!(
+        q.suggested_refunds.iter().map(|p| p.amount_paise).sum::<i64>(),
+        8500
+    );
+    // The full refund posts exactly once, consuming the original cash payment.
+    let receipt = perform(
+        &mut s,
+        req(
+            "disc-return",
+            Action::Return {
+                invoice_id: "disc-sale".into(),
+                expected_revision: q.revision,
+                lines: full,
+                refunds: q.suggested_refunds,
+                reason: "Full return of a discounted sale".into(),
+            },
+        ),
+    );
+    assert_eq!(receipt.data["stockRestored"], true);
+    assert_eq!(s.cashier_state().unwrap().balances.cash_paise, "0");
+    journals_balance(&s);
+}
+
+#[test]
+fn discounted_sale_partial_return_prorates_merchandise_net_of_discount() {
+    let d = tempfile::tempdir().unwrap();
+    let path = d.path().join("s.db");
+    let mut s = seed(&path);
+    // 2 kg at ₹100/kg, 5% GST, ₹50 discount: subtotal 20000, tax 1000,
+    // discount 5000, total 16000.
+    let request = req(
+        "disc-part-sale",
+        Action::Sale {
+            invoice: PostInvoice {
+                operation_id: "disc-part-sale".into(),
+                lines: vec![BillLine {
+                    product_id: "rice".into(),
+                    expected_revision: s.list_products().unwrap()[0].revision,
+                    quantity_milli: 2000,
+                }],
+                tax_basis_points: 500,
+                discount_paise: 5000,
+                tender: Tender::Retail,
+                customer_id: None,
+            },
+            payments: vec![PaymentPart {
+                id: "disc-part-p0".into(),
+                method: "cash".into(),
+                amount_paise: 16000,
+                reference: String::new(),
+            }],
+        },
+    );
+    perform(&mut s, request);
+    // Half returned: merchandise nets ₹75 of ₹150 paid-for goods; tax is 2.5% of the full base.
+    let half = vec![ReturnLine {
+        line_index: 0,
+        quantity_milli: 1000,
+        disposition: Default::default(),
+    }];
+    let q = quote(&s.0, "disc-part-sale", &half).unwrap();
+    assert_eq!(q.subtotal_paise, 7500);
+    assert_eq!(q.tax_paise, 500);
+    assert_eq!(q.total_paise, 8000);
     journals_balance(&s);
 }

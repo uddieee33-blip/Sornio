@@ -42,7 +42,7 @@ Date/time zone note: all runs 2026-11-29 UTC. Candidate code now includes `93b76
 **Failed (by design, to prove detection):** 5 tampered fixtures correctly rejected — journal flip, invoice deletion, khata flip, mid-sequence deletion, top-row deletion + missing trigger. **Never bypassed.**
 **Blocked:** Windows compile/CI execution (403 dispatch; no branch CI; toolchain absent); step-17 diagnostic application (authorization); Windows installation; power-cut test; hardware; pilot.
 **CI red (sibling):** step 17 ×3 (root-caused; fix prepared), lifecycle step 23 (#198), step 21 0-s instant fail (`bbc527c`, infra-class), browser #198/#204 green/red respectively.
-**Unresolved:** same as integrity report §6 — native Stage-B compile; native restore-verifier wiring + digest binding; discounts design+scope; GST slab editor; per-supplier payable UX (post-merge); historical DB fixtures; NSIS/authenticode signing; legacy `.NET desktop/windows` host decision; `verify:*` never runs for this branch on CI.
+**Unresolved:** same as integrity report §6 — native Stage-B compile; native restore-verifier wiring + digest binding; ~~discounts design+scope~~ → **discounts implemented on this branch (Stage 3: bill-level `discountPaise` end-to-end), unproven — native CI + owner scope decision still required**; GST slab editor; per-supplier payable UX (post-merge); historical DB fixtures; NSIS/authenticode signing; legacy `.NET desktop/windows` host decision; `verify:*` never runs for this branch on CI.
 
 ## Maintainer authorizations required (exact, self-contained)
 
@@ -50,10 +50,10 @@ Date/time zone note: all runs 2026-11-29 UTC. Candidate code now includes `93b76
 2. **A2 (integration order):** merge sequence #198 (after step 23 + browser fixed) → #204 → this branch; NSIS-vs-Inno reconciliation.
 3. **A3:** none pending (next bump executed: `93b767f`).
 4. **A4/A5/A6/A7:** Ludhiana hardware rig + pilot selection + NSIS authenticode signing + integration-branch CI guard (optional) — as listed in the roadmap authorization ledger.
-5. **Scope decisions (owner):** (a) invoice discounts — mechanism & permission; (b) GST slab/HSN editor; (c) deletion/retention policy of legacy .NET host; (d) supplier-payables sync scope (local-only vs replicate to cloud) after merge.
+5. **Scope decisions (owner):** (a) invoice discounts — mechanism shipped Stage-3 (bill-level markdown, tax pre-discount, existing Sell permission) and needs your confirmation/sign-off (or request for a dedicated discount permission / per-line discounts); (b) GST slab/HSN editor; (c) deletion/retention policy of legacy .NET host; (d) supplier-payables sync scope (local-only vs replicate to cloud) after merge.
 
 ## Exact next action
 
 **Maintainer executes A1** (authorize the step-17 shell diagnostic on `arena/7a055bf0-sornio` and let the push-triggered run land). While that runs, engineering (this assignment) proceeds on Phase A.3/B in parallel: obtain a local Rust toolchain on any maintainer-controlled Linux or Windows box (`rustup` static binaries are outside this sandbox's allowlist — a human must supply one or a runner), then `cargo test --workspace --locked` on the integrated tree, then Phase D installed-app acceptance, then re-issue this matrix. **Until A1 executes, no CI certification exists for any step-17-dependent claim.**
 
-If any mandatory requirement remains unverified, say so: **verified = architecture, execute-only JS/DDL/SQL slices, dependency posture, migration-chain DDL fidelity, scale capability evidence, honest financial UI. Unverified = native compile, Windows execution, installed acceptance, hardware, pilot, supplier payables, discounts, restore-side native verification. The 7/10 Windows target is NOT met; the path is specified, the gaps are named, nothing is hidden.**
+If any mandatory requirement remains unverified, say so: **verified = architecture, execute-only JS/DDL/SQL slices, dependency posture, migration-chain DDL fidelity, scale capability evidence, honest financial UI. Unverified = native compile, Windows execution, installed acceptance, hardware, pilot, supplier payables, discounts (implemented Stage-3, unexecuted natively), restore-side native verification. The 7/10 Windows target is NOT met; the path is specified, the gaps are named, nothing is hidden.**

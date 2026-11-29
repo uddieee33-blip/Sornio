@@ -157,6 +157,7 @@ fn password_change_revokes_other_sessions_survives_lost_reply_and_preserves_data
             quantity_milli: 1000,
         }],
         tax_basis_points: 0,
+        discount_paise: 0,
         tender: crate::billing::Tender::Cash,
         customer_id: None,
     })

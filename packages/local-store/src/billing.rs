@@ -22,12 +22,18 @@ pub enum Tender {
     Credit,
     Retail,
 }
+fn is_zero(value: &i64) -> bool {
+    *value == 0
+}
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PostInvoice {
     pub operation_id: String,
     pub lines: Vec<BillLine>,
     pub tax_basis_points: i64,
+    /// Bill-level merchandise markdown in integer paise. Omitted = 0.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub discount_paise: i64,
     pub tender: Tender,
     pub customer_id: Option<String>,
 }
@@ -38,6 +44,7 @@ impl PostInvoice {
             || self.lines.is_empty()
             || self.lines.len() > 100
             || !(0..=10000).contains(&self.tax_basis_points)
+            || !(0..=MAX_VALUE).contains(&self.discount_paise)
             || self.customer_id.as_ref().is_some_and(|s| !valid_id(s))
             || (self.tender == Tender::Credit && self.customer_id.is_none())
         {
@@ -78,6 +85,8 @@ pub struct Invoice {
     pub lines: Vec<PostedLine>,
     pub subtotal_paise: i64,
     pub tax_paise: i64,
+    #[serde(default)]
+    pub discount_paise: i64,
     pub total_paise: i64,
     pub tax_basis_points: i64,
     pub tender: Tender,
@@ -236,8 +245,13 @@ pub(crate) fn post_into(
     if subtotal == 0 {
         return Err(StoreError::InvalidInvoice);
     }
+    // A discount is a merchandise markdown: it never nets the tax base and it
+    // must leave at least one paise of merchandise net revenue.
+    if request.discount_paise >= subtotal {
+        return Err(StoreError::InvalidInvoice);
+    }
     let tax = tax_total(subtotal, request.tax_basis_points)?;
-    let total = amount(subtotal as i128 + tax as i128)?;
+    let total = amount(subtotal as i128 + tax as i128 - request.discount_paise as i128)?;
     let now: String = tx.query_row("SELECT strftime('%Y-%m-%dT%H:%M:%fZ','now')", [], |r| {
         r.get(0)
     })?;
@@ -266,6 +280,7 @@ pub(crate) fn post_into(
         lines,
         subtotal_paise: subtotal,
         tax_paise: tax,
+        discount_paise: request.discount_paise,
         total_paise: total,
         tax_basis_points: request.tax_basis_points,
         tender: request.tender,
@@ -307,10 +322,11 @@ pub(crate) fn post_into(
         "receivables"
     };
     insert_one(&tx,"INSERT INTO local_billing_ledger(invoice_id,account,customer_id,amount_paise) VALUES(?1,?2,?3,?4)",params![invoice.id,account,invoice.customer_id,total])?;
+    let revenue = amount(subtotal as i128 - request.discount_paise as i128)?;
     insert_one(
         &tx,
         "INSERT INTO local_billing_ledger(invoice_id,account,amount_paise) VALUES(?1,'revenue',?2)",
-        params![invoice.id, -subtotal],
+        params![invoice.id, -revenue],
     )?;
     if tax > 0 {
         insert_one(&tx,"INSERT INTO local_billing_ledger(invoice_id,account,amount_paise) VALUES(?1,'tax_payable',?2)",params![invoice.id,-tax])?;
@@ -466,6 +482,7 @@ mod tests {
                 quantity_milli: 1250,
             }],
             tax_basis_points: 500,
+            discount_paise: 0,
             tender: Tender::Cash,
             customer_id: None,
         }
@@ -535,6 +552,7 @@ mod tests {
             let mut request = bill();
             request.lines.clear();
             request.tax_basis_points = fixture["taxBasisPoints"].as_i64().unwrap();
+            request.discount_paise = fixture.get("discountPaise").and_then(|value| value.as_i64()).unwrap_or(0);
             for (index, line) in fixture["lines"].as_array().unwrap().iter().enumerate() {
                 let mut item = product();
                 item.operation_id = format!("item-{index}");
@@ -557,6 +575,7 @@ mod tests {
                         "lineTotalsPaise": invoice.lines.iter().map(|line| line.total_paise).collect::<Vec<_>>(),
                         "subtotalPaise": invoice.subtotal_paise,
                         "taxPaise": invoice.tax_paise,
+                        "discountPaise": invoice.discount_paise,
                         "totalPaise": invoice.total_paise,
                     }),
                     *expected,

@@ -60,7 +60,7 @@ try {
   const { formatPaiseInput, money, quantity } = require(join(out, 'apps/desktop/src/billing-types.js'));
 
   // The Rust contract, transcribed into BigInt exactly once.
-  const reference = (lines, bps) => {
+  const reference = (lines, bps, discount = 0n) => {
     let subtotal = 0n;
     const lineTotals = lines.map(line => {
       const total = (BigInt(line.quantityMilli) * BigInt(line.unitPricePaise) + 500n) / 1000n;
@@ -68,7 +68,7 @@ try {
       return total;
     });
     const tax = (subtotal * BigInt(bps) + 5000n) / 10000n;
-    return { lineTotals, subtotal, tax, total: subtotal + tax };
+    return { lineTotals, subtotal, tax, discount, total: subtotal + tax - discount };
   };
 
   // Deterministic PRNG so a failure is reproducible with the same seed.
@@ -92,23 +92,31 @@ try {
       };
     });
     const bps = between(0, 10000);
-    const expected = reference(lines, bps);
+    // Discount in [0, subtotal]; the native writer refuses only at [subtotal, ∞).
+    const subtotalBig = lines.reduce((n, line) => n
+      + (BigInt(line.quantityMilli) * BigInt(line.unitPricePaise) + 500n) / 1000n, 0n);
+    const discountCap = subtotalBig > BigInt(MAX) ? MAX : Number(subtotalBig);
+    const discountPaise = between(0, discountCap);
+    const discount = BigInt(discountPaise);
+    const expected = reference(lines, bps, discount);
     let actual;
     try {
-      actual = calculateNativeInvoice(lines, bps);
+      actual = calculateNativeInvoice(lines, bps, discountPaise);
     } catch {
       // The renderer may only refuse where the native writer would refuse:
-      // subtotal zero (`billing::post_into`) or any part above MAX_VALUE.
+      // subtotal zero (`billing::post_into`), a discount at or above the
+      // subtotal, or any part above MAX_VALUE.
       const nativelyRefused = expected.subtotal === 0n
         || expected.subtotal > BigInt(MAX)
-        || expected.total > BigInt(MAX);
+        || expected.total > BigInt(MAX)
+        || discount >= expected.subtotal;
       assert.ok(nativelyRefused,
-        `renderer refused an invoice the native writer accepts: ${JSON.stringify({ lines, bps })}`);
+        `renderer refused an invoice the native writer accepts: ${JSON.stringify({ lines, bps, discountPaise })}`);
       overflowRefusals += 1;
       continue;
     }
-    assert.ok(expected.total <= BigInt(MAX) && expected.subtotal !== 0n,
-      `renderer accepted an invoice the native writer refuses: ${JSON.stringify({ lines, bps })}`);
+    assert.ok(expected.total <= BigInt(MAX) && expected.subtotal !== 0n && discount < expected.subtotal,
+      `renderer accepted an invoice the native writer refuses: ${JSON.stringify({ lines, bps, discountPaise })}`);
     assert.deepEqual(
       actual.lineTotalsPaise.map(String),
       expected.lineTotals.map(String),
@@ -116,7 +124,8 @@ try {
     );
     assert.equal(String(actual.subtotalPaise), String(expected.subtotal), `subtotal diverged: ${JSON.stringify({ lines, bps })}`);
     assert.equal(String(actual.taxPaise), String(expected.tax), `tax diverged: ${JSON.stringify({ lines, bps })}`);
-    assert.equal(String(actual.totalPaise), String(expected.total), `total diverged: ${JSON.stringify({ lines, bps })}`);
+    assert.equal(String(actual.totalPaise), String(expected.total), `total diverged: ${JSON.stringify({ lines, bps, discountPaise })}`);
+    assert.equal(actual.discountPaise, discountPaise, `discount diverged: ${JSON.stringify({ lines, bps, discountPaise })}`);
     for (const value of [actual.subtotalPaise, actual.taxPaise, actual.totalPaise]) {
       assert.ok(Number.isSafeInteger(value), `renderer returned an unsafe integer: ${value}`);
     }

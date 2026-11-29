@@ -24,7 +24,7 @@ try {
   assert.equal(parseFixedDecimal('0', 2), 0);
   const line = { name: ' Rice ', category: '', quantity: 1.25, unitPrice: 42.50 };
   const result = calculateInvoice([line], 5);
-  assert.deepEqual(result, { ok: true, lines: [{ ...line, name: 'Rice', category: 'General', total: 53.13 }], subtotal: 53.13, tax: 2.66, total: 55.79 });
+  assert.deepEqual(result, { ok: true, lines: [{ ...line, name: 'Rice', category: 'General', total: 53.13 }], subtotal: 53.13, tax: 2.66, discount: 0, total: 55.79 });
   assert.equal(line.name, ' Rice ');
   const { calculateNativeInvoice } = require(join(out, 'native-invoice.js'));
   for (const [quantity, unitPrice] of [[4.85,0.50],[4.85,0.70],[2.9,0.75],[4.265,1],[4.395,1]]) {

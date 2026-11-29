@@ -4,6 +4,8 @@ export type Invoice = {
   id: string; invoiceNumber?: string; businessId?: string; businessName?: string; createdAt: string;
   lines: { productId: string; name: string; unit: string; quantityMilli: number; unitPricePaise: number; totalPaise: number }[];
   subtotalPaise: number; taxPaise: number; totalPaise: number; taxBasisPoints: number;
+  /** Bill-level merchandise markdown in integer paise. Absent on legacy invoices. */
+  discountPaise?: number;
   tender: 'cash' | 'credit' | 'retail'; customerId: string | null;
 };
 export type CashierState = {

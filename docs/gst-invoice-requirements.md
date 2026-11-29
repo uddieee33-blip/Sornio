@@ -44,7 +44,8 @@ reasons in §3.
 | `businessId`, `businessName` | yes | copied at posting time |
 | `createdAt` | yes | UTC timestamp with milliseconds |
 | `lines[]` | yes | `productId, name, unit, quantityMilli, unitPricePaise, totalPaise` |
-| `subtotalPaise`, `taxPaise`, `totalPaise` | yes | |
+| `subtotalPaise`, `taxPaise`, `totalPaise` | yes | `totalPaise = subtotal + tax − discountPaise` |
+| `discountPaise` | newer invoices | bill-level markdown (integer paise); absent on legacy invoices (= 0); tax is computed on the pre-discount subtotal |
 | `taxBasisPoints` | yes | single invoice-wide rate |
 | `tender`, `customerId` | yes | `cash` / `credit` / `retail`, customer reference for credit |
 

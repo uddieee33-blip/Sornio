@@ -117,6 +117,7 @@ fn sale(id: &str) -> PostInvoice {
             quantity_milli: 1000,
         }],
         tax_basis_points: 0,
+        discount_paise: 0,
         tender: Tender::Cash,
         customer_id: None,
     }

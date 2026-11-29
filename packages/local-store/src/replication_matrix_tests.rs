@@ -71,6 +71,7 @@ fn cash_invoice(store: &Store, id: &str) -> PostInvoice {
         operation_id: id.into(),
         lines: vec![rice_line(store, 1000)],
         tax_basis_points: 0,
+        discount_paise: 0,
         tender: Tender::Cash,
         customer_id: None,
     }
@@ -81,6 +82,7 @@ fn credit_invoice(store: &Store, id: &str) -> PostInvoice {
         operation_id: id.into(),
         lines: vec![rice_line(store, 1000)],
         tax_basis_points: 0,
+        discount_paise: 0,
         tender: Tender::Credit,
         customer_id: Some("cust-ravi".into()),
     }
@@ -94,6 +96,7 @@ fn retail_sale(store: &Store, id: &str, customer: Option<&str>, parts: &[(&str, 
                 operation_id: id.into(),
                 lines: vec![rice_line(store, 1000)],
                 tax_basis_points: 0,
+                discount_paise: 0,
                 tender: Tender::Retail,
                 customer_id: customer.map(str::to_owned),
             },

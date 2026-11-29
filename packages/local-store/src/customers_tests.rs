@@ -44,6 +44,7 @@ fn sale(s: &mut Store, id: &str, customer_id: &str) -> Invoice {
             quantity_milli: 1000,
         }],
         tax_basis_points: 0,
+        discount_paise: 0,
         tender: Tender::Credit,
         customer_id: Some(customer_id.into()),
     })
@@ -238,6 +239,7 @@ fn credit_limits_are_checked_inside_original_invoice_transaction() {
             quantity_milli: 1000,
         }],
         tax_basis_points: 0,
+        discount_paise: 0,
         tender: Tender::Credit,
         customer_id: Some("c1".into()),
     };
@@ -255,6 +257,7 @@ fn credit_limits_are_checked_inside_original_invoice_transaction() {
             quantity_milli: 1000,
         }],
         tax_basis_points: 0,
+        discount_paise: 0,
         tender: Tender::Cash,
         customer_id: None,
     };
@@ -418,6 +421,7 @@ fn subledger_failure_rolls_back_original_invoice_stock_general_ledger_and_outbox
                 quantity_milli: 1000,
             }],
             tax_basis_points: 0,
+            discount_paise: 0,
             tender: Tender::Credit,
             customer_id: Some("c1".into()),
         };

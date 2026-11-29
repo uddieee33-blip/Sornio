@@ -7,6 +7,8 @@ export type NativeInvoiceRequest = {
   operationId: string;
   lines: { productId: string; expectedRevision: number; quantityMilli: number }[];
   taxBasisPoints: number;
+  /** Bill-level merchandise markdown, in integer paise. Optional; omitted = 0. */
+  discountPaise?: number;
   tender: 'cash' | 'credit';
   customerId?: string | null;
 };
@@ -30,7 +32,8 @@ function integer(value: unknown, min: number, max: number): value is number {
  */
 export function validateNativeInvoiceRequest(value: unknown): asserts value is NativeInvoiceRequest {
   if (!record(value)
-    || Object.keys(value).some(key => !['operationId', 'lines', 'taxBasisPoints', 'tender', 'customerId'].includes(key))
+    || Object.keys(value).some(key => !['operationId', 'lines', 'taxBasisPoints', 'discountPaise', 'tender', 'customerId'].includes(key))
+    || (value.discountPaise !== undefined && !integer(value.discountPaise, 0, NATIVE_INVOICE_MAX))
     || !validId(value.operationId)
     || !Array.isArray(value.lines) || value.lines.length < 1 || value.lines.length > 100
     || !integer(value.taxBasisPoints, 0, 10000)
@@ -53,8 +56,10 @@ export function validateNativeInvoiceRequest(value: unknown): asserts value is N
 export function calculateNativeInvoice(
   lines: readonly { quantityMilli: number; unitPricePaise: number }[],
   taxBasisPoints: number,
+  discountPaise = 0,
 ) {
-  if (!lines.length || lines.length > 100 || !integer(taxBasisPoints, 0, 10000)) {
+  if (!lines.length || lines.length > 100 || !integer(taxBasisPoints, 0, 10000)
+    || !integer(discountPaise, 0, NATIVE_INVOICE_MAX)) {
     throw new Error('Invalid native invoice');
   }
   const max = BigInt(NATIVE_INVOICE_MAX);
@@ -70,10 +75,16 @@ export function calculateNativeInvoice(
   const subtotal = lineTotalsPaise.reduce((sum, total) => sum + BigInt(total), 0n);
   const tax = (subtotal * BigInt(taxBasisPoints) + 5000n) / 10000n;
   if (subtotal <= 0n || subtotal + tax > max) throw new Error('Invoice overflow');
+  const discount = BigInt(discountPaise);
+  // A discount is a merchandise markdown: it must leave at least one paise
+  // of merchandise net revenue, exactly like the native writer requires
+  // (revenue leg = subtotal - discount, never zero).
+  if (discount >= subtotal) throw new Error('Invoice discount must be less than the item subtotal.');
   return {
     lineTotalsPaise,
     subtotalPaise: Number(subtotal),
     taxPaise: Number(tax),
-    totalPaise: Number(subtotal + tax),
+    discountPaise,
+    totalPaise: Number(subtotal + tax - discount),
   };
 }

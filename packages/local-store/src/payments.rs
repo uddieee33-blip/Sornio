@@ -709,7 +709,18 @@ fn quote(db: &Connection, id: &str, lines: &[ReturnLine]) -> Result<ReturnQuote,
             )?)
             .ok_or(StoreError::InvalidPayment)?;
     }
-    let sub = cumulative
+    // A bill-level discount never inflates a refund: returns prorate the
+    // prorated merchandise *net* of the discount, so a full return equals the
+    // amount the customer actually paid (subtotal + tax - discount).
+    let net_merchandise = inv
+        .subtotal_paise
+        .checked_sub(inv.discount_paise)
+        .ok_or(StoreError::InvalidPayment)?;
+    let cumulative_net = round(
+        net_merchandise as i128 * cumulative as i128,
+        inv.subtotal_paise as i128,
+    )?;
+    let sub = cumulative_net
         .checked_sub(old_sub)
         .ok_or(StoreError::InvalidPayment)?;
     let tax = round(

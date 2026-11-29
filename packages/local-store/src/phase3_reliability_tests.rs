@@ -93,6 +93,7 @@ fn retail_1000(s: &Store, id: &str, who: Option<&str>, parts: &[(&str, i64)]) ->
                 operation_id: id.into(),
                 lines: vec![rice(s, 10000)],
                 tax_basis_points: 0,
+                discount_paise: 0,
                 tender: Tender::Retail,
                 customer_id: who.map(str::to_owned),
             },
@@ -115,6 +116,7 @@ fn cash_or_credit(s: &Store, id: &str, tender: Tender, who: Option<&str>) -> Pos
         operation_id: id.into(),
         lines: vec![rice(s, 10000)],
         tax_basis_points: 0,
+        discount_paise: 0,
         tender,
         customer_id: who.map(str::to_owned),
     }
@@ -627,6 +629,7 @@ fn last_unit_inventory_race_never_oversells() {
             quantity_milli: 1000,
         }],
         tax_basis_points: 0,
+        discount_paise: 0,
         tender: Tender::Cash,
         customer_id: None,
     };
@@ -682,6 +685,7 @@ fn three_cashiers_two_units_never_oversell() {
             quantity_milli: 1000,
         }],
         tax_basis_points: 0,
+        discount_paise: 0,
         tender: Tender::Cash,
         customer_id: None,
     };

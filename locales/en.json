@@ -797,6 +797,7 @@
   "directly": "directly",
   "directly.": "directly.",
   "Directory": "Directory",
+  "Discount must be a valid amount with no more than two decimal places.": "Discount must be a valid amount with no more than two decimal places.",
   "Dismiss": "Dismiss",
   "Dismiss notification": "Dismiss notification",
   "Dismiss this notice": "Dismiss this notice",

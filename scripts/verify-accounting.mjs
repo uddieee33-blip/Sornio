@@ -460,6 +460,63 @@ console.log('Invoice arithmetic and settlement:');
     );
   }
 
+  // 3b. Bill-level discount books net revenue and stays byte-identical on replay.
+  {
+    const rice = makeItem('rice-disc', 'Basmati rice', 20, 0.3, 5.0, 'kg');
+    const posted = postSale(
+      { products: [rice], transactions: [], stockMovements: [] },
+      {
+        operationId: 'sale-disc-1',
+        lines: [{ productId: 'rice-disc', quantity: 2, rate: 50.0 }],
+        method: 'Cash',
+        description: 'Discounted counter sale',
+        date: '2026-11-02',
+        taxRate: 5,
+        discountPaise: 5000,
+      },
+    );
+    // subtotal 10000 paise, tax 500, discount 5000 -> total 5500
+    const saleEntry = posted.transactions.find((t) => t.type === 'sale' && t.account === 'revenue');
+    const taxEntry = posted.transactions.find((t) => t.account === 'tax');
+    const cashEntry = posted.transactions.find((t) => t.account === 'cash');
+    const replayed = postSale(posted, {
+      operationId: 'sale-disc-1',
+      lines: [{ productId: 'rice-disc', quantity: 2, rate: 50.0 }],
+      method: 'Cash',
+      description: 'Discounted counter sale',
+      date: '2026-11-02',
+      taxRate: 5,
+      discountPaise: 5000,
+    });
+    let discountRejected = false;
+    try {
+      postSale(
+        { products: [rice], transactions: [], stockMovements: [] },
+        {
+          lines: [{ productId: 'rice-disc', quantity: 1, rate: 10.0 }],
+          method: 'Cash',
+          description: 'Over-discounted sale',
+          date: '2026-11-02',
+          discountPaise: 1000,
+        },
+      );
+    } catch {
+      discountRejected = true;
+    }
+    check(
+      'bill-level discount nets the revenue leg (₹50.00), keeps settlement at ₹55.00 and replays without duplicating entries',
+      posted.subtotal === 100 &&
+        posted.discount === 50 &&
+        posted.tax === 5 &&
+        posted.total === 55 &&
+        saleEntry?.amount === 50 &&
+        taxEntry?.amount === 5 &&
+        cashEntry?.amount === 55 &&
+        replayed.transactions.length === posted.transactions.length &&
+        discountRejected,
+    );
+  }
+
   // 4. Zero-value rejection & integer overflow rejection (both revenue and COGS).
   {
     const item = makeItem('item', 'Test item', 1_000_000_000, 10, 100);
