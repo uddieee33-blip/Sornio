@@ -1,7 +1,8 @@
 # Stage 1D — Final Adversarial Review (PR #205, `arena/ba287d8e-sornio`)
 
 **Date:** 2026-11-30 (local; repo timestamps 2026-11-29 UTC)
-**Branch:** `arena/ba287d8e-sornio` @ `77253f708133ea7692b530b97cd330b3d410aa07` (`77253f7`)
+**Last evidence refresh:** 2026-11-29 late evening UTC — the report commit `ac403f2` re-ran the full suite; results recorded in §2/§7/§8/§12 (browser lane red again; all other lanes green).
+**Branch:** `arena/ba287d8e-sornio` @ `ac403f239ecb1e4a5bc5268a41b3df4110ec8d86` (`ac403f2`, report-only commit on top of reviewed head `77253f7`)
 **PR:** #205 — **OPEN / DRAFT / unmerged** — base `main` @ `1cc5c798d1eada9a16463213b0776c01e99d36f9` (merge-base)
 **Scope of this review:** independently audit and challenge the Stage-zero recovery before any merge decision. **This review authorizes nothing: no merge, no approval, no DRAFT conversion, no release, no harness change.** Deliverable: this report only.
 **Method:** live repository + GitHub API evidence gathered 2026-11-29/30; every check-run, annotation, and log quoted below was fetched fresh in this session. No prior report was trusted.
@@ -12,8 +13,8 @@
 
 **CONDITIONAL GO — merge-readiness is bounded, understood, and requires explicit owner acceptance; this is not merge authorization.**
 
-- The Windows lanes that blocked Stage-zero — Ubuntu Rust (debug/release), Windows release, Windows debug — are independently green at three consecutive heads (`51d11b6`, `7446bb5`, `77253f7`), and the Windows **installed-offline-app lifecycle acceptance** passed end-to-end. The Strawberry-Perl correction is real, fail-closed, and validated adversarially (§6).
-- The browser acceptance lane is **green at the PR head** (`7446bb5`, `77253f7`; both byte-identical app/harness code) but was **red 4/4 in the evening of 2026-11-29** with the same signature. The lane is intermittently unreliable; the cause is not an application defect on this evidence, and the readiness predicate (`networkidle`) is the fragile element. It must be treated as accepted residual risk, or fixed by an owner-authorized harness change — never silently (§7).
+- The Windows lanes that blocked Stage-zero — Ubuntu Rust (debug/release), Windows release, Windows debug — are independently green at four consecutive heads (`51d11b6`, `7446bb5`, `77253f7`, and the report commit `ac403f2`), and the Windows **installed-offline-app lifecycle acceptance** passed end-to-end. The Strawberry-Perl correction is real, fail-closed, and validated adversarially (§6).
+- The browser acceptance lane is **not stable in either direction**: red 5 of 10 evening runs (`a1aa3b6`, `9fa1c34`, `aded9c8`, `51d11b6`, `ac403f2`), green 5 of 10, with **byte-identical** frontend/harness code across all of them. The failure signature never changes (`page.goto … networkidle` on `/products`, 30 s). The lane cannot be treated as a reliable gate, and the two greens at `7446bb5`/`77253f7` were luck, not cure. The readiness predicate is the fragile element; an application defect is excluded by the evidence. It must be fixed by an owner-authorized harness change or explicitly accepted as flaky — never silently (§7).
 - The `cash_credit` fixture edit (`8f9e92b`) is **required by a pre-existing production invariant** and is recommended **KEEP** (§5). The prior obligation to flag it remains satisfied: this section is the decision paper; the owner still holds the final call.
 - Nothing in this review weakened a test, altered fixture semantics, or touched the acceptance harness. No `GO` is manufactured: GO would require the browser lane to be reliably green across repeated runs (or an owner-approved readiness fix) plus owner acceptance of the recorded limitations. NO-GO is not warranted: no gate is currently failing at the PR head and no correctness defect in shipped code was found. INCONCLUSIVE is rejected: evidence is ample, disagreements are bounded and named (§11).
 
@@ -33,6 +34,7 @@
 | CI at head `77253f7` | CI `46300723892` success (Lint/types/build, Dependency audit); Replication PostgreSQL `46300723878` success; Workspace browser `46300723938` success; Windows local workspace `46300723957` success |
 | Check-runs at head | Lint `141464753916`, Dependency audit `141464754108`, local-windows `141464754086`, browser `141464754083`, Real PostgreSQL `141464753636` — **all success**; Supabase Preview skipped (as always on this branch) |
 | Docs report | `docs/reviews/2026-11-29-windows-ci-recovery.md` — pushed at `77253f7`; sha256 matches committed blob; **§8 browser alarm is now stale** (records red at `51d11b6`; lane has since passed at `7446bb5`/`77253f7`) — see §7 |
+| Report commit `ac403f2` CI (docs-only delta) | CI `46306651406` success (Lint `141483426136`, audit `141483425858`); Replication PostgreSQL `46306651416` success (check `141483425525`); Windows local workspace `46306651444` **success** (check `141483425677`, ~37 min wall clock); Workspace browser review `46306651439` **failure** (check `141483425689` — same `/products` networkidle signature, step 20:35:50→20:37:02); Supabase Preview skipped |
 
 **Changed-file distribution (87 files):** 22 `public/locales/*.json` + `locales/*` (additive translation keys), 21 `docs/reviews/*` (stage reports), 20 `packages/local-store` (Rust code, tests, fixtures, `Cargo.toml` + lock), 5 `apps/desktop` (discount-feature wiring, fixture, lockfile), 3 `packages/business-domain`, 2 `.github/workflows`, 9 `scripts/*.mjs|py`, plus web `package.json`/lock, `lib/financial-engine.ts`, `lib/accounting-posting.ts`, `docs/gst-invoice-requirements.md`. No file outside the PR's declared feature/recovery scope was modified.
 
@@ -128,8 +130,9 @@ Subset-comparison fix (invoice JSON), `item` vs `rice` literal guard fix, concur
 | 18:39 | `51d11b6` | 46295616470 | failure | failure 18:38:59→18:40:27 |
 | 19:20 | `7446bb5` | 46299434253 | success | success 19:20:23→19:21:32 |
 | 19:33 | `77253f7` | 46300723938 | success | success 19:32:47→19:33:57 |
+| 20:37 | `ac403f2` | 46306651439 | failure | failure 20:35:50→20:37:02 |
 
-**All four reds fail identically** (check-runs `141424483520`, `141427806203`, `141430516015`, `141448792038`):
+**All five reds fail identically** (check-runs `141424483520`, `141427806203`, `141430516015`, `141448792038`, `141483425689`):
 `page.goto: Timeout 30000ms exceeded … navigating to "http://127.0.0.1:3000/products", waiting until "networkidle" … at scripts/verify-workspace-browser.cjs:71`. Server log tail (from the annotations) shows `next start`, `Ready in ~65–101ms`, **healthy, no request errors** in every red. `/home` (16 inspects), `/customers`, `/billing/new` all pass in the same runs before `/products` is reached; the failure discriminates on `/products` at the readiness predicate, not on content.
 
 **Code-change exclusion (the decisive fact):** `git diff 40c7fca..51d11b6 -- app components lib scripts public next.config.js` is **empty** — red and green browser runs exercise **byte-identical** frontend, harness, and workflow-command code. `git diff 51d11b6..77253f7 -- app components lib scripts` is also empty (docs-only commits). No commit in the branch touches `verify-workspace-browser.cjs`. A defect introduced by this branch therefore cannot explain the pattern; equally, the PR cannot claim credit for the greens.
@@ -137,14 +140,14 @@ Subset-comparison fix (invoice JSON), `item` vs `rice` literal guard fix, concur
 **Additional structural fact:** on `main`, this acceptance step could never fail (`|| true` zeroed `PIPESTATUS`; fixed by `c6fcd5c`, §4.6). Historical pre-PR greens on this lane carry no information.
 
 **Attribution and recommendation (A/B/C/D):**
-- **C — application defect: not supported.** Server healthy in every red; identical app bytes green at 13:30/13:47/14:11 and again at 19:20/19:33; all earlier routes pass; no request errors logged.
-- **B — harness readiness model (primary recommendation).** `page.goto(..., { waitUntil: 'networkidle' })` is Playwright's discouraged readiness signal: any lingering connection beyond 500 ms of silence (chatty client effects, a stalled route fetch, runner CPU contention after the Rust legs) defeats it, and the 30 s cap converts that into a hard failure. The real assertions follow immediately (`.console-workspace` visibility, route equality, overflow, screenshot) — those are the meaningful gates. This matches the failure signature precisely (identical predicate, identical route, healthy server).
-- **A — infrastructure instability (unexcluded contributor).** Time-of-day clustering (13:30–14:11 green → 17:13–18:40 red → 19:10+ green) with zero code change is equally consistent with runner-image/network variance. A and B are not separable with the artifacts available (raw request traces cannot be fetched from this environment); Playwright's own guidance conflicts with requiring `networkidle` here.
+- **C — application defect: not supported.** Server healthy in every red; identical app bytes green in the morning (3/3) and twice in the evening (19:20/19:33) before reddening again at 20:37 on a docs-only commit; all earlier routes pass; no request errors logged.
+- **B — harness readiness model (primary recommendation).** `page.goto(..., { waitUntil: 'networkidle' })` is Playwright's discouraged readiness signal: any lingering connection beyond 500 ms of silence (chatty client effects, a stalled route fetch, runner CPU contention after the Rust legs) defeats it, and the 30 s cap converts that into a hard failure. The real assertions follow immediately (`.console-workspace` visibility, route equality, overflow, screenshot) — those are the meaningful gates. This matches the failure signature precisely (identical predicate, identical route, healthy server, code-independent intermittency). Five reds in a row-shaped window with identical bytes is not an app bug pattern.
+- **A — infrastructure instability (unexcluded contributor).** Time-of-day clustering (13:30–14:11 green → 17:13–18:40 red → 19:10+ green → 20:37 red) with zero code change is equally consistent with runner-image/network variance. A and B are not separable with the artifacts available (raw request traces cannot be fetched from this environment); Playwright's own guidance conflicts with requiring `networkidle` here.
 - **D — inconclusive: rejected as the primary label** because B+A jointly explain everything observed and C is excluded; but the residual uncertainty between A and B is recorded, not papered over.
 
-**Therefore:** do **not** treat the evening red as an app defect; do **not** claim the lane "fixed" (no fix exists — the code is unchanged); do **not** merge on the strength of one green. **Owner-approved remedy (not applied in this stage):** switch the readiness wait to `waitUntil: 'load'` (keeping the existing `.console-workspace` waitFor and all assertions as the gate), or keep `networkidle` and accept the flake rate explicitly; either is a one-line harness change requiring owner authorization (§11 D2). Weakening, skipping, or adding retries is off the table.
+**Therefore:** do **not** treat the evening reds as an app defect; do **not** claim the lane "fixed" (no fix exists — the code is unchanged); do **not** merge on the strength of any single green — the 20:37 red at the report commit `ac403f2` proved the 19:20/19:33 greens were not signal. **Owner-approved remedy (not applied in this stage):** switch the readiness wait to `waitUntil: 'load'` (keeping the existing `.console-workspace` waitFor and all assertions as the gate), or keep `networkidle` and accept the observed ~50% flake rate explicitly; either is a one-line harness change requiring owner authorization (§11 D2). Weakening, skipping, or adding retries is off the table.
 
-**Stage-zero report §8 staleness:** `2026-11-29-windows-ci-recovery.md` §8 records the 4/4 red and calls the lane unrepaired/out-of-scope — accurate when written (through `51d11b6`, 18:30 run), **stale today**: greens at 19:10/19:24 with identical code. The Windows post-gate recorded green in `77253f7` remains valid; the browser paragraph needs a forward note (this report serves as it; the stage-zero file is not rewritten by this stage).
+**Stage-zero report §8 staleness:** `2026-11-29-windows-ci-recovery.md` §8 records the 4/4 red and calls the lane unrepaired/out-of-scope — accurate when written (through `51d11b6`, 18:30 run), **superseded by this report**: the 19:10/19:24 greens (identical code) and the 20:37 red at `ac403f2` together show the lane is a coin-flip, not a fixed gate. The Windows post-gate recorded green in `77253f7` remains valid and is re-confirmed at `ac403f2` (§8); the browser paragraph carries no forward value beyond this note; the stage-zero file is not rewritten by this stage.
 
 ---
 
@@ -164,6 +167,9 @@ All runs on this branch 2026-11-29 (UTC), fresh from the Actions API:
 | `51d11b6` | 18:30 | success | success | failure (same signature, `141448792038`) | **success** (`46295616453`; release+debug green; full installer/offline-lifecycle acceptance green) |
 | `7446bb5` | 19:10 | success | success | **success** (`46299434253`) | success (`46299434266`) |
 | `77253f7` | 19:24 | success | success | **success** (`46300723938`; acceptance 19:32:47→19:33:57) | success (`46300723957`; every step success incl. both Perl guards and offline-lifecycle acceptance) |
+| `ac403f2` | 20:28 | success (`46306651406`) | success (`46306651416`) | **failure** (`46306651439`, check `141483425689`; acceptance step failure 20:35:50→20:37:02) | **success** (`46306651444`, check `141483425677`) |
+
+Across the full evening window the browser lane is 5 red / 5 green with zero code changes between any of these heads (docs-only diffs at most). Full-suite consequence of the report commit: every non-browser lane green; browser red.
 
 Check-runs at head `77253f7`: Lint `141464753916`, Dependency audit `141464754108`, local-windows `141464754086`, browser `141464754083`, Real PostgreSQL `141464753636` — **all success**; Supabase Preview = skipped (default on this branch, not a required gate here). Annotation census at `77253f7` browser check: exactly one `warning` (Node 20 deprecation notice) and no failures. Windows check notices at both newest heads: Strawberry PATH kept, `$^O` probe `MSWin32`, debug pipeline exit 0.
 
@@ -178,7 +184,7 @@ Check-runs at head `77253f7`: Lint `141464753916`, Dependency audit `14146475410
 
 | Behavior preserved / verified | Evidence |
 |---|---|
-| Rust debug + release suites green at head | workspace-browser `46300723938` (no failure annotations), Windows debug 5m59s/`619995` captured bytes exit 0, release green; at `51d11b6` Windows full suite green |
+| Rust debug + release suites green at head | workspace-browser `46300723938` (no failure annotations), Windows debug 5m59s/`619995` captured bytes exit 0, release green; at `51d11b6` and `ac403f2` Windows full suite green (release+debug) |
 | Frozen v11 schema comparison | passes via `canonical_schema` CRLF normalization; failure annotation from base branch resolved (`lan_authority` test green) |
 | Concurrent credit-cap serialization | racers now on distinct products; `debt == 40000`, `CreditLimit|CreditConflict` expectation intact; phase3 suite green |
 | Invoice JSON contract | key-subset comparison matching the authoritative `scripts/verify-native-invoice.mjs` contract; fixture values untouched |
@@ -195,9 +201,9 @@ Check-runs at head `77253f7`: Lint `141464753916`, Dependency audit `14146475410
 
 ## 10. Risks and non-blocking observations
 
-1. **Browser lane residual risk (primary).** Known-intermittent; green 2/2 at head with zero code change from the red window. Risk is bounded to CI latency/availability, not correctness — until an owner-approved readiness change or explicit flake acceptance is recorded.
+1. **Browser lane residual risk (primary).** Known-intermittent at ~50% in the evening window: green at `7446bb5`/`77253f7`, red again at the docs-only report commit `ac403f2`. Risk is bounded to CI reliability, not correctness — but it is a merge blocker in practice until an owner-approved readiness change (recommended: `load`) or explicit flake acceptance is recorded (D2).
 2. **Cloud-CI ≠ hardware.** All Windows evidence is `windows-latest` cloud runners. No on-device, power-loss, or SmartScreen/NSIS-UX guarantee follows from this PR. The `FlushFileBuffers` path is best-effort durability on healthy NTFS/ReFS, explicitly **not** a power-cut proof.
-3. **Stage-zero report §8 now stale** (browser green at two later heads); retained as historical evidence with this report as the correction of record.
+3. **Stage-zero report §8 superseded** by §7 of this report (the lane is a coin-flip, not fixed); retained as historical evidence with this report as the correction of record. The browser lane's flakiness outlived three docs-only heads — treat any future single green as non-evidence of repair.
 4. **Debug-profile build time** (~6–16 min, OpenSSL from source): job timeout 120 min is load-bearing; reverting it re-breaks the debug leg.
 5. **Node 20 deprecation warning** on the browser lane (checkout/setup-node): non-blocking; bump when the repo next refreshes actions.
 6. **Supabase Preview** remains skipped on this branch (standing, not a regression).
@@ -209,7 +215,7 @@ Check-runs at head `77253f7`: Lint `141464753916`, Dependency audit `14146475410
 ## 11. Owner decisions required
 
 - **D1 — `cash_credit` fixture (§5): KEEP recommended.** Confirm KEEP, or direct REVERT (reinstating a red test), or hold merge.
-- **D2 — Browser lane remedy:** (a) authorize the one-line `waitUntil: 'networkidle'` → `'load'` change (assertions unchanged) — recommended; or (b) keep `networkidle` and record explicit acceptance of the flake rate; or (c) instrument request tracing for one diagnostic run before deciding. **No option may be applied by this review unilaterally.**
+- **D2 — Browser lane remedy (now empirically mandatory before merge):** (a) authorize the one-line `waitUntil: 'networkidle'` → `'load'` change (all assertions and waits unchanged) — recommended; or (b) keep `networkidle` and record explicit acceptance of the observed ~50% flake rate; or (c) instrument request tracing for one diagnostic run before deciding. **Until D2 is recorded, every future head is a coin-flip on the browser check, and merge would inherit that coin-flip. No option may be applied by this review unilaterally.**
 - **D3 — Merge posture for PR #205:** convert DRAFT → ready and merge only after D1/D2 are settled and a final green at the resulting head is recorded; or hold. This review does not merge.
 - **D4 — Stage-zero report §8:** authorize a forward-pointing amendment in `2026-11-29-windows-ci-recovery.md`, or rely on this document as the superseding note (default: rely on this note).
 - **D5 — Release/installer claim language:** approve public wording that all Windows acceptance is cloud-CI evidence; the installer/lifecycle result must not be described as physical-hardware verification.
@@ -222,13 +228,13 @@ Check-runs at head `77253f7`: Lint `141464753916`, Dependency audit `14146475410
 **CONDITIONAL GO.**
 
 Why not the others, explicitly:
-- **GO — not earned.** GO requires all mandatory gates *reliably* verified. The browser lane passed 2/2 at head yet failed 4/4 hours earlier on identical bytes; calling that a stable gate manufactures confidence. The `cash_credit` call and the browser remedy are owner decisions, not settled facts.
-- **NO-GO — not warranted.** No mandatory gate is failing at the PR head; no correctness defect in shipped code was found; all fixes are real, fail-closed, and CI-attested. Reverting or blocking would destroy verified value.
+- **GO — not earned.** GO requires all mandatory gates *reliably* verified. The browser lane passed at `7446bb5`/`77253f7`, then failed at the docs-only report commit `ac403f2` with the identical signature — 5 red / 5 green across the evening on identical bytes. Calling that a stable gate manufactures confidence. The `cash_credit` call and the browser remedy are owner decisions, not settled facts.
+- **NO-GO — not warranted.** No non-browser gate is failing at any head; no correctness defect in shipped code was found; all Windows/CI fixes are real, fail-closed, and CI-attested (green at `51d11b6`, `7446bb5`, `77253f7`, `ac403f2`). Reverting or blocking would destroy verified value.
 - **INCONCLUSIVE — rejected.** Evidence is abundant and mutually reinforcing (API, logs, annotations, source, synthetic simulation). Uncertainty is named (A vs B) and bounded, not evidentiary absence.
 
 **Conditions attached to this CONDITIONAL GO (all must hold before merge):**
-1. Owner records D1 (KEEP) or an alternative, and D2 (remedy or explicit flake acceptance).
-2. A final CI green at the resulting head (all five checks) is recorded post-decision.
+1. Owner records D1 (KEEP) or an alternative, and D2 (remedy or explicit flake acceptance). **D2 is now the pacing item: the browser check has failed the last head.**
+2. A final CI green at the resulting head (all checks, browser included — or browser formally accepted as flaky per D2(b)) is recorded post-decision.
 3. PR remains DRAFT until D3 is exercised by the owner; this review merges nothing.
 4. Public/release language preserves the cloud-CI-not-hardware caveat (D5).
 5. The `2026-11-29` §8 browser section is treated as superseded by §7 of this report.
