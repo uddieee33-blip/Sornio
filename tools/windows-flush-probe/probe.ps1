@@ -54,7 +54,7 @@ try {
     $volName = New-Object System.Text.StringBuilder 64
     $fsBuf = New-Object System.Text.StringBuilder 64
     $serial = 0; $maxComp = 0; $fsFlags = 0
-    $ok = [FlushProbe]::GetVolumeInformationW($tempRoot, $volName, 64, [ref]$serial, [ref]$maxComp, [ref]$fsFlags, $fsBuf, 64)
+    $ok = [FlushProbe]::GetVolumeInformationW([IO.Path]::GetPathRoot($tempRoot), $volName, 64, [ref]$serial, [ref]$maxComp, [ref]$fsFlags, $fsBuf, 64)
     if ($ok) { $fsName = $fsBuf.ToString() } else { $fsName = "unavailable(err=$([Runtime.InteropServices.Marshal]::GetLastWin32Error()))" }
 } catch { $fsName = "query-failed" }
 $osVer = [Environment]::OSVersion.VersionString
