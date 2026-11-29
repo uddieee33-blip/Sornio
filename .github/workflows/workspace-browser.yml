@@ -30,9 +30,14 @@ jobs:
         with:
           workspaces: packages/local-store
       - name: Check native Rust formatting
+        id: fmt_check
         # On failure, apply rustfmt and emit the resulting diff as ::error::
         # annotations so the exact required formatting is visible in the check
         # record even when raw logs expire. The step still fails.
+        # continue-on-error keeps the Rust test profiles independent: both
+        # execute even if formatting fails; the aggregation step fails the
+        # job afterwards.
+        continue-on-error: true
         shell: bash
         run: |
           if cargo fmt --manifest-path packages/local-store/Cargo.toml -- --check \
@@ -50,9 +55,12 @@ jobs:
           git checkout -- packages apps
           exit 1
       - name: Test native billing and inventory in debug and release
+        id: rust_tests
         # Emit failing tests / compiler errors as full-text ::error::
         # annotations (newlines as %0A) so failures stay visible in the check
-        # record even when raw logs expire. Both runs still fail normally.
+        # record even when raw logs expire. Both profiles execute regardless of
+        # either outcome; the job fails in the aggregation step below.
+        continue-on-error: true
         shell: bash
         env:
           CARGO_TERM_COLOR: never
@@ -76,8 +84,25 @@ jobs:
             fi
             return "$code"
           }
-          run_tests debug || exit $?
-          run_tests release --release || exit $?
+          worst=0
+          run_tests debug || worst=$?
+          run_tests release --release || { rel=$?; if [ "$worst" -eq 0 ]; then worst=$rel; fi; }
+          exit "$worst"
+      - name: Fail the job if fmt or the Rust profiles failed
+        if: always()
+        shell: bash
+        run: |
+          echo "fmt_check outcome:   ${{ steps.fmt_check.outcome }}"
+          echo "rust_tests outcome:  ${{ steps.rust_tests.outcome }}"
+          failed=0
+          for pair in "fmt_check:${{ steps.fmt_check.outcome }}" "rust_tests:${{ steps.rust_tests.outcome }}"; do
+            name="${pair%%:*}"; result="${pair#*:}"
+            if [ "$result" != "success" ]; then
+              echo "::error::$name finished with outcome '$result' — see the step and its annotations above."
+              failed=1
+            fi
+          done
+          exit "$failed"
       - name: Build native cashier integration fixture
         run: cargo build --locked --manifest-path packages/local-store/Cargo.toml --example cashier_review_bridge
       - name: Verify synthetic native scale and damaged-return recovery

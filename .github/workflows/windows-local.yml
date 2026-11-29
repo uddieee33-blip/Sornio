@@ -35,6 +35,19 @@ jobs:
           workspaces: |
             packages/local-store
             apps/desktop/src-tauri
+      - name: Check Rust formatting
+        id: fmt_check
+        # Independent of the test profiles: a formatting failure must not hide
+        # release/debug results, and vice versa. Fails loudly with cargo's exit code.
+        shell: bash
+        continue-on-error: true
+        run: |
+          if cargo fmt --manifest-path packages/local-store/Cargo.toml -- --check \
+            && cargo fmt --manifest-path apps/desktop/src-tauri/Cargo.toml -- --check; then
+            exit 0
+          fi
+          echo '::error::cargo fmt --check failed on the Windows runner (rustfmt diff not shown). Run rustfmt locally and push.'
+          exit 1
       - name: Put Perl on PATH for vendored OpenSSL
         # openssl-src Configure (sqlcipher-vendored-openssl) shells out to perl.
         # windows-latest sometimes leaves Strawberry Perl off PATH for later
@@ -67,9 +80,13 @@ jobs:
       - name: Build bundled frontend
         run: npm run build --prefix apps/desktop
       - name: Test encrypted storage, Windows vault and restart behavior
+        id: rust_release
         # Emit each failing test as a workflow ::error:: annotation so the exact
         # failure is visible in the check record even when raw logs expire.
         # The step still fails with cargo's own exit code; nothing is skipped.
+        # continue-on-error lets the debug profile run to an independent verdict;
+        # the aggregation step below fails the job if this outcome is not success.
+        continue-on-error: true
         shell: bash
         env:
           CARGO_TERM_COLOR: never
@@ -96,10 +113,14 @@ jobs:
           fi
           exit "$code"
       - name: Test encrypted storage in the debug profile (overflow checks and debug assertions active)
+        id: rust_debug
         # Debug builds keep integer overflow checks and debug_assert! enabled;
         # the financial, inventory and recovery suites must pass there too, not
         # only in release. The step fails with cargo's own exit code; failing
         # tests are also emitted as ::error:: annotations like the release step.
+        # continue-on-error lets both profiles complete; the aggregation step
+        # below fails the job if this outcome is not success.
+        continue-on-error: true
         shell: bash
         env:
           CARGO_TERM_COLOR: never
@@ -122,6 +143,24 @@ jobs:
             { tail -30 "$log.clean" | esc; } | sed 's/^/::error::debug log tail: /'
           fi
           exit "$code"
+      - name: Fail the job if fmt or either Rust profile failed
+        # Profiles are evidence-independent; this gate keeps the job red when any
+        # of them failed and prevents unrelated installer steps from running.
+        if: always()
+        shell: bash
+        run: |
+          echo "fmt_check outcome:      ${{ steps.fmt_check.outcome }}"
+          echo "rust_release outcome:   ${{ steps.rust_release.outcome }}"
+          echo "rust_debug outcome:     ${{ steps.rust_debug.outcome }}"
+          failed=0
+          for pair in "fmt_check:${{ steps.fmt_check.outcome }}" "rust_release:${{ steps.rust_release.outcome }}" "rust_debug:${{ steps.rust_debug.outcome }}"; do
+            name="${pair%%:*}"; result="${pair#*:}"
+            if [ "$result" != "success" ]; then
+              echo "::error::$name finished with outcome '$result' — see the step and its annotations above."
+              failed=1
+            fi
+          done
+          exit "$failed"
       - name: Build independent Windows installer
         shell: bash
         env:
