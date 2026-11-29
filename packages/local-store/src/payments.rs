@@ -1987,7 +1987,7 @@ impl Store {
         }
         {
             let sql=format!("SELECT l.invoice_id,l.account,l.amount_paise,json_extract(i.payload,'$.createdAt'),COALESCE(a.actor_id,'legacy-unattributed'),l.invoice_id FROM local_billing_ledger l JOIN local_invoices i ON i.id=l.invoice_id LEFT JOIN local_invoice_actors a ON a.invoice_id=i.id WHERE date(json_extract(i.payload,'$.createdAt'),'{}')=?1 UNION ALL SELECT j.operation_id,j.account,j.amount_paise,json_extract(o.payload,'$.createdAt'),COALESCE((SELECT actor_id FROM local_identity_audit WHERE target=j.operation_id AND action='credit.posted' ORDER BY sequence LIMIT 1),'legacy-unattributed'),'' FROM local_customer_journal j JOIN local_customer_ops o ON o.operation_id=j.operation_id WHERE date(json_extract(o.payload,'$.createdAt'),'{}')=?1 UNION ALL SELECT j.operation_id,j.account,j.amount,a.created_at,COALESCE(a.actor_id,'legacy-unattributed'),COALESCE((SELECT invoice_id FROM local_retail_returns WHERE id=j.operation_id),(SELECT invoice_id FROM local_retail_payments WHERE id=json_extract(o.request,'$.action.paymentId')),json_extract(o.request,'$.action.invoice.operationId'),'') FROM local_retail_journal j JOIN local_retail_activity a ON a.operation_id=j.operation_id LEFT JOIN local_retail_ops o ON o.id=j.operation_id WHERE a.day=?1", crate::BUSINESS_DAY_UTC_OFFSET, crate::BUSINESS_DAY_UTC_OFFSET);
-            let mut q = tx.prepare(sql)?;
+            let mut q = tx.prepare(&sql)?;
             for row in q.query_map([day], |r| {
                 Ok((
                     r.get::<_, String>(0)?,
