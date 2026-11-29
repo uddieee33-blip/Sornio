@@ -37,7 +37,7 @@ this environment permits.
 What prevents acceptance:
 
 1. **This exact SHA has never compiled.** No cargo in this environment; this branch has **zero
-   CI runs** for any of its 34 commits (the branch triggers no CI workflow — `ci.yml`/
+   CI runs** for any of its 32 code-line commits (`git rev-list --count main..f91fbcc`; the branch triggers no CI workflow — `ci.yml`/
    `windows-local.yml` run on `push` to `main` and on PRs into enumerated bases only).
 2. **The only Windows evidence is red.** On the patch-identical sibling (`a7851fd`, PR #204),
    `local-windows` failed at step 17 (`cargo build --release --locked --example
@@ -76,7 +76,7 @@ this document was written):
 | `git rev-parse HEAD` | `f91fbccd48dd1d06099a17ee2ffe1e352d60e481` ✓ matches the mission's last reported HEAD |
 | `git status --short --branch` | clean, `arena/ba287d8e-sornio` ✓ |
 | `git merge-base HEAD main` | `1cc5c798…` — **main is a full ancestor of HEAD**; nothing on main is missing here |
-| `git log --oneline main..HEAD` | 34 commits; **code surface: RUSTSEC lockfile remediation (`4d1a832` rusqlite 0.42 / RUSTSEC-2026-0459, `13f15dc` url 2.5.9 + cookie 0.18.3 / RUSTSEC-2026-0592,-0594), M2 IST business-day fixes/tests, directory-fsync durability fix, E0308 + fmt fixes, docs** |
+| `git log --oneline main..f91fbcc` | 32 commits (code under acceptance); +5 docs-only report commits since; **code surface: RUSTSEC lockfile remediation (`4d1a832` rusqlite 0.42 / RUSTSEC-2026-0459, `13f15dc` url 2.5.9 + cookie 0.18.3 / RUSTSEC-2026-0592,-0594), M2 IST business-day fixes/tests, directory-fsync durability fix, E0308 + fmt fixes, docs** |
 | `git diff main..HEAD --name-only \| grep -v docs/` | `Cargo.lock` ×2, `packages/local-store/{Cargo.toml,src/{payments,customers,lib,recovery}.rs,src/recovery/tests.rs,src/date_boundary_tests.rs}`, `scripts/verify-native-sqlite.mjs` — **no `apps/`, `components/`, `lib/`, `locales/`, or UI files: zero UX redesign (§11 complied, by construction)** |
 | Working tree | clean; no uncommitted artifacts |
 | Main, PR #203, PR #204, all branches & evidence | **untouched** — no merge, push, close, delete, force-push performed by this session |
