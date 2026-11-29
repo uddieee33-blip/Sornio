@@ -48,28 +48,64 @@ jobs:
           fi
           echo '::error::cargo fmt --check failed on the Windows runner (rustfmt diff not shown). Run rustfmt locally and push.'
           exit 1
-      - name: Put Perl on PATH for vendored OpenSSL
-        # openssl-src Configure (sqlcipher-vendored-openssl) shells out to perl.
-        # windows-latest sometimes leaves Strawberry Perl off PATH for later
-        # steps even though cargo test reused a cached build.
+      - name: Put a Windows-native Perl on PATH for vendored OpenSSL
+        # openssl-src Configure (sqlcipher-vendored-openssl) shells out to
+        # `perl ./Configure`. windows-latest can ship TWO perls: Strawberry
+        # ($^O = MSWin32, the one OpenSSL's MSVC Configure target supports) and
+        # Git's minimal MSYS2 perl ($^O = msys, missing core modules such as
+        # File::Spec/Cwd that Configure requires). The Git perl can win PATH
+        # resolution; Configure then dies with exit code 2 ("Can't locate ... in
+        # @INC"), which is exactly the debug-profile failure observed on
+        # 2026-11-29 (release stayed green only because its openssl-sys artifacts
+        # were restored from the cargo cache and Configure never re-ran).
+        # This step therefore PROBES, not just probes-for-existence: it picks the
+        # first perl that (a) reports $^O == 'MSWin32' and (b) loads the core
+        # modules Configure needs, preferring Strawberry over whatever PATH
+        # currently resolves. Only GITHUB_PATH (never the source tree or the
+        # toolchain) is modified; the probe prints as a notice so the check
+        # record shows exactly which perl cargo will get.
         shell: pwsh
         run: |
-          $perl = Get-Command perl -ErrorAction SilentlyContinue
-          if ($perl) {
-            Write-Host "perl: $($perl.Source)"
-            & perl -v
-            exit 0
+          $ErrorActionPreference = 'Continue'
+          function Test-WinPerl([string]$exe) {
+            if (-not (Test-Path $exe)) { return $null }
+            $os = (& $exe -e 'print $^O' 2>$null)
+            if ($LASTEXITCODE -ne 0 -or $os -ne 'MSWin32') { return $null }
+            & $exe -MFile::Spec -MCwd -MFindBin -e 'exit 0' 2>$null
+            if ($LASTEXITCODE -ne 0) { return $null }
+            return $os
           }
-          foreach ($dir in @('C:\Strawberry\perl\bin', 'C:\Program Files\Git\usr\bin')) {
-            $exe = Join-Path $dir 'perl.exe'
-            if (Test-Path $exe) {
-              echo $dir | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
-              Write-Host "added $dir to PATH"
-              & $exe -v
-              exit 0
-            }
+          $candidates = New-Object System.Collections.Generic.List[string]
+          $current = Get-Command perl -ErrorAction SilentlyContinue
+          if ($current) { $candidates.Add($current.Source) }
+          $candidates.Add('C:\Strawberry\perl\bin\perl.exe')
+          $seen = @{}
+          $chosen = $null
+          foreach ($exe in $candidates) {
+            if ($seen[$exe]) { continue }
+            $seen[$exe] = $true
+            $os = Test-WinPerl $exe
+            Write-Host "probe $exe => $(if ($os) { $os } else { 'rejected' })"
+            if ($os) { $chosen = $exe; break }
           }
-          Write-Host '::warning::perl.exe was not found; openssl-src Configure may fail on this runner.'
+          if (-not $chosen) {
+            Write-Host '::notice::no working MSWin32 perl found on the runner; installing Strawberry Perl'
+            choco install strawberryperl -y --no-progress
+            $fresh = 'C:\Strawberry\perl\bin\perl.exe'
+            if ((Test-WinPerl $fresh)) { $chosen = $fresh }
+          }
+          if (-not $chosen) {
+            Write-Host '::error::no working Windows-native perl is available; openssl-src Configure (VC-WIN64A) cannot run. Refusing to continue silently.'
+            exit 1
+          }
+          $dir = Split-Path $chosen
+          if ($current -and ($chosen -eq $current.Source)) {
+            Write-Host "::notice::keeping PATH perl at $chosen (MSWin32, core modules OK)"
+          } else {
+            echo $dir | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+            Write-Host "::notice::put $dir first on PATH for subsequent steps (MSWin32, core modules OK)"
+          }
+          & $chosen -v | Select-Object -First 2 | Write-Host
       # Shared source files under lib/ and packages/ resolve packages from the
       # repo root. Installing only apps/desktop leaves those imports unable to
       # resolve react (TS2307 / TS2875), so the root install must run first.
@@ -128,6 +164,7 @@ jobs:
           set -o pipefail
           log="$(mktemp)"
           echo "::notice::rust_debug starting; cargo: $(cargo --version 2>&1); free disk: $(df -h . | tail -1 | tr -s ' ')"
+          echo "::notice::rust_debug perl resolution: $(which perl 2>/dev/null || echo 'perl NOT on PATH'); $^O probe: $(perl -e 'print $^O' 2>/dev/null || echo 'perl probe failed')"
           set +e
           cargo test --all-targets --locked --manifest-path packages/local-store/Cargo.toml --target-dir apps/desktop/src-tauri/target 2>&1 | tee "$log"
           code=${PIPESTATUS[0]}
