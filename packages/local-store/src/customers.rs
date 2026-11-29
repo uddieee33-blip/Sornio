@@ -133,7 +133,11 @@ fn now(db: &Connection) -> Result<String, StoreError> {
     )
 }
 fn today(db: &Connection) -> Result<String, StoreError> {
-    Ok(db.query_row("SELECT date('now','+330 minutes')", [], |r| r.get(0))?)
+    Ok(db.query_row(
+        &format!("SELECT date('now','{}')", crate::BUSINESS_DAY_UTC_OFFSET),
+        [],
+        |r| r.get(0),
+    )?)
 }
 fn valid_date(db: &Connection, value: &str) -> Result<bool, StoreError> {
     if value.len() != 10
