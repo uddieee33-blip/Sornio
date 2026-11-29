@@ -577,27 +577,41 @@ jobs:
               }
           }
           EOF4
+          esc() { sed -e 's/%/%25/g' -e 's/\r/%0D/g' -e 's/$/%0A/' | tr -d '\n'; }
+          export LEGACY_FIXTURE_DIR=/tmp/legacy-fixtures
+          cargo test --locked --manifest-path packages/local-store/Cargo.toml __legacy_battery -- --list 2>&1 | esc | sed 's/^/::notice::battery-list: /' || true
           set -o pipefail
           log="$(mktemp)"
           cargo test --locked --manifest-path packages/local-store/Cargo.toml __legacy_battery -- --nocapture --test-threads=1 2>&1 | tee "$log" || true
           code=${PIPESTATUS[0]}
           if [ "$code" -ne 0 ]; then
-            esc() { sed -e 's/%/%25/g' -e 's/\r/%0D/g' -e 's/$/%0A/' | tr -d '\n'; }
             grep -E 'BATTERY\[|^test .* FAILED$|^test result: FAILED|^error(\[|:)|panicked' "$log" | head -60 | esc | sed 's/^/::error::battery: /'
             exit "$code"
           fi
+          grep -E '^test result: ok' "$log" | esc | sed 's/^/::notice::battery-result: /'
+          if [ ! -f /tmp/legacy-fixtures/battery-461.txt ] || [ ! -f /tmp/legacy-fixtures/battery-419.txt ]; then
+            echo "::error::battery report files missing in /tmp/legacy-fixtures"
+            ls -la /tmp/legacy-fixtures | esc | sed 's/^/::error::ls: /'
+            exit 1
+          fi
+          echo "::notice::battery-461.txt and battery-419.txt present"
+
 
       - name: Publish battery report and engine provenance as annotations
         if: always()
         run: |
           esc() { sed -e 's/%/%25/g' -e 's/\r/%0D/g' -e 's/$/%0A/' | tr -d '\n'; }
+          ls -la /tmp/legacy-fixtures | esc | sed 's/^/::notice::ls: /'
           for f in /tmp/legacy-fixtures/battery-*.txt /tmp/creator-a.log /tmp/creator-b.log; do
-            [ -f "$f" ] || continue
-            cat "$f" | esc | sed "s/^/::notice::$(basename "$f"): /"
+            if [ ! -f "$f" ]; then echo "::notice::$(basename "$f"): MISSING"; continue; fi
+            while IFS= read -r line; do
+              echo "::notice::$(basename "$f"): $line"
+            done < "$f"
           done
           reg="${CARGO_HOME:-$HOME/.cargo}/registry/src"
-          for h in "$reg"/*/sqlcipher-src-*/sqlcipher/sqlite3.c "$reg"/*/libsqlite3-sys-*/sqlcipher/sqlite3.c; do
-            [ -f "$h" ] || continue
+          ls -d "$reg"/sqlcipher-src-* "$reg"/libsqlite3-sys-* 2>/dev/null | esc | sed 's/^/::notice::registry-dir: /' || true
+          for h in $(find "$reg" -maxdepth 4 -name 'sqlite3.c' -path '*sqlcipher*' 2>/dev/null); do
+            case "$h" in *sqlite3ext*) continue;; esac
             sq=$(grep -m1 -oE '#define SQLITE_VERSION[[:space:]]+"[0-9.]+"' "$h" | grep -oE '[0-9.]+' || true)
             sv=$(grep -m1 -E '#define CIPHER_VERSION_NUMBER' "$h" || true)
             echo "::notice::amalgamation $h -> SQLite ${sq:-unknown} | ${sv:-no cipher marker}"
