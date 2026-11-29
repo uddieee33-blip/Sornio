@@ -507,7 +507,10 @@ fn migration_from_frozen_v11_preserves_records_and_rejects_partial_schema_collis
     let actual=w.store_for_test().0.prepare("SELECT type,name,sql FROM sqlite_schema WHERE sql IS NOT NULL AND name NOT GLOB 'sqlite_*' ORDER BY type,name").unwrap().query_map([],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?))).unwrap().collect::<Result<Vec<_>,_>>().unwrap();
     let frozen: Vec<(String, String, String)> =
         serde_json::from_str(include_str!("../../fixtures/recovery-v11-schema.json")).unwrap();
-    assert_eq!(actual, frozen);
+    assert_eq!(
+        crate::recovery::canonical_schema(actual),
+        crate::recovery::canonical_schema(frozen)
+    );
     drop(w);
     let mut migrated = open(&path);
     migrated.login("owner", PASSWORD).unwrap();

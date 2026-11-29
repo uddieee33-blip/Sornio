@@ -132,6 +132,20 @@ fn schema(db: &Connection) -> Result<Vec<(String, String, String)>, StoreError> 
     Ok(db.prepare("SELECT type,name,sql FROM sqlite_schema WHERE sql IS NOT NULL AND name NOT GLOB 'sqlite_*' AND NOT(type = 'table' AND name = 'sornio_backup_manifest') ORDER BY type,name")?
         .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<Result<_,_>>()?)
 }
+/// Line-ending-insensitive schema comparison. A fresh database created from a
+/// checkout whose source files carry CRLF line endings (Windows runners) stores
+/// `\r\n` inside multi-line CREATE statements in sqlite_schema, while the frozen
+/// fixtures are LF-canonical. Kind, name and LF-normalized SQL must match
+/// exactly; line endings carry no schema semantics. Object sets, names, order
+/// and SQL text remain byte-compared after normalization.
+pub(crate) fn canonical_schema(
+    objects: Vec<(String, String, String)>,
+) -> Vec<(String, String, String)> {
+    objects
+        .into_iter()
+        .map(|(kind, name, sql)| (kind, name, sql.replace("\r\n", "\n")))
+        .collect()
+}
 fn hash_field(hash: &mut Sha256, bytes: &[u8]) {
     hash.update((bytes.len() as u64).to_le_bytes());
     hash.update(bytes);
@@ -577,7 +591,7 @@ fn validate(db: &Connection) -> Result<Manifest, StoreError> {
     } else {
         return Err(StoreError::InvalidBackup);
     };
-    if schema(db)? != expected_schema {
+    if canonical_schema(schema(db)?) != canonical_schema(expected_schema) {
         return Err(StoreError::InvalidBackup);
     }
     let manifest_sql: String = db.query_row(
