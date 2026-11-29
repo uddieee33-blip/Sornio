@@ -202,6 +202,8 @@ jobs:
                   opening_stock_milli: 25_000,
               })?;
               stage!("add_product p2");
+              ws.acknowledge_inventory("fixture-op-0001")?;
+              stage!("acknowledge p1");
               let _p2 = ws.add_product(AddProduct {
                   operation_id: "fixture-op-0002".into(),
                   name: "Brown Rice 1kg".into(),
@@ -210,6 +212,8 @@ jobs:
                   unit_price_paise: 9000,
                   opening_stock_milli: 40_000,
               })?;
+              ws.acknowledge_inventory("fixture-op-0002")?;
+              stage!("acknowledge p2");
               stage!("post_invoice");
               let inv = ws.post_invoice(PostInvoice {
                   operation_id: "fixture-op-0003".into(),
@@ -420,6 +424,7 @@ jobs:
                   })
                   .expect("write commits on upgraded build");
               assert_eq!(p.revision, 1);
+              ws.acknowledge_inventory("battery-write-0001").expect("acknowledge battery write");
               record(format!("write+commit: added BATT-TEST-001 id={}", p.id));
 
               // 4) WAL checkpoint (truncate) through the raw connection.
@@ -483,6 +488,7 @@ jobs:
                       opening_stock_milli: 1,
                   })
                   .expect("pre-restore mutation");
+              ws.acknowledge_inventory("battery-pre-restore-0002").expect("acknowledge doomed item");
               assert_eq!(ws.list_products().expect("products pre-restore").len(), 3);
               let safety_dir = scratch.join("safety");
               let confirmation = preview2.confirmation.clone();
