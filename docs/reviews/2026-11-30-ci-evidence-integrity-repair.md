@@ -1,301 +1,249 @@
-# CI Evidence-Integrity Repair — Ubuntu Cargo Failure Masking
+# CI Evidence-Integrity Repair — Publication & Ubuntu Verification
 
 **Date:** 2026-11-30
-**Branch:** `arena/5a84dfd6-sornio` (local checkout at base `1cc5c798`; remote authoritative)
-**PR:** #207 (OPEN / DRAFT), head `d668306bee9de5dcd047b1c8b54db3c524b69773`
-**Authorization status:** **Publication NOT authorized.** Per the mission stop conditions, the minimal patch was **prepared and validated locally** and **NOT committed, pushed, or used to trigger GitHub Actions.** This report records the local repair and the honest, still-blocked cross-platform baseline.
+**Branch:** `arena/5a84dfd6-sornio`
+**PR:** #207 (OPEN / DRAFT)
+**Published repair commit:** `dbf9513fdc594bb339c39ff333fd3856c1fb551a` (parent `d668306bee9de5dcd047b1c8b54db3c524b69773`)
+**Base:** `1cc5c798d1eada9a16463213b0776c01e99d36f9`
+**Authorization:** Publication authorized (commit, push, trigger Ubuntu workflow, read-only CI inspection). No merge, deployment, release, signing, PR #205 change, production/schema/dependency change, force-push, history rewrite, or test suppression performed.
 
 ---
 
-## 1. Objective and outcome
+## 1. Executive summary and verdict
 
-**Objective:** Sornio CI must never report success when its underlying Cargo test process failed. The Ubuntu `workspace-browser.yml` Cargo step used a pipeline pattern that masked Cargo failures.
+> **VERDICT: CONDITIONAL**
 
-**Outcome:** The masking defect in the Ubuntu Cargo test wrapper is **repaired locally** and **empirically validated** with a reproducible shell-level test matrix (17/17 assertions pass after the fix; 9 propagation assertions failed before). The repair is minimal, mirrors the already-validated Windows reference, preserves logs and failure annotations, fails closed, and does not touch any financial production code, schema, dependency, or test filter. **The corrected workflow has not been executed on GitHub Actions** (publication authorization required), so the honest Ubuntu/Windows Cargo result matrix remains **BLOCKED** for live execution (§7).
+The Ubuntu Cargo failure-masking defect is **repaired, published, and proven in live CI**. The repaired `workspace-browser.yml` Cargo step now propagates Cargo's real exit code: on the published commit `dbf9513`, the Ubuntu **debug** Cargo suite failed with exit **101**, and the CI step **failed honestly** (exit 101) with full failure annotations visible. This is the exact opposite of the prior masked "success" — **Sornio CI no longer reports success when its Cargo test process failed.** The mission's core objective is achieved and empirically demonstrated.
+
+The verdict is **CONDITIONAL** (not PASS) because the underlying Cargo suite still contains **three understood, pre-existing, platform-independent test failures** that the repair correctly *exposed* (it did not cause them). These are test-expectation/fixture defects root-caused in the Nov 30 Windows investigation and now confirmed on Ubuntu; repairing them is a separate, separately-authorized financial-engine/test mission. The Ubuntu **release** profile was **not executed** because the step's existing fail-fast ordering exits after the debug failure.
+
+Per the verdict rules: the repair is published and CI executes, but understood failures remain → **CONDITIONAL**. PASS would require the Ubuntu debug/release suites to genuinely pass, which they do not (the suite has real, understood defects). NO-GO does not apply: publication integrity is verified, CI evidence is valid, and the repair itself works.
 
 ---
 
-## 2. Live baseline reconfirmed (Stage 1)
+## 2. Initial baseline (Stage 0 — reconfirmed live before any change)
 
 | Fact | Value | Status |
 |---|---|---|
 | Repository | `uddieee33-blip/Sornio` | VERIFIED |
-| PR #207 | OPEN / DRAFT, head `d668306bee9de5dcd047b1c8b54db3c524b69773`, base `main` | VERIFIED live |
-| Remote branch head | `d668306bee9de5dcd047b1c8b54db3c524b69773` | VERIFIED live |
-| Base commit | `1cc5c798d1eada9a16463213b0776c01e99d36f9` | VERIFIED |
-| PR #205 | OPEN / DRAFT, head `39c65e9e5ced9c407a6fce0bfe16beb85114bd50` — **untouched** | VERIFIED live |
-| `packages/local-store` diff vs base | EMPTY (byte-identical) | VERIFIED |
-| Local git | HEAD `1cc5c798`; no new commits | VERIFIED |
-| Windows workflow failure-propagation repair | present (`windows-local.yml`, D1 pattern) | VERIFIED |
-| Ubuntu masking pattern | present before this repair (`workspace-browser.yml`) | VERIFIED |
+| Current branch | `arena/5a84dfd6-sornio` | VERIFIED |
+| Local HEAD before reconciliation | `1cc5c798` (base; ancestor of remote) | VERIFIED |
+| Remote branch head / PR #207 head | `d668306bee9de5dcd047b1c8b54db3c524b69773` | VERIFIED live |
+| PR #207 | OPEN / DRAFT, base `main` | VERIFIED |
+| PR #205 | OPEN / DRAFT, head `39c65e9e5ced9c407a6fce0bfe16beb85114bd50` — untouched | VERIFIED |
+| Three approved files present | workflow, harness, report | VERIFIED |
+| Working tree | full prior patchset (matching `d668306`) + 3 approved changes + 2 unrelated reports | VERIFIED |
 
-### 2.1 Every Cargo / tee pipeline in `workspace-browser.yml`
+**Git reconciliation (no history rewrite, no reset/stash/clean):** local HEAD was at base `1cc5c798` while remote was `d668306` (6 commits ahead). The on-disk patchset content was verified byte-identical to `d668306` (sampled `check-language.cjs`, `i18n.tsx`, `as.json`, `verify-desktop-i18n.mjs` — all MATCH). The branch ref was fast-forwarded to `d668306` via `git update-ref` and the index aligned via `git read-tree d668306` — **working tree untouched**, all unrelated work preserved. This is a legitimate fast-forward to an existing remote commit, not a history rewrite. After alignment, `git status` showed exactly the three approved changes plus two unrelated reports (left untracked/unpublished).
 
-| Line (before) | Step | Command | Pattern | Defect? | In scope? |
-|---|---|---|---|---|---|
-| 38–43 | Check native Rust formatting | `cargo fmt … --check` | `if …; then exit 0; fi … exit 1` | **No** — propagates correctly | n/a |
-| **64–65** | **Test native billing and inventory (debug + release)** | `cargo test --all-targets --locked …` | `… \| tee "$log" \|\| true` then `code=${PIPESTATUS[0]}` | **YES — masking** | **YES (repaired)** |
-| 80 | Build native cashier integration fixture | `cargo build --locked …` | direct command, no tee | **No** | n/a |
-| 104–105 | Run browser acceptance | `node scripts/verify-workspace-browser.cjs` | `… \| tee "$log" \|\| true` then `code=${PIPESTATUS[0]}` | YES — same pattern, but **node, not Cargo** | **NO (documented, §6)** |
-| 131–132 | Build and review local desktop access UI (`run_check`) | `node apps/desktop/$name.cjs` | `… \| tee -a "$log" \|\| true` then `code=${PIPESTATUS[0]}` | YES — same pattern, but **node, not Cargo** | **NO (documented, §6)** |
-
-**The Cargo masking defect affects ONE step** ("Test native billing and inventory in debug and release"), but that step runs the wrapper **twice** — `run_tests debug` and `run_tests release --release` — so **both the debug and release Ubuntu Cargo results were masked.** The two node pipelines share the identical defect class but are outside the authorized narrow Cargo scope and were left unchanged (§6).
-
-### 2.2 Exact shell behavior of the defect
-
-GitHub Actions runs a `shell: bash` step as `bash --noprofile --norc -eo pipefail {0}` (errexit **and** pipefail active). The defective wrapper:
-
-```bash
-cargo test … 2>&1 | tee "$log" || true     # (A)
-local code=${PIPESTATUS[0]}                 # (B)
-```
-
-- With pipefail, the pipeline `cargo | tee` returns Cargo's nonzero code when Cargo fails.
-- `|| true` then runs `true`, which **succeeds and resets `PIPESTATUS` to `(0)`**.
-- Line (B) reads `PIPESTATUS[0]` **after** the reset → `code=0`.
-- `if [ "$code" -ne 0 ]` is false → **no annotations emitted**; `return "$code"` returns 0 → `run_tests debug || exit $?` does not exit → **step is green despite Cargo failing.**
-
-This was reproduced empirically (§4): a stub Cargo exiting 101 produced step exit 0 with no annotations.
+**STOP-condition checks:** remote head was the expected `d668306` (no unexpected change); the prepared patch matched the validated patch (hashes recorded and re-verified); only the three approved files were staged; repository/branch identity unambiguous. No stop condition triggered.
 
 ---
 
-## 3. The repair (Stage 3 — minimal, local only)
+## 3. Published commit and three-file change summary
 
-**File:** `.github/workflows/workspace-browser.yml`, "Test native billing and inventory in debug and release" step.
+**Published SHA:** `dbf9513fdc594bb339c39ff333fd3856c1fb551a`
+**Commit message:** `fix(ci): preserve cargo test exit codes`
+**Parent:** `d668306bee9de5dcd047b1c8b54db3c524b69773`
+**Push:** `d668306..dbf9513  arena/5a84dfd6-sornio -> arena/5a84dfd6-sornio` (fast-forward, **no force**).
 
-### 3.1 Before
+| File | Change | Lines |
+|---|---|---|
+| `.github/workflows/workspace-browser.yml` | Cargo test wrapper: `set -o pipefail`, `local code=0`, `\|\| code=${PIPESTATUS[0]}`, `set +e` diagnostics, exit-code + log-tail annotations | 16 (14 ins / 2 del) |
+| `scripts/test-ci-exit-propagation.sh` | NEW — reproducible shell-level exit-code propagation regression test (extracts the real step; 17 assertions) | 160 |
+| `docs/reviews/2026-11-30-ci-evidence-integrity-repair.md` | NEW — this report | 301 |
 
+Total: **3 files changed, 475 insertions(+), 2 deletions(-)**. The 2 deletions are precisely the defective `… | tee "$log" || true` and `local code=${PIPESTATUS[0]}` lines.
+
+**Change isolation (Stage 2):** `git diff --cached --name-only` = exactly the 3 files; `git diff --cached --check` = clean; no `packages/local-store/`, `packages/business-domain/`, `Cargo.lock`, `Cargo.toml`, migration, or schema paths staged. The two unrelated reports (`2026-11-30-assamese-native-ci-publication-report.md`, `2026-11-30-windows-local-store-root-cause-investigation.md`) remained untracked and were **not** published.
+
+**Post-push verification:** remote branch head = PR #207 head = `dbf9513fdc594bb339c39ff333fd3856c1fb551a`; published delta `d668306..dbf9513` = exactly the 3 files; PR #205 head unchanged (`39c65e9e`).
+
+---
+
+## 4. The repair — before/after shell behavior
+
+GitHub Actions runs `shell: bash` as `bash --noprofile --norc -eo pipefail {0}` (errexit + pipefail active).
+
+**Before (defective):**
 ```bash
-esc() { sed -e 's/%/%25/g' -e 's/\r/%0D/g' -e 's/$/%0A/' | tr -d '\n'; }
-run_tests() {
-  local profile="$1"; shift
-  local log; log="$(mktemp)"
-  cargo test --all-targets --locked --manifest-path packages/local-store/Cargo.toml "$@" 2>&1 | tee "$log" || true
-  local code=${PIPESTATUS[0]}
-  if [ "$code" -ne 0 ]; then
-    sed -e 's/\x1b\[[0-9;]*m//g' "$log" > "$log.clean"
-    { grep -E '^test .* FAILED$|^test result: FAILED' "$log.clean" | head -60 | esc; } | sed "s/^/::error::[$profile] failing tests: /"
-    { grep -E '^error(\[|:)' "$log.clean" | head -30 | esc; } | sed "s/^/::error::[$profile] compiler errors: /"
-    { awk '/^failures:$/{f=1} f' "$log.clean" | grep -vE '^test .* ok$' | head -120 | esc; } | sed "s/^/::error::[$profile] failure details: /"
-  fi
-  return "$code"
-}
-run_tests debug || exit $?
-run_tests release --release || exit $?
+cargo test … 2>&1 | tee "$log" || true     # || true resets PIPESTATUS to (0)
+local code=${PIPESTATUS[0]}                 # reads 0 → masks Cargo failure
 ```
+With pipefail the pipeline returns Cargo's nonzero code, but `|| true` runs `true` (resetting `PIPESTATUS` to `(0)`) before it is read → `code=0` → no annotations, `return 0` → step green despite Cargo failing.
 
-### 3.2 After
-
+**After (repaired):**
 ```bash
 set -o pipefail
-esc() { sed -e 's/%/%25/g' -e 's/\r/%0D/g' -e 's/$/%0A/' | tr -d '\n'; }
-run_tests() {
-  local profile="$1"; shift
-  local log; log="$(mktemp)"
-  # Capture cargo's own exit code. With pipefail the `cmd | tee` pipeline
-  # fails when cargo fails, so the `|| code=...` branch records PIPESTATUS[0]
-  # (cargo's code) rather than tee's 0. A bare `|| true` would reset PIPESTATUS
-  # to 0 and silently mask the failure. errexit does not abort an `||` list.
-  local code=0
-  cargo test --all-targets --locked --manifest-path packages/local-store/Cargo.toml "$@" 2>&1 | tee "$log" || code=${PIPESTATUS[0]}
-  if [ "$code" -ne 0 ]; then
-    # Diagnostics run with errexit off: a grep with no match exits 1 and would
-    # otherwise abort the step, masking cargo's real exit code and suppressing
-    # annotations. The real code is returned below.
-    set +e
-    echo "::error::[$profile] command exit code: $code"
-    sed -e 's/\x1b\[[0-9;]*m//g' "$log" > "$log.clean"
-    { grep -E '^test .* FAILED$|^test result: FAILED' "$log.clean" | head -60 | esc; } | sed "s/^/::error::[$profile] failing tests: /"
-    { grep -E '^error(\[|:)' "$log.clean" | head -30 | esc; } | sed "s/^/::error::[$profile] compiler errors: /"
-    { awk '/^failures:$/{f=1} f' "$log.clean" | grep -vE '^test .* ok$' | head -120 | esc; } | sed "s/^/::error::[$profile] failure details: /"
-    { tail -30 "$log.clean" | esc; } | sed "s/^/::error::[$profile] log tail: /"
-  fi
-  return "$code"
-}
-run_tests debug || exit $?
-run_tests release --release || exit $?
+…
+local code=0
+cargo test … 2>&1 | tee "$log" || code=${PIPESTATUS[0]}   # captures Cargo's code before reset
+if [ "$code" -ne 0 ]; then
+  set +e                                                   # errexit-safe diagnostics
+  echo "::error::[$profile] command exit code: $code"
+  … grep/awk/log-tail annotations …
+fi
+return "$code"
 ```
-
-### 3.3 Why this is correct (examined, not blindly copied)
-
-- **`local code=0` + `|| code=${PIPESTATUS[0]}`:** when the pipeline fails, the `||` right-hand assignment reads `PIPESTATUS` **while it still reflects the failed pipeline** (the assignment has not yet executed), so `code` captures Cargo's real exit (`PIPESTATUS[0]`). On success the `||` branch is skipped and `code` stays 0. This is the exact mechanism the Windows reference relies on; it was verified empirically (§4), not assumed.
-- **`set -o pipefail`:** explicit (the GH Actions bash default already enables it) so the wrapper is self-contained and the standalone test reproduces runner semantics faithfully.
-- **`set +e` inside the diagnostic block:** a `grep` with no match exits 1; under errexit that would abort the step before `return "$code"`, masking the real code and suppressing annotations. Disabling errexit for diagnostics keeps them best-effort while the captured code is still returned. This mirrors the Windows reference's `set +e`.
-- **`echo "::error::[$profile] command exit code: $code"` + log-tail annotation:** preserves the exact exit code and a log tail even when the grep patterns match nothing (e.g., a missing/empty log), so failure evidence survives raw-log expiry.
-- **Fail closed:** `return "$code"` propagates Cargo's code; `run_tests … || exit $?` exits the step nonzero on any failure. Diagnostics cannot turn a failure into success (§4, missing-log and no-match cases).
-
-### 3.4 Scope guarantees honored
-
-- Cargo test target **unchanged**: `cargo test --all-targets --locked --manifest-path packages/local-store/Cargo.toml "$@"` (debug) and `--release` (release). No filter changes, no conditional skips, no `--test-threads` forcing, no test weakened.
-- `packages/local-store` production code, billing/payment/inventory/ledger/recovery logic, schema/migrations, SQLCipher/SQLite/OpenSSL dependencies: **untouched** (diff vs base EMPTY).
-- PR #205, unrelated workflows, and other branches: **untouched**.
-- The two node pipelines (browser acceptance, desktop `run_check`) were **not** modified (out of narrow Cargo scope; §6).
+The `||` right-hand assignment reads `PIPESTATUS[0]` while it still reflects the failed pipeline, capturing Cargo's real exit. `set +e` keeps a no-match `grep` (exit 1) from aborting diagnostics. `return "$code"` + `run_tests … || exit $?` propagate the failure. Cargo test target/filters unchanged; no test weakened or skipped. The two **node** pipelines (browser acceptance, desktop `run_check`) with the same pattern remain **out of scope** and untouched.
 
 ---
 
-## 4. Failure-propagation test matrix (Stage 2 + Stage 4)
+## 5. Regression test results (Stage 1 / Stage 4)
 
-**Test artifact:** `scripts/test-ci-exit-propagation.sh` (new, in scope: "tests verifying that the CI shell wrapper correctly propagates exit codes"). It **extracts the actual step body from the workflow file** (no copy/paste drift) and executes it under `bash --noprofile --norc -eo pipefail` — exactly the GitHub Actions `shell: bash` invocation — with a controlled stub Cargo on `PATH`. It also runs the historical `|| true` wrapper as a contrast.
+`scripts/test-ci-exit-propagation.sh` extracts the **actual** workflow step and runs it under `bash -eo pipefail` with a stub Cargo.
 
-Run: `bash scripts/test-ci-exit-propagation.sh` (exit 0 = all propagation assertions hold).
+- **Before repair:** 8 passed, **9 failed** — cargo 1/101 masked as step 0, annotations suppressed; historical `|| true` contrast reproduced the defect.
+- **After repair:** **17 passed, 0 failed.**
 
-### 4.1 BEFORE the repair (defect reproduced)
-
-```
-== Matrix: actual extracted workflow wrapper (bash -eo pipefail) ==
-  PASS: cargo 0 => step 0
-  PASS: success has no failure annotations
-  PASS: success log preserved
-  FAIL: cargo 1 => step 0 (want 1)
-  FAIL: cargo 1 suppressed annotations
-  FAIL: cargo 1 exit-code annotation missing
-  PASS: cargo 1 log preserved
-  FAIL: cargo 101 => step 0 (want 101)
-  FAIL: cargo 101 suppressed annotations
-  FAIL: cargo 101 exit-code annotation missing
-  PASS: cargo 101 log preserved
-  FAIL: missing log => step 0 (want 101)
-  FAIL: missing log lost exit-code annotation
-  FAIL: no grep match => step 0 (want 101)
-  PASS: failing log retains exact cargo output
-== Contrast: historical '|| true' wrapper (must mask) ==
-  PASS: historical '|| true' masks cargo 101 as step 0 (defect reproduced)
-  PASS: historical '|| true' suppresses failure annotations (defect reproduced)
-RESULT: 8 passed, 9 failed   (HARNESS_EXIT=1)
-```
-
-### 4.2 AFTER the repair (propagation verified)
-
-```
-== Matrix: actual extracted workflow wrapper (bash -eo pipefail) ==
-  PASS: cargo 0 => step 0
-  PASS: success has no failure annotations
-  PASS: success log preserved
-  PASS: cargo 1 (tee ok) => step 1
-  PASS: cargo 1 emits failure annotations
-  PASS: cargo 1 exit-code annotation present
-  PASS: cargo 1 log preserved
-  PASS: cargo 101 (tee ok) => step 101
-  PASS: cargo 101 emits failure annotations
-  PASS: cargo 101 exit-code annotation present
-  PASS: cargo 101 log preserved
-  PASS: missing log => step still 101 (fail closed)
-  PASS: missing log still reports exit code
-  PASS: no grep match => step still 101 (errexit-safe diagnostics)
-  PASS: failing log retains exact cargo output
-== Contrast: historical '|| true' wrapper (must mask) ==
-  PASS: historical '|| true' masks cargo 101 as step 0 (defect reproduced)
-  PASS: historical '|| true' suppresses failure annotations (defect reproduced)
-RESULT: 17 passed, 0 failed   (HARNESS_EXIT=0)
-```
-
-### 4.3 Coverage of the required Stage 2 cases
-
-| Required case | Covered by | Result |
-|---|---|---|
-| 1. Cargo exits 0 | `success` | step 0, no failure annotations ✓ |
-| 2. Cargo exits 1 | `fail1` | step 1 ✓ |
-| 3. Cargo exits 101 | `fail101` | step 101 ✓ |
-| 4. Cargo nonzero while tee succeeds | `fail1`/`fail101` (tee always 0) | exact code retained ✓ |
-| 5. Cargo nonzero + diagnostics encounter missing files | `missinglog` (log deleted before diagnostics) | step still 101, exit-code annotation present ✓ |
-| 6. Log output preserved | `success`/`fail*`/`fidelity` | exact Cargo output retained in log ✓ |
-| 7. Actual Cargo exit code retained | all failure cases | step exit == Cargo exit ✓ |
-| Extra: grep-no-match resilience (errexit) | `nomatch` | step still 101 ✓ |
-| Extra: historical defect contrast | `old.sh` | masks 101→0, suppresses annotations ✓ |
-
-### 4.4 Static checks (Stage 4)
-
-| Check | Result |
+| Required case | Result |
 |---|---|
-| `bash -n` on extracted fixed step | OK (syntax valid) |
-| YAML parse (`yaml.safe_load`) | OK — job `browser`, 14 steps, all named steps intact |
-| Cargo step structural assertions | `set -o pipefail` + `local code=0` + `\|\| code=${PIPESTATUS[0]}` + `set +e`; target unchanged; no residual `\|\| true` in code |
-| `node scripts/verify-windows-release.mjs` | **40/40 Windows release-identity checks passed** (no regression; verifier uses Node built-ins only) |
-| Residual `\|\| true` in Cargo step | NONE (only an explanatory comment mentions it) |
+| Cargo 0 → step 0, no failure annotations, log preserved | PASS |
+| Cargo 1 → step 1 | PASS |
+| Cargo 101 → step 101 | PASS |
+| Cargo nonzero while tee succeeds → exact code retained | PASS |
+| Cargo nonzero + missing diagnostic log → fail closed (step 101, exit-code annotation present) | PASS |
+| Log output preserved (exact Cargo output) | PASS |
+| Actual Cargo exit code retained | PASS |
+| grep-no-match resilience (errexit-safe) | PASS |
+| Historical `|| true` masks 101→0 + suppresses annotations (contrast) | PASS |
 
-> The full `npm run verify` suite was **not** run: `node_modules` is absent and the suite validates application/financial code unrelated to this CI-shell-only change. The relevant workflow/static checks above were run. No verifier asserts `workspace-browser.yml` content (confirmed by search), so the repair breaks no static guard.
-
----
-
-## 5. GitHub Actions runs (existing evidence; no new run triggered)
-
-**No new GitHub Actions run was triggered** — publication is not authorized. The runs below are the existing evidence on `d668306`, reconfirmed live this mission:
-
-| Workflow | Run ID | Conclusion | Meaning |
-|---|---|---|---|
-| Windows local (`windows-local.yml`) | 46412880822 | **failure** | release local-store: 203 passed / 5 failed / 6 ignored (271.29s, exit 101); debug step skipped; desktop compile + 9 native tests success |
-| Browser (`workspace-browser.yml`) | 46412881341 | "success" | **INVALID as test evidence** — produced by the masking defect repaired here |
-| CI (`ci.yml`) | 46412881267 | failure | lint/types/build success; Dependency audit failure (3 pre-existing advisories; separate concern) |
-
-The corrected Ubuntu workflow must be executed (after publication authorization) to replace the invalid "success" of run 46412881341 with an honest result.
+**Static checks:** `bash -n` OK; YAML `safe_load` OK (job `browser`, 14 steps, all named steps intact; `set -o pipefail` + `local code=0` + `|| code=${PIPESTATUS[0]}` + `set +e` present; Cargo target unchanged); `node scripts/verify-windows-release.mjs` → **40/40 Windows release-identity checks passed**.
 
 ---
 
-## 6. Out-of-scope node pipelines (documented, NOT modified)
+## 6. Ubuntu CI execution (Stage 4 — live, on the published SHA)
 
-The same `| tee … || true` + `PIPESTATUS` masking pattern exists in two **node** steps of `workspace-browser.yml`:
-- "Run browser acceptance" (`node scripts/verify-workspace-browser.cjs`, lines ~104–105).
-- "Build and review local desktop access UI" (`run_check`, `node apps/desktop/$name.cjs`, lines ~131–132).
+| Field | Value |
+|---|---|
+| Workflow | Workspace browser review (`workspace-browser.yml`) |
+| **Run ID** | **46445317145** |
+| **Run URL** | https://github.com/uddieee33-blip/Sornio/actions/runs/46445317145 |
+| **Commit SHA** | `dbf9513fdc594bb339c39ff333fd3856c1fb551a` |
+| Trigger event | `pull_request` (auto-triggered by the push; synchronize) |
+| Job | `browser` (ID 141941058140) |
+| Runner | `ubuntu-latest` |
+| Rust toolchain | `dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable` (exact rustc/cargo pin **BLOCKED** — raw Actions logs egress-blocked) |
+| Run conclusion | **completed / failure** |
 
-These are **not Cargo** test pipelines. The mission's authorized scope is "Ubuntu **Cargo** test failure propagation" and "no unrelated cleanup," so they were **left unchanged**. They are the same defect class and should be repaired in a **separate, explicitly authorized follow-up** (the same `|| code=${PIPESTATUS[0]}` + `set +e` pattern applies). They do not affect the Cargo evidence-integrity objective of this mission.
+**Step conclusions:**
+| Step | Conclusion |
+|---|---|
+| Check native Rust formatting | success |
+| **Test native billing and inventory in debug and release** | **failure** |
+| Build native cashier integration fixture | skipped |
+| Verify synthetic native scale / damaged-return recovery | skipped |
+| npm ci / npm run build / install browser tooling / browser acceptance / desktop UI checks | skipped |
+| upload-artifact (`if: always()`) | success |
+
+Steps 8–14 were skipped because the Cargo step failed (GitHub Actions fail-fast). This is **not** a passing result for those steps; they did not run.
 
 ---
 
-## 7. Honest cross-platform baseline (Stage 5)
-
-**Live Cargo execution of the corrected workflow is BLOCKED** (publication not authorized; no GitHub Actions trigger). **Local Cargo execution is BLOCKED** (no Rust toolchain, no Windows host, crates.io egress blocked). No platform result is inferred.
+## 7. Honest cross-platform test matrix (Stage 5)
 
 | Test environment | Debug | Release |
 |---|---|---|
-| **Ubuntu** | **BLOCKED** — corrected workflow not executed; prior result was masked (invalid). Actual Cargo result NOT VERIFIED. | **BLOCKED** — corrected workflow not executed; prior result was masked (invalid). Actual Cargo result NOT VERIFIED. |
+| **Ubuntu** | **FAILED** — 204 passed / 3 failed / 6 ignored, exit **101**, 249.34s (run 46445317145, `dbf9513`). The 3 failures are the predicted platform-independent defects. | **NOT EXECUTED** — the step's existing fail-fast (`run_tests debug || exit $?`) exits after the debug failure; release never ran. 0 release annotations confirm this. |
 | **Windows** | **NOT TESTED** — debug step skipped in run 46412880822 (workflow skips debug after release fails). | **FAILED (historical, run 46412880822 on `d668306`)** — 203 passed / 5 failed / 6 ignored, exit 101. Not re-executed this mission. |
 
-### 7.1 The five previously identified tests — individual status
+**No platform is called passing unless its exact Cargo process exited successfully.** Ubuntu debug exited 101 (failed). Ubuntu release did not run. Windows results are historical (prior SHA), not re-executed. **Windows acceptance is NOT claimed from Ubuntu results**, and **no physical Windows acceptance is claimed** (no Windows bench).
 
-Execution of each test individually and in the full suite is **BLOCKED** in this environment (no Rust/Windows; CI not triggered). The table records the **last actual Windows release result** (run 46412880822) and the source-analysis classification from the Nov 30 root-cause investigation — **not** a newly verified result.
+---
 
-| Test | Last actual Windows release | Individual re-run | Source classification (analysis, NOT verified) |
+## 8. The five previously identified tests — individual status, now empirically confirmed
+
+| Test | Ubuntu debug (`dbf9513`) | Windows release (`d668306`, historical) | Classification (CONFIRMED) |
 |---|---|---|---|
-| `billing::reliability_tests::cash_credit_and_zero_tax_ledgers_are_correct_per_invoice` | FAILED (`InvalidPayment`, 206:51) | BLOCKED | Platform-independent (cash-with-customer guard) |
-| `inventory_recovery::tests::missing_product_multi_row_guard_and_new_delivery_after_ack` | FAILED (`StatementChangedRows(0)`, 355:34) | BLOCKED | Platform-independent (test SQL id `'rice'` vs seeded `'item'`) |
-| `lan_authority::tests::migration_from_frozen_v11_preserves_records_and_rejects_partial_schema_collision` | FAILED (schema `assert_eq`, 509:5) | BLOCKED | Windows-specific CRLF |
-| `payments::phase3::concurrent_credit_limit_never_exceeds_customer_cap` | FAILED (panic text truncated) | BLOCKED | Platform-independent (`StockConflict` vs expected `CreditLimit`) |
-| `recovery::tests::version_eleven_backup_remains_verifiable_and_restorable_after_lan_migration` | FAILED (panic text truncated) | BLOCKED | Windows-specific CRLF |
+| `billing::reliability_tests::cash_credit_and_zero_tax_ledgers_are_correct_per_invoice` | **FAILED** — `InvalidPayment` @ 206:51 | FAILED | **Platform-independent** (cash-with-customer guard) |
+| `inventory_recovery::tests::missing_product_multi_row_guard_and_new_delivery_after_ack` | **FAILED** — `Database(StatementChangedRows(0))` @ 355:34 | FAILED | **Platform-independent** (test SQL id `'rice'` vs seeded `'item'`) |
+| `payments::phase3::concurrent_credit_limit_never_exceeds_customer_cap` | **FAILED** — `Err(StockConflict)` @ 771:18 | FAILED | **Platform-independent** (`StockConflict` vs expected `CreditLimit`) |
+| `lan_authority::tests::migration_from_frozen_v11_preserves_records_and_rejects_partial_schema_collision` | **PASSED** (absent from failures) | FAILED (CRLF) | **Windows-specific CRLF** |
+| `recovery::tests::version_eleven_backup_remains_verifiable_and_restorable_after_lan_migration` | **PASSED** (absent from failures) | FAILED (CRLF) | **Windows-specific CRLF** |
 
-### 7.2 Newly exposed failures — expectation, NOT a verified result
+**This is a clean empirical confirmation of the Nov 30 root-cause analysis:** the three platform-independent defects fail on **both** Ubuntu and Windows; the two CRLF defects fail **only** on Windows (Ubuntu's LF checkout passes them). Ubuntu debug passed 204 vs Windows release 203 — the difference is exactly the two CRLF tests passing on Ubuntu.
 
-Once the corrected Ubuntu workflow executes, the **three platform-independent failures** (billing, inventory, payments) are **expected to surface on Ubuntu** (they were previously masked). The **two CRLF failures** (lan_authority, recovery) are **expected to pass on Ubuntu** (LF checkout). This is a **source-analysis prediction**, explicitly **NOT VERIFIED** until the corrected workflow runs. The repair's purpose is to make that evidence trustworthy; it does not itself change any test outcome.
+### 8.1 Full payments panic (now retrievable via the repaired annotations)
 
----
+```
+thread 'payments::phase3::concurrent_credit_limit_never_exceeds_customer_cap' (2979)
+panicked at src/phase3_reliability_tests.rs:771:18:
+credit cap must serialize: (Ok(Invoice { id: "credit-a", invoice_number: Some("S-000000000001"),
+  … lines: [PostedLine { product_id: "rice", … quantity_milli: 4000, unit_price_paise: 10000,
+  total_paise: 40000 }], subtotal_paise: 40000, tax_paise: 0, total_paise: 40000,
+  tax_basis_points: 0, tender: Credit, customer_id: Some("c1") }), Err(StockConflict))
+```
 
-## 8. Remaining blockers
-
-1. **Publication authorization** — required to commit/push the patch and trigger the corrected Ubuntu workflow on GitHub Actions. Without it, the honest Ubuntu Cargo result cannot be obtained.
-2. **Local Cargo reproduction** — BLOCKED (no Rust toolchain, no Windows, crates.io egress blocked).
-3. **Windows debug local-store** — NOT TESTED (skipped); would require a Windows run with debug enabled.
-4. **Exact panic text for payments/recovery** — still UNAVAILABLE from prior annotations (truncated); raw logs egress-blocked.
-5. **Node-pipeline masking** (§6) — same defect class, out of scope here; needs a separate authorized follow-up.
-6. **The five test failures themselves** — NOT repaired (financial-engine repairs are out of scope and await authorization + the honest baseline this repair enables).
-
----
-
-## 9. Explicit non-modification confirmation
-
-- **Financial production code:** `packages/local-store` diff vs base `1cc5c798` is **EMPTY**. Billing, payment, inventory, ledger, and recovery logic **unchanged**.
-- **Database schema / migrations:** unchanged.
-- **SQLCipher / SQLite / OpenSSL dependencies:** unchanged; no dependency upgrades; `Cargo.lock` untouched.
-- **Existing financial assertions / test filters / test targets:** unchanged; no test suppressed, skipped, or weakened.
-- **PR #205:** untouched (OPEN/DRAFT, head `39c65e9e`).
-- **Unrelated workflows / branches:** untouched. Only `workspace-browser.yml` (Cargo step) and the new `scripts/test-ci-exit-propagation.sh` were changed/added this mission.
-- **No merge, deployment, release, or signing.** No commit or push (HEAD remains `1cc5c798`). No GitHub Actions triggered.
+This confirms the source prediction exactly: the winner (`credit-a`, ₹400) posts; the loser returns `Err(StockConflict)` (the optimistic-concurrency revision guard fires before the credit check), which the test's match does not accept. **The credit cap is preserved** (₹400 ≤ ₹500; one invoice) — a test-expectation defect, not a financial-integrity violation.
 
 ---
 
-## 10. Files changed this mission (local, uncommitted)
+## 9. Failure investigation (Stage 5)
 
-| File | Change |
+1. **First genuine failing test:** `billing::reliability_tests::cash_credit_and_zero_tax_ledgers_are_correct_per_invoice` (first in the failure list).
+2. **Complete relevant logs:** retrieved via the repaired `::error::` annotations (failing tests, compiler errors, failure details, log tail, command exit code). Raw Actions logs remain egress-blocked, but the annotations now carry the full failure bodies — precisely the evidence-integrity improvement this repair delivers.
+3. **Compilation vs test failures:** these are **test failures**, not compilation failures. The crate compiled (204 tests passed); `error: test failed, to rerun pass --lib` is Cargo's test-harness exit message, not a rustc compile error.
+4. **Previously predicted platform-independent failures?** **Yes — exactly the three predicted** (billing, inventory, payments). The two CRLF tests passed on Ubuntu as predicted.
+5. **Root causes (evidence-backed):**
+   - **billing:** zero-tax case is `Tender::Cash` with `customer_id=Some`; `payments.rs:632` XOR guard `(credit_parts==1) != customer_id.is_some()` rejects cash-with-customer → `InvalidPayment`.
+   - **inventory:** test SQL `UPDATE … WHERE id='rice'` but the seeded product id is `'item'` (`catalog.rs:199` id = operation_id) → 0 rows → `StatementChangedRows(0)`.
+   - **payments:** both concurrent requests capture `expected_revision=1`; the winner bumps revision to 2; the loser hits `billing.rs:222` `StockConflict` before the credit check; the test match accepts only `CreditLimit|CreditConflict`.
+6. **No assertions weakened, no tests skipped.**
+7. **No additional changes made** — these test/financial-engine repairs require a separate scoped plan and authorization. The two node `|| true` pipelines remain **out of scope**.
+
+---
+
+## 10. PR integrity confirmation (Stage 6)
+
+| Check | Result |
 |---|---|
-| `.github/workflows/workspace-browser.yml` | Cargo test wrapper: `set -o pipefail`, `local code=0`, `\|\| code=${PIPESTATUS[0]}`, `set +e` diagnostics, exit-code + log-tail annotations. Node pipelines unchanged. |
-| `scripts/test-ci-exit-propagation.sh` | NEW — reproducible shell-level exit-code propagation regression test (extracts the real step; 17 assertions). |
+| PR #207 remains open | VERIFIED — OPEN / DRAFT |
+| PR #205 remains untouched | VERIFIED — head `39c65e9e5ced9c407a6fce0bfe16beb85114bd50` |
+| No merge occurred | VERIFIED — no merge command run |
+| No deployment or release | VERIFIED — none |
+| No production billing/inventory code changed | VERIFIED — `packages/local-store` diff vs base EMPTY |
+| No schema or migration changed | VERIFIED — none staged or published |
+| No unrelated branches modified | VERIFIED — only `arena/5a84dfd6-sornio` |
+| Remote commit matches approved patch | VERIFIED — `dbf9513` delta = exactly 3 files |
+| CI evidence belongs to the exact published SHA | VERIFIED — run 46445317145 ran on `dbf9513` (the repair commit) |
+| No force-push / history rewrite | VERIFIED — fast-forward `d668306..dbf9513` |
+| No dependency upgrades / Cargo.lock changes | VERIFIED — none staged or published |
 
-**Next step (awaiting authorization):** commit these two files to `arena/5a84dfd6-sornio`, push, and trigger the Ubuntu `workspace-browser.yml` run to capture the honest debug/release Cargo results and confirm the predicted exposure of the three platform-independent failures. **Stopped here per the mission stop conditions.**
+---
+
+## 11. Remaining blockers
+
+1. **Three platform-independent test failures** (billing, inventory, payments) — understood, root-caused, **not repaired** (separate financial-engine/test mission + authorization required). They fail on both Ubuntu and Windows.
+2. **Two Windows-specific CRLF failures** (lan_authority, recovery) — pass on Ubuntu, fail on Windows; require the separate EOL-normalization repair (production-adjacent, authorization required).
+3. **Ubuntu release profile NOT EXECUTED** — blocked by the step's existing debug-first fail-fast. Obtaining an Ubuntu release result requires either the debug suite to pass first or a separately-authorized workflow change to run release independently (out of scope here).
+4. **Windows debug NOT TESTED** — skipped in the historical Windows run.
+5. **Exact rustc/cargo version pin** — BLOCKED (raw Actions logs egress-blocked); toolchain action recorded.
+6. **Node-pipeline masking** (browser acceptance, desktop `run_check`) — same defect class, out of scope; separate authorized follow-up.
+7. **No physical Windows bench** — Windows results are CI-only; no physical Windows acceptance claimed.
+
+---
+
+## 12. Explicit non-modification confirmation
+
+- Financial production code (`packages/local-store`), billing/payment/inventory/ledger/recovery logic: **unchanged** (diff vs base EMPTY).
+- Database schema / migrations: **unchanged**.
+- SQLCipher / SQLite / OpenSSL dependencies and `Cargo.lock`: **unchanged**; no upgrades.
+- Existing financial assertions / test filters / test targets: **unchanged**; no test disabled, skipped, weakened, or deleted.
+- PR #205, unrelated workflows, unrelated branches: **untouched**.
+- No merge, deployment, release, or signing. No force-push or history rewrite.
+- Only the three approved files were published in `dbf9513`. Unrelated working-tree changes (the two prior reports) were preserved and **not** published.
+
+---
+
+## 13. GO/NO-GO verdict
+
+> **CONDITIONAL.**
+
+- **Repair published:** YES — `dbf9513fdc594bb339c39ff333fd3856c1fb551a`, fast-forward push, PR #207 head updated, integrity verified.
+- **CI executes honestly:** YES — Ubuntu debug Cargo failed (exit 101) and the step failed (exit 101) with full annotations. The masking defect is gone; CI no longer reports success on a failed Cargo process. **Core objective achieved and proven in live CI.**
+- **Understood failures remain:** YES — three pre-existing platform-independent test defects (now empirically confirmed on Ubuntu) and two Windows-specific CRLF defects. These are not caused by the repair and are out of scope for this mission.
+- **Ubuntu release:** NOT EXECUTED (debug fail-fast).
+
+This satisfies the CONDITIONAL rule (repair published, CI executes, understood failures remain). It is **not PASS** (the Ubuntu suite does not genuinely pass) and **not NO-GO** (publication integrity is certain, CI evidence is valid, and the repair works). The trustworthy cross-platform evidence required before financial-engine decisions now exists: the three platform-independent failures are confirmed on both platforms, and the two CRLF failures are confirmed Windows-only.
+
+**Next mission (separate authorization required):** repair the three platform-independent test-expectation defects and the Windows CRLF schema-text portability issue, then re-run both platforms (and obtain an Ubuntu release result) to move toward PASS. **Stopped here; no financial-engine repair performed.**
