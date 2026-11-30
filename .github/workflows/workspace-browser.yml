@@ -57,13 +57,24 @@ jobs:
         env:
           CARGO_TERM_COLOR: never
         run: |
+          set -o pipefail
           esc() { sed -e 's/%/%25/g' -e 's/\r/%0D/g' -e 's/$/%0A/' | tr -d '\n'; }
           run_tests() {
             local profile="$1"; shift
             local log; log="$(mktemp)"
-            cargo test --all-targets --locked --manifest-path packages/local-store/Cargo.toml "$@" 2>&1 | tee "$log" || true
-            local code=${PIPESTATUS[0]}
+            # Capture cargo's own exit code. With pipefail the `cmd | tee`
+            # pipeline fails when cargo fails, so the `|| code=...` branch
+            # records PIPESTATUS[0] (cargo's code) rather than tee's 0. A bare
+            # `|| true` would reset PIPESTATUS to 0 and silently mask the
+            # failure. errexit does not abort an `||` list, so diagnostics run.
+            local code=0
+            cargo test --all-targets --locked --manifest-path packages/local-store/Cargo.toml "$@" 2>&1 | tee "$log" || code=${PIPESTATUS[0]}
             if [ "$code" -ne 0 ]; then
+              # Diagnostics run with errexit off: a grep with no match exits 1
+              # and would otherwise abort the step, masking cargo's real exit
+              # code and suppressing annotations. The real code is returned.
+              set +e
+              echo "::error::[$profile] command exit code: $code"
               sed -e 's/\x1b\[[0-9;]*m//g' "$log" > "$log.clean"
               { grep -E '^test .* FAILED$|^test result: FAILED' "$log.clean" | head -60 | esc; } \
                 | sed "s/^/::error::[$profile] failing tests: /"
@@ -71,6 +82,7 @@ jobs:
                 | sed "s/^/::error::[$profile] compiler errors: /"
               { awk '/^failures:$/{f=1} f' "$log.clean" | grep -vE '^test .* ok$' | head -120 | esc; } \
                 | sed "s/^/::error::[$profile] failure details: /"
+              { tail -30 "$log.clean" | esc; } | sed "s/^/::error::[$profile] log tail: /"
             fi
             return "$code"
           }
