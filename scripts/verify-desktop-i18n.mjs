@@ -25,7 +25,16 @@ import { join } from 'node:path';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
-const ts = require('../apps/desktop/node_modules/typescript');
+// Prefer the desktop-local TypeScript, but fall back to the root install: the CI
+// `verify` job runs `npm ci` at the repository root only (no npm workspaces), so
+// apps/desktop/node_modules is absent there. Both pins are the same version, and
+// the checks below are identical regardless of which copy is loaded.
+let ts;
+try {
+  ts = require('../apps/desktop/node_modules/typescript');
+} catch {
+  ts = require('typescript');
+}
 const root = new URL('../', import.meta.url);
 const read = (rel) => readFileSync(new URL(rel, root), 'utf8');
 const path = (rel) => fileURLToPath(new URL(rel, root));

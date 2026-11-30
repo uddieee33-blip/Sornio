@@ -101,8 +101,8 @@ const UI_LANGUAGE_FILE: &str = "ui-language.txt";
 /// Must stay in sync with `LANGUAGE_CODES` in apps/desktop/src/i18n/registry.ts.
 /// The desktop i18n verification script asserts the two lists are identical.
 const UI_LANGUAGE_CODES: &[&str] = &[
-    "en", "as", "bn", "brx", "doi", "gu", "hi", "kn", "ks", "kok", "mai", "ml",
-    "mni", "mr", "ne", "or", "pa", "sa", "sat", "sd", "ta", "te", "ur",
+    "en", "as", "bn", "brx", "doi", "gu", "hi", "kn", "ks", "kok", "mai", "ml", "mni", "mr", "ne",
+    "or", "pa", "sa", "sat", "sd", "ta", "te", "ur",
 ];
 
 fn ui_language_path(app: &tauri::AppHandle) -> Result<PathBuf, CommandError> {
@@ -948,7 +948,10 @@ mod tests {
 
     fn response(configured: bool, unlocked: bool, language: Option<&str>) -> AccessStatusResponse {
         AccessStatusResponse {
-            status: AccessStatus { configured, unlocked },
+            status: AccessStatus {
+                configured,
+                unlocked,
+            },
             language: language.map(String::from),
         }
     }
@@ -970,9 +973,14 @@ mod tests {
 
     #[test]
     fn unsupported_language_codes_are_rejected_before_io() {
-        for bad in ["xx", "", "EN", "as-IN", "../evil", "as\0", "123", "assamese"] {
+        for bad in [
+            "xx", "", "EN", "as-IN", "../evil", "as\0", "123", "assamese",
+        ] {
             let err = validate_ui_language(bad).unwrap_err();
-            assert_eq!(err.code, "invalid_language", "accepted unsupported code {bad:?}");
+            assert_eq!(
+                err.code, "invalid_language",
+                "accepted unsupported code {bad:?}"
+            );
         }
         // The command path is strict: padding is not trimmed before validation.
         assert!(validate_ui_language("as ").is_err());
@@ -1045,7 +1053,10 @@ mod tests {
 
         // set_ui_language validates the code BEFORE any IO: an unsupported code
         // is rejected and never creates the preference file.
-        assert_eq!(validate_ui_language("xx").unwrap_err().code, "invalid_language");
+        assert_eq!(
+            validate_ui_language("xx").unwrap_err().code,
+            "invalid_language"
+        );
         assert!(!pref.exists());
 
         // The scoped no-op the command runs succeeds for the unlocked matching scope.
