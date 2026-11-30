@@ -101,6 +101,22 @@ jobs:
       - name: Install pinned Rust advisory scanner
         run: cargo install cargo-audit --version 0.22.2 --locked
       - name: Audit native lockfiles
+        shell: bash
         run: |
-          cargo audit --file packages/local-store/Cargo.lock
-          cargo audit --file apps/desktop/src-tauri/Cargo.lock
+          # Run both audits and surface findings as ::error:: annotations so the
+          # exact advisory is visible in the check record (raw logs expire and may
+          # be unreachable). Pass/fail semantics are unchanged: any vulnerability
+          # still fails the step; nothing is ignored or suppressed.
+          set +e
+          status=0
+          for lock in packages/local-store/Cargo.lock apps/desktop/src-tauri/Cargo.lock; do
+            out="$(cargo audit --file "$lock" 2>&1)"
+            code=$?
+            printf '%s\n' "$out"
+            if [ "$code" -ne 0 ]; then
+              status=1
+              printf '%s\n' "$out" | head -120 | sed -e 's/%/%25/g' -e 's/\r/%0D/g' -e 's/$/%0A/' | tr -d '\n' | sed "s|^|::error::cargo audit ($lock): |"
+              echo
+            fi
+          done
+          exit "$status"
