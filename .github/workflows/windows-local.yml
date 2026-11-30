@@ -142,6 +142,12 @@ jobs:
           fi
           exit "$code"
       - name: Compile and test the complete desktop Rust application (sornio-desktop)
+        # Produce this step's own evidence even when the pre-existing local-store
+        # test steps above fail: the desktop binary links sornio-local-store as a
+        # library and does not depend on local-store's TEST results. The job still
+        # fails overall whenever local-store fails — nothing is skipped, masked, or
+        # weakened; this only guarantees the desktop compile + native tests run.
+        if: ${{ !cancelled() }}
         # The local-store suite above compiles only packages/local-store. This step
         # compiles the actual Tauri binary (apps/desktop/src-tauri, package
         # sornio-desktop) with --all-targets — the production binary AND its unit
