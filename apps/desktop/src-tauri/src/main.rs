@@ -26,7 +26,7 @@ use zeroize::Zeroizing;
 
 type LocalState = Arc<Mutex<Result<Workspace, String>>>;
 
-#[derive(serde::Serialize)]
+#[derive(Debug, serde::Serialize)]
 struct CommandError {
     code: &'static str,
     message: String,
