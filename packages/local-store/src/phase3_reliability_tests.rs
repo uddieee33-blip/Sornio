@@ -765,9 +765,14 @@ fn concurrent_credit_limit_never_exceeds_customer_cap() {
     barrier.wait();
     let b_result = b.post_invoice(right);
     let a_result = worker.join().unwrap();
+    // Both invoices capture the same product revision, so the optimistic-
+    // concurrency stock guard (StockConflict) may serialize them before the
+    // credit-limit check runs. Either serialization outcome is correct; the
+    // financial invariant is proven by the committed-state assertions below
+    // (exactly one invoice, debt == 40000 <= 50000 cap, stock 96000).
     match (a_result, b_result) {
-        (Ok(_), Err(StoreError::CreditLimit | StoreError::CreditConflict))
-        | (Err(StoreError::CreditLimit | StoreError::CreditConflict), Ok(_)) => {}
+        (Ok(_), Err(StoreError::CreditLimit | StoreError::CreditConflict | StoreError::StockConflict))
+        | (Err(StoreError::CreditLimit | StoreError::CreditConflict | StoreError::StockConflict), Ok(_)) => {}
         other => panic!("credit cap must serialize: {other:?}"),
     }
     let debt: i64 = b.find_customers("c1", false).unwrap()[0]
@@ -778,6 +783,149 @@ fn concurrent_credit_limit_never_exceeds_customer_cap() {
     assert_eq!(debt, 40000);
     assert_eq!(b.list_invoices(0).unwrap().len(), 1);
     assert_eq!(b.list_products().unwrap()[0].stock_milli, 96000);
+    // Prove the StockConflict loser committed no partial financial state: a
+    // single stock revision bump, one credit entry, one payment row, and a
+    // ledger that still balances to zero.
+    assert_eq!(b.list_products().unwrap()[0].revision, 2);
+    let credit_entries: i64 = b
+        .0
+        .query_row("SELECT COUNT(*) FROM local_credit_entries WHERE customer_id='c1'", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(credit_entries, 1, "exactly one credit entry");
+    let payments: i64 = b
+        .0
+        .query_row("SELECT COUNT(*) FROM local_retail_payments", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(payments, 1, "exactly one payment row");
+    let ledger_sum: i64 = b
+        .0
+        .query_row("SELECT COALESCE(SUM(amount_paise),0) FROM local_billing_ledger", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(ledger_sum, 0, "ledger must balance to zero");
+}
+
+#[test]
+fn concurrent_credit_limit_binds_when_stock_revisions_do_not_conflict() {
+    let d = tempfile::tempdir().unwrap();
+    let path = d.path().join("s.db");
+    let mut a = seed(&path);
+    // A second product so the two invoices do not share a stock revision: the
+    // credit limit (not the stock guard) must be the binding constraint.
+    a.add_product(AddProduct {
+        operation_id: "wheat".into(),
+        name: "Wheat".into(),
+        sku: "WHEAT".into(),
+        unit: "kg".into(),
+        unit_price_paise: 10000,
+        opening_stock_milli: 100000,
+    })
+    .unwrap();
+    a.save_customer(customer("c1", Some(50000))).unwrap();
+    let mut b = authenticated(&path);
+    let left = PostInvoice {
+        operation_id: "credit-a".into(),
+        lines: vec![BillLine { product_id: "rice".into(), expected_revision: 1, quantity_milli: 4000 }],
+        tax_basis_points: 0,
+        tender: Tender::Credit,
+        customer_id: Some("c1".into()),
+    };
+    let right = PostInvoice {
+        operation_id: "credit-b".into(),
+        lines: vec![BillLine { product_id: "wheat".into(), expected_revision: 1, quantity_milli: 4000 }],
+        tax_basis_points: 0,
+        tender: Tender::Credit,
+        customer_id: Some("c1".into()),
+    };
+    let barrier = std::sync::Arc::new(std::sync::Barrier::new(2));
+    let other = barrier.clone();
+    let worker = std::thread::spawn(move || {
+        other.wait();
+        a.post_invoice(left)
+    });
+    barrier.wait();
+    let b_result = b.post_invoice(right);
+    let a_result = worker.join().unwrap();
+    match (a_result, b_result) {
+        (Ok(_), Err(StoreError::CreditLimit)) | (Err(StoreError::CreditLimit), Ok(_)) => {}
+        other => panic!("credit limit must bind without a stock conflict: {other:?}"),
+    }
+    let debt: i64 = b.find_customers("c1", false).unwrap()[0]
+        .balance_paise
+        .parse()
+        .unwrap();
+    assert!(debt <= 50000, "customer debt {debt} exceeded ₹500 cap");
+    assert_eq!(debt, 40000);
+    assert_eq!(b.list_invoices(0).unwrap().len(), 1);
+    // The CreditLimit loser's stock update must have rolled back: exactly one
+    // product at 96000/revision 2, the other untouched at 100000/revision 1.
+    let mut states: Vec<(i64, i64)> = b
+        .list_products()
+        .unwrap()
+        .iter()
+        .map(|p| (p.stock_milli, p.revision))
+        .collect();
+    states.sort();
+    assert_eq!(states, vec![(96000, 2), (100000, 1)], "loser stock must roll back");
+    let credit_entries: i64 = b
+        .0
+        .query_row("SELECT COUNT(*) FROM local_credit_entries WHERE customer_id='c1'", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(credit_entries, 1, "exactly one credit entry");
+    let ledger_sum: i64 = b
+        .0
+        .query_row("SELECT COALESCE(SUM(amount_paise),0) FROM local_billing_ledger", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(ledger_sum, 0, "ledger must balance to zero");
+}
+
+#[test]
+fn credit_retry_after_revision_conflict_respects_limit_and_idempotency() {
+    let d = tempfile::tempdir().unwrap();
+    let path = d.path().join("s.db");
+    let mut s = seed(&path);
+    s.save_customer(customer("c1", Some(50000))).unwrap();
+    // First credit sale (₹400) posts and bumps the product revision to 2.
+    let mut first = cash_or_credit(&s, "credit-a", Tender::Credit, Some("c1"));
+    first.lines[0].quantity_milli = 4000;
+    s.post_invoice(first.clone()).unwrap();
+    // A second sale built against the stale revision 1 hits StockConflict.
+    let mut stale = cash_or_credit(&s, "credit-b", Tender::Credit, Some("c1"));
+    stale.lines[0].quantity_milli = 4000;
+    stale.lines[0].expected_revision = 1;
+    assert!(matches!(s.post_invoice(stale.clone()), Err(StoreError::StockConflict)));
+    // Retrying with the fresh revision reaches the credit limit and is refused.
+    let mut fresh = stale;
+    fresh.lines[0].expected_revision = s.list_products().unwrap()[0].revision;
+    assert!(matches!(s.post_invoice(fresh), Err(StoreError::CreditLimit)));
+    // No duplicate invoice or debt beyond the single ₹400 credit, and the
+    // refused attempts left stock and credit state untouched.
+    assert_eq!(s.list_invoices(0).unwrap().len(), 1);
+    let debt: i64 = s.find_customers("c1", false).unwrap()[0]
+        .balance_paise
+        .parse()
+        .unwrap();
+    assert_eq!(debt, 40000);
+    assert_eq!(s.list_products().unwrap()[0].stock_milli, 96000);
+    let credit_entries: i64 = s
+        .0
+        .query_row("SELECT COUNT(*) FROM local_credit_entries WHERE customer_id='c1'", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(credit_entries, 1);
+    // Operation-ID idempotency: replaying the original request returns the same
+    // invoice and creates no duplicate invoice, ledger, or credit entry.
+    let replayed = s.post_invoice(first).unwrap();
+    assert_eq!(replayed.id, "credit-a");
+    assert_eq!(s.list_invoices(0).unwrap().len(), 1);
+    let debt_after: i64 = s.find_customers("c1", false).unwrap()[0]
+        .balance_paise
+        .parse()
+        .unwrap();
+    assert_eq!(debt_after, 40000);
+    let credit_after: i64 = s
+        .0
+        .query_row("SELECT COUNT(*) FROM local_credit_entries WHERE customer_id='c1'", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(credit_after, 1);
 }
 
 #[test]

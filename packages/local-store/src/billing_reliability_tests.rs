@@ -220,6 +220,54 @@ fn cash_credit_and_zero_tax_ledgers_are_correct_per_invoice() {
 }
 
 #[test]
+fn cash_sale_with_customer_is_attributed_without_creating_debt() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut store = seeded(&directory.path().join("s.db"));
+    let mut request = bill(&store, "cash-cust");
+    request.tender = Tender::Cash;
+    request.tax_basis_points = 0;
+    request.customer_id = Some("customer-1".into());
+    let invoice = store.post_invoice(request).unwrap();
+    // The customer is attributed on the cash ledger row (shared native-invoice
+    // contract: "cash customer attribution", valid:true)...
+    let entries = ledger(&store, "cash-cust");
+    assert!(entries.iter().any(|(account, customer, amount)| {
+        account == "cash"
+            && customer.as_deref() == Some("customer-1")
+            && *amount == invoice.total_paise
+    }));
+    // ...the ledger still balances to zero...
+    assert_eq!(entries.iter().map(|row| row.2).sum::<i64>(), 0);
+    // ...and no receivable or credit obligation is created for the customer.
+    assert!(!entries.iter().any(|(account, _, _)| account == "receivables"));
+    let credit_rows: i64 = store
+        .0
+        .query_row(
+            "SELECT COUNT(*) FROM local_credit_entries WHERE customer_id='customer-1'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(credit_rows, 0, "a cash sale must not create customer debt");
+    // The invoice itself carries the attribution, and revenue is recognised
+    // (the ledger is not vacuously empty).
+    assert_eq!(invoice.customer_id.as_deref(), Some("customer-1"));
+    assert!(entries
+        .iter()
+        .any(|(account, _, amount)| account == "revenue" && *amount == -invoice.subtotal_paise));
+    // A cash sale must not fabricate a customer record either.
+    let customer_rows: i64 = store
+        .0
+        .query_row(
+            "SELECT COUNT(*) FROM local_customers WHERE id='customer-1'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(customer_rows, 0, "a cash sale must not create a customer record");
+}
+
+#[test]
 fn ignored_required_writes_must_abort_the_sale() {
     for table in [
         "local_products",

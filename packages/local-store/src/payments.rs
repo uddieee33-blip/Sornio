@@ -629,7 +629,14 @@ pub(crate) fn invoice_posted(
                 .ok_or(StoreError::InvalidPayment)?;
         }
     }
-    if credit_parts > 1 || (credit_parts == 1) != i.customer_id.is_some() {
+    // A credit part books customer debt: there may be at most one, and it
+    // requires a customer. A customer on a fully paid (cash/upi/card) invoice is
+    // legitimate attribution per the shared native-invoice contract ("cash
+    // customer attribution", valid:true) and must not be rejected here. The
+    // retail split-tender rule "a credit part exists iff a customer is set" is
+    // enforced separately upstream (payments::validate and billing::post_into),
+    // so this guard only needs to require a customer when a credit part exists.
+    if credit_parts > 1 || (credit_parts == 1 && i.customer_id.is_none()) {
         return Err(StoreError::InvalidPayment);
     }
     if i.tender == Tender::Retail {
