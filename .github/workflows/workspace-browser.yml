@@ -137,6 +137,7 @@ jobs:
             fi
           }
           run_check check-ui
+          run_check check-language
           run_check check-focus
           run_check check-inventory-refresh
           run_check check-checkout http://127.0.0.1:1420 "" /tmp/sornio-screenshots/checkout

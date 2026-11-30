@@ -76,11 +76,13 @@ jobs:
         run: |
           set -o pipefail
           log="$(mktemp)"
-          # `|| true` keeps the runner's default `bash -eo pipefail` from
-          # aborting before the diagnostics below; the real exit code is
-          # still captured from PIPESTATUS.
-          cargo test --all-targets --release --locked --manifest-path packages/local-store/Cargo.toml --target-dir apps/desktop/src-tauri/target 2>&1 | tee "$log" || true
-          code=${PIPESTATUS[0]}
+          # Capture cargo's own exit code. With pipefail the `cmd | tee` pipeline
+          # fails when cargo fails, so the `|| code=...` branch records
+          # PIPESTATUS[0] (cargo's code) rather than tee's 0. A bare `|| true`
+          # would reset PIPESTATUS to 0 and silently mask the failure. errexit
+          # does not abort an `||` list, so the diagnostics below still run.
+          code=0
+          cargo test --all-targets --release --locked --manifest-path packages/local-store/Cargo.toml --target-dir apps/desktop/src-tauri/target 2>&1 | tee "$log" || code=${PIPESTATUS[0]}
           if [ "$code" -ne 0 ]; then
             sed -e 's/\x1b\[[0-9;]*m//g' "$log" > "$log.clean"
             esc() { sed -e 's/%/%25/g' -e 's/\r/%0D/g' -e 's/$/%0A/' | tr -d '\n'; }
@@ -104,8 +106,8 @@ jobs:
         run: |
           set -o pipefail
           log="$(mktemp)"
-          cargo test --all-targets --locked --manifest-path packages/local-store/Cargo.toml --target-dir apps/desktop/src-tauri/target 2>&1 | tee "$log" || true
-          code=${PIPESTATUS[0]}
+          code=0
+          cargo test --all-targets --locked --manifest-path packages/local-store/Cargo.toml --target-dir apps/desktop/src-tauri/target 2>&1 | tee "$log" || code=${PIPESTATUS[0]}
           if [ "$code" -ne 0 ]; then
             sed -e 's/\x1b\[[0-9;]*m//g' "$log" > "$log.clean"
             esc() { sed -e 's/%/%25/g' -e 's/\r/%0D/g' -e 's/$/%0A/' | tr -d '\n'; }
@@ -118,6 +120,35 @@ jobs:
             { tail -30 "$log.clean" | esc; } | sed 's/^/::error::debug log tail: /'
           fi
           exit "$code"
+      - name: Compile and test the complete desktop Rust application (sornio-desktop)
+        # The local-store suite above compiles only packages/local-store. This step
+        # compiles the actual Tauri binary (apps/desktop/src-tauri, package
+        # sornio-desktop) with --all-targets — the production binary AND its unit
+        # tests — including the Windows-only modules (device vault, rfd dialogs)
+        # and the new interface-language persistence. A broken desktop binary can
+        # no longer pass CI merely because local-store compiles. The debug profile
+        # keeps integer overflow checks and debug_assert! active. No installer is
+        # built or published here; the release installer step below still owns that.
+        shell: bash
+        env:
+          CARGO_TERM_COLOR: never
+        run: |
+          set -o pipefail
+          log="$(mktemp)"
+          code=0
+          cargo test --all-targets --locked --manifest-path apps/desktop/src-tauri/Cargo.toml --target-dir apps/desktop/src-tauri/target 2>&1 | tee "$log" || code=${PIPESTATUS[0]}
+          if [ "$code" -ne 0 ]; then
+            sed -e 's/\x1b\[[0-9;]*m//g' "$log" > "$log.clean"
+            esc() { sed -e 's/%/%25/g' -e 's/\r/%0D/g' -e 's/$/%0A/' | tr -d '\n'; }
+            { grep -E '^test .* FAILED$|^test result: FAILED' "$log.clean" | head -60 | esc; } \
+              | sed 's/^/::error::desktop failing tests: /'
+            { grep -E '^error(\[|:)' "$log.clean" | head -30 | esc; } \
+              | sed 's/^/::error::desktop compiler errors: /'
+            { awk '/^failures:$/{f=1} f' "$log.clean" | grep -vE '^test .* ok$' | head -120 | esc; } \
+              | sed 's/^/::error::desktop failure details: /'
+            { tail -30 "$log.clean" | esc; } | sed 's/^/::error::desktop log tail: /'
+          fi
+          exit "$code"
       - name: Build independent Windows installer
         shell: bash
         env:
@@ -125,8 +156,8 @@ jobs:
         run: |
           set -o pipefail
           log="$(mktemp)"
-          npm run desktop:build --prefix apps/desktop 2>&1 | tee "$log" || true
-          code=${PIPESTATUS[0]}
+          code=0
+          npm run desktop:build --prefix apps/desktop 2>&1 | tee "$log" || code=${PIPESTATUS[0]}
           if [ "$code" -ne 0 ]; then
             sed -e 's/\x1b\[[0-9;]*m//g' "$log" > "$log.clean"
             esc() { sed -e 's/%/%25/g' -e 's/\r/%0D/g' -e 's/$/%0A/' | tr -d '\n'; }

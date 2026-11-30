@@ -3021,9 +3021,11 @@ version = "0.3.0"
 dependencies = [
  "rfd",
  "serde",
+ "serde_json",
  "sornio-local-store",
  "tauri",
  "tauri-build",
+ "tempfile",
  "zeroize",
 ]
 

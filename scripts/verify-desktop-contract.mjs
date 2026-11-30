@@ -36,6 +36,19 @@ check(new Set(registered).size === registered.length, 'no command is registered 
 assert.deepEqual([...defined].sort(), [...registered].sort(), 'Rust commands and generate_handler! differ');
 check(true, 'every Rust command is registered in generate_handler!');
 
+// 1b. The Tauri build manifest (build.rs) must declare exactly those commands.
+// tauri-build generates the per-command ACL from AppManifest::commands(); a
+// command registered in generate_handler! but absent here ships without its
+// generated permission and can be silently denied at runtime even though the
+// Rust compiles. No compiler error and no other check cross-reads build.rs, so
+// the desktop binary could pass CI with a broken command manifest. Assert it.
+const buildRs = readFileSync(join(TAURI, 'build.rs'), 'utf8');
+const manifest = buildRs.match(/commands\(&\[([\s\S]*?)\]\)/)?.[1] ?? '';
+const manifestCommands = [...manifest.matchAll(/"([a-z_0-9]+)"/g)].map(m => m[1]);
+check(manifestCommands.length > 40, `build.rs declares ${manifestCommands.length} commands for ACL generation`);
+assert.deepEqual([...manifestCommands].sort(), [...registered].sort(), 'build.rs AppManifest commands and generate_handler! differ');
+check(true, 'build.rs AppManifest matches generate_handler! exactly (Tauri ACL generation)');
+
 // 2. The ACL allows exactly those commands and nothing more.
 const allowed = new Set();
 for (const file of readdirSync(join(TAURI, 'permissions'))) {

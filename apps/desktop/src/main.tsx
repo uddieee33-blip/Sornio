@@ -17,6 +17,8 @@ import { CheckoutPanel } from './CheckoutPanel';
 import { AccessGate } from './AccessGate';
 import { errorCode, errorMessage } from './access';
 import type { Draft, Snapshot } from './workspace-types';
+import { I18nProvider, LanguagePicker, useI18n } from './i18n';
+import type { DesktopKey } from './i18n/state';
 import brandIcon from '../../../public/brand/icon-192.png';
 import './style.css';
 
@@ -25,9 +27,10 @@ const types = [
   ['kirana', 'Grocery & kiryana'], ['general', 'General store'], ['cafe', 'Café & restaurant'],
   ['gym', 'Gym & fitness'], ['salon', 'Salon'], ['electronics', 'Electronics'],
   ['boutique', 'Boutique'], ['service', 'Services'],
-] as const satisfies ReadonlyArray<readonly [PortalId, string]>;
+] as const satisfies ReadonlyArray<readonly [PortalId, DesktopKey]>;
 
 function App({ onLocked, session }: { onLocked: (detail?: string) => void; session: LocalSession }) {
+  const { t, translate } = useI18n();
   const owner = session.principal.role === 'owner';
   const canAdd = session.principal.role !== 'cashier';
   const canCorrect = owner || session.principal.role === 'manager';
@@ -35,7 +38,7 @@ function App({ onLocked, session }: { onLocked: (detail?: string) => void; sessi
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [draft, setDraft] = useState<Draft>(empty);
   const [status, setStatus] = useState<'opening' | 'ready' | 'saving' | 'error'>(native ? 'opening' : 'error');
-  const [message, setMessage] = useState(native ? 'Opening your local workspace…' : 'Open the installed Windows app to use the local workspace.');
+  const [message, setMessage] = useState(native ? t('Opening your local workspace…') : t('Open the installed Windows app to use the local workspace.'));
   const saving = useRef(false);
   const [reopenPrompt, setReopenPrompt] = useState(false);
   const [lockPrompt, setLockPrompt] = useState(false);
@@ -80,15 +83,15 @@ function App({ onLocked, session }: { onLocked: (detail?: string) => void; sessi
     invoke<Snapshot>('load_workspace').then((saved) => {
       if (!current) return;
       setSnapshot(saved); setDraft(saved.draft ?? empty); setStatus('ready');
-      setMessage(saved.draft ? 'Your saved draft is ready on this PC.' : 'Your local workspace is ready.');
+      setMessage(saved.draft ? t('Your saved draft is ready on this PC.') : t('Your local workspace is ready.'));
     }).catch((error: unknown) => {
       if (current) {
         if (errorCode(error) === 'locked') { onLocked(); return; }
-        setStatus('error'); setMessage(errorMessage(error, 'The local workspace could not be opened.'));
+        setStatus('error'); setMessage(errorMessage(error, t('The local workspace could not be opened.')));
       }
     });
     return () => { current = false; };
-  }, [native, onLocked]);
+  }, [native, onLocked, t]);
 
   useEffect(() => {
     const warn = (event: BeforeUnloadEvent) => { if (dirty) event.preventDefault(); };
@@ -99,38 +102,39 @@ function App({ onLocked, session }: { onLocked: (detail?: string) => void; sessi
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!native || !snapshot || saving.current || !draftDirty) return;
-    saving.current = true; setStatus('saving'); setMessage('Saving to this PC…');
+    saving.current = true; setStatus('saving'); setMessage(t('Saving to this PC…'));
     try {
       const saved = await invoke<Snapshot>('save_workspace', { expectedRevision: snapshot.revision, draft });
-      setSnapshot(saved); setDraft(saved.draft ?? empty); setStatus('ready'); setMessage('Saved to this PC. You can close and reopen Sornio.');
+      setSnapshot(saved); setDraft(saved.draft ?? empty); setStatus('ready'); setMessage(t('Saved to this PC. You can close and reopen Sornio.'));
     } catch (error: unknown) {
       if (errorCode(error) === 'locked') { onLocked(); return; }
-      setStatus('error'); setMessage(errorMessage(error, 'The draft could not be saved. Keep this window open and try again.'));
+      setStatus('error'); setMessage(errorMessage(error, t('The draft could not be saved. Keep this window open and try again.')));
     } finally { saving.current = false; }
   }
 
   async function reopen() {
     if (!native || saving.current) return;
-    saving.current = true; setReopenPrompt(false); setStatus('opening'); setMessage('Reopening the saved draft…');
+    saving.current = true; setReopenPrompt(false); setStatus('opening'); setMessage(t('Reopening the saved draft…'));
     try {
       const saved = await invoke<Snapshot>('load_workspace');
-      setSnapshot(saved); setDraft(saved.draft ?? empty); setStatus('ready'); setMessage('Reopened the latest saved draft from this PC.');
+      setSnapshot(saved); setDraft(saved.draft ?? empty); setStatus('ready');
+      setMessage(t('Reopened the latest saved draft from this PC.'));
     } catch (error: unknown) {
       if (errorCode(error) === 'locked') { onLocked(); return; }
-      setStatus('error'); setMessage(errorMessage(error, 'The saved draft could not be reopened. Your edits are still in this window.'));
+      setStatus('error'); setMessage(errorMessage(error, t('The saved draft could not be reopened. Your edits are still in this window.')));
     } finally { saving.current = false; }
   }
 
   async function restore(sourceRevision: number) {
     if (!native || !snapshot || saving.current || draftDirty) return;
-    saving.current = true; setStatus('saving'); setMessage('Restoring your saved copy…');
+    saving.current = true; setStatus('saving'); setMessage(t('Restoring your saved copy…'));
     try {
       const saved = await invoke<Snapshot>('restore_workspace', { expectedRevision: snapshot.revision, sourceRevision });
       setSnapshot(saved); setDraft(saved.draft ?? empty); setStatus('ready');
-      setMessage(`Restored saved copy ${sourceRevision} as revision ${saved.revision}.`);
+      setMessage(t('Restored saved copy {{0}} as revision {{1}}.', [sourceRevision, saved.revision]));
     } catch (error: unknown) {
       if (errorCode(error) === 'locked') { onLocked(); return; }
-      setStatus('error'); setMessage(errorMessage(error, 'The saved copy could not be restored. Your current draft has been kept.'));
+      setStatus('error'); setMessage(errorMessage(error, t('The saved copy could not be restored. Your current draft has been kept.')));
     } finally { saving.current = false; }
   }
 
@@ -143,46 +147,46 @@ function App({ onLocked, session }: { onLocked: (detail?: string) => void; sessi
       setLockPrompt(true);
       return;
     }
-    saving.current = true; setStatus('saving'); setMessage('Locking this workspace…');
+    saving.current = true; setStatus('saving'); setMessage(t('Locking this workspace…'));
     try { await invoke('lock_workspace'); onLocked(); }
-    catch (error: unknown) { setStatus('error'); setMessage(errorMessage(error, 'The workspace could not be locked. Keep this window open and retry.')); }
+    catch (error: unknown) { setStatus('error'); setMessage(errorMessage(error, t('The workspace could not be locked. Keep this window open and retry.'))); }
     finally { saving.current = false; }
   }
 
   return <div className="desktop-shell">
     <aside className="rail">
-      <a className="wordmark" href="#main" aria-label="Sornio workspace"><img className="brand-mark" src={brandIcon} alt="" width={38} height={38}/>Sornio</a>
-      <div className="workspace-name"><span className="eyebrow">THIS DEVICE</span><strong>Local workspace</strong><span>Windows foundation</span></div>
-      <nav aria-label="Workspace"><a className="selected" href="#main"><span aria-hidden="true">◈</span> Workspace draft</a><a href="#checkout">Checkout</a><a href="#inventory-heading">Items &amp; stock</a></nav>
-      <div className="rail-bottom"><span className="status-dot"/> Built for your counter.<p>Local review · 0.3.0</p></div>
+      <a className="wordmark" href="#main" aria-label={t('Sornio workspace')}><img className="brand-mark" src={brandIcon} alt="" width={38} height={38}/>Sornio</a>
+      <div className="workspace-name"><span className="eyebrow">{t('THIS DEVICE')}</span><strong>{t('Local workspace')}</strong><span>{t('Windows foundation')}</span></div>
+      <nav aria-label={t('Workspace')}><a className="selected" href="#main"><span aria-hidden="true">◈</span> {t('Workspace draft')}</a><a href="#checkout">{t('Checkout')}</a><a href="#inventory-heading">{t('Items & stock')}</a></nav>
+      <div className="rail-bottom"><span className="status-dot"/> {t('Built for your counter.')}<p>{t('Local review · 0.3.0')}</p></div>
     </aside>
     <main id="main">
-      <header className="topbar"><span>{session.businessName} · {session.principal.displayName} · {session.principal.role.replaceAll("_", " ")}</span><div className="topbar-actions"><span className="chip"><span className="status-dot"/> On this PC</span><button type="button" className="quiet-button" disabled={busy} onClick={() => void lock()}>Lock workspace</button></div></header>
+      <header className="topbar"><span>{session.businessName} · {session.principal.displayName} · {translate(session.principal.role.replaceAll("_", " "))}</span><div className="topbar-actions"><LanguagePicker disabled={busy}/><span className="chip"><span className="status-dot"/> {t('On this PC')}</span><button type="button" className="quiet-button" disabled={busy} onClick={() => void lock()}>{t('Lock workspace')}</button></div></header>
       <div className="page">
-        <div className="heading"><div><p className="eyebrow">SORNIO FOR WINDOWS</p><h1>Your business.<br/><span>Right here.</span></h1><p className="intro">A dedicated workspace that opens from your PC.</p></div><span className="review-label">Storage foundation<br/>Use test data only</span></div>
-        <section className="status-panel" aria-label="Local storage status"><span className="status-icon" aria-hidden="true">↳</span><div><strong>{status === 'opening' ? 'Opening local storage' : snapshot ? 'Your draft stays on this device' : native ? 'Local storage needs attention' : 'Installed app required'}</strong><p role={status === 'error' ? 'alert' : 'status'} aria-live="polite">{message}</p></div><span className="revision">{snapshot ? `Revision ${snapshot.revision}` : 'Local only'}</span></section>
-        {lockPrompt ? <section className="panel lock-prompt" role="group" aria-label="Lock unsaved workspace" onKeyDown={event => { if (event.key === 'Escape' && !busy) { event.preventDefault(); dismissPrompt('lock'); } }}><p>Locking will discard your unsaved edits. Save them first, or discard them to lock.</p><button ref={continueLockRef} className="quiet-button" type="button" disabled={busy} onClick={() => dismissPrompt('lock')}>Continue editing</button><button type="button" disabled={busy} onClick={() => void lock(true)}>Discard edits and lock</button></section> : null}
+        <div className="heading"><div><p className="eyebrow">{t('SORNIO FOR WINDOWS')}</p><h1>{t('Your business.')}<br/><span>{t('Right here.')}</span></h1><p className="intro">{t('A dedicated workspace that opens from your PC.')}</p></div><span className="review-label">{t('Storage foundation')}<br/>{t('Use test data only')}</span></div>
+        <section className="status-panel" aria-label={t('Local storage status')}><span className="status-icon" aria-hidden="true">↳</span><div><strong>{status === 'opening' ? t('Opening local storage') : snapshot ? t('Your draft stays on this device') : native ? t('Local storage needs attention') : t('Installed app required')}</strong><p role={status === 'error' ? 'alert' : 'status'} aria-live="polite">{message}</p></div><span className="revision">{snapshot ? t('Revision {{0}}', [snapshot.revision]) : t('Local only')}</span></section>
+        {lockPrompt ? <section className="panel lock-prompt" role="group" aria-label={t('Lock unsaved workspace')} onKeyDown={event => { if (event.key === 'Escape' && !busy) { event.preventDefault(); dismissPrompt('lock'); } }}><p>{t('Locking will discard your unsaved edits. Save them first, or discard them to lock.')}</p><button ref={continueLockRef} className="quiet-button" type="button" disabled={busy} onClick={() => dismissPrompt('lock')}>{t('Continue editing')}</button><button type="button" disabled={busy} onClick={() => void lock(true)}>{t('Discard edits and lock')}</button></section> : null}
         {native && snapshot ? <CheckoutPanel username={session.principal.username} customerRefreshToken={customerRefresh} disabled={busy} refreshToken={checkoutRefresh} onLocked={onLocked} onDirtyChange={setCheckoutDirty} onBusyChange={setCheckoutBusy} onPosted={refreshInventory}/> : null}
         <div className="workspace-grid">
           {owner ? <form className="panel" onSubmit={(event) => void save(event)}>
-            <div className="panel-heading"><div><p className="eyebrow">FIRST WORKSPACE</p><h2>Keep a local draft.</h2></div><span className="small-chip">{draftDirty ? 'Unsaved changes' : snapshot?.draft ? 'Saved' : 'New draft'}</span></div>
-            <p className="muted">Save a sample business and note, then reopen the app without internet to check that it stays here.</p>
+            <div className="panel-heading"><div><p className="eyebrow">{t('FIRST WORKSPACE')}</p><h2>{t('Keep a local draft.')}</h2></div><span className="small-chip">{draftDirty ? t('Unsaved changes') : snapshot?.draft ? t('Saved') : t('New draft')}</span></div>
+            <p className="muted">{t('Save a sample business and note, then reopen the app without internet to check that it stays here.')}</p>
             <fieldset disabled={!snapshot || busy}>
-              <label htmlFor="business-name">Business name</label><input id="business-name" autoComplete="organization" value={draft.businessName} maxLength={120} required placeholder="Your sample business" onChange={(e) => setDraft({ ...draft, businessName: e.target.value })}/>
-              <label htmlFor="business-type">Business type</label><select aria-describedby="business-description" id="business-type" value={draft.businessType} onChange={(e) => setDraft({ ...draft, businessType: e.target.value as PortalId })}>{types.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select>
-              <p id="business-description">{dailyWorkspace(draft.businessType).description}</p>
-              <label htmlFor="workspace-note">Workspace note</label><textarea id="workspace-note" rows={5} maxLength={2000} placeholder="A note to find when you reopen Sornio…" value={draft.note} onChange={(e) => setDraft({ ...draft, note: e.target.value })}/>
-              <div className="form-footer"><p>{draftDirty ? 'Changes are not saved yet.' : 'Nothing leaves this PC in this build.'}</p><button type="submit" disabled={!draftDirty || !draft.businessName.trim()}>{status === 'saving' ? 'Saving…' : 'Save local draft'}<span aria-hidden="true">↗</span></button></div>
+              <label htmlFor="business-name">{t('Business name')}</label><input id="business-name" autoComplete="organization" value={draft.businessName} maxLength={120} required placeholder={t('Your sample business')} onChange={(e) => setDraft({ ...draft, businessName: e.target.value })}/>
+              <label htmlFor="business-type">{t('Business type')}</label><select aria-describedby="business-description" id="business-type" value={draft.businessType} onChange={(e) => setDraft({ ...draft, businessType: e.target.value as PortalId })}>{types.map(([id, label]) => <option key={id} value={id}>{t(label)}</option>)}</select>
+              <p id="business-description">{translate(dailyWorkspace(draft.businessType).description)}</p>
+              <label htmlFor="workspace-note">{t('Workspace note')}</label><textarea id="workspace-note" rows={5} maxLength={2000} placeholder={t('A note to find when you reopen Sornio…')} value={draft.note} onChange={(e) => setDraft({ ...draft, note: e.target.value })}/>
+              <div className="form-footer"><p>{draftDirty ? t('Changes are not saved yet.') : t('Nothing leaves this PC in this build.')}</p><button type="submit" disabled={!draftDirty || !draft.businessName.trim()}>{status === 'saving' ? t('Saving…') : t('Save local draft')}<span aria-hidden="true">↗</span></button></div>
             </fieldset>
             {native ? <div className="reopen-actions">
-              {reopenPrompt ? <div className="reopen-prompt" role="group" aria-label="Reopen saved draft" onKeyDown={event => { if (event.key === 'Escape' && !busy) { event.preventDefault(); dismissPrompt('reopen'); } }}>
-                <p>Your unsaved edits will be replaced by the latest saved draft.</p>
-                <button ref={keepEditingRef} type="button" className="quiet-button" disabled={busy} onClick={() => dismissPrompt('reopen')}>Keep editing</button>
-                <button type="button" disabled={busy} onClick={() => void reopen()}>Discard edits and reopen</button>
-              </div> : <button className="quiet-button" type="button" disabled={busy} onClick={() => { if (draftDirty) { restoreFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null; setReopenPrompt(true); } else void reopen(); }}>Reopen saved draft</button>}
+              {reopenPrompt ? <div className="reopen-prompt" role="group" aria-label={t('Reopen saved draft')} onKeyDown={event => { if (event.key === 'Escape' && !busy) { event.preventDefault(); dismissPrompt('reopen'); } }}>
+                <p>{t('Your unsaved edits will be replaced by the latest saved draft.')}</p>
+                <button ref={keepEditingRef} type="button" className="quiet-button" disabled={busy} onClick={() => dismissPrompt('reopen')}>{t('Keep editing')}</button>
+                <button type="button" disabled={busy} onClick={() => void reopen()}>{t('Discard edits and reopen')}</button>
+              </div> : <button className="quiet-button" type="button" disabled={busy} onClick={() => { if (draftDirty) { restoreFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null; setReopenPrompt(true); } else void reopen(); }}>{t('Reopen saved draft')}</button>}
             </div> : null}
           </form> : null}
-          <aside className="side-panel"><p className="eyebrow">A STRONGER FOUNDATION</p><h2>A home on<br/>your desktop.</h2><p>The app screens are included in the Windows package. Opening this workspace does not load the public website.</p><div className="divider"/><h3>What this review includes</h3><ul><li>Local draft save and reopen</li><li>Encrypted device storage</li><li>Password lock and unlock</li><li>Local item and stock entry</li><li>Cash and credit checkout</li></ul><p className="footnote">Owner and staff access is enforced on this PC. LAN pairing and cloud backup are not enabled. This review does not replace your current business records.</p></aside>
+          <aside className="side-panel"><p className="eyebrow">{t('A STRONGER FOUNDATION')}</p><h2>{t('A home on')}<br/>{t('your desktop.')}</h2><p>{t('The app screens are included in the Windows package. Opening this workspace does not load the public website.')}</p><div className="divider"/><h3>{t('What this review includes')}</h3><ul><li>{t('Local draft save and reopen')}</li><li>{t('Encrypted device storage')}</li><li>{t('Password lock and unlock')}</li><li>{t('Local item and stock entry')}</li><li>{t('Cash and credit checkout')}</li></ul><p className="footnote">{t('Owner and staff access is enforced on this PC. LAN pairing and cloud backup are not enabled. This review does not replace your current business records.')}</p></aside>
         </div>
         {native && snapshot ? <InventoryPanel canAdd={canAdd} canCorrect={canCorrect} refreshToken={inventoryRefresh} onSaved={refreshCheckout} disabled={busy} onLocked={onLocked} onDirtyChange={setCatalogDirty} onBusyChange={setCatalogBusy}/> : null}
         {native && snapshot ? <CustomerPanel role={session.principal.role} disabled={busy} refreshToken={customerRefresh} onChanged={refreshCheckout} onBusyChange={setCustomerBusy} onDirtyChange={setCustomerDirty}/> : null}
@@ -196,6 +200,4 @@ function App({ onLocked, session }: { onLocked: (detail?: string) => void; sessi
   </div>;
 }
 
-createRoot(document.getElementById('root')!).render(<AccessGate>{(onLocked, session) => <App onLocked={onLocked} session={session}/>}</AccessGate>);
-
-
+createRoot(document.getElementById('root')!).render(<I18nProvider><AccessGate>{(onLocked, session) => <App onLocked={onLocked} session={session}/>}</AccessGate></I18nProvider>);

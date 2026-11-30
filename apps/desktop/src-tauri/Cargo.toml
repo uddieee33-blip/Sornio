@@ -16,3 +16,10 @@ serde = { version = "1", features = ["derive"] }
 
 [target.'cfg(windows)'.dependencies]
 rfd = { version = "0.15", default-features = false }
+
+[dev-dependencies]
+# Test-only: native language-preference regression tests in src/main.rs.
+# Both already resolve in Cargo.lock (serde_json via tauri, tempfile via
+# sornio-local-store); no runtime dependency is added.
+serde_json = "1"
+tempfile = "3"

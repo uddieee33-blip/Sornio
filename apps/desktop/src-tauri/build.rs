@@ -23,6 +23,7 @@ fn main() {
             "read_customer_statement",
             "render_customer_statement",
             "workspace_access_status",
+            "set_ui_language",
             "read_local_session",
             "list_local_staff",
             "create_local_staff",

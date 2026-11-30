@@ -12,7 +12,7 @@ use sornio_local_store::{
     Draft, SavedCopy, Snapshot, Store, StoreError,
 };
 use std::{
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{Arc, Mutex},
 };
 #[derive(Default)]
@@ -91,6 +91,84 @@ impl From<StoreError> for CommandError {
     }
 }
 
+/// Non-financial interface-language preference. Stored as a tiny sidecar file in
+/// the per-user app data directory, NOT in the SQLCipher workspace: changing the
+/// UI language must never touch financial rows, the schema version, the backup
+/// fingerprint or the replication sidecar, and it survives restarts, upgrades and
+/// restores. The preference is per device user (the Windows profile); staff
+/// accounts on one PC share it, which suits this single-PC offline review build.
+const UI_LANGUAGE_FILE: &str = "ui-language.txt";
+/// Must stay in sync with `LANGUAGE_CODES` in apps/desktop/src/i18n/registry.ts.
+/// The desktop i18n verification script asserts the two lists are identical.
+const UI_LANGUAGE_CODES: &[&str] = &[
+    "en", "as", "bn", "brx", "doi", "gu", "hi", "kn", "ks", "kok", "mai", "ml",
+    "mni", "mr", "ne", "or", "pa", "sa", "sat", "sd", "ta", "te", "ur",
+];
+
+fn ui_language_path(app: &tauri::AppHandle) -> Result<PathBuf, CommandError> {
+    Ok(app
+        .path()
+        .app_local_data_dir()
+        .map_err(|_| CommandError::unavailable("The language preference folder is unavailable."))?
+        .join(UI_LANGUAGE_FILE))
+}
+
+/// Validate a language code against the registry-synced allow-list. The command
+/// rejects anything else before touching the filesystem, so an unsupported code
+/// can never create or modify the preference file.
+fn validate_ui_language(language: &str) -> Result<(), CommandError> {
+    if UI_LANGUAGE_CODES.contains(&language) {
+        Ok(())
+    } else {
+        Err(CommandError {
+            code: "invalid_language",
+            message: "That interface language is not available.".into(),
+        })
+    }
+}
+
+/// Normalize raw preference-file contents to a supported code, or `None`.
+/// Surrounding whitespace is trimmed; anything unrecognized (corrupt, partial,
+/// unsupported or empty) recovers to the default language rather than erroring.
+fn normalize_ui_language(raw: &str) -> Option<String> {
+    let code = raw.trim();
+    if UI_LANGUAGE_CODES.contains(&code) {
+        Some(code.to_string())
+    } else {
+        None
+    }
+}
+
+/// Read the preference from an explicit path. Missing, unreadable or invalid
+/// contents all yield `None` (the default language); this never errors.
+fn read_ui_language_at(path: &Path) -> Option<String> {
+    let raw = std::fs::read_to_string(path).ok()?;
+    normalize_ui_language(&raw)
+}
+
+/// Read the saved preference, if any. A missing or unrecognized file means the
+/// default language; it never errors and never blocks startup.
+fn read_ui_language(app: &tauri::AppHandle) -> Option<String> {
+    let path = app.path().app_local_data_dir().ok()?.join(UI_LANGUAGE_FILE);
+    read_ui_language_at(&path)
+}
+
+/// Atomic write (temporary file + rename) so a crash mid-save cannot leave a
+/// half-written preference. Only the validated language code is ever written.
+fn write_ui_language(path: &std::path::Path, language: &str) -> Result<(), CommandError> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|_| {
+            CommandError::unavailable("The language preference folder is unavailable.")
+        })?;
+    }
+    let temporary = path.with_extension("txt.partial");
+    std::fs::write(&temporary, language.as_bytes())
+        .map_err(|_| CommandError::unavailable("The language could not be saved on this PC."))?;
+    std::fs::rename(&temporary, path)
+        .map_err(|_| CommandError::unavailable("The language could not be saved on this PC."))?;
+    Ok(())
+}
+
 #[cfg(not(windows))]
 fn initialize(_directory: &std::path::Path) -> Result<Store, String> {
     Err("This local review build requires Windows Credential Manager.".into())
@@ -124,11 +202,45 @@ where
     })?
 }
 
+/// Access status plus the saved interface language. Flattening `AccessStatus`
+/// keeps the existing `configured`/`unlocked` shape; `language` is additive and
+/// optional, so the renderer and the mocked IPC harness stay compatible. Reading
+/// the preference here means startup needs no extra native call.
+#[derive(serde::Serialize)]
+struct AccessStatusResponse {
+    #[serde(flatten)]
+    status: AccessStatus,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    language: Option<String>,
+}
+
 #[tauri::command]
 async fn workspace_access_status(
+    app: tauri::AppHandle,
     state: tauri::State<'_, LocalState>,
-) -> Result<AccessStatus, CommandError> {
-    with_workspace(state, |w| w.status()).await
+) -> Result<AccessStatusResponse, CommandError> {
+    let status = with_workspace(state, |w| w.status()).await?;
+    Ok(AccessStatusResponse {
+        status,
+        language: read_ui_language(&app),
+    })
+}
+
+/// Persist the interface language. Scoped: only an unlocked session may change
+/// it, and the code is validated against the registry list before any file IO.
+/// This writes a non-financial sidecar only; it never opens the workspace store
+/// for mutation and cannot affect money, stock, customers or the schema.
+#[tauri::command]
+async fn set_ui_language(
+    language: String,
+    scope: Scope,
+    app: tauri::AppHandle,
+    state: tauri::State<'_, LocalState>,
+) -> Result<(), CommandError> {
+    validate_ui_language(&language)?;
+    with_scoped_workspace(state, scope, |_w| Ok(())).await?;
+    let path = ui_language_path(&app)?;
+    write_ui_language(&path, &language)
 }
 
 #[tauri::command]
@@ -782,6 +894,7 @@ fn main() {
             read_customer_statement,
             render_customer_statement,
             workspace_access_status,
+            set_ui_language,
             read_local_session,
             list_local_staff,
             create_local_staff,
@@ -809,4 +922,188 @@ fn main() {
         ])
         .run(tauri::generate_context!())
         .expect("Sornio could not start");
+}
+
+#[cfg(test)]
+mod tests {
+    //! Native regression coverage for the interface-language preference. These
+    //! run inside the `sornio-desktop` binary crate, so the complete desktop
+    //! application (including the Windows-only modules) must compile for them to
+    //! run. A real SQLCipher store in a temp dir (explicit test key, no Windows
+    //! vault) exercises the same `run_scoped` boundary `set_ui_language` uses.
+    //! No schema migration is introduced.
+    use super::*;
+
+    const TEST_KEY: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    const TEST_PASSWORD: &str = "Offline owner password!";
+
+    fn owner_setup() -> OwnerSetup {
+        OwnerSetup {
+            business_name: "Test business".into(),
+            business_type: "general".into(),
+            display_name: "Owner".into(),
+            username: "owner".into(),
+        }
+    }
+
+    fn response(configured: bool, unlocked: bool, language: Option<&str>) -> AccessStatusResponse {
+        AccessStatusResponse {
+            status: AccessStatus { configured, unlocked },
+            language: language.map(String::from),
+        }
+    }
+
+    #[test]
+    fn every_supported_language_code_is_accepted_and_round_trips() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(UI_LANGUAGE_FILE);
+        for code in UI_LANGUAGE_CODES {
+            assert_eq!(normalize_ui_language(code).as_deref(), Some(*code));
+            assert!(validate_ui_language(code).is_ok());
+            write_ui_language(&path, code).unwrap();
+            assert_eq!(read_ui_language_at(&path).as_deref(), Some(*code));
+        }
+        assert_eq!(UI_LANGUAGE_CODES.len(), 23);
+        assert_eq!(UI_LANGUAGE_CODES[0], "en");
+        assert_eq!(UI_LANGUAGE_CODES[1], "as");
+    }
+
+    #[test]
+    fn unsupported_language_codes_are_rejected_before_io() {
+        for bad in ["xx", "", "EN", "as-IN", "../evil", "as\0", "123", "assamese"] {
+            let err = validate_ui_language(bad).unwrap_err();
+            assert_eq!(err.code, "invalid_language", "accepted unsupported code {bad:?}");
+        }
+        // The command path is strict: padding is not trimmed before validation.
+        assert!(validate_ui_language("as ").is_err());
+        assert!(validate_ui_language(" en").is_err());
+        // The read path trims file whitespace/newlines, but never invents a code.
+        assert_eq!(normalize_ui_language("  as  ").as_deref(), Some("as"));
+        assert_eq!(normalize_ui_language("  xx  "), None);
+    }
+
+    #[test]
+    fn missing_preference_defaults_to_none() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("does-not-exist.txt");
+        assert!(!path.exists());
+        assert_eq!(read_ui_language_at(&path), None);
+    }
+
+    #[test]
+    fn corrupted_preference_recovers_to_default() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(UI_LANGUAGE_FILE);
+        for corrupt in ["not-a-language", "", "   ", "as-IN", "en\nas", "a"] {
+            std::fs::write(&path, corrupt).unwrap();
+            assert_eq!(read_ui_language_at(&path), None);
+        }
+        write_ui_language(&path, "as").unwrap();
+        assert_eq!(read_ui_language_at(&path).as_deref(), Some("as"));
+    }
+
+    #[test]
+    fn preference_persistence_is_atomic_and_leaves_no_partial() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(UI_LANGUAGE_FILE);
+        let partial = path.with_extension("txt.partial");
+        write_ui_language(&path, "as").unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "as");
+        assert!(!partial.exists(), "the temporary file must be renamed away");
+        write_ui_language(&path, "en").unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "en");
+        assert!(!partial.exists());
+        // A stale partial left by a crashed save never blocks a new save.
+        std::fs::write(&partial, "stale").unwrap();
+        write_ui_language(&path, "as").unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "as");
+        assert!(!partial.exists());
+    }
+
+    #[test]
+    fn preference_survives_restart_and_repeated_switching() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(UI_LANGUAGE_FILE);
+        assert_eq!(read_ui_language_at(&path), None);
+        write_ui_language(&path, "as").unwrap();
+        // A fresh read simulates closing and reopening the installed app.
+        assert_eq!(read_ui_language_at(&path).as_deref(), Some("as"));
+        for code in ["en", "as", "en", "as", "pa", "as"] {
+            write_ui_language(&path, code).unwrap();
+            assert_eq!(read_ui_language_at(&path).as_deref(), Some(code));
+        }
+    }
+
+    #[test]
+    fn language_command_requires_unlocked_matching_scope_and_validates_first() {
+        let dir = tempfile::tempdir().unwrap();
+        let pref = dir.path().join(UI_LANGUAGE_FILE);
+        let db = dir.path().join("workspace.db");
+        let mut w = Workspace::new(Store::open(&db, TEST_KEY).unwrap());
+        w.provision_owner(owner_setup(), TEST_PASSWORD).unwrap();
+        let scope = w.local_session().unwrap().scope;
+
+        // set_ui_language validates the code BEFORE any IO: an unsupported code
+        // is rejected and never creates the preference file.
+        assert_eq!(validate_ui_language("xx").unwrap_err().code, "invalid_language");
+        assert!(!pref.exists());
+
+        // The scoped no-op the command runs succeeds for the unlocked matching scope.
+        assert!(w.run_scoped(&scope, |_w| Ok(())).is_ok());
+        write_ui_language(&pref, "as").unwrap();
+        assert_eq!(read_ui_language_at(&pref).as_deref(), Some("as"));
+
+        // A mismatched scope is rejected; the saved preference is untouched.
+        let wrong = Scope {
+            business_id: "other-business".into(),
+            workspace_id: "other-workspace".into(),
+        };
+        assert!(w.run_scoped(&wrong, |_w| Ok(())).is_err());
+        assert_eq!(read_ui_language_at(&pref).as_deref(), Some("as"));
+
+        // A locked workspace is rejected even with the correct scope.
+        w.lock();
+        assert!(w.run_scoped(&scope, |_w| Ok(())).is_err());
+        assert_eq!(read_ui_language_at(&pref).as_deref(), Some("as"));
+    }
+
+    #[test]
+    fn workspace_access_response_is_additive_and_backward_compatible() {
+        let none = response(true, false, None);
+        assert_eq!(
+            serde_json::to_value(&none).unwrap(),
+            serde_json::json!({"configured": true, "unlocked": false})
+        );
+        let first = response(false, false, None);
+        assert_eq!(
+            serde_json::to_value(&first).unwrap(),
+            serde_json::json!({"configured": false, "unlocked": false})
+        );
+        let some = response(true, true, Some("as"));
+        assert_eq!(
+            serde_json::to_value(&some).unwrap(),
+            serde_json::json!({"configured": true, "unlocked": true, "language": "as"})
+        );
+    }
+
+    #[test]
+    fn language_preference_is_a_sidecar_outside_the_encrypted_database() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("workspace.db");
+        let pref = dir.path().join(UI_LANGUAGE_FILE);
+        {
+            let mut w = Workspace::new(Store::open(&db, TEST_KEY).unwrap());
+            w.provision_owner(owner_setup(), TEST_PASSWORD).unwrap();
+            w.lock();
+        }
+        let before = std::fs::read(&db).unwrap();
+        // Language persistence must never open or modify the SQLCipher database,
+        // so exporting/restoring a backup of the database is unaffected by it.
+        for code in ["as", "en", "as"] {
+            write_ui_language(&pref, code).unwrap();
+            assert_eq!(read_ui_language_at(&pref).as_deref(), Some(code));
+        }
+        assert_eq!(std::fs::read(&db).unwrap(), before);
+        assert!(pref.exists() && pref != db);
+    }
 }
