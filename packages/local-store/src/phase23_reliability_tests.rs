@@ -1002,7 +1002,6 @@ fn controlled_interruption_across_split_retail_backup_and_rbac_preserves_invaria
 fn backup_during_active_shift_and_post_recovery_reconciliation_preserves_all_invariants() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("midshift-backup.db");
-    let day = "2026-11-25".to_string();
 
     let mut w = open(&path);
     w.provision_owner(
@@ -1036,19 +1035,7 @@ fn backup_during_active_shift_and_post_recovery_reconciliation_preserves_all_inv
     })
     .unwrap();
 
-    // Open live shift float (Rs 2,000) and post a mid-shift Cash + Credit sale.
-    let float_req = Request {
-        operation_id: "mid-float".into(),
-        action: Action::Float {
-            day: day.clone(),
-            username: "owner".into(),
-            amount_paise: 200_000,
-        },
-    };
-    w.prepare_retail(float_req.clone()).unwrap();
-    w.post_retail(float_req).unwrap();
-    w.clear_retail("mid-float", true).unwrap();
-
+    // Post a mid-shift Cash + Credit sale using the real wall-clock path.
     let sale_before_backup = Request {
         operation_id: "mid-sale-1".into(),
         action: Action::Sale {
@@ -1082,6 +1069,38 @@ fn backup_during_active_shift_and_post_recovery_reconciliation_preserves_all_inv
     w.prepare_retail(sale_before_backup.clone()).unwrap();
     w.post_retail(sale_before_backup).unwrap();
     w.clear_retail("mid-sale-1", true).unwrap();
+
+    // The invoice timestamp is authoritative for its cash-activity business day.
+    // Deriving the shift from that persisted timestamp keeps this fixture valid
+    // on both sides of IST midnight (18:30 UTC), unlike a hard-coded UTC date.
+    let posted = w.read_invoice("mid-sale-1").unwrap();
+    let (day, activity_day): (String, String) = w
+        .store_for_test()
+        .0
+        .query_row(
+            "SELECT date(?1,'+330 minutes'),
+                    (SELECT day FROM local_retail_activity WHERE operation_id='mid-sale-1')",
+            [&posted.created_at],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(activity_day, day);
+
+    // Open the live Rs 2,000 shift float in that same business day, then back up
+    // while the shift is active. The expected cash is Rs 2,000 float + Rs 2,000 sale.
+    let float_req = Request {
+        operation_id: "mid-float".into(),
+        action: Action::Float {
+            day: day.clone(),
+            username: "owner".into(),
+            amount_paise: 200_000,
+        },
+    };
+    w.prepare_retail(float_req.clone()).unwrap();
+    w.post_retail(float_req).unwrap();
+    w.clear_retail("mid-float", true).unwrap();
+    let before_backup = w.retail_view(&day, "owner", None).unwrap();
+    assert_eq!(before_backup.summary.expected_cash_paise, "400000");
 
     // Export encrypted backup during active open shift (normal retail operation).
     let backup_file = dir.path().join("midshift-external-usb.sorniobackup");
@@ -1142,7 +1161,19 @@ fn backup_during_active_shift_and_post_recovery_reconciliation_preserves_all_inv
     assert_eq!(scalar(&w, "SELECT COUNT(*) FROM local_invoices"), 1);
     assert_eq!(w.list_products().unwrap()[0].stock_milli, 8_000);
     assert_eq!(w.read_customer("cust-mid").unwrap().balance_paise, "170100");
+    let restored_activity: (String, i64) = w
+        .store_for_test()
+        .0
+        .query_row(
+            "SELECT day,cash_delta FROM local_retail_activity WHERE operation_id='mid-sale-1'",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(restored_activity, (day.clone(), 200_000));
     let view = w.retail_view(&day, "owner", None).unwrap();
+    assert_eq!(view.summary.opening_float_paise, 200_000);
+    assert_eq!(view.summary.net_cash_paise, "200000");
     assert_eq!(view.summary.expected_cash_paise, "400000");
 
     // Resume normal operation after recovery and post daily cash closing cleanly.
