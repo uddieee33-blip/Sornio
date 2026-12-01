@@ -1228,4 +1228,3 @@ mod tests {
         assert_eq!(journal_sum, 0);
     }
 }
-

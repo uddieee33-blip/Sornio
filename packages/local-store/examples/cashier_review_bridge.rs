@@ -460,9 +460,8 @@ fn dispatch(w: &mut Workspace, c: Call) -> Result<Value, StoreError> {
                 serde_json::to_value(Some(w.save_backup_config(
                     sornio_local_store::retail_operations::SaveBackupConfig {
                         expected_revision: current.revision,
-                        destination_dir: std::path::PathBuf::from(dir)
-                            .to_string_lossy()
-                            .into_owned(),
+                        destination_dir:
+                            std::path::PathBuf::from(dir).to_string_lossy().into_owned(),
                         reminder_frequency: current.reminder_frequency,
                     },
                 )?))?
