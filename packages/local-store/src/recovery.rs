@@ -549,14 +549,6 @@ pub(crate) fn export(
         .map(|s| crate::identity::verify(&tx, s, crate::identity::Permission::Settings))
         .transpose()?;
     audit(&tx, "backup_exported", &id, actor.as_ref())?;
-    if actor.is_some() {
-        let _ = crate::retail_operations::record_backup_exported_in_tx(
-            &tx,
-            &preview.file_path,
-            &id,
-            &preview.file_sha256,
-        );
-    }
     tx.commit()?;
     Ok(preview)
 }

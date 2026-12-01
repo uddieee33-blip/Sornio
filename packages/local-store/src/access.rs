@@ -170,7 +170,13 @@ impl Workspace {
         if current_password == recovery_password {
             return Err(StoreError::InvalidRecoveryPassword);
         }
-        crate::recovery::export(&mut self.store, destination, recovery_password)
+        let preview = crate::recovery::export(&mut self.store, destination, recovery_password)?;
+        self.store.record_backup_exported(
+            &preview.file_path,
+            &preview.backup_id,
+            &preview.file_sha256,
+        )?;
+        Ok(preview)
     }
 
     pub fn preview_backup(

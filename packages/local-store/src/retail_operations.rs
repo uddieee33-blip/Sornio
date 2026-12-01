@@ -333,7 +333,7 @@ fn read_backup_config_from(db: &Connection) -> Result<BackupConfig, StoreError> 
     .map_err(StoreError::from)
 }
 
-pub(crate) fn record_backup_exported_in_tx(
+fn record_backup_exported_in_tx(
     tx: &Connection,
     file_path: &str,
     backup_id: &str,
@@ -819,6 +819,20 @@ impl Store {
         let saved = read_backup_config_from(&tx)?;
         tx.commit()?;
         Ok(saved)
+    }
+
+    pub(crate) fn record_backup_exported(
+        &mut self,
+        file_path: &str,
+        backup_id: &str,
+        file_sha256: &str,
+    ) -> Result<(), StoreError> {
+        let tx = self
+            .0
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        record_backup_exported_in_tx(&tx, file_path, backup_id, file_sha256)?;
+        tx.commit()?;
+        Ok(())
     }
 }
 
