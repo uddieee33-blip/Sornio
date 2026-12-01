@@ -15,12 +15,12 @@ const baseUrl = process.argv[2] || 'http://127.0.0.1:1420';
   assert.equal(await page.evaluate(()=>localStorage.length+sessionStorage.length),0);
   await page.addInitScript(()=>{
    globalThis.isTauri=true;
-   globalThis.review={access:{configured:false,unlocked:false},password:'',snapshot:{revision:0,draft:null},copies:[],products:[],stockOps:{},stockRequests:[],calls:[],failLock:false,rateLimited:false};
+   globalThis.review={access:{configured:false,unlocked:false},password:'',snapshot:{revision:0,draft:null},copies:[],products:[],productDetails:{},shopProfile:{businessName:'Review store',retailCategory:'kirana_grocery',ownerPhone:'',ownerEmail:'',addressLine:'',city:'',stateName:'',stateCode:'',postalCode:'',gstRegistered:false,gstin:'',currencyCode:'INR',timezone:'Asia/Kolkata',defaultTaxBps:0,onboardingStep:'shop_profile',onboardingCompleted:false,revision:1,updatedAt:'2026-12-01T00:00:00.000Z'},backupConfig:{destinationDir:'',reminderFrequency:'daily',lastBackupAt:null,lastBackupPath:'',lastBackupId:'',lastBackupSha256:'',revision:1,updatedAt:'2026-12-01T00:00:00.000Z'},stockOps:{},stockRequests:[],calls:[],failLock:false,rateLimited:false};
    globalThis.__TAURI_INTERNALS__={invoke:async(command,args={})=>{
     await new Promise(r=>setTimeout(r,20)); const s=globalThis.review; s.calls.push(command);
     if(command==='read_local_session')return {scope:{businessId:'review-business',workspaceId:'review-workspace'},businessName:'Review store',principal:{id:'owner',username:'owner',displayName:'Owner',role:'owner',enabled:true,revision:1}};
-    if(command==='list_local_staff'||command==='find_local_customers')return [];
-    if(command==='pending_local_credit')return null;
+    if(command==='list_local_staff'||command==='find_local_customers'||command==='find_local_suppliers'||command==='list_local_printers')return [];
+    if(command==='pending_local_credit'||command==='read_last_restore')return null;
     if(command==='workspace_access_status')return structuredClone(s.access);
     if(command==='setup_local_access'){
      if(s.access.configured)throw {code:'already_configured',message:'Local access is already configured.'};
@@ -36,7 +36,38 @@ const baseUrl = process.argv[2] || 'http://127.0.0.1:1420';
      s.access.unlocked=false;return null;
     }
     if(!s.access.unlocked)throw {code:'locked',message:'Unlock this workspace to continue.'};
-    if(command==='read_local_retail')return {summary:{day:args.day,username:args.username,actorId:'owner',through:0,openingFloatPaise:0,netCashPaise:'0',expectedCashPaise:'0',countedCashPaise:null,variancePaise:null,cashRecordedPaise:'0',digitalRecordedPaise:'0',digitalPendingPaise:'0',manuallyMatchedPaise:'0',externallyVerifiedPaise:'0',refundPendingPaise:'0',unattributedCashPaise:'0',closingId:null,state:'open'},pending:null,invoice:null,payments:[],refunds:[]};
+    if(command==='read_workstation_settings')return {receiptLayout:'80mm',receiptLanguage:'en',printerName:'',barcodeSuffix:'enter',cashDrawerMode:'none',backupDestinationNote:'',revision:1,updatedAt:'2026-12-01T00:00:00.000Z'};
+    if(command==='read_shop_profile')return structuredClone(s.shopProfile);
+    if(command==='save_shop_profile'){
+     const r=args.r;
+     if(r.expectedRevision!==s.shopProfile.revision)throw {code:'conflict',message:'Shop profile changed.'};
+     const gstin=(r.gstin||'').trim().toUpperCase();
+     if(r.gstRegistered&&!/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(gstin))throw {code:'invalid_shop_profile',message:'Check the shop name, GSTIN, PIN code, phone, email and tax settings.'};
+     s.shopProfile={...s.shopProfile,businessName:r.businessName.trim(),retailCategory:r.retailCategory,ownerPhone:r.ownerPhone.trim(),ownerEmail:r.ownerEmail.trim(),addressLine:r.addressLine.trim(),city:r.city.trim(),stateName:r.stateName.trim(),stateCode:gstin?gstin.slice(0,2):'',postalCode:r.postalCode.trim(),gstRegistered:Boolean(r.gstRegistered),gstin:r.gstRegistered?gstin:'',defaultTaxBps:r.defaultTaxBps,onboardingStep:r.onboardingCompleted?'completed':r.onboardingStep,onboardingCompleted:Boolean(r.onboardingCompleted),revision:s.shopProfile.revision+1,updatedAt:'2026-12-01T00:01:00.000Z'};
+     return structuredClone(s.shopProfile);
+    }
+    if(command==='read_backup_config')return structuredClone(s.backupConfig);
+    if(command==='save_backup_config'){
+     const r=args.r;
+     s.backupConfig={...s.backupConfig,destinationDir:(r.destinationDir||'').trim(),reminderFrequency:r.reminderFrequency||'daily',revision:s.backupConfig.revision+1,updatedAt:'2026-12-01T00:01:00.000Z'};
+     return structuredClone(s.backupConfig);
+    }
+    if(command==='list_local_product_details')return Object.values(s.productDetails);
+    if(command==='save_local_product_details'){
+     const r=args.r;
+     const detail={productId:r.productId,category:(r.category||'').trim(),purchasePricePaise:r.purchasePricePaise??null,updatedAt:'2026-12-01T00:01:00.000Z'};
+     s.productDetails[r.productId]=detail;
+     return structuredClone(detail);
+    }
+    if(command==='import_local_products'){
+     const r=args.r;const products=[];const details=[];
+     for(const item of r.items){
+      const p={id:item.itemId,name:item.name.trim(),sku:(item.sku||'').trim().toUpperCase(),unit:item.unit,unitPricePaise:item.unitPricePaise,stockMilli:item.openingStockMilli,revision:1};
+      s.products.push(p);products.push(p);
+     }
+     return {operationId:r.operationId,importedCount:products.length,products,details,createdAt:'2026-12-01T00:01:00.000Z'};
+    }
+    if(command==='read_local_retail')return {summary:{day:args.day,username:args.username,actorId:'owner',through:0,openingFloatPaise:0,netCashPaise:'0',expectedCashPaise:'0',countedCashPaise:null,variancePaise:null,cashRecordedPaise:'0',digitalRecordedPaise:'0',digitalPendingPaise:'0',manuallyMatchedPaise:'0',externallyVerifiedPaise:'0',refundPendingPaise:'0',unattributedCashPaise:'0',upiRecordedPaise:'0',cardRecordedPaise:'0',creditRecordedPaise:'0',cashExpensesPaise:'0',cashInflowsPaise:'0',invoiceCount:0,splitInvoiceCount:0,closingId:null,state:'open'},pending:null,invoice:null,payments:[],refunds:[],cashAdjustments:[],closings:[]};
     if(command==='pending_local_inventory')return s.inventoryReceipt??null;
     if(command==='acknowledge_local_inventory'){s.inventoryReceipt=null;return null;}
     if(command==='read_cashier_state')return {products:structuredClone(s.products),checkout:null,reportsAllowed:true,balances:{cashPaise:'0',creditPaise:'0'}};
