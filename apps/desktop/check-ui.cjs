@@ -202,6 +202,14 @@ const baseUrl = process.argv[2] || 'http://127.0.0.1:1420';
   await page.getByText('No matching items.',{exact:true}).waitFor();
   await page.getByLabel('Find an item',{exact:true}).fill('rice-1');
   await itemList.getByText('Sample rice',{exact:true}).waitFor();
+  // Verify guided shop onboarding profile & GSTIN validation on this PC.
+  await button('Edit shop & GST profile').click();
+  await page.getByLabel('City / town',{exact:true}).fill('Panipat');
+  await page.getByLabel('PIN code (6 digits)',{exact:true}).fill('132103');
+  await page.getByLabel('Shop is GST-registered (print GSTIN on tax invoices)',{exact:true}).check();
+  await page.getByLabel('15-character GSTIN',{exact:true}).fill('06AABCU9603R1ZM');
+  await button('Save shop profile').click();
+  await page.getByRole('status').filter({hasText:'Saved shop profile'}).waitFor();
   await page.setViewportSize({width:760,height:800});
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
   await button('Lock workspace').click();await page.getByRole('heading',{name:'Welcome back.',exact:true}).waitFor();

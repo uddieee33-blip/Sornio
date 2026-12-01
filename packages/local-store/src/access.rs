@@ -349,6 +349,16 @@ impl Workspace {
         {
             return Err(StoreError::AccessUnavailable);
         }
+        let initial_category = match setup.business_type.as_str() {
+            "kirana" => "kirana_grocery",
+            "electronics" => "electronics_mobile",
+            "boutique" => "apparel_footwear",
+            _ => "general",
+        };
+        let _ = tx.execute(
+            "UPDATE local_shop_profile SET retail_category = ?1 WHERE singleton = 1",
+            [initial_category],
+        )?;
         let p = identity::principal(&tx, &id)?;
         identity::audit(&tx, &scope, Some(&p), "owner.provisioned", Some(&id))?;
         let session = identity::session(&tx, scope, &p)?;
@@ -1168,6 +1178,52 @@ impl Workspace {
     ) -> Result<crate::workstation_settings::WorkstationSettings, StoreError> {
         self.require(Permission::Settings)?;
         self.store.save_workstation_settings(request)
+    }
+
+    pub fn read_shop_profile(&self) -> Result<crate::retail_operations::ShopProfile, StoreError> {
+        self.read(Permission::View, |s| s.read_shop_profile())
+    }
+
+    pub fn save_shop_profile(
+        &mut self,
+        request: crate::retail_operations::SaveShopProfile,
+    ) -> Result<crate::retail_operations::ShopProfile, StoreError> {
+        self.require(Permission::Settings)?;
+        self.store.save_shop_profile(request)
+    }
+
+    pub fn list_product_details(
+        &self,
+    ) -> Result<Vec<crate::retail_operations::ProductDetails>, StoreError> {
+        self.read(Permission::View, |s| s.list_product_details())
+    }
+
+    pub fn save_product_details(
+        &mut self,
+        request: crate::retail_operations::SaveProductDetails,
+    ) -> Result<crate::retail_operations::ProductDetails, StoreError> {
+        self.require(Permission::AddItem)?;
+        self.store.save_product_details(request)
+    }
+
+    pub fn import_products(
+        &mut self,
+        request: crate::retail_operations::ImportCatalogRequest,
+    ) -> Result<crate::retail_operations::ImportCatalogReceipt, StoreError> {
+        self.require(Permission::AddItem)?;
+        self.store.import_products(request)
+    }
+
+    pub fn read_backup_config(&self) -> Result<crate::retail_operations::BackupConfig, StoreError> {
+        self.read(Permission::Settings, |s| s.read_backup_config())
+    }
+
+    pub fn save_backup_config(
+        &mut self,
+        request: crate::retail_operations::SaveBackupConfig,
+    ) -> Result<crate::retail_operations::BackupConfig, StoreError> {
+        self.require(Permission::Settings)?;
+        self.store.save_backup_config(request)
     }
 
     fn read<T>(

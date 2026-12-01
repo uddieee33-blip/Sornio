@@ -94,6 +94,21 @@ async function stopBridge() {
   v=await view(invoice);assert.equal(v.refunds.length,1);assert.equal(v.refunds[0].status,'pending');assert.equal(v.payments.find(p=>p.id===upi.id).status,'refund_pending');assert.equal((await native('read_cashier_state')).balances.cashPaise,'0');assert.equal((await native('list_local_products'))[0].stockMilli,8500);const damaged=calls.filter(c=>c.command==='post_local_retail'&&c.args.r.action.kind==='return').at(-1).args.r;assert.equal(damaged.action.lines[0].disposition,'damaged');
   await fillMatch('50','REFUND123456');await button(`Review refund statement match ${v.refunds[0].id}`).click();await button('Confirm retail operation').click();await saved();await ack();assert.equal((await view(invoice)).refunds[0].status,'manually_reconciled');
   await button('Save CA settlement CSV').click();await label('Saved settlement CSV path').waitFor();const csv=await label('Settlement CSV preview').inputValue();assert.ok(csv.startsWith('record_type,'));assert.ok(csv.includes('refund_obligation'));assert.ok(csv.includes('journal'));assert.equal(csv.includes(password),false);
+  // Petty cash expense & cash-in adjustment reconcile into expected EOD drawer cash.
+  await panel.locator('summary', { hasText: 'Petty cash expense & drawer adjustment' }).click();
+  await label('Drawer cash direction').selectOption('cash_in');
+  await label('Adjustment amount (₹)').fill('50.00');
+  await label('Adjustment voucher / reason').fill('Counter change coins added');
+  await button('Review cash drawer adjustment').click();
+  await button('Confirm retail operation').click();
+  await saved();await ack();
+  await label('Drawer cash direction').selectOption('expense_out');
+  await label('Adjustment amount (₹)').fill('50.00');
+  await label('Adjustment voucher / reason').fill('Courier & tea voucher');
+  await button('Review cash drawer adjustment').click();
+  await button('Confirm retail operation').click();
+  await saved();await ack();
+  v=await view(invoice);assert.equal(v.cashAdjustments.length,2);assert.equal(v.summary.cashExpensesPaise,'5000');assert.equal(v.summary.cashInflowsPaise,'5000');
   await label('Counted drawer cash (₹)').fill('0.01');await button('Lock workspace').click();await button('Continue editing').click();assert.equal(await label('Counted drawer cash (₹)').inputValue(),'0.01');await button('Review cashier closing').click();await button('Confirm retail operation').click();await saved();await panel.getByText('Closing expected cash ₹0.00 · Counted ₹0.01 · Variance ₹0.01',{exact:true}).waitFor();await ack();
   const late={operationId:'late-sale',lines:[{productId:'rice',expectedRevision:(await native('list_local_products'))[0].revision,quantityMilli:1000}],taxBasisPoints:0,tender:'cash',customerId:null};await native('prepare_local_checkout',{request:late});const refused=await rpc('post_local_invoice',{scope:nativeScope,request:late});assert.equal(refused.error.code,'day_closed');await native('clear_local_checkout',{operationId:'late-sale',saved:false});
   await native('create_local_staff',{details:{username:'cashier',displayName:'Cashier',role:'cashier'},password});await button('Lock workspace').click();await label('Account name').fill('cashier');await label('Local password').fill(password);await button('Unlock workspace').click();await button('Refresh payment records').waitFor();

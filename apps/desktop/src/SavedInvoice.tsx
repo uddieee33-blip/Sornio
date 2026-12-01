@@ -9,6 +9,7 @@ import type { RetailView } from './retail-types';
 import punjabi from './locales/pa.json';
 import { originalCreditDue } from './payment-allocation';
 import type { LocalPrinterInfo, WorkstationSettings } from './workstation-types';
+import type { ShopProfile } from './shop-types';
 
 export type ReceiptPayment = { id: string; method: string; amountPaise: number; reference: string };
 
@@ -24,12 +25,13 @@ function paymentSnapshot(payments: readonly ReceiptPayment[]) {
   return JSON.stringify(payments.map(part => [part.id, part.method, part.amountPaise]));
 }
 
-export function SavedInvoice({ invoice, payments, username, workstationSettings, printers, isReprint = false }: {
+export function SavedInvoice({ invoice, payments, username, workstationSettings, printers, shopProfile, isReprint = false }: {
   invoice: Invoice;
   payments?: readonly ReceiptPayment[];
   username?: string;
   workstationSettings?: WorkstationSettings;
   printers?: readonly LocalPrinterInfo[];
+  shopProfile?: ShopProfile | null;
   isReprint?: boolean;
 }) {
   const creditDue = originalCreditDue(invoice.tender, invoice.totalPaise, invoice.customerId, payments);
@@ -109,6 +111,15 @@ export function SavedInvoice({ invoice, payments, username, workstationSettings,
       {showReprintBadge ? <p className="reprint-banner"><strong>{translate('REPRINT — Copy of original saved receipt')}</strong></p> : null}
       <h3 id="saved-invoice-heading" ref={heading} tabIndex={-1}>{translate('Sale saved on this PC')}</h3>
       <p><strong>{invoice.businessName ?? translate('Legacy receipt — shop name was not stored')}</strong></p>
+      {!isReprint && shopProfile ? (
+        <>
+          {[shopProfile.addressLine, shopProfile.city, shopProfile.stateName, shopProfile.postalCode].filter(Boolean).length > 0 ? (
+            <p>{[shopProfile.addressLine, shopProfile.city, shopProfile.stateName, shopProfile.postalCode].filter(Boolean).join(', ')}</p>
+          ) : null}
+          {shopProfile.ownerPhone ? <p>{translate('Phone:')} {shopProfile.ownerPhone}</p> : null}
+          {shopProfile.gstRegistered && shopProfile.gstin ? <p>{translate('GSTIN:')} {shopProfile.gstin}</p> : null}
+        </>
+      ) : null}
       <p>{translate('Sale number:')} {invoice.invoiceNumber ?? translate('Legacy record — use saved invoice ID')}</p>
       <label htmlFor="saved-invoice-id">{translate('Saved invoice ID')}</label><input id="saved-invoice-id" readOnly value={invoice.id}/>
       <p><time dateTime={invoice.createdAt}>{new Date(invoice.createdAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} IST</time></p>

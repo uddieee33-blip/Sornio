@@ -17,6 +17,7 @@ import type { LocalPrinterInfo, WorkstationSettings } from './workstation-types'
 import { cashierNavigationKey, deliberateCheckoutConfirm } from './desktop-shortcuts';
 import { heldDraftInput } from './held-bills';
 import type { HeldBill, HeldMutation, HeldPrepare, ResumedBill } from './held-bills';
+import type { ShopProfile } from './shop-types';
 
 type CartLine = { productId: string; typedQuantity: string };
 type FocusTarget =
@@ -34,9 +35,10 @@ function formatBasisPointsInput(bps: number): string {
   return `${whole}.${String(remainder).padStart(2, '0').replace(/0$/, '')}`;
 }
 
-export function CheckoutPanel({ username, disabled, refreshToken, customerRefreshToken, workstationSettings, printers, onLocked, onDirtyChange, onBusyChange, onPosted }: {
+export function CheckoutPanel({ username, disabled, refreshToken, customerRefreshToken, workstationSettings, printers, shopProfile, onLocked, onDirtyChange, onBusyChange, onPosted }: {
   username: string; disabled: boolean; refreshToken: number; customerRefreshToken: number;
   workstationSettings?: WorkstationSettings; printers?: readonly LocalPrinterInfo[];
+  shopProfile?: ShopProfile | null;
   onLocked: () => void; onDirtyChange: (dirty: boolean) => void; onBusyChange: (busy: boolean) => void; onPosted: () => void;
 }) {
   const searchInput = useRef<HTMLInputElement>(null);
@@ -63,9 +65,18 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
   const [products, setProducts] = useState<Product[]>([]);
   const [reportsAllowed, setReportsAllowed] = useState(false);
   const [balances, setBalances] = useState(emptyBalances);
+  const defaultTaxStr = formatBasisPointsInput(shopProfile?.defaultTaxBps ?? 0);
   const [cart, setCart] = useState<CartLine[]>([]);
   const [search, setSearch] = useState('');
-  const [tax, setTax] = useState('0');
+  const [taxDraft, setTaxDraft] = useState<{ baseDefault: string; value: string } | null>(null);
+  const tax =
+    taxDraft && (taxDraft.baseDefault === defaultTaxStr || cart.length > 0 || heldActive !== null)
+      ? taxDraft.value
+      : defaultTaxStr;
+  const setTax = useCallback(
+    (value: string) => setTaxDraft({ baseDefault: defaultTaxStr, value }),
+    [defaultTaxStr],
+  );
   const [tender, setTender] = useState<'cash' | 'credit' | 'retail'>('cash');
   const [customer, setCustomer] = useState('');
   const [creditCustomerSnapshot, setCreditCustomer] = useState<ResolvedCreditCustomer | null>(null);
@@ -139,10 +150,10 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
     setHeldActive(null); setHeldNote(''); setHeldWarnings([]);
   }, []);
   const emptyBill = useCallback(() => {
-    setCart([]); setTax('0'); setTender('cash'); setCustomer(''); setSearch('');
+    setCart([]); setTax(defaultTaxStr); setTender('cash'); setCustomer(''); setSearch('');
     setPaymentAmounts({ cash: '', upi: '', card: '', credit: '' }); setPaymentReferences({ upi: '', card: '' });
     setCreditCustomer(null); clearHeldContext();
-  }, [clearHeldContext]);
+  }, [clearHeldContext, defaultTaxStr, setTax]);
   const restoreHeld = useCallback((resumed: ResumedBill) => {
     const input = resumed.bill.draft.input;
     heldActiveRef.current = resumed.bill; heldPrepareRef.current = null; setHeldActive(resumed.bill);
@@ -153,7 +164,7 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
     setPaymentReferences({ upi: input.payments.find(p => p.method === 'upi')?.reference ?? '', card: input.payments.find(p => p.method === 'card')?.reference ?? '' });
     setSearch(''); setReview(false); setHistoryOpen(false); setHeldOpen(false);
     pendingFocus.current = { kind: 'search', select: false };
-  }, []);
+  }, [setTax]);
 
   const apply = useCallback((state: CashierState) => {
     setReportsAllowed(state.reportsAllowed); setProducts(state.products); setBalances(state.balances); setReady(true); setReview(false);
@@ -188,11 +199,11 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
       if (heldActiveRef.current) emptyBill();
       // Another window may have completed/canceled this checkpoint. Never turn
       // its old uncertain cart into a fresh sale with a new operation ID.
-      if (pendingRef.current) { setCart([]); setTax('0'); setTender('cash'); setCustomer(''); setPaymentAmounts({ cash: '', upi: '', card: '', credit: '' }); setPaymentReferences({ upi: '', card: '' }); }
+      if (pendingRef.current) { setCart([]); setTax(defaultTaxStr); setTender('cash'); setCustomer(''); setPaymentAmounts({ cash: '', upi: '', card: '', credit: '' }); setPaymentReferences({ upi: '', card: '' }); }
       remember(null); setInvoice(null); setInvoicePayments([]);
       setMessage(readyMessage);
     }
-  }, [remember, restoreHeld, emptyBill, clearHeldContext]);
+  }, [remember, restoreHeld, emptyBill, clearHeldContext, defaultTaxStr, setTax]);
 
   useEffect(() => {
     let current = true;
@@ -393,7 +404,7 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
       if (!mounted.current) return;
       remember(null); setInvoice(null); setInvoicePayments([]); setReview(false); setRefused(false);
       pendingFocus.current = { kind: 'search', select: false };
-      if (saved) { clearHeldContext(); setPaymentAmounts({ cash: '', upi: '', card: '', credit: '' }); setPaymentReferences({ upi: '', card: '' }); setCart([]); setTax('0'); setTender('cash'); setCustomer(''); setSearch(''); }
+      if (saved) { clearHeldContext(); setPaymentAmounts({ cash: '', upi: '', card: '', credit: '' }); setPaymentReferences({ upi: '', card: '' }); setCart([]); setTax(defaultTaxStr); setTender('cash'); setCustomer(''); setSearch(''); }
       const state = await invoke<CashierState>('read_cashier_state');
       if (mounted.current) { apply(state); setFailed(false); if (pending.tender === 'retail') onPosted(); }
     } catch (error: unknown) {
@@ -641,10 +652,10 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
       <label htmlFor="receipt-lookup">Receipt ID to reopen</label><input ref={receiptLookupInput} id="receipt-lookup" maxLength={80} value={receiptId} disabled={busy || disabled} onChange={e => setReceiptId(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && !e.repeat && !e.nativeEvent.isComposing && receiptId.trim()) { e.preventDefault(); void openReceipt(receiptId); } }}/>
       <button type="button" disabled={busy || disabled || !receiptId.trim()} onClick={() => void openReceipt(receiptId)}>Open saved receipt</button>
       {reportsAllowed ? <button type="button" disabled={busy || disabled} onClick={() => void receipts()}>Browse saved receipts</button> : <p>Enter the exact ID of a receipt you saved. Other staff receipts require report permission.</p>}
-      {historicInvoice ? <SavedInvoice key={historicInvoice.id} invoice={historicInvoice} payments={historicPayments} username={username} workstationSettings={workstationSettings} printers={printers} isReprint/> : null}
+      {historicInvoice ? <SavedInvoice key={historicInvoice.id} invoice={historicInvoice} payments={historicPayments} username={username} workstationSettings={workstationSettings} printers={printers} shopProfile={shopProfile} isReprint/> : null}
       {reportsAllowed && history.length ? <><p>Saved receipts, oldest first. Opening or printing does not create a sale.</p><ul>{history.map(record => <li key={record.invoice.id}><button type="button" disabled={busy || disabled} onClick={() => void openReceipt(record.invoice.id)}>{record.invoice.id} · {money(record.invoice.totalPaise)}</button></li>)}</ul>{history.length === 100 ? <button type="button" disabled={busy || disabled} onClick={() => void receipts(history[history.length - 1].sequence)}>Next receipts</button> : null}</> : null}
     </section> : null}
-    {invoice ? <><SavedInvoice key={invoice.id} invoice={invoice} payments={invoicePayments} username={username} workstationSettings={workstationSettings} printers={printers}/><button type="button" disabled={busy || disabled || !ready} onClick={() => void release(true)}>Start next sale</button></> : <>
+    {invoice ? <><SavedInvoice key={invoice.id} invoice={invoice} payments={invoicePayments} username={username} workstationSettings={workstationSettings} printers={printers} shopProfile={shopProfile}/><button type="button" disabled={busy || disabled || !ready} onClick={() => void release(true)}>Start next sale</button></> : <>
       {pending ? <div className="pending-stock"><p>Confirmation ID: <span className="operation-id">{pending.operationId}</span></p><p>The exact request is kept on this PC. Locking or reopening the app preserves it (press F8 to retry).</p>
         <button ref={retryButton} aria-keyshortcuts="Alt+Enter Meta+Enter" type="button" disabled={busy || disabled} onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); if (deliberateCheckoutConfirm({key:event.key,altKey:event.altKey,metaKey:event.metaKey,ctrlKey:event.ctrlKey,shiftKey:event.shiftKey,repeat:event.repeat,isComposing:event.nativeEvent.isComposing})) void confirm(pending); } }} onClick={() => void confirm(pending)}>Retry same sale</button>
         {refused ? <button type="button" className="quiet-button" disabled={busy || disabled} onClick={() => void release(false)}>Edit refused sale</button> : null}

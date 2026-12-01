@@ -155,13 +155,13 @@ try {
   Invoke-NativeCheck 'upgraded 0.4.0 offline reopen with original credentials' @('--verify-preserved')
   $evidence.postUpgradeReopenPassed = $true
 
-  # 5. Verify automatic pre-migration encrypted backup (v23 -> v24)
+  # 5. Verify automatic pre-migration encrypted backup (v23 -> current schema)
   Write-Stage 'upgrade-5: verify automatic pre-migration safety backup'
   $migDir = Join-Path $dataDir 'migration-backups'
-  $migFiles = @(Get-ChildItem -LiteralPath $migDir -Filter 'pre-migration-v23-to-v24-*.db' -File -ErrorAction SilentlyContinue)
+  $migFiles = @(Get-ChildItem -LiteralPath $migDir -Filter 'pre-migration-v23-to-v*-*.db' -File -ErrorAction SilentlyContinue)
   $evidence.preMigrationBackupCount = $migFiles.Count
   if ($migFiles.Count -lt 1) {
-    throw "Expected pre-migration-v23-to-v24-*.db in $migDir, found none."
+    throw "Expected pre-migration-v23-to-v*-*.db in $migDir, found none."
   }
   $null = Assert-CiphertextHeader $migFiles[0].FullName 'pre-migration v23 safety backup'
   $evidence.preMigrationBackupCiphertext = $true

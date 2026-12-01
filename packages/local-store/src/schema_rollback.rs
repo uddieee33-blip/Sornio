@@ -82,6 +82,13 @@ const POST_V11_TABLES: &[&str] = &[
     "local_purchase_stock_events",
     // v24: workstation_settings-schema.sql
     "local_workstation_settings",
+    // v25: retail_operations-schema.sql
+    "local_cash_adjustment_journal",
+    "local_cash_adjustments",
+    "local_catalog_imports",
+    "local_product_details",
+    "local_backup_config",
+    "local_shop_profile",
 ];
 
 /// Tables created after v22, so a test can mint the archive a Phase 20 (v22)
@@ -104,10 +111,34 @@ const POST_V22_TABLES: &[&str] = &[
     "local_purchase_return_lines",
     "local_purchase_stock_events",
     "local_workstation_settings",
+    "local_cash_adjustment_journal",
+    "local_cash_adjustments",
+    "local_catalog_imports",
+    "local_product_details",
+    "local_backup_config",
+    "local_shop_profile",
 ];
 
-/// Tables created by v24, so a test can mint a v23 (Phase 22) fixture.
-const POST_V23_TABLES: &[&str] = &["local_workstation_settings"];
+/// Tables created after v23, so a test can mint a v23 (Phase 22) fixture.
+const POST_V23_TABLES: &[&str] = &[
+    "local_workstation_settings",
+    "local_cash_adjustment_journal",
+    "local_cash_adjustments",
+    "local_catalog_imports",
+    "local_product_details",
+    "local_backup_config",
+    "local_shop_profile",
+];
+
+/// Tables created by v25, so a test can mint a v24 (Phase 23) fixture.
+pub(crate) const POST_V24_TABLES: &[&str] = &[
+    "local_cash_adjustment_journal",
+    "local_cash_adjustments",
+    "local_catalog_imports",
+    "local_product_details",
+    "local_backup_config",
+    "local_shop_profile",
+];
 
 /// Tables that exist at v11 or earlier, plus tables that are not created by a
 /// schema phase at all. The per-test frozen literals remove the former, and the
@@ -167,6 +198,17 @@ const PRE_V13_TABLES: &[&str] = &[
 /// manufacture the backup a Phase 20 release would have produced. Nothing here
 /// touches row data: the purchasing tables are empty in a database that never
 /// reached v23.
+pub(crate) fn drop_post_v24_tables(db: &rusqlite::Connection) {
+    let mut sql = String::new();
+    for table in POST_V24_TABLES {
+        sql.push_str("DROP TABLE IF EXISTS ");
+        sql.push_str(table);
+        sql.push(';');
+    }
+    db.execute_batch(&sql)
+        .unwrap_or_else(|e| panic!("removing post-v24 fixture tables failed: {e}"));
+}
+
 pub(crate) fn drop_post_v23_tables(db: &rusqlite::Connection) {
     let mut sql = String::from("DROP INDEX IF EXISTS local_products_name_nocase;");
     for table in POST_V23_TABLES {

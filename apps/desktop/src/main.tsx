@@ -17,8 +17,12 @@ import { StaffPanel } from './StaffPanel';
 import { BackupPanel } from './BackupPanel';
 import { CredentialsPanel } from './CredentialsPanel';
 import { WorkstationSettingsPanel } from './WorkstationSettingsPanel';
+import { ShopOnboardingPanel } from './ShopOnboardingPanel';
 import { defaultWorkstationSettings } from './workstation-types';
 import type { LocalPrinterInfo, WorkstationSettings } from './workstation-types';
+import type { BackupConfig, ShopProfile } from './shop-types';
+import type { Principal } from './native';
+import type { Product } from './billing-types';
 import type { LocalSession } from './native';
 import { CheckoutPanel } from './CheckoutPanel';
 import { AccessGate } from './AccessGate';
@@ -79,6 +83,10 @@ function App({ onLocked, session }: { onLocked: (detail?: string) => void; sessi
   const [workstationDirty, setWorkstationDirty] = useState(false);
   const [workstationSettings, setWorkstationSettings] = useState<WorkstationSettings>(defaultWorkstationSettings);
   const [printers, setPrinters] = useState<LocalPrinterInfo[]>([]);
+  const [shopProfile, setShopProfile] = useState<ShopProfile | null>(null);
+  const [backupConfig, setBackupConfig] = useState<BackupConfig | null>(null);
+  const [staffCount, setStaffCount] = useState(1);
+  const [productCount, setProductCount] = useState(0);
   const [retailBusy, setRetailBusy] = useState(false), [retailDirty, setRetailDirty] = useState(false), [retailRefresh, setRetailRefresh] = useState(0);
   const [customerRefresh, setCustomerRefresh] = useState(0);
   const [inventoryRefresh, setInventoryRefresh] = useState(0);
@@ -103,6 +111,20 @@ function App({ onLocked, session }: { onLocked: (detail?: string) => void; sessi
       void invoke<LocalPrinterInfo[]>('list_local_printers').then((detected) => {
         if (current) setPrinters(detected);
       }).catch(() => undefined);
+      void invoke<ShopProfile>('read_shop_profile').then((profile) => {
+        if (current) setShopProfile(profile);
+      }).catch(() => undefined);
+      void invoke<Product[]>('list_local_products').then((items) => {
+        if (current) setProductCount(items.length);
+      }).catch(() => undefined);
+      if (owner) {
+        void invoke<BackupConfig>('read_backup_config').then((cfg) => {
+          if (current) setBackupConfig(cfg);
+        }).catch(() => undefined);
+        void invoke<Principal[]>('list_local_staff').then((rows) => {
+          if (current) setStaffCount(rows.length);
+        }).catch(() => undefined);
+      }
     }).catch((error: unknown) => {
       if (current) {
         if (errorCode(error) === 'locked') { onLocked(); return; }
@@ -110,7 +132,32 @@ function App({ onLocked, session }: { onLocked: (detail?: string) => void; sessi
       }
     });
     return () => { current = false; };
-  }, [native, onLocked]);
+  }, [native, onLocked, owner]);
+
+  useEffect(() => {
+    if (!native) return;
+    let current = true;
+    void invoke<Product[]>('list_local_products').then((items) => {
+      if (current) setProductCount(items.length);
+    }).catch(() => undefined);
+    return () => { current = false; };
+  }, [native, inventoryRefresh, checkoutRefresh]);
+
+  const jumpToSection = useCallback((sectionId: string) => {
+    const map: Record<string, WorkArea> = {
+      'desktop-section-stock': 'stock',
+      'desktop-section-admin': 'settings',
+      'desktop-section-backup': 'settings',
+    };
+    const area = map[sectionId];
+    if (area) setWorkArea(area);
+    const targetId = sectionId === 'desktop-section-stock' ? 'area-stock' : 'area-settings';
+    queueMicrotask(() => {
+      const target = document.getElementById(targetId);
+      target?.focus({ preventScroll: true });
+      target?.scrollIntoView({ block: 'start', behavior: 'instant' });
+    });
+  }, []);
 
   useEffect(() => {
     const warn = (event: BeforeUnloadEvent) => { if (dirty) event.preventDefault(); };
@@ -193,7 +240,20 @@ function App({ onLocked, session }: { onLocked: (detail?: string) => void; sessi
         <section className="status-panel" aria-label="Local storage status"><span className="status-icon" aria-hidden="true">↳</span><div><strong>{status === 'opening' ? 'Opening local storage' : snapshot ? 'Your draft stays on this device' : native ? 'Local storage needs attention' : 'Installed app required'}</strong><p role={status === 'error' ? 'alert' : 'status'} aria-live="polite">{message}</p></div><span className="revision">{snapshot ? `Revision ${snapshot.revision}` : 'Local only'}</span></section>
         {lockPrompt ? <section className="panel lock-prompt" role="group" aria-label="Lock unsaved workspace" onKeyDown={event => { if (event.key === 'Escape' && !busy) { event.preventDefault(); dismissPrompt('lock'); } }}><p>Locking will discard your unsaved edits. Save them first, or discard them to lock.</p><button ref={continueLockRef} className="quiet-button" type="button" disabled={busy} onClick={() => dismissPrompt('lock')}>Continue editing</button><button type="button" disabled={busy} onClick={() => void lock(true)}>Discard edits and lock</button></section> : null}
         {native && snapshot?.draft?.businessType === 'cafe' ? <section id="area-restaurant" tabIndex={-1} aria-label="Restaurant"><RestaurantPanel username={session.principal.username} owner={owner} disabled={busy}/></section> : null}
-        <section id="area-counter" tabIndex={-1} aria-label="Counter">{native && snapshot ? <CheckoutPanel username={session.principal.username} customerRefreshToken={customerRefresh} disabled={busy} refreshToken={checkoutRefresh} workstationSettings={workstationSettings} printers={printers} onLocked={onLocked} onDirtyChange={setCheckoutDirty} onBusyChange={setCheckoutBusy} onPosted={refreshInventory}/> : null}</section>
+        {native && snapshot && shopProfile && !shopProfile.onboardingCompleted && owner ? (
+          <ShopOnboardingPanel
+            profile={shopProfile}
+            canEdit={owner}
+            disabled={busy}
+            staffCount={staffCount}
+            productCount={productCount}
+            workstationSettings={workstationSettings}
+            backupConfig={backupConfig}
+            onSaved={setShopProfile}
+            onJumpToSection={jumpToSection}
+          />
+        ) : null}
+        <section id="area-counter" tabIndex={-1} aria-label="Counter">{native && snapshot ? <CheckoutPanel username={session.principal.username} customerRefreshToken={customerRefresh} disabled={busy} refreshToken={checkoutRefresh} workstationSettings={workstationSettings} printers={printers} shopProfile={shopProfile} onLocked={onLocked} onDirtyChange={setCheckoutDirty} onBusyChange={setCheckoutBusy} onPosted={refreshInventory}/> : null}</section>
         <section id="area-stock" tabIndex={-1} aria-label="Items and stock">{native && snapshot && hasCapability(draft.businessType, 'stockReview') ? <GroceryStockPanel refreshToken={inventoryRefresh} onLocked={onLocked}/> : null}{native && snapshot ? <InventoryPanel canAdd={canAdd} canCorrect={canCorrect} refreshToken={inventoryRefresh} onSaved={refreshCheckout} disabled={busy} onLocked={onLocked} onDirtyChange={setCatalogDirty} onBusyChange={setCatalogBusy}/> : null}</section>
         <section id="area-customers" tabIndex={-1} aria-label="Customers and udhaar">{native && snapshot ? <CustomerPanel role={session.principal.role} disabled={busy} refreshToken={customerRefresh} onChanged={refreshCheckout} onBusyChange={setCustomerBusy} onDirtyChange={setCustomerDirty}/> : null}</section>
         <section id="area-suppliers" tabIndex={-1} aria-label="Suppliers and purchases">{native && snapshot ? <SupplierPanel role={session.principal.role} disabled={busy} refreshToken={supplierRefresh} onChanged={refreshInventory} onBusyChange={setSupplierBusy} onDirtyChange={setSupplierDirty}/> : null}</section>
@@ -220,10 +280,23 @@ function App({ onLocked, session }: { onLocked: (detail?: string) => void; sessi
           </form> : null}
           <aside className="side-panel"><p className="eyebrow">A STRONGER FOUNDATION</p><h2>A home on<br/>your desktop.</h2><p>The app screens are included in the Windows package. Opening this workspace does not load the public website.</p><div className="divider"/><h3>What this review includes</h3><ul><li>Local draft save and reopen</li><li>Encrypted device storage</li><li>Password lock and unlock</li><li>Local item and stock entry</li><li>Cash and credit checkout</li></ul><p className="footnote">Owner and staff access is enforced on this PC. LAN pairing and cloud backup are not enabled. This review does not replace your current business records.</p></aside>
         </div>
+        {native && snapshot && shopProfile && (shopProfile.onboardingCompleted || !owner) ? (
+          <ShopOnboardingPanel
+            profile={shopProfile}
+            canEdit={owner}
+            disabled={busy}
+            staffCount={staffCount}
+            productCount={productCount}
+            workstationSettings={workstationSettings}
+            backupConfig={backupConfig}
+            onSaved={setShopProfile}
+            onJumpToSection={jumpToSection}
+          />
+        ) : null}
         {native && snapshot ? <WorkstationSettingsPanel owner={owner} disabled={busy} settings={workstationSettings} printers={printers} onSaved={setWorkstationSettings} onPrintersChanged={setPrinters} onLocked={onLocked} onBusyChange={setWorkstationBusy} onDirtyChange={setWorkstationDirty}/> : null}
-        {native && snapshot && owner ? <StaffPanel disabled={busy || credentialDirty} refreshToken={staffRefresh} onBusyChange={setStaffBusy} onDirtyChange={setStaffDirty}/> : null}
+        {native && snapshot && owner ? <StaffPanel disabled={busy || credentialDirty} refreshToken={staffRefresh} onBusyChange={setStaffBusy} onDirtyChange={setStaffDirty} onStaffCountChange={setStaffCount}/> : null}
         {native && snapshot ? <CredentialsPanel owner={owner} disabled={busy} blockedByDraft={otherDirty} onLocked={onLocked} onBusyChange={setCredentialBusy} onDirtyChange={setCredentialDirty} onStaffChanged={staffChanged}/> : null}
-        {native && snapshot && owner ? <BackupPanel configured disabled={busy || staffDirty || catalogDirty || draftDirty || checkoutDirty || customerDirty || retailDirty || supplierDirty || credentialDirty} onBusyChange={setBackupBusy} onDirtyChange={setBackupDirty} onRestored={onLocked} onLocked={onLocked}/> : null}
+        {native && snapshot && owner ? <BackupPanel configured canConfigureSchedule={owner} backupConfig={backupConfig} onBackupConfigChange={setBackupConfig} disabled={busy || staffDirty || catalogDirty || draftDirty || checkoutDirty || customerDirty || retailDirty || supplierDirty || credentialDirty} onBusyChange={setBackupBusy} onDirtyChange={setBackupDirty} onRestored={onLocked} onLocked={onLocked}/> : null}
         {native && snapshot && owner ? <SavedCopies revision={snapshot.revision} disabled={busy} dirty={draftDirty} onLocked={onLocked} onRestore={(source) => void restore(source)}/> : null}</section>
       </div>
     </main>

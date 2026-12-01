@@ -1,12 +1,12 @@
 [[permission]]
 identifier = "workspace-drafts"
 description = "Set up/unlock local review access and operate bounded drafts through native authorization; no filesystem, SQL, shell or remote privileges."
-commands.allow = ["workspace_access_status", "setup_local_access", "unlock_workspace", "lock_workspace", "load_workspace", "save_workspace", "list_workspace_copies", "restore_workspace", "read_workstation_settings", "save_workstation_settings", "list_local_printers"]
+commands.allow = ["workspace_access_status", "setup_local_access", "unlock_workspace", "lock_workspace", "load_workspace", "save_workspace", "list_workspace_copies", "restore_workspace", "read_workstation_settings", "save_workstation_settings", "list_local_printers", "read_shop_profile", "save_shop_profile"]
 
 [[permission]]
 identifier = "local-stock"
 description = "Read and mutate bounded review stock through native authorization. No SQL, path, filesystem or network access."
-commands.allow = ["list_local_products", "add_local_product", "adjust_local_stock", "pending_local_inventory", "acknowledge_local_inventory"]
+commands.allow = ["list_local_products", "add_local_product", "adjust_local_stock", "pending_local_inventory", "acknowledge_local_inventory", "list_local_product_details", "save_local_product_details", "import_local_products"]
 
 
 [[permission]]
@@ -33,7 +33,7 @@ commands.allow = ["restaurant_live", "hub_live", "hub_admin", "hub_control", "hu
 [[permission]]
 identifier = "local-recovery"
 description = "Owner-authorized encrypted snapshots and restore using native pickers; no renderer paths or raw filesystem access."
-commands.allow = ["read_last_restore", "choose_local_backup", "export_local_backup", "preview_local_backup", "restore_local_backup"]
+commands.allow = ["read_last_restore", "choose_local_backup", "export_local_backup", "preview_local_backup", "restore_local_backup", "read_backup_config", "save_backup_config", "choose_backup_destination"]
 [[permission]]
 identifier = "local-purchasing"
 description = "Native supplier masters, purchase orders, goods receiving, supplier invoices, payments and returns through native authorization. No SQL, paths, keys or network access."

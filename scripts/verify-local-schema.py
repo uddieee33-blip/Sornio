@@ -72,6 +72,7 @@ MIGRATION_ORDER = [
     "session_signout",
     "purchasing",
     "workstation_settings",
+    "retail_operations",
 ]
 
 # Schema version each module leaves behind, read off lib.rs's `if version < N`
@@ -99,6 +100,7 @@ MODULE_VERSION = {
     "session_signout": 22,
     "purchasing": 23,
     "workstation_settings": 24,
+    "retail_operations": 25,
 }
 
 failures: list[str] = []
@@ -513,6 +515,32 @@ def seed_purchasing(db: sqlite3.Connection) -> None:
     db.execute(
         "INSERT INTO local_supplier_canceled VALUES('op-cx-1')"
     )
+    db.execute(
+        "INSERT INTO local_shop_profile(singleton) VALUES(1)"
+    )
+    db.execute(
+        "INSERT INTO local_backup_config(singleton) VALUES(1)"
+    )
+    db.execute(
+        "INSERT INTO local_product_details(product_id,category,purchase_price_paise)"
+        " VALUES('rice','Staples',3800)"
+    )
+    db.execute(
+        "INSERT INTO local_catalog_imports(operation_id,actor_id,item_count,request,result)"
+        " VALUES('imp-1','p1',1,'{}','{}')"
+    )
+    db.execute(
+        "INSERT INTO local_cash_adjustments(id,actor_id,day,direction,category,amount_paise,reason)"
+        " VALUES('adj-1','p1','2026-10-31','expense_out','petty_expense',500,'Tea & courier')"
+    )
+    db.execute(
+        "INSERT INTO local_cash_adjustment_journal(operation_id,account,amount_paise)"
+        " VALUES('adj-1','cash',-500)"
+    )
+    db.execute(
+        "INSERT INTO local_cash_adjustment_journal(operation_id,account,amount_paise)"
+        " VALUES('adj-1','operating_expense',500)"
+    )
 
 # Tables whose history must never be rewritten. Named once so a future table
 # added without guards is caught by the coverage check below.
@@ -552,6 +580,9 @@ APPEND_ONLY = [
     "local_supplier_payments",
     "local_purchase_returns",
     "local_purchase_return_lines",
+    "local_catalog_imports",
+    "local_cash_adjustments",
+    "local_cash_adjustment_journal",
 ]
 
 
@@ -868,6 +899,59 @@ def attacks(db: sqlite3.Connection) -> None:
         " VALUES('cl1','p1','2026-10-31','open','{}')",
     )
 
+    # R03 shop profile, catalog import, backup config & cash adjustment guards.
+    must_fail(
+        db,
+        "shop profile singleton cannot be deleted",
+        "DELETE FROM local_shop_profile",
+    )
+    must_fail(
+        db,
+        "shop profile refuses GST registered without a 15-char GSTIN",
+        "UPDATE local_shop_profile SET gst_registered=1, gstin='SHORT' WHERE singleton=1",
+    )
+    must_fail(
+        db,
+        "backup config singleton cannot be deleted",
+        "DELETE FROM local_backup_config",
+    )
+    must_fail(
+        db,
+        "product details refuse negative purchase price",
+        "INSERT INTO local_product_details(product_id,category,purchase_price_paise)"
+        " VALUES('rice','Staples',-1)",
+    )
+    must_fail(
+        db,
+        "catalog import history cannot be updated",
+        "UPDATE local_catalog_imports SET item_count=2",
+    )
+    must_fail(
+        db,
+        "catalog import history cannot be deleted",
+        "DELETE FROM local_catalog_imports",
+    )
+    must_fail(
+        db,
+        "cash adjustments cannot be updated",
+        "UPDATE local_cash_adjustments SET amount_paise=999",
+    )
+    must_fail(
+        db,
+        "cash adjustments cannot be deleted",
+        "DELETE FROM local_cash_adjustments",
+    )
+    must_fail(
+        db,
+        "cash adjustment journal cannot be updated",
+        "UPDATE local_cash_adjustment_journal SET amount_paise=1",
+    )
+    must_fail(
+        db,
+        "cash adjustment journal cannot be deleted",
+        "DELETE FROM local_cash_adjustment_journal",
+    )
+
 
 def invariants(db: sqlite3.Connection) -> None:
     """Read-only assertions a shop-side auditor could run against live money rows."""
@@ -878,6 +962,17 @@ def invariants(db: sqlite3.Connection) -> None:
         )
     )
     check(not unbalanced, f"every retail operation journal balances to zero {unbalanced}")
+
+    unbalanced_adjustments = list(
+        db.execute(
+            "SELECT operation_id,SUM(amount_paise) FROM local_cash_adjustment_journal"
+            " GROUP BY operation_id HAVING SUM(amount_paise)<>0"
+        )
+    )
+    check(
+        not unbalanced_adjustments,
+        f"every cash adjustment journal balances to zero {unbalanced_adjustments}",
+    )
 
     unbalanced_supplier = list(
         db.execute(

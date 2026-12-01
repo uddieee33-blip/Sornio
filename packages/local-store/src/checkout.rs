@@ -262,7 +262,7 @@ impl Store {
         let mut cash = 0i128;
         let mut credit = 0i128;
         {
-            let mut statement = tx.prepare("SELECT account,amount_paise FROM local_billing_ledger WHERE account IN ('cash','receivables') UNION ALL SELECT account,amount_paise FROM local_customer_journal WHERE account IN ('cash','receivables') UNION ALL SELECT account,amount FROM local_retail_journal WHERE account IN ('cash','receivables')")?;
+            let mut statement = tx.prepare("SELECT account,amount_paise FROM local_billing_ledger WHERE account IN ('cash','receivables') UNION ALL SELECT account,amount_paise FROM local_customer_journal WHERE account IN ('cash','receivables') UNION ALL SELECT account,amount FROM local_retail_journal WHERE account IN ('cash','receivables') UNION ALL SELECT account,amount_paise FROM local_cash_adjustment_journal WHERE account='cash'")?;
             let rows =
                 statement.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))?;
             for row in rows {

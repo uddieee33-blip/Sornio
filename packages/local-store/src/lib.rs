@@ -28,6 +28,7 @@ mod responsibility_access;
 pub mod restaurant;
 pub mod restaurant_checkout;
 pub mod restaurant_recovery;
+pub mod retail_operations;
 #[cfg(test)]
 mod schema_rollback;
 pub mod security_history;
@@ -55,6 +56,14 @@ pub enum StoreError {
     InvoiceMissing,
     #[error("The encrypted backup could not be read or written. Keep the original files.")]
     BackupStorage,
+    #[error("Choose an existing, writable folder on this PC for encrypted backups.")]
+    InvalidBackupDestination,
+    #[error("Check the shop name, GSTIN, PIN code, phone, email and tax settings.")]
+    InvalidShopProfile,
+    #[error(
+        "Check the CSV rows, SKUs, units, integer paise prices and quantities before importing."
+    )]
+    InvalidCatalogImport,
     #[error(
         "Backup could not be verified. Check the recovery passphrase and keep the original file."
     )]
@@ -232,7 +241,7 @@ pub struct SavedCopy {
     pub draft: Draft,
 }
 
-const SCHEMA_VERSION: i64 = 24;
+const SCHEMA_VERSION: i64 = 25;
 const HISTORY_LIMIT: i64 = 20;
 
 pub struct Store(Connection, Option<identity::Session>);
@@ -433,6 +442,9 @@ impl Store {
             }
             if locked_version < 24 {
                 workstation_settings::migrate(&tx)?;
+            }
+            if locked_version < 25 {
+                retail_operations::migrate(&tx)?;
             }
             tx.commit()?;
         }

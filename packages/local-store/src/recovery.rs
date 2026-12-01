@@ -368,6 +368,8 @@ fn validate(db: &Connection) -> Result<Manifest, StoreError> {
     let expected_schema = if version == SCHEMA_VERSION {
         let reference = Store::open(Path::new(":memory:"), &random_id()?)?;
         schema(&reference.0)?
+    } else if version == 24 {
+        serde_json::from_str(include_str!("../fixtures/recovery-v24-schema.json"))?
     } else if version == 23 {
         serde_json::from_str(include_str!("../fixtures/recovery-v23-schema.json"))?
     } else if version == 22 {
@@ -547,6 +549,14 @@ pub(crate) fn export(
         .map(|s| crate::identity::verify(&tx, s, crate::identity::Permission::Settings))
         .transpose()?;
     audit(&tx, "backup_exported", &id, actor.as_ref())?;
+    if actor.is_some() {
+        let _ = crate::retail_operations::record_backup_exported_in_tx(
+            &tx,
+            &preview.file_path,
+            &id,
+            &preview.file_sha256,
+        );
+    }
     tx.commit()?;
     Ok(preview)
 }

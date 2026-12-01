@@ -43,6 +43,41 @@ const state = {
   prepared: new Map(),
   creditEntries: [],
   retailPayments: {},
+  retailFloats: {},
+  retailClosings: [],
+  cashAdjustments: [],
+  retailActivity: [],
+  productDetails: {},
+  catalogImports: {},
+  shopProfile: {
+    retailCategory: 'general',
+    ownerPhone: '',
+    ownerEmail: '',
+    addressLine: '',
+    city: '',
+    stateName: '',
+    stateCode: '',
+    postalCode: '',
+    gstRegistered: false,
+    gstin: '',
+    currencyCode: 'INR',
+    timezone: 'Asia/Kolkata',
+    defaultTaxBps: 0,
+    onboardingStep: 'shop_profile',
+    onboardingCompleted: false,
+    revision: 1,
+    updatedAt: '2026-12-01T00:00:00.000Z',
+  },
+  backupConfig: {
+    destinationDir: '',
+    reminderFrequency: 'daily',
+    lastBackupAt: null,
+    lastBackupPath: '',
+    lastBackupId: '',
+    lastBackupSha256: '',
+    revision: 1,
+    updatedAt: '2026-12-01T00:00:00.000Z',
+  },
   workstationSettings: {
     receiptLayout: '80mm',
     receiptLanguage: 'en',
@@ -124,53 +159,322 @@ function buildInvoice(request) {
   };
 }
 
+function istDay(iso) {
+  const ms = new Date(iso || Date.now()).getTime() + 330 * 60 * 1000;
+  return new Date(ms).toISOString().slice(0, 10);
+}
+
+function actorIdForUsername(username) {
+  if (!username || username === 'owner') return 'owner';
+  const staff = state.staff.find(s => s.username === username);
+  if (!staff) throw fail('invalid_payment');
+  return staff.id;
+}
+
+function ensureOpenMock(actorId, day) {
+  const closings = (state.retailClosings ?? []).filter(c => c.actorId === actorId && c.day === day);
+  const last = closings.length ? closings[closings.length - 1] : null;
+  if (last && last.state !== 'reopened') throw fail('day_closed');
+}
+
 function postInvoice(request) {
   const invoice = buildInvoice(request);
+  const actorId = local.principal?.id ?? 'owner';
+  ensureOpenMock(actorId, istDay(invoice.createdAt));
   for (const line of invoice.lines) {
     const product = productFor(line.productId);
     product.stockMilli -= line.quantityMilli;
     if (product.stockMilli < 0) throw fail('stock_conflict');
     product.revision += 1;
   }
+  const method = request.tender === 'credit' ? 'credit' : 'cash';
+  const payment = {
+    id: invoice.id,
+    invoiceId: invoice.id,
+    method,
+    amountPaise: invoice.totalPaise,
+    refundablePaise: invoice.totalPaise,
+    status: method === 'cash' ? 'recorded' : 'credit_due',
+    revision: 1,
+    reference: '',
+    externallyVerified: false,
+  };
   state.invoices.push(invoice);
   state.invoiceOwners[invoice.id] = local.principal?.username ?? 'owner';
+  state.retailPayments[invoice.id] = [payment];
+  const cashDelta = method === 'cash' ? invoice.totalPaise : 0;
+  state.retailActivity.push({
+    sequence: state.retailActivity.length + 1,
+    operationId: invoice.id,
+    actorId,
+    day: istDay(invoice.createdAt),
+    kind: 'invoice',
+    cashDelta,
+    createdAt: invoice.createdAt,
+  });
+  let cash = BigInt(state.balances.cashPaise);
+  let credit = BigInt(state.balances.creditPaise);
+  if (method === 'cash') cash += BigInt(invoice.totalPaise);
+  else credit += BigInt(invoice.totalPaise);
+  state.balances = { cashPaise: String(cash), creditPaise: String(credit) };
   state.outbox.push({ operationId: request.operationId, invoiceId: invoice.id, createdAt: invoice.createdAt });
   return invoice;
 }
 
+function computeSummary(day, username) {
+  const targetActor = actorIdForUsername(username);
+  if (local.principal?.role === 'cashier' && targetActor !== local.principal.id) {
+    const error = new Error('This account does not have permission for that action.');
+    error.code = 'forbidden';
+    throw error;
+  }
+  const floatKey = `${targetActor}:${day}`;
+  const floatRecord = (state.retailFloats ?? {})[floatKey] ?? null;
+  const openingFloatPaise = floatRecord ? floatRecord.amountPaise : 0;
+  let netCash = 0n;
+  let cashRefunds = 0n;
+  let creditCollections = 0n;
+  let cashExpenses = 0n;
+  let cashInflows = 0n;
+  for (const act of state.retailActivity ?? []) {
+    if (act.day === day && act.actorId === targetActor) {
+      netCash += BigInt(act.cashDelta);
+      if (act.kind === 'invoice_return' && act.cashDelta < 0) cashRefunds += BigInt(-act.cashDelta);
+      if (act.kind === 'credit_entry' && act.cashDelta > 0) creditCollections += BigInt(act.cashDelta);
+      if (act.kind === 'cash_expense' && act.cashDelta < 0) cashExpenses += BigInt(-act.cashDelta);
+      if (act.kind === 'cash_inflow' && act.cashDelta > 0) cashInflows += BigInt(act.cashDelta);
+    }
+  }
+  let cashRecorded = 0n;
+  let upiRecorded = 0n;
+  let cardRecorded = 0n;
+  let creditSales = 0n;
+  let digitalRecorded = 0n;
+  let digitalPending = 0n;
+  let manuallyMatched = 0n;
+  let splitCount = 0;
+  for (const inv of state.invoices) {
+    const ownerUsername = state.invoiceOwners[inv.id] ?? 'owner';
+    if (ownerUsername !== username || istDay(inv.createdAt) !== day) continue;
+    const parts = state.retailPayments[inv.id] ?? [];
+    if (parts.length > 1) splitCount += 1;
+    for (const p of parts) {
+      if (p.method === 'cash') cashRecorded += BigInt(p.amountPaise);
+      else if (p.method === 'credit') creditSales += BigInt(p.amountPaise);
+      else if (p.method === 'upi' || p.method === 'card') {
+        if (p.method === 'upi') upiRecorded += BigInt(p.amountPaise);
+        else cardRecorded += BigInt(p.amountPaise);
+        digitalRecorded += BigInt(p.amountPaise);
+        if (p.status === 'pending') digitalPending += BigInt(p.refundablePaise);
+        if (p.status === 'manually_reconciled') manuallyMatched += BigInt(p.refundablePaise);
+      }
+    }
+  }
+  const closings = (state.retailClosings ?? []).filter(c => c.actorId === targetActor && c.day === day);
+  const last = closings.length ? closings[closings.length - 1] : null;
+  const captured = last && last.state !== 'reopened' ? last.summary : null;
+  const expected = BigInt(openingFloatPaise) + netCash;
+  return {
+    day,
+    username,
+    actorId: targetActor,
+    through: (state.retailActivity ?? []).length,
+    openingFloatPaise,
+    openingFloatId: floatRecord ? floatRecord.id : null,
+    netCashPaise: String(netCash),
+    expectedCashPaise: String(expected),
+    countedCashPaise: captured ? captured.countedCashPaise : null,
+    variancePaise: captured ? captured.variancePaise : null,
+    cashRecordedPaise: String(cashRecorded),
+    upiRecordedPaise: String(upiRecorded),
+    cardRecordedPaise: String(cardRecorded),
+    creditSalesPaise: String(creditSales),
+    splitInvoiceCount: splitCount,
+    cashRefundsPaise: String(cashRefunds),
+    creditCollectionsPaise: String(creditCollections),
+    cashExpensesPaise: String(cashExpenses),
+    cashInflowsPaise: String(cashInflows),
+    digitalRecordedPaise: String(digitalRecorded),
+    digitalPendingPaise: String(digitalPending),
+    manuallyMatchedPaise: String(manuallyMatched),
+    externallyVerifiedPaise: '0',
+    refundPendingPaise: '0',
+    unattributedCashPaise: '0',
+    closingId: last ? last.id : null,
+    state: last ? last.state : 'open',
+  };
+}
+
 function postRetail(request) {
   const action = request.action;
-  if (action.kind !== 'sale') throw fail('invalid_payment');
-  const invoice = buildInvoice(action.invoice);
-  for (const line of invoice.lines) {
-    const product = productFor(line.productId);
-    product.stockMilli -= line.quantityMilli;
-    if (product.stockMilli < 0) throw fail('stock_conflict');
-    product.revision += 1;
+  const requireReportsRole = () => {
+    if (!['owner', 'manager'].includes(local.principal?.role ?? '')) {
+      const error = new Error('This account does not have permission for that action.');
+      error.code = 'forbidden';
+      throw error;
+    }
+  };
+  if (action.kind === 'sale') {
+    const invoice = buildInvoice(action.invoice);
+    const actorId = local.principal?.id ?? 'owner';
+    ensureOpenMock(actorId, istDay(invoice.createdAt));
+    for (const line of invoice.lines) {
+      const product = productFor(line.productId);
+      product.stockMilli -= line.quantityMilli;
+      if (product.stockMilli < 0) throw fail('stock_conflict');
+      product.revision += 1;
+    }
+    const payments = action.payments.map(part => ({
+      id: part.id,
+      invoiceId: invoice.id,
+      method: part.method,
+      amountPaise: part.amountPaise,
+      refundablePaise: part.amountPaise,
+      status: part.method === 'cash' ? 'recorded' : part.method === 'credit' ? 'credit_due' : 'pending',
+      revision: 1,
+      reference: part.reference,
+      externallyVerified: false,
+    }));
+    state.invoices.push(invoice);
+    state.invoiceOwners[invoice.id] = local.principal?.username ?? 'owner';
+    state.retailPayments[invoice.id] = payments;
+    let saleCash = 0;
+    let cash = BigInt(state.balances.cashPaise);
+    let credit = BigInt(state.balances.creditPaise);
+    for (const payment of payments) {
+      if (payment.method === 'cash') {
+        cash += BigInt(payment.amountPaise);
+        saleCash += payment.amountPaise;
+      }
+      if (payment.method === 'credit') credit += BigInt(payment.amountPaise);
+    }
+    state.retailActivity.push({
+      sequence: state.retailActivity.length + 1,
+      operationId: invoice.id,
+      actorId,
+      day: istDay(invoice.createdAt),
+      kind: 'invoice',
+      cashDelta: saleCash,
+      createdAt: invoice.createdAt,
+    });
+    state.balances = { cashPaise: String(cash), creditPaise: String(credit) };
+    state.outbox.push({ operationId: request.operationId, invoiceId: invoice.id, createdAt: invoice.createdAt });
+    return { operationId: request.operationId, kind: 'sale', data: { invoice, payments } };
   }
-  const payments = action.payments.map(part => ({
-    id: part.id,
-    invoiceId: invoice.id,
-    method: part.method,
-    amountPaise: part.amountPaise,
-    refundablePaise: part.amountPaise,
-    status: part.method === 'cash' ? 'recorded' : part.method === 'credit' ? 'credit_due' : 'pending',
-    revision: 1,
-    reference: part.reference,
-    externallyVerified: false,
-  }));
-  state.invoices.push(invoice);
-  state.invoiceOwners[invoice.id] = local.principal?.username ?? 'owner';
-  state.retailPayments[invoice.id] = payments;
-  let cash = BigInt(state.balances.cashPaise);
-  let credit = BigInt(state.balances.creditPaise);
-  for (const payment of payments) {
-    if (payment.method === 'cash') cash += BigInt(payment.amountPaise);
-    if (payment.method === 'credit') credit += BigInt(payment.amountPaise);
+  if (action.kind === 'float') {
+    requireReportsRole();
+    const targetActor = actorIdForUsername(action.username);
+    ensureOpenMock(targetActor, action.day);
+    const key = `${targetActor}:${action.day}`;
+    if ((state.retailFloats ?? {})[key]) throw fail('payment_conflict');
+    state.retailFloats[key] = { id: request.operationId, actorId: targetActor, day: action.day, amountPaise: action.amountPaise };
+    state.retailActivity.push({
+      sequence: state.retailActivity.length + 1,
+      operationId: request.operationId,
+      actorId: local.principal?.id ?? 'owner',
+      day: action.day,
+      kind: 'opening_float',
+      cashDelta: 0,
+      createdAt: new Date().toISOString(),
+    });
+    return { operationId: request.operationId, kind: 'opening_float', data: { summary: computeSummary(action.day, action.username) } };
   }
-  state.balances = { cashPaise: String(cash), creditPaise: String(credit) };
-  state.outbox.push({ operationId: request.operationId, invoiceId: invoice.id, createdAt: invoice.createdAt });
-  return { operationId: request.operationId, kind: 'sale', data: { invoice, payments } };
+  if (action.kind === 'correct_float') {
+    requireReportsRole();
+    const entry = Object.values(state.retailFloats ?? {}).find(f => f.id === action.openingId);
+    if (!entry) throw fail('invalid_payment');
+    ensureOpenMock(entry.actorId, entry.day);
+    entry.amountPaise = action.amountPaise;
+    state.retailActivity.push({
+      sequence: state.retailActivity.length + 1,
+      operationId: request.operationId,
+      actorId: local.principal?.id ?? 'owner',
+      day: entry.day,
+      kind: 'opening_float_corrected',
+      cashDelta: 0,
+      createdAt: new Date().toISOString(),
+    });
+    return { operationId: request.operationId, kind: 'opening_float_corrected', data: { openingId: action.openingId, amountPaise: action.amountPaise } };
+  }
+  if (action.kind === 'cash_adjustment') {
+    requireReportsRole();
+    const targetActor = actorIdForUsername(action.username);
+    ensureOpenMock(targetActor, action.day);
+    const createdAt = new Date().toISOString();
+    const delta = action.direction === 'expense_out' ? -action.amountPaise : action.amountPaise;
+    const record = {
+      id: request.operationId,
+      actorId: targetActor,
+      day: action.day,
+      direction: action.direction,
+      category: action.category,
+      amountPaise: action.amountPaise,
+      reason: (action.reason || '').trim(),
+      createdAt,
+    };
+    state.cashAdjustments.push(record);
+    state.retailActivity.push({
+      sequence: state.retailActivity.length + 1,
+      operationId: request.operationId,
+      actorId: targetActor,
+      day: action.day,
+      kind: action.direction === 'expense_out' ? 'cash_expense' : 'cash_inflow',
+      cashDelta: delta,
+      createdAt,
+    });
+    const cash = BigInt(state.balances.cashPaise) + BigInt(delta);
+    state.balances = { ...state.balances, cashPaise: String(cash) };
+    return { operationId: request.operationId, kind: 'cash_adjustment', data: { adjustment: record, summary: computeSummary(action.day, action.username) } };
+  }
+  if (action.kind === 'close') {
+    const summary = computeSummary(action.day, action.username);
+    ensureOpenMock(summary.actorId, action.day);
+    if (summary.through !== action.through) throw fail('payment_conflict');
+    const variance = BigInt(action.countedPaise) - BigInt(summary.expectedCashPaise);
+    const closedSummary = {
+      ...summary,
+      countedCashPaise: action.countedPaise,
+      variancePaise: String(variance),
+      closingId: request.operationId,
+      state: 'closed',
+    };
+    state.retailClosings.push({
+      sequence: state.retailClosings.length + 1,
+      id: request.operationId,
+      actorId: summary.actorId,
+      username: action.username,
+      day: action.day,
+      state: 'closed',
+      summary: closedSummary,
+      createdAt: new Date().toISOString(),
+      reason: '',
+    });
+    return { operationId: request.operationId, kind: 'drawer_closed', data: { closing: closedSummary } };
+  }
+  if (action.kind === 'correct_close' || action.kind === 'reopen') {
+    requireReportsRole();
+    const prev = (state.retailClosings ?? []).find(c => c.id === action.closingId);
+    if (!prev || prev.state === 'reopened') throw fail('payment_conflict');
+    const nextState = action.kind === 'correct_close' ? 'corrected' : 'reopened';
+    const nextSummary = { ...prev.summary, closingId: request.operationId, state: nextState };
+    if (action.kind === 'correct_close') {
+      nextSummary.countedCashPaise = action.countedPaise;
+      nextSummary.variancePaise = String(BigInt(action.countedPaise) - BigInt(nextSummary.expectedCashPaise));
+    }
+    state.retailClosings.push({
+      sequence: state.retailClosings.length + 1,
+      id: request.operationId,
+      actorId: prev.actorId,
+      username: prev.username,
+      day: prev.day,
+      state: nextState,
+      summary: nextSummary,
+      createdAt: new Date().toISOString(),
+      reason: action.reason ?? '',
+    });
+    return { operationId: request.operationId, kind: action.kind === 'correct_close' ? 'closing_corrected' : 'drawer_reopened', data: { closing: nextSummary } };
+  }
+  throw fail('invalid_payment');
 }
 
 function cashierState() {
@@ -184,20 +488,40 @@ function cashierState() {
 }
 
 function retailView(day, username, invoiceId) {
+  const summary = computeSummary(day, username);
   const invoice = invoiceId ? state.invoices.find(i => i.id === invoiceId) ?? null : null;
   const payments = invoice ? (state.retailPayments[invoice.id] ?? []).map(p => ({ ...p })) : [];
+  const reportsAllowed = ['owner', 'manager'].includes(local.principal?.role ?? '');
+  const cashAdjustments = (state.cashAdjustments ?? [])
+    .filter(a => a.day === day && a.actorId === summary.actorId)
+    .slice()
+    .reverse();
+  const closingHistory = (state.retailClosings ?? [])
+    .filter(c => reportsAllowed || c.actorId === summary.actorId)
+    .slice()
+    .reverse()
+    .map(c => ({
+      sequence: c.sequence,
+      id: c.id,
+      day: c.day,
+      username: c.username,
+      actorId: c.actorId,
+      state: c.state,
+      openingFloatPaise: c.summary.openingFloatPaise,
+      expectedCashPaise: c.summary.expectedCashPaise,
+      countedCashPaise: c.summary.countedCashPaise,
+      variancePaise: c.summary.variancePaise,
+      createdAt: c.createdAt,
+      reason: c.reason,
+    }));
   return {
-    summary: {
-      day, username, actorId: local.principal?.id ?? 'owner', through: state.invoices.length,
-      openingFloatPaise: 0, openingFloatId: null, netCashPaise: '0', expectedCashPaise: '0',
-      countedCashPaise: null, variancePaise: null, cashRecordedPaise: '0', digitalRecordedPaise: '0',
-      digitalPendingPaise: '0', manuallyMatchedPaise: '0', externallyVerifiedPaise: '0',
-      refundPendingPaise: '0', unattributedCashPaise: '0', closingId: null, state: 'open',
-    },
+    summary,
     pending: null,
     invoice,
     payments,
     refunds: [],
+    cashAdjustments,
+    closingHistory,
   };
 }
 
@@ -418,6 +742,198 @@ const handlers = {
     return { ...state.workstationSettings };
   },
   list_local_printers: () => [],
+  read_shop_profile: () => ({
+    businessName: state.businessName ?? 'Mock shop',
+    businessType: 'general',
+    ownerDisplayName: 'Owner',
+    ...(state.shopProfile ?? {
+      retailCategory: 'general',
+      ownerPhone: '',
+      ownerEmail: '',
+      addressLine: '',
+      city: '',
+      stateName: '',
+      stateCode: '',
+      postalCode: '',
+      gstRegistered: false,
+      gstin: '',
+      currencyCode: 'INR',
+      timezone: 'Asia/Kolkata',
+      defaultTaxBps: 0,
+      onboardingStep: 'shop_profile',
+      onboardingCompleted: false,
+      revision: 1,
+      updatedAt: '2026-12-01T00:00:00.000Z',
+    }),
+  }),
+  save_shop_profile: args => {
+    if (local.principal?.role !== 'owner') {
+      const error = new Error('This account does not have permission for that action.');
+      error.code = 'forbidden';
+      throw error;
+    }
+    const r = args.r;
+    const current = state.shopProfile ?? { revision: 1 };
+    if (r.expectedRevision !== current.revision) throw fail('conflict');
+    const gstin = (r.gstin || '').trim().toUpperCase();
+    if (r.gstRegistered && !/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(gstin)) {
+      throw fail('invalid_shop_profile');
+    }
+    state.businessName = r.businessName.trim();
+    state.shopProfile = {
+      retailCategory: r.retailCategory,
+      ownerPhone: (r.ownerPhone || '').trim(),
+      ownerEmail: (r.ownerEmail || '').trim().toLowerCase(),
+      addressLine: (r.addressLine || '').trim(),
+      city: (r.city || '').trim(),
+      stateName: (r.stateName || '').trim(),
+      stateCode: r.gstRegistered ? gstin.slice(0, 2) : '',
+      postalCode: (r.postalCode || '').trim(),
+      gstRegistered: Boolean(r.gstRegistered),
+      gstin: r.gstRegistered ? gstin : '',
+      currencyCode: 'INR',
+      timezone: 'Asia/Kolkata',
+      defaultTaxBps: r.defaultTaxBps ?? 0,
+      onboardingStep: r.onboardingCompleted ? 'completed' : r.onboardingStep,
+      onboardingCompleted: Boolean(r.onboardingCompleted),
+      revision: current.revision + 1,
+      updatedAt: new Date().toISOString(),
+    };
+    return handlers.read_shop_profile();
+  },
+  list_local_product_details: () => Object.values(state.productDetails ?? {}),
+  save_local_product_details: args => {
+    if (local.principal?.role === 'cashier') {
+      const error = new Error('This account does not have permission for that action.');
+      error.code = 'forbidden';
+      throw error;
+    }
+    const r = args.r;
+    productFor(r.productId);
+    const detail = {
+      productId: r.productId,
+      category: (r.category || '').trim(),
+      purchasePricePaise: r.purchasePricePaise ?? null,
+      updatedAt: new Date().toISOString(),
+    };
+    state.productDetails[r.productId] = detail;
+    return { ...detail };
+  },
+  import_local_products: args => {
+    if (local.principal?.role === 'cashier') {
+      const error = new Error('This account does not have permission for that action.');
+      error.code = 'forbidden';
+      throw error;
+    }
+    const r = args.r;
+    const prior = (state.catalogImports ?? {})[r.operationId];
+    const serialized = JSON.stringify(r);
+    if (prior) {
+      if (prior.request !== serialized) throw fail('operation_conflict');
+      return prior.receipt;
+    }
+    const seenIds = new Set();
+    const seenSkus = new Set();
+    for (const item of r.items ?? []) {
+      if (!item.itemId || seenIds.has(item.itemId)) throw fail('invalid_catalog_import');
+      seenIds.add(item.itemId);
+      const sku = (item.sku || '').trim().toUpperCase();
+      if (sku) {
+        if (seenSkus.has(sku) || state.products.some(p => p.sku === sku)) throw fail('duplicate_sku');
+        seenSkus.add(sku);
+      }
+      if (state.products.some(p => p.id === item.itemId)) throw fail('operation_conflict');
+    }
+    const createdAt = new Date().toISOString();
+    const products = [];
+    const details = [];
+    for (const item of r.items) {
+      const sku = (item.sku || '').trim().toUpperCase();
+      const product = {
+        id: item.itemId,
+        name: item.name.trim(),
+        sku,
+        unit: item.unit,
+        unitPricePaise: item.unitPricePaise,
+        stockMilli: item.openingStockMilli,
+        revision: 1,
+      };
+      state.products.push(product);
+      products.push(product);
+      const category = (item.category || '').trim();
+      if (category || item.purchasePricePaise !== null) {
+        const detail = {
+          productId: product.id,
+          category,
+          purchasePricePaise: item.purchasePricePaise ?? null,
+          updatedAt: createdAt,
+        };
+        state.productDetails[product.id] = detail;
+        details.push(detail);
+      }
+    }
+    const receipt = {
+      operationId: r.operationId,
+      importedCount: products.length,
+      products,
+      details,
+      createdAt,
+    };
+    state.catalogImports[r.operationId] = { request: serialized, receipt };
+    return receipt;
+  },
+  read_backup_config: () => {
+    if (local.principal?.role !== 'owner') {
+      const error = new Error('This account does not have permission for that action.');
+      error.code = 'forbidden';
+      throw error;
+    }
+    return { ...(state.backupConfig ?? {
+      destinationDir: '',
+      reminderFrequency: 'daily',
+      lastBackupAt: null,
+      lastBackupPath: '',
+      lastBackupId: '',
+      lastBackupSha256: '',
+      revision: 1,
+      updatedAt: '2026-12-01T00:00:00.000Z',
+    }) };
+  },
+  save_backup_config: args => {
+    if (local.principal?.role !== 'owner') {
+      const error = new Error('This account does not have permission for that action.');
+      error.code = 'forbidden';
+      throw error;
+    }
+    const r = args.r;
+    const current = state.backupConfig ?? { revision: 1 };
+    if (r.expectedRevision !== current.revision) throw fail('conflict');
+    state.backupConfig = {
+      ...current,
+      destinationDir: (r.destinationDir || '').trim(),
+      reminderFrequency: r.reminderFrequency || 'daily',
+      revision: current.revision + 1,
+      updatedAt: new Date().toISOString(),
+    };
+    return { ...state.backupConfig };
+  },
+  choose_backup_destination: () => {
+    if (local.principal?.role !== 'owner') {
+      const error = new Error('This account does not have permission for that action.');
+      error.code = 'forbidden';
+      throw error;
+    }
+    const dir = process.env.SORNIO_REVIEW_BACKUP_DIR;
+    if (!dir) return null;
+    const current = state.backupConfig ?? { revision: 1, reminderFrequency: 'daily', lastBackupAt: null, lastBackupPath: '', lastBackupId: '', lastBackupSha256: '' };
+    state.backupConfig = {
+      ...current,
+      destinationDir: dir,
+      revision: current.revision + 1,
+      updatedAt: new Date().toISOString(),
+    };
+    return { ...state.backupConfig };
+  },
 };
 
 const OPEN_COMMANDS = new Set(['workspace_access_status', 'read_local_session', 'setup_local_access', 'unlock_workspace', 'lock_workspace']);

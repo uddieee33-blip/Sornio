@@ -8,6 +8,10 @@ use sornio_local_store::device::{initialize_desktop, WorkspaceInstanceLock};
 use sornio_local_store::payments as retail;
 use sornio_local_store::purchasing as purchase_types;
 use sornio_local_store::recovery::BackupPreview;
+use sornio_local_store::retail_operations::{
+    BackupConfig, ImportCatalogReceipt, ImportCatalogRequest, ProductDetails, SaveBackupConfig,
+    SaveProductDetails, SaveShopProfile, ShopProfile,
+};
 use sornio_local_store::workstation_settings::{SaveWorkstationSettings, WorkstationSettings};
 use sornio_local_store::{
     access::{AccessStatus, Workspace},
@@ -56,6 +60,9 @@ impl From<StoreError> for CommandError {
             StoreError::HeldBillLimit => "held_bill_limit",
             StoreError::InvoiceMissing => "invoice_missing",
             StoreError::BackupStorage => "backup_storage",
+            StoreError::InvalidBackupDestination => "invalid_backup_destination",
+            StoreError::InvalidShopProfile => "invalid_shop_profile",
+            StoreError::InvalidCatalogImport => "invalid_catalog_import",
             StoreError::InvalidBackup => "invalid_backup",
             StoreError::BackupBusinessMismatch => "backup_business_mismatch",
             StoreError::InvalidRecoveryPassword => "invalid_recovery_password",
@@ -1161,17 +1168,117 @@ async fn export_local_backup(
     with_scoped_workspace(state, scope, move |w| {
         w.require(sornio_local_store::identity::Permission::Settings)?;
         #[cfg(any(windows, target_os = "macos"))]
-        let path = rfd::FileDialog::new()
-            .add_filter("Sornio encrypted backup", &["sorniobackup"])
-            .set_file_name("sornio-business.sorniobackup")
-            .set_title("Export encrypted Sornio backup")
-            .save_file();
+        let path = {
+            let mut dialog = rfd::FileDialog::new()
+                .add_filter("Sornio encrypted backup", &["sorniobackup"])
+                .set_file_name("sornio-business.sorniobackup")
+                .set_title("Export encrypted Sornio backup");
+            if let Ok(cfg) = w.read_backup_config() {
+                let dir = std::path::Path::new(&cfg.destination_dir);
+                if !cfg.destination_dir.is_empty() && dir.is_dir() {
+                    dialog = dialog.set_directory(dir);
+                }
+            }
+            dialog.save_file()
+        };
         #[cfg(not(any(windows, target_os = "macos")))]
         let path: Option<PathBuf> = None;
         path.map(|p| w.export_backup(&p, &current, &secret))
             .transpose()
     })
     .await
+}
+
+#[tauri::command]
+async fn choose_backup_destination(
+    scope: Scope,
+    state: tauri::State<'_, LocalState>,
+) -> Result<Option<BackupConfig>, CommandError> {
+    with_scoped_workspace(state, scope, move |w| {
+        let current = w.read_backup_config()?;
+        #[cfg(any(windows, target_os = "macos"))]
+        let folder = {
+            let mut dialog =
+                rfd::FileDialog::new().set_title("Choose encrypted backup destination folder");
+            let existing = std::path::Path::new(&current.destination_dir);
+            if !current.destination_dir.is_empty() && existing.is_dir() {
+                dialog = dialog.set_directory(existing);
+            }
+            dialog.pick_folder()
+        };
+        #[cfg(not(any(windows, target_os = "macos")))]
+        let folder: Option<PathBuf> = None;
+        folder
+            .map(|dir| {
+                w.save_backup_config(SaveBackupConfig {
+                    expected_revision: current.revision,
+                    destination_dir: dir.to_string_lossy().into_owned(),
+                    reminder_frequency: current.reminder_frequency.clone(),
+                })
+            })
+            .transpose()
+    })
+    .await
+}
+
+#[tauri::command]
+async fn read_backup_config(
+    scope: Scope,
+    state: tauri::State<'_, LocalState>,
+) -> Result<BackupConfig, CommandError> {
+    with_scoped_workspace(state, scope, |w| w.read_backup_config()).await
+}
+
+#[tauri::command]
+async fn save_backup_config(
+    scope: Scope,
+    r: SaveBackupConfig,
+    state: tauri::State<'_, LocalState>,
+) -> Result<BackupConfig, CommandError> {
+    with_scoped_workspace(state, scope, move |w| w.save_backup_config(r)).await
+}
+
+#[tauri::command]
+async fn read_shop_profile(
+    scope: Scope,
+    state: tauri::State<'_, LocalState>,
+) -> Result<ShopProfile, CommandError> {
+    with_scoped_workspace(state, scope, |w| w.read_shop_profile()).await
+}
+
+#[tauri::command]
+async fn save_shop_profile(
+    scope: Scope,
+    r: SaveShopProfile,
+    state: tauri::State<'_, LocalState>,
+) -> Result<ShopProfile, CommandError> {
+    with_scoped_workspace(state, scope, move |w| w.save_shop_profile(r)).await
+}
+
+#[tauri::command]
+async fn list_local_product_details(
+    scope: Scope,
+    state: tauri::State<'_, LocalState>,
+) -> Result<Vec<ProductDetails>, CommandError> {
+    with_scoped_workspace(state, scope, |w| w.list_product_details()).await
+}
+
+#[tauri::command]
+async fn save_local_product_details(
+    scope: Scope,
+    r: SaveProductDetails,
+    state: tauri::State<'_, LocalState>,
+) -> Result<ProductDetails, CommandError> {
+    with_scoped_workspace(state, scope, move |w| w.save_product_details(r)).await
+}
+
+#[tauri::command]
+async fn import_local_products(
+    scope: Scope,
+    r: ImportCatalogRequest,
+    state: tauri::State<'_, LocalState>,
+) -> Result<ImportCatalogReceipt, CommandError> {
+    with_scoped_workspace(state, scope, move |w| w.import_products(r)).await
 }
 #[tauri::command]
 async fn preview_local_backup(
@@ -1490,6 +1597,14 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            read_shop_profile,
+            save_shop_profile,
+            list_local_product_details,
+            save_local_product_details,
+            import_local_products,
+            read_backup_config,
+            save_backup_config,
+            choose_backup_destination,
             read_workstation_settings,
             save_workstation_settings,
             list_local_printers,

@@ -437,6 +437,39 @@ fn dispatch(w: &mut Workspace, c: Call) -> Result<Value, StoreError> {
             w.require(sornio_local_store::identity::Permission::View)?;
             json!([])
         }
+        "read_shop_profile" => serde_json::to_value(w.read_shop_profile()?)?,
+        "save_shop_profile" => serde_json::to_value(w.save_shop_profile(argument::<
+            sornio_local_store::retail_operations::SaveShopProfile,
+        >(a, "r")?)?)?,
+        "list_local_product_details" => serde_json::to_value(w.list_product_details()?)?,
+        "save_local_product_details" => {
+            serde_json::to_value(w.save_product_details(argument::<
+                sornio_local_store::retail_operations::SaveProductDetails,
+            >(a, "r")?)?)?
+        }
+        "import_local_products" => serde_json::to_value(w.import_products(argument::<
+            sornio_local_store::retail_operations::ImportCatalogRequest,
+        >(a, "r")?)?)?,
+        "read_backup_config" => serde_json::to_value(w.read_backup_config()?)?,
+        "save_backup_config" => serde_json::to_value(w.save_backup_config(argument::<
+            sornio_local_store::retail_operations::SaveBackupConfig,
+        >(a, "r")?)?)?,
+        "choose_backup_destination" => {
+            let current = w.read_backup_config()?;
+            if let Some(dir) = std::env::var_os("SORNIO_REVIEW_BACKUP_DIR") {
+                serde_json::to_value(Some(w.save_backup_config(
+                    sornio_local_store::retail_operations::SaveBackupConfig {
+                        expected_revision: current.revision,
+                        destination_dir: std::path::PathBuf::from(dir)
+                            .to_string_lossy()
+                            .into_owned(),
+                        reminder_frequency: current.reminder_frequency,
+                    },
+                )?))?
+            } else {
+                Value::Null
+            }
+        }
         // hub_control and hub_import_tls are native-runtime commands: they drive the hub
         // listener and the OS file dialog, so there is no store-level equivalent to call.
         // hub_control's real handler performs verify_scope followed by a Settings require, and
@@ -516,6 +549,9 @@ fn main() {
                     StoreError::InvoiceMissing => "invoice_missing",
                     StoreError::InvalidBackup => "invalid_backup",
                     StoreError::BackupStorage => "backup_storage",
+                    StoreError::InvalidBackupDestination => "invalid_backup_destination",
+                    StoreError::InvalidShopProfile => "invalid_shop_profile",
+                    StoreError::InvalidCatalogImport => "invalid_catalog_import",
                     StoreError::BackupBusinessMismatch => "backup_business_mismatch",
                     StoreError::InvalidRecoveryPassword => "invalid_recovery_password",
                     StoreError::RecoveryChanged => "recovery_changed",

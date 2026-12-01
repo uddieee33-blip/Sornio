@@ -88,3 +88,37 @@ test('rejects duplicate SKUs, bad units, and malformed amounts with exact line n
   assert.equal(result.errors[1].lineNumber, 4);
   assert.equal(result.errors[2].lineNumber, 5);
 });
+
+test('parses 7-column Indian retail CSV with category, purchase price, UOM normalization, and existing SKU duplicate detection', () => {
+  const csv = [
+    'product_name,barcode,category,purchase_price,selling_price,opening_quantity,uom',
+    'Tata Salt Vacuum Evaporated,8904043901015,Staples,22.50,28.00,40,pack',
+    'Loose Jeera Whole,JEERA-100,Spices,0.45,0.65,2500,g',
+    'Duplicate Existing Item,8900000000999,Snacks,15.00,20.00,12,pcs',
+  ].join('\n');
+  const result = parseProductCatalogCsv(csv, ['8900000000999']);
+  assert.equal(result.rows.length, 2);
+  assert.equal(result.errors.length, 1);
+  assert.equal(result.errors[0].lineNumber, 4);
+  assert.match(result.errors[0].message, /already exists/);
+  assert.deepEqual(result.rows[0], {
+    lineNumber: 2,
+    name: 'Tata Salt Vacuum Evaporated',
+    sku: '8904043901015',
+    category: 'Staples',
+    unit: 'pcs',
+    purchasePricePaise: 2250,
+    unitPricePaise: 2800,
+    openingStockMilli: 40000,
+  });
+  assert.deepEqual(result.rows[1], {
+    lineNumber: 3,
+    name: 'Loose Jeera Whole',
+    sku: 'JEERA-100',
+    category: 'Spices',
+    unit: 'kg',
+    purchasePricePaise: 45000,
+    unitPricePaise: 65000,
+    openingStockMilli: 2500,
+  });
+});

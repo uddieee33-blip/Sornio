@@ -70,3 +70,50 @@
 .receipt-preview-58mm{max-width:58mm;font-size:11px}
 .receipt-preview-80mm{max-width:80mm;font-size:12px}
 .receipt-preview-a4{max-width:190mm;font-size:14px}
+
+.onboarding-panel,.shop-profile-summary-panel{margin:24px 0}
+.panel-head{display:flex;justify-content:space-between;align-items:start;gap:16px;flex-wrap:wrap}
+.panel-note,.field-hint{font-size:11px;color:var(--muted);line-height:1.7;margin:6px 0}
+.ghost{background:var(--panel);color:var(--accent);border:1px solid var(--line)}
+.status-pill{display:inline-flex;align-items:center;padding:5px 11px;border-radius:999px;font-size:11px;font-weight:600;border:1px solid var(--line)}
+.status-pill.saved{background:#eaf5ef;color:#215b3f;border-color:#b8dec8}
+.status-pill.warning{background:#fdf5e6;color:#7d4e00;border-color:#ebd09b}
+.saved-banner{border-left:3px solid #2b7a52;background:#eef8f2;padding:10px 14px;border-radius:8px;font-size:12px;margin:12px 0}
+.error-banner{border-left:3px solid #a43b2c;background:#fff1ef;padding:10px 14px;border-radius:8px;font-size:12px;margin:12px 0}
+.onboarding-checklist{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin:16px 0}
+.onboarding-check-card{border:1px solid var(--line);border-radius:14px;padding:14px;display:flex;flex-direction:column;justify-content:space-between;gap:8px;background:color-mix(in srgb,var(--panel) 94%,var(--accent))}
+.onboarding-check-card.is-ready{border-color:#b8dec8}
+.onboarding-check-top{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px}
+.onboarding-badge{font-size:10px;font-weight:700;padding:3px 8px;border-radius:999px;text-transform:uppercase;letter-spacing:.04em}
+.onboarding-badge.ready{background:#dff3e7;color:#1f5d3e}
+.onboarding-badge.pending{background:#edf0f4;color:var(--muted)}
+.onboarding-jump-btn{align-self:start;padding:8px 12px;font-size:11px}
+.onboarding-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 20px;margin-top:12px}
+.onboarding-span-2{grid-column:1 / -1}
+.gst-toggle-box{border:1px solid var(--line);border-radius:14px;padding:14px;margin-top:6px}
+.checkbox-inline{display:flex;align-items:center;gap:10px;margin:0;cursor:pointer}
+.checkbox-inline input{width:auto;margin:0}
+.readonly-chip{border:1px solid var(--line);border-radius:12px;padding:12px 14px;font-size:12px;margin:0;color:var(--muted)}
+.actions{display:flex;flex-wrap:wrap;gap:12px;margin-top:20px}
+.role-matrix-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin:14px 0 18px}
+.role-matrix-card{border:1px solid var(--line);border-radius:14px;padding:12px 14px}
+.role-matrix-card strong{display:block;font-size:12px}
+.role-matrix-sub{display:block;font-size:11px;font-weight:600;color:var(--accent);margin-top:3px}
+.backup-freshness-card,.backup-schedule-box{border:1px solid var(--line);border-radius:14px;padding:14px 16px;margin:14px 0}
+.backup-freshness-head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.inline-input-row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.inline-input-row input{flex:1;min-width:200px}
+.csv-toolbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:10px 0}
+.csv-file-label{display:inline-flex;align-items:center;padding:10px 14px;border-radius:12px;margin:0;cursor:pointer}
+#csv-file-picker{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
+.csv-preview-box{border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin-top:12px;font-size:12px}
+.csv-error-list{margin:8px 0 0;padding-left:18px;font-size:11px;color:#a43b2c}
+.z-report-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;margin:14px 0}
+.z-report-card{border:1px solid var(--line);border-radius:14px;padding:12px 14px}
+.z-report-card strong{display:block;font-size:12px}
+.compact-audit-list{list-style:none;padding:0;margin:12px 0;border-top:1px solid var(--line)}
+.compact-audit-list li{display:flex;justify-content:space-between;gap:14px;flex-wrap:wrap;padding:10px 0;border-bottom:1px solid var(--line);font-size:11px}
+.closing-history-details{border:1px solid var(--line);border-radius:14px;padding:12px 16px;margin:14px 0}
+.closing-history-details summary{cursor:pointer;font-weight:600;font-size:12px}
+@media(max-width:720px){.onboarding-grid{grid-template-columns:1fr}}
+

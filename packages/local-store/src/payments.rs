@@ -110,6 +110,14 @@ pub enum Action {
         closing_id: String,
         reason: String,
     },
+    CashAdjustment {
+        day: String,
+        username: String,
+        direction: String,
+        category: String,
+        amount_paise: i64,
+        reason: String,
+    },
 }
 impl Action {
     pub(crate) fn permission(&self) -> Permission {
@@ -131,6 +139,7 @@ impl Action {
             Self::Close { .. } => "drawer_closed",
             Self::CorrectClose { .. } => "closing_corrected",
             Self::Reopen { .. } => "drawer_reopened",
+            Self::CashAdjustment { .. } => "cash_adjustment",
         }
     }
 }
@@ -192,6 +201,40 @@ pub struct ReturnQuote {
     pub total_paise: i64,
     pub suggested_refunds: Vec<RefundPart>,
 }
+fn default_paise() -> String {
+    "0".into()
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CashAdjustmentRecord {
+    pub id: String,
+    pub actor_id: String,
+    pub day: String,
+    pub direction: String,
+    pub category: String,
+    pub amount_paise: i64,
+    pub reason: String,
+    pub created_at: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClosingHistoryEntry {
+    pub sequence: i64,
+    pub id: String,
+    pub day: String,
+    pub username: String,
+    pub actor_id: String,
+    pub state: String,
+    pub opening_float_paise: i64,
+    pub expected_cash_paise: String,
+    pub counted_cash_paise: Option<i64>,
+    pub variance_paise: Option<String>,
+    pub created_at: String,
+    pub reason: String,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DaySummary {
@@ -206,6 +249,22 @@ pub struct DaySummary {
     pub counted_cash_paise: Option<i64>,
     pub variance_paise: Option<String>,
     pub cash_recorded_paise: String,
+    #[serde(default = "default_paise")]
+    pub upi_recorded_paise: String,
+    #[serde(default = "default_paise")]
+    pub card_recorded_paise: String,
+    #[serde(default = "default_paise")]
+    pub credit_sales_paise: String,
+    #[serde(default)]
+    pub split_invoice_count: i64,
+    #[serde(default = "default_paise")]
+    pub cash_refunds_paise: String,
+    #[serde(default = "default_paise")]
+    pub credit_collections_paise: String,
+    #[serde(default = "default_paise")]
+    pub cash_expenses_paise: String,
+    #[serde(default = "default_paise")]
+    pub cash_inflows_paise: String,
     pub digital_recorded_paise: String,
     pub digital_pending_paise: String,
     pub manually_matched_paise: String,
@@ -223,6 +282,8 @@ pub struct View {
     pub invoice: Option<Invoice>,
     pub payments: Vec<Payment>,
     pub refunds: Vec<Refund>,
+    pub cash_adjustments: Vec<CashAdjustmentRecord>,
+    pub closing_history: Vec<ClosingHistoryEntry>,
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -949,29 +1010,58 @@ fn summary(
     let float = opening.as_ref().map(|(_, n)| *n).unwrap_or(0);
     let mut cash = 0i128;
     let mut unknown = 0i128;
+    let mut cash_refunds = 0i128;
+    let mut credit_collections = 0i128;
+    let mut cash_expenses = 0i128;
+    let mut cash_inflows = 0i128;
     let mut query = db.prepare(
-        "SELECT actor_id,cash_delta FROM local_retail_activity WHERE day=?1 AND sequence<=?2",
+        "SELECT actor_id,kind,cash_delta FROM local_retail_activity WHERE day=?1 AND sequence<=?2",
     )?;
     for row in query.query_map(params![day, through], |r| {
-        Ok((r.get::<_, Option<String>>(0)?, r.get::<_, i64>(1)?))
+        Ok((
+            r.get::<_, Option<String>>(0)?,
+            r.get::<_, String>(1)?,
+            r.get::<_, i64>(2)?,
+        ))
     })? {
-        let (a, n) = row?;
+        let (a, kind, n) = row?;
         if a.as_deref() == Some(&id) {
             cash = sum(cash, n as i128)?;
+            if kind == "invoice_return" && n < 0 {
+                cash_refunds = sum(cash_refunds, -(n as i128))?;
+            } else if matches!(kind.as_str(), "credit_entry" | "legacy_credit_cash") && n > 0 {
+                credit_collections = sum(credit_collections, n as i128)?;
+            } else if kind == "cash_expense" && n < 0 {
+                cash_expenses = sum(cash_expenses, -(n as i128))?;
+            } else if kind == "cash_inflow" && n > 0 {
+                cash_inflows = sum(cash_inflows, n as i128)?;
+            }
         } else if a.is_none() {
             unknown = sum(unknown, n as i128)?;
         }
     }
     let mut recorded = 0i128;
+    let mut upi = 0i128;
+    let mut card = 0i128;
+    let mut credit_sales = 0i128;
     let mut digital = 0i128;
     let mut pending = 0i128;
     let mut matched = 0i128;
+    let mut invoice_part_counts = BTreeMap::<String, usize>::new();
     let mut q=db.prepare("SELECT p.id FROM local_retail_payments p JOIN local_invoice_actors a ON a.invoice_id=p.invoice_id WHERE a.actor_id=?1 AND date(p.created_at,'+330 minutes')=?2")?;
     for pid in q.query_map(params![id, day], |r| r.get::<_, String>(0))? {
         let p = state(db, &pid?)?;
+        *invoice_part_counts.entry(p.invoice_id.clone()).or_default() += 1;
         if p.method == "cash" {
             recorded = sum(recorded, p.amount_paise as i128)?;
+        } else if p.method == "credit" {
+            credit_sales = sum(credit_sales, p.amount_paise as i128)?;
         } else if p.method == "upi" || p.method == "card" {
+            if p.method == "upi" {
+                upi = sum(upi, p.amount_paise as i128)?;
+            } else {
+                card = sum(card, p.amount_paise as i128)?;
+            }
             digital = sum(digital, p.amount_paise as i128)?;
             if p.status == "pending" {
                 pending = sum(pending, p.refundable_paise as i128)?;
@@ -979,6 +1069,7 @@ fn summary(
             matched = sum(matched, manual_net(db, &p)?)?;
         }
     }
+    let split_invoice_count = invoice_part_counts.values().filter(|&&c| c > 1).count() as i64;
     let mut refund_pending = 0i128;
     let mut q=db.prepare("SELECT r.id FROM local_retail_refunds r JOIN local_retail_returns x ON x.id=r.operation_id JOIN local_retail_activity a ON a.operation_id=x.id WHERE a.actor_id=?1 AND a.day=?2")?;
     for rid in q.query_map(params![id, day], |r| r.get::<_, String>(0))? {
@@ -1005,6 +1096,14 @@ fn summary(
         counted_cash_paise: captured.as_ref().and_then(|x| x.counted_cash_paise),
         variance_paise: captured.and_then(|x| x.variance_paise),
         cash_recorded_paise: recorded.to_string(),
+        upi_recorded_paise: upi.to_string(),
+        card_recorded_paise: card.to_string(),
+        credit_sales_paise: credit_sales.to_string(),
+        split_invoice_count,
+        cash_refunds_paise: cash_refunds.to_string(),
+        credit_collections_paise: credit_collections.to_string(),
+        cash_expenses_paise: cash_expenses.to_string(),
+        cash_inflows_paise: cash_inflows.to_string(),
         digital_recorded_paise: digital.to_string(),
         digital_pending_paise: pending.to_string(),
         manually_matched_paise: matched.to_string(),
@@ -1084,7 +1183,8 @@ fn validate(r: &Request) -> Result<(), StoreError> {
         | Action::ReverseMatch { reason: r, .. }
         | Action::Return { reason: r, .. }
         | Action::CorrectClose { reason: r, .. }
-        | Action::Reopen { reason: r, .. } => reason(r)?,
+        | Action::Reopen { reason: r, .. }
+        | Action::CashAdjustment { reason: r, .. } => reason(r)?,
         _ => {}
     }
     let date_shape = |day: &str| {
@@ -1178,6 +1278,24 @@ fn validate(r: &Request) -> Result<(), StoreError> {
             ..
         } => !billing::valid_id(closing_id) || !money(*counted_paise),
         Action::Reopen { closing_id, .. } => !billing::valid_id(closing_id),
+        Action::CashAdjustment {
+            day,
+            username,
+            direction,
+            category,
+            amount_paise,
+            ..
+        } => {
+            !date_shape(day)
+                || identity::username(username).is_err()
+                || !matches!(direction.as_str(), "expense_out" | "cash_in")
+                || !matches!(
+                    category.as_str(),
+                    "petty_expense" | "supplier_cash" | "transport" | "change_added" | "other"
+                )
+                || *amount_paise < 1
+                || !money(*amount_paise)
+        }
     };
     if bad {
         return Err(StoreError::InvalidPayment);
@@ -1589,6 +1707,69 @@ impl Store {
                 close_row(&tx, id, &x, &x.state)?;
                 json!({"closing":x})
             }
+            Action::CashAdjustment {
+                day,
+                username,
+                direction,
+                category,
+                amount_paise,
+                reason,
+            } => {
+                valid_day(&tx, day)?;
+                if !(1..=MAX_VALUE).contains(amount_paise) {
+                    return Err(StoreError::InvalidPayment);
+                }
+                let drawer_actor = target(&tx, &self.1, username)?;
+                ensure_open(&tx, Some(&drawer_actor), day)?;
+                let stamp = now(&tx)?;
+                let (cash_delta, activity_kind, contra_account) = if direction == "expense_out" {
+                    (-(*amount_paise), "cash_expense", "operating_expense")
+                } else {
+                    (*amount_paise, "cash_inflow", "cash_inflow_clearing")
+                };
+                one(
+                    &tx,
+                    "INSERT INTO local_cash_adjustments(id,actor_id,day,direction,category,amount_paise,reason,created_at) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)",
+                    params![
+                        id,
+                        drawer_actor,
+                        day,
+                        direction,
+                        category,
+                        amount_paise,
+                        reason.trim(),
+                        stamp
+                    ],
+                )?;
+                one(
+                    &tx,
+                    "INSERT INTO local_cash_adjustment_journal(operation_id,account,amount_paise) VALUES(?1,'cash',?2)",
+                    params![id, cash_delta],
+                )?;
+                one(
+                    &tx,
+                    "INSERT INTO local_cash_adjustment_journal(operation_id,account,amount_paise) VALUES(?1,?2,?3)",
+                    params![id, contra_account, -cash_delta],
+                )?;
+                one(
+                    &tx,
+                    "INSERT INTO local_retail_activity(operation_id,actor_id,day,kind,cash_delta,created_at) VALUES(?1,?2,?3,?4,?5,?6)",
+                    params![id, drawer_actor, day, activity_kind, cash_delta, stamp],
+                )?;
+                json!({
+                    "adjustment": CashAdjustmentRecord {
+                        id: id.clone(),
+                        actor_id: drawer_actor,
+                        day: day.clone(),
+                        direction: direction.clone(),
+                        category: category.clone(),
+                        amount_paise: *amount_paise,
+                        reason: reason.trim().to_string(),
+                        created_at: stamp,
+                    },
+                    "summary": summary(&tx, &self.1, day, username)?,
+                })
+            }
         };
         let receipt = Receipt {
             operation_id: id.clone(),
@@ -1644,6 +1825,88 @@ impl Store {
         } else {
             (None, vec![], vec![])
         };
+        let cash_adjustments = {
+            let mut q = tx.prepare(
+                "SELECT id, actor_id, day, direction, category, amount_paise, reason, created_at
+                 FROM local_cash_adjustments
+                 WHERE day = ?1 AND actor_id = ?2
+                 ORDER BY sequence DESC
+                 LIMIT 50",
+            )?;
+            let rows = q.query_map(params![day, summary.actor_id], |r| {
+                Ok(CashAdjustmentRecord {
+                    id: r.get(0)?,
+                    actor_id: r.get(1)?,
+                    day: r.get(2)?,
+                    direction: r.get(3)?,
+                    category: r.get(4)?,
+                    amount_paise: r.get(5)?,
+                    reason: r.get(6)?,
+                    created_at: r.get(7)?,
+                })
+            })?;
+            rows.collect::<Result<Vec<_>, _>>()?
+        };
+        let reports_allowed = self
+            .1
+            .as_ref()
+            .is_some_and(|s| identity::verify(&tx, s, Permission::Reports).is_ok());
+        let closing_history = {
+            let sql = if reports_allowed {
+                "SELECT c.sequence, c.id, c.day, COALESCE(p.username, c.actor_id), c.actor_id, c.state, c.payload,
+                        COALESCE((SELECT a.created_at FROM local_identity_audit a WHERE a.target = c.id AND a.action IN ('drawer_closed','closing_corrected','drawer_reopened') ORDER BY a.sequence LIMIT 1), ''),
+                        COALESCE(json_extract(o.request, '$.action.reason'), '')
+                 FROM local_retail_closings c
+                 LEFT JOIN local_principals p ON p.id = c.actor_id
+                 LEFT JOIN local_retail_ops o ON o.id = c.id
+                 WHERE c.actor_id = ?1 OR ?1 <> ''
+                 ORDER BY c.sequence DESC
+                 LIMIT 25"
+            } else {
+                "SELECT c.sequence, c.id, c.day, COALESCE(p.username, c.actor_id), c.actor_id, c.state, c.payload,
+                        COALESCE((SELECT a.created_at FROM local_identity_audit a WHERE a.target = c.id AND a.action IN ('drawer_closed','closing_corrected','drawer_reopened') ORDER BY a.sequence LIMIT 1), ''),
+                        COALESCE(json_extract(o.request, '$.action.reason'), '')
+                 FROM local_retail_closings c
+                 LEFT JOIN local_principals p ON p.id = c.actor_id
+                 LEFT JOIN local_retail_ops o ON o.id = c.id
+                 WHERE c.actor_id = ?1
+                 ORDER BY c.sequence DESC
+                 LIMIT 25"
+            };
+            let mut q = tx.prepare(sql)?;
+            let mut entries = Vec::new();
+            for row in q.query_map([&summary.actor_id], |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, String>(3)?,
+                    r.get::<_, String>(4)?,
+                    r.get::<_, String>(5)?,
+                    r.get::<_, String>(6)?,
+                    r.get::<_, String>(7)?,
+                    r.get::<_, String>(8)?,
+                ))
+            })? {
+                let (seq, cid, cday, uname, aid, st, payload, created_at, reason) = row?;
+                let snap: DaySummary = serde_json::from_str(&payload)?;
+                entries.push(ClosingHistoryEntry {
+                    sequence: seq,
+                    id: cid,
+                    day: cday,
+                    username: uname,
+                    actor_id: aid,
+                    state: st,
+                    opening_float_paise: snap.opening_float_paise,
+                    expected_cash_paise: snap.expected_cash_paise,
+                    counted_cash_paise: snap.counted_cash_paise,
+                    variance_paise: snap.variance_paise,
+                    created_at,
+                    reason,
+                });
+            }
+            entries
+        };
         tx.commit()?;
         Ok(View {
             summary,
@@ -1651,6 +1914,8 @@ impl Store {
             invoice: inv,
             payments: pay,
             refunds,
+            cash_adjustments,
+            closing_history,
         })
     }
     pub(crate) fn quote_retail_return(
@@ -2018,7 +2283,7 @@ impl Store {
             }
         }
         {
-            let sql="SELECT l.invoice_id,l.account,l.amount_paise,json_extract(i.payload,'$.createdAt'),COALESCE(a.actor_id,'legacy-unattributed'),l.invoice_id FROM local_billing_ledger l JOIN local_invoices i ON i.id=l.invoice_id LEFT JOIN local_invoice_actors a ON a.invoice_id=i.id WHERE date(json_extract(i.payload,'$.createdAt'),'+330 minutes')=?1 UNION ALL SELECT j.operation_id,j.account,j.amount_paise,json_extract(o.payload,'$.createdAt'),COALESCE((SELECT actor_id FROM local_identity_audit WHERE target=j.operation_id AND action='credit.posted' ORDER BY sequence LIMIT 1),'legacy-unattributed'),'' FROM local_customer_journal j JOIN local_customer_ops o ON o.operation_id=j.operation_id WHERE date(json_extract(o.payload,'$.createdAt'),'+330 minutes')=?1 UNION ALL SELECT j.operation_id,j.account,j.amount,a.created_at,COALESCE(a.actor_id,'legacy-unattributed'),COALESCE((SELECT invoice_id FROM local_retail_returns WHERE id=j.operation_id),(SELECT invoice_id FROM local_retail_payments WHERE id=json_extract(o.request,'$.action.paymentId')),json_extract(o.request,'$.action.invoice.operationId'),'') FROM local_retail_journal j JOIN local_retail_activity a ON a.operation_id=j.operation_id LEFT JOIN local_retail_ops o ON o.id=j.operation_id WHERE a.day=?1";
+            let sql="SELECT l.invoice_id,l.account,l.amount_paise,json_extract(i.payload,'$.createdAt'),COALESCE(a.actor_id,'legacy-unattributed'),l.invoice_id FROM local_billing_ledger l JOIN local_invoices i ON i.id=l.invoice_id LEFT JOIN local_invoice_actors a ON a.invoice_id=i.id WHERE date(json_extract(i.payload,'$.createdAt'),'+330 minutes')=?1 UNION ALL SELECT j.operation_id,j.account,j.amount_paise,json_extract(o.payload,'$.createdAt'),COALESCE((SELECT actor_id FROM local_identity_audit WHERE target=j.operation_id AND action='credit.posted' ORDER BY sequence LIMIT 1),'legacy-unattributed'),'' FROM local_customer_journal j JOIN local_customer_ops o ON o.operation_id=j.operation_id WHERE date(json_extract(o.payload,'$.createdAt'),'+330 minutes')=?1 UNION ALL SELECT j.operation_id,j.account,j.amount,a.created_at,COALESCE(a.actor_id,'legacy-unattributed'),COALESCE((SELECT invoice_id FROM local_retail_returns WHERE id=j.operation_id),(SELECT invoice_id FROM local_retail_payments WHERE id=json_extract(o.request,'$.action.paymentId')),json_extract(o.request,'$.action.invoice.operationId'),'') FROM local_retail_journal j JOIN local_retail_activity a ON a.operation_id=j.operation_id LEFT JOIN local_retail_ops o ON o.id=j.operation_id WHERE a.day=?1 UNION ALL SELECT j.operation_id,j.account,j.amount_paise,c.created_at,c.actor_id,'' FROM local_cash_adjustment_journal j JOIN local_cash_adjustments c ON c.id=j.operation_id WHERE c.day=?1";
             let mut q = tx.prepare(sql)?;
             for row in q.query_map([day], |r| {
                 Ok((

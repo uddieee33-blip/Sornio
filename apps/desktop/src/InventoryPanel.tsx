@@ -1,21 +1,36 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { FormEvent } from 'react';
+import type { ChangeEvent, FormEvent } from 'react';
 import { invoke } from './native';
 import { parseFixedDecimal } from '../../../packages/business-domain/src/fixed-decimal';
 import { errorCode, errorMessage } from './access';
 import { money, quantity } from './billing-types';
 import type { Product } from './billing-types';
 import { parseProductCatalogCsv } from './csv-import';
+import type {
+  ImportCatalogReceipt,
+  ImportCatalogRequest,
+  ProductDetails,
+  SaveProductDetails,
+} from './shop-types';
 
 type AddProduct = { operationId: string; name: string; sku: string; unit: string; unitPricePaise: number; openingStockMilli: number };
 type AdjustStock = { operationId: string; productId: string; expectedRevision: number; deltaMilli: number; reason: string };
 type Pending = { command: 'add_local_product'; request: AddProduct } | { command: 'adjust_local_stock'; request: AdjustStock };
-const empty = { name: '', sku: '', unit: 'pcs', price: '', quantity: '' };
+const empty = { name: '', sku: '', category: '', unit: 'pcs', costPrice: '', price: '', quantity: '' };
+
+const SAMPLE_INDIAN_RETAIL_CSV = [
+  'name,sku,category,unit,purchase_price_rupees,price_rupees,opening_stock',
+  'Tata Salt 1kg,8904043901015,Staples,pcs,22.50,28.00,48',
+  'Aashirvaad Shudh Chakki Atta 5kg,8901725121747,Flour & Grains,pcs,238.00,265.00,20',
+  'Loose Basmati Rice,RICE-BAS-LOOSE,Staples,kg,92.00,115.00,75.500',
+  'Amul Taaza Toned Milk 1L,8901262150118,Dairy,litre,66.00,72.00,30',
+].join('\n');
 
 export function InventoryPanel({ canAdd, canCorrect, disabled, onLocked, onDirtyChange, onBusyChange, refreshToken, onSaved }: {
   canAdd: boolean; canCorrect: boolean; refreshToken: number; onSaved: () => void; disabled: boolean; onLocked: () => void; onDirtyChange: (dirty: boolean) => void; onBusyChange: (busy: boolean) => void;
 }) {
   const [products, setProducts] = useState<Product[]>([]);
+  const [detailsByProduct, setDetailsByProduct] = useState<Record<string, ProductDetails>>({});
   const [form, setForm] = useState(empty);
   const [selection, setSelection] = useState('');
   const [delta, setDelta] = useState('');
@@ -33,17 +48,42 @@ export function InventoryPanel({ canAdd, canCorrect, disabled, onLocked, onDirty
   const [failed, setFailed] = useState(false);
   const submitting = useRef(false);
   const current = useRef(true);
-  const dirty = form.name !== '' || form.sku !== '' || form.price !== '' || form.quantity !== '' || delta !== '' || reason !== '' || pending !== null;
+  const pendingDetailsRef = useRef<{ category: string; purchasePricePaise: number | null } | null>(null);
+  const dirty =
+    form.name !== '' ||
+    form.sku !== '' ||
+    form.category !== '' ||
+    form.costPrice !== '' ||
+    form.price !== '' ||
+    form.quantity !== '' ||
+    delta !== '' ||
+    reason !== '' ||
+    pending !== null;
   useEffect(() => { onDirtyChange(dirty); }, [dirty, onDirtyChange]);
+
+  function indexDetails(rows: ProductDetails[]): Record<string, ProductDetails> {
+    const map: Record<string, ProductDetails> = {};
+    for (const row of rows) map[row.productId] = row;
+    return map;
+  }
 
   useEffect(() => {
     current.current = true;
     let active = true;
     const read = ++generation.current;
-    Promise.all([invoke<Product[]>('list_local_products'), invoke<(Pending & { product: Product }) | null>('pending_local_inventory')]).then(([items, receipt]) => {
+    Promise.all([
+      invoke<Product[]>('list_local_products'),
+      invoke<(Pending & { product: Product }) | null>('pending_local_inventory'),
+      invoke<ProductDetails[]>('list_local_product_details').catch(() => [] as ProductDetails[]),
+    ]).then(([items, receipt, detailRows]) => {
       if (active && read === generation.current) {
-        setProducts(items); setReady(true); setOpenedToken(refreshToken); setFailed(false);
-        setPending(receipt ? { command: receipt.command, request: receipt.request } as Pending : null); setSavedInventory(receipt?.product ?? null);
+        setProducts(items);
+        setDetailsByProduct(indexDetails(detailRows));
+        setReady(true);
+        setOpenedToken(refreshToken);
+        setFailed(false);
+        setPending(receipt ? { command: receipt.command, request: receipt.request } as Pending : null);
+        setSavedInventory(receipt?.product ?? null);
         setMessage(receipt ? 'Recovered a saved item change. Acknowledge it before recording another delivery.' : 'Items and counts are saved only on this PC.');
       }
     }).catch((error: unknown) => {
@@ -59,10 +99,19 @@ export function InventoryPanel({ canAdd, canCorrect, disabled, onLocked, onDirty
     const read = ++generation.current;
     submitting.current = true; setBusy(true); onBusyChange(true);
     try {
-      const [items, receipt] = await Promise.all([invoke<Product[]>('list_local_products'), invoke<(Pending & { product: Product }) | null>('pending_local_inventory')]);
+      const [items, receipt, detailRows] = await Promise.all([
+        invoke<Product[]>('list_local_products'),
+        invoke<(Pending & { product: Product }) | null>('pending_local_inventory'),
+        invoke<ProductDetails[]>('list_local_product_details').catch(() => [] as ProductDetails[]),
+      ]);
       if (!current.current || read !== generation.current) return;
-      setProducts(items); setReady(true); setOpenedToken(refreshToken); setFailed(false);
-      setPending(receipt ? { command: receipt.command, request: receipt.request } as Pending : null); setSavedInventory(receipt?.product ?? null);
+      setProducts(items);
+      setDetailsByProduct(indexDetails(detailRows));
+      setReady(true);
+      setOpenedToken(refreshToken);
+      setFailed(false);
+      setPending(receipt ? { command: receipt.command, request: receipt.request } as Pending : null);
+      setSavedInventory(receipt?.product ?? null);
       setMessage(receipt ? 'Recovered a saved item change. Acknowledge it before recording another delivery.' : 'Reopened the latest item counts from this PC.');
     } catch (error: unknown) {
       if (!current.current) return;
@@ -82,14 +131,40 @@ export function InventoryPanel({ canAdd, canCorrect, disabled, onLocked, onDirty
       // a failed read must never turn a committed write into a failed save.
       setProducts(items => [...items.filter(item => item.id !== saved.id), saved].sort((a, b) => a.name.localeCompare(b.name)));
       setSavedInventory(saved); onSaved();
+      if (operation.command === 'add_local_product' && pendingDetailsRef.current) {
+        const extra = pendingDetailsRef.current;
+        pendingDetailsRef.current = null;
+        if (extra.category || extra.purchasePricePaise !== null) {
+          try {
+            const detailPayload: SaveProductDetails = {
+              productId: saved.id,
+              category: extra.category,
+              purchasePricePaise: extra.purchasePricePaise,
+            };
+            const savedDetail = await invoke<ProductDetails>('save_local_product_details', { r: detailPayload });
+            if (current.current) {
+              setDetailsByProduct(prev => ({ ...prev, [saved.id]: savedDetail }));
+            }
+          } catch {
+            /* Metadata save is optional after core product commit. */
+          }
+        }
+      }
       if (operation.command === 'add_local_product') setForm(empty);
       else { setDelta(''); setReason(''); }
       setReady(false);
       setMessage('Saved item changes to this PC. Refreshing counts…');
       try {
-        const items = await invoke<Product[]>('list_local_products');
+        const [items, detailRows] = await Promise.all([
+          invoke<Product[]>('list_local_products'),
+          invoke<ProductDetails[]>('list_local_product_details').catch(() => [] as ProductDetails[]),
+        ]);
         if (!current.current) return;
-        setProducts(items); setReady(true); setOpenedToken(refreshToken); setMessage('Saved item changes to this PC.');
+        setProducts(items);
+        setDetailsByProduct(indexDetails(detailRows));
+        setReady(true);
+        setOpenedToken(refreshToken);
+        setMessage('Saved item changes to this PC.');
       } catch (readError: unknown) {
         if (!current.current) return;
         if (errorCode(readError) === 'locked') { onLocked(); return; }
@@ -97,6 +172,7 @@ export function InventoryPanel({ canAdd, canCorrect, disabled, onLocked, onDirty
       }
     } catch (error: unknown) {
       if (!current.current) return;
+      pendingDetailsRef.current = null;
       const code = errorCode(error);
       if (code === 'locked') { onLocked(); return; }
       // Validation/conflict/guard errors definitively refuse the mutation. An unknown
@@ -126,9 +202,15 @@ export function InventoryPanel({ canAdd, canCorrect, disabled, onLocked, onDirty
     event.preventDefault();
     if (blocked || pending) return;
     const price = parseFixedDecimal(form.price, 2), stock = parseFixedDecimal(form.quantity, 3);
-    if (price === null || stock === null || !form.name.trim()) {
+    const costTrimmed = form.costPrice.trim();
+    const costPaise = costTrimmed ? parseFixedDecimal(costTrimmed, 2) : null;
+    if (price === null || stock === null || !form.name.trim() || (costTrimmed !== '' && costPaise === null)) {
       setFailed(true); setMessage('Enter a name, a price with up to 2 decimals and stock with up to 3 decimals.'); return;
     }
+    pendingDetailsRef.current = {
+      category: form.category.trim(),
+      purchasePricePaise: costPaise,
+    };
     void submit({ command: 'add_local_product', request: { operationId: crypto.randomUUID(), name: form.name, sku: form.sku, unit: form.unit, unitPricePaise: price, openingStockMilli: stock } });
   }
 
@@ -142,52 +224,74 @@ export function InventoryPanel({ canAdd, canCorrect, disabled, onLocked, onDirty
     void submit({ command: 'adjust_local_stock', request: { operationId: crypto.randomUUID(), productId: item.id, expectedRevision: item.revision, deltaMilli: amount, reason } });
   }
 
+  const existingSkus = useMemo(
+    () => products.map(item => item.sku).filter(Boolean),
+    [products],
+  );
+
+  const csvPreview = useMemo(() => {
+    if (!csvText.trim()) return null;
+    return parseProductCatalogCsv(csvText, existingSkus);
+  }, [csvText, existingSkus]);
+
+  function onCsvFileSelected(event: ChangeEvent<HTMLInputElement>) {
+    const picked = event.target.files?.[0];
+    if (!picked) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        setCsvText(reader.result);
+        setCsvStatus(`Loaded ${picked.name}. Review the validation preview below before importing.`);
+      }
+    };
+    reader.readAsText(picked);
+    event.target.value = '';
+  }
+
   async function importCsv() {
     if (!canAdd || blocked || pending || submitting.current) return;
-    const parsed = parseProductCatalogCsv(csvText);
+    const parsed = parseProductCatalogCsv(csvText, existingSkus);
     if (parsed.errors.length > 0) {
       setFailed(true);
       setCsvStatus(`Fix ${parsed.errors.length} CSV error(s) before importing. First: line ${parsed.errors[0].lineNumber} — ${parsed.errors[0].message}`);
       return;
     }
     submitting.current = true; setBusy(true); onBusyChange(true); setFailed(false);
-    let imported = 0;
-    const skipped: string[] = [];
     try {
-      for (const row of parsed.rows) {
-        const operationId = crypto.randomUUID();
-        try {
-          await invoke<Product>('add_local_product', {
-            request: {
-              operationId,
-              name: row.name,
-              sku: row.sku,
-              unit: row.unit,
-              unitPricePaise: row.unitPricePaise,
-              openingStockMilli: row.openingStockMilli,
-            },
-          });
-          await invoke('acknowledge_local_inventory', { operationId });
-          imported += 1;
-        } catch (rowError: unknown) {
-          if (errorCode(rowError) === 'locked') { onLocked(); return; }
-          skipped.push(`Line ${row.lineNumber} (${row.name}): ${errorMessage(rowError, 'could not be saved')}`);
-        }
-      }
-      const items = await invoke<Product[]>('list_local_products');
+      const request: ImportCatalogRequest = {
+        operationId: crypto.randomUUID(),
+        items: parsed.rows.map(row => ({
+          itemId: crypto.randomUUID(),
+          name: row.name,
+          sku: row.sku,
+          category: row.category ?? '',
+          unit: row.unit,
+          purchasePricePaise: row.purchasePricePaise ?? null,
+          unitPricePaise: row.unitPricePaise,
+          openingStockMilli: row.openingStockMilli,
+        })),
+      };
+      const receipt = await invoke<ImportCatalogReceipt>('import_local_products', { r: request });
+      const [items, detailRows] = await Promise.all([
+        invoke<Product[]>('list_local_products'),
+        invoke<ProductDetails[]>('list_local_product_details').catch(() => [] as ProductDetails[]),
+      ]);
       if (!current.current) return;
       setProducts(items);
+      setDetailsByProduct(indexDetails(detailRows));
       setReady(true);
       setOpenedToken(refreshToken);
-      if (imported > 0) onSaved();
-      if (skipped.length === 0) {
-        setCsvText('');
-        setCsvStatus(`Imported ${imported} item(s) into this PC's catalog.`);
-        setMessage(`Imported ${imported} item(s) from CSV.`);
-      } else {
-        setFailed(true);
-        setCsvStatus(`Imported ${imported} item(s); skipped ${skipped.length}: ${skipped.slice(0, 3).join(' | ')}`);
-      }
+      if (receipt.importedCount > 0) onSaved();
+      setCsvText('');
+      setCsvStatus(`Imported ${receipt.importedCount} item(s) atomically into this PC's catalog.`);
+      setMessage(`Imported ${receipt.importedCount} item(s) from CSV.`);
+    } catch (error: unknown) {
+      if (!current.current) return;
+      if (errorCode(error) === 'locked') { onLocked(); return; }
+      setFailed(true);
+      const detail = errorMessage(error, 'CSV import was refused safely; no partial rows were written.');
+      setCsvStatus(detail);
+      setMessage(detail);
     } finally {
       submitting.current = false;
       if (current.current) { setBusy(false); onBusyChange(false); }
@@ -198,9 +302,12 @@ export function InventoryPanel({ canAdd, canCorrect, disabled, onLocked, onDirty
   const matching = useMemo(() => {
     const query = search.trim().toLowerCase();
     return query
-      ? products.filter(item => `${item.name} ${item.sku}`.toLowerCase().includes(query))
+      ? products.filter(item => {
+          const cat = detailsByProduct[item.id]?.category ?? '';
+          return `${item.name} ${item.sku} ${cat}`.toLowerCase().includes(query);
+        })
       : products;
-  }, [products, search]);
+  }, [detailsByProduct, products, search]);
   const shown = useMemo(() => matching.slice(0, 100), [matching]);
   const selectableProducts = useMemo(() => {
     if (!selection || shown.some(item => item.id === selection)) return shown;
@@ -216,8 +323,10 @@ export function InventoryPanel({ canAdd, canCorrect, disabled, onLocked, onDirty
       {canAdd ? <form onSubmit={add} aria-label="Add local item"><fieldset disabled={blocked || pending !== null}>
         <legend>Add an item</legend>
         <label htmlFor="item-name">Item name</label><input id="item-name" maxLength={120} required value={form.name} onChange={e => setForm({ ...form, name: e.target.value })}/>
-        <label htmlFor="item-sku">Item code (optional)</label><input id="item-sku" maxLength={80} value={form.sku} onChange={e => setForm({ ...form, sku: e.target.value })}/>
+        <label htmlFor="item-sku">Item code (optional)</label><input id="item-sku" maxLength={80} placeholder="Barcode or SKU" value={form.sku} onChange={e => setForm({ ...form, sku: e.target.value })}/>
+        <label htmlFor="item-category">Item category (optional)</label><input id="item-category" maxLength={80} placeholder="Staples, Dairy, Medicines, Accessories" value={form.category} onChange={e => setForm({ ...form, category: e.target.value })}/>
         <label htmlFor="item-unit">Stock unit</label><select id="item-unit" value={form.unit} onChange={e => setForm({ ...form, unit: e.target.value })}><option value="pcs">Pieces</option><option value="kg">Kilograms</option><option value="litre">Litres</option><option value="metre">Metres</option></select>
+        <label htmlFor="item-cost">Purchase / cost price (₹, optional)</label><input id="item-cost" inputMode="decimal" maxLength={24} placeholder="0.00" value={form.costPrice} onChange={e => setForm({ ...form, costPrice: e.target.value })}/>
         <label htmlFor="item-price">Unit price (₹)</label><input id="item-price" inputMode="decimal" maxLength={24} required value={form.price} onChange={e => setForm({ ...form, price: e.target.value })}/>
         <label htmlFor="item-stock">Opening stock</label><input id="item-stock" inputMode="decimal" maxLength={24} required value={form.quantity} onChange={e => setForm({ ...form, quantity: e.target.value })}/>
         <button type="submit">Save item on this PC</button>
@@ -233,19 +342,51 @@ export function InventoryPanel({ canAdd, canCorrect, disabled, onLocked, onDirty
     </div>
     {canAdd ? <details className="csv-import-details">
       <summary>Bulk CSV product import (for shop setup)</summary>
-      <p className="muted">Columns: <code>name,sku,unit,price_rupees,opening_stock</code>. Example: <code>26in Inner Tube,0089012345678,pcs,185.00,20</code>. Every row is validated by the native store.</p>
+      <p className="muted">Supports 5-column (<code>name,sku,unit,price_rupees,opening_stock</code>) or 7-column Indian retail CSVs with <code>category</code> and <code>purchase_price_rupees</code>. Units like <code>pack</code>, <code>box</code>, <code>gm</code>, and <code>ml</code> normalize automatically, and the entire batch commits atomically inside SQLCipher.</p>
+      <div className="csv-toolbar">
+        <label htmlFor="csv-file-picker" className="quiet-button csv-file-label">Load .csv file…</label>
+        <input id="csv-file-picker" type="file" accept=".csv,text/csv" disabled={blocked || pending !== null} onChange={onCsvFileSelected}/>
+        <button
+          type="button"
+          className="quiet-button"
+          disabled={blocked || pending !== null}
+          onClick={() => {
+            setCsvText(SAMPLE_INDIAN_RETAIL_CSV);
+            setCsvStatus('Loaded 4-row Indian kirana sample CSV. Review preview and click Import CSV rows.');
+          }}
+        >
+          Insert Indian retail sample CSV
+        </button>
+      </div>
       <label htmlFor="csv-catalog-input">Paste CSV rows</label>
-      <textarea id="csv-catalog-input" rows={4} value={csvText} disabled={blocked || pending !== null} placeholder={'name,sku,unit,price_rupees,opening_stock\n26in Inner Tube,0089012345678,pcs,185.00,20'} onChange={e => setCsvText(e.target.value)}/>
+      <textarea id="csv-catalog-input" rows={5} value={csvText} disabled={blocked || pending !== null} placeholder={'name,sku,category,unit,purchase_price_rupees,price_rupees,opening_stock\nTata Salt 1kg,8904043901015,Staples,pcs,22.50,28.00,48'} onChange={e => setCsvText(e.target.value)}/>
+      {csvPreview ? (
+        <div className="csv-preview-box" aria-label="CSV validation summary">
+          <p>
+            <strong>Validation preview:</strong> {csvPreview.rows.length} valid row(s)
+            {csvPreview.errors.length > 0 ? ` · ${csvPreview.errors.length} error(s) blocking atomic import` : ' · Ready for atomic batch import'}
+          </p>
+          {csvPreview.errors.length > 0 ? (
+            <ul className="csv-error-list">
+              {csvPreview.errors.slice(0, 5).map(err => (
+                <li key={`${err.lineNumber}-${err.message}`}>Line {err.lineNumber}: {err.message}</li>
+              ))}
+            </ul>
+          ) : null}
+        </div>
+      ) : null}
       <div className="form-footer">
-        <p role="status" aria-live="polite">{csvStatus || 'Existing items are preserved; duplicate SKUs are rejected safely.'}</p>
+        <p role="status" aria-live="polite">{csvStatus || 'Existing items are preserved; duplicate SKUs refuse the batch cleanly with zero partial rows.'}</p>
         <button type="button" disabled={blocked || pending !== null || !csvText.trim()} onClick={() => void importCsv()}>Import CSV rows</button>
       </div>
     </details> : null}
     <div className="inventory-list"><label htmlFor="item-search">Find an item</label><input id="item-search" type="search" value={search} onChange={e => setSearch(e.target.value)}/>
       <button className="quiet-button" type="button" disabled={busy || disabled || pending !== null} onClick={() => void reload()}>Reload item counts</button>
       {matching.length > shown.length ? <p className="muted">Showing the first 100 matches. Refine your search to find a specific item.</p> : null}
-      {shown.length ? <ul aria-label="Saved local items">{shown.map(item => <li key={item.id}><div><strong>{item.name}</strong><span>{item.sku || 'No item code'} · {money(item.unitPricePaise)} / {item.unit}</span></div><div><strong>{quantity(item.stockMilli)} {item.unit}</strong><span>Item revision {item.revision}</span></div></li>)}</ul> : <p className="muted">{products.length ? 'No matching items.' : 'Your saved items will appear here.'}</p>}
+      {shown.length ? <ul aria-label="Saved local items">{shown.map(item => {
+        const meta = detailsByProduct[item.id];
+        return <li key={item.id}><div><strong>{item.name}</strong><span>{item.sku || 'No item code'}{meta?.category ? ` · ${meta.category}` : ''} · {money(item.unitPricePaise)} / {item.unit}{meta?.purchasePricePaise !== null && meta?.purchasePricePaise !== undefined ? ` (Cost ${money(meta.purchasePricePaise)})` : ''}</span></div><div><strong>{quantity(item.stockMilli)} {item.unit}</strong><span>Item revision {item.revision}</span></div></li>;
+      })}</ul> : <p className="muted">{products.length ? 'No matching items.' : 'Your saved items will appear here.'}</p>}
     </div>
   </section>;
 }
-

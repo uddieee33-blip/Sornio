@@ -88,7 +88,16 @@ export function AccessGate({ children }: { children: (onLocked: (detail?: string
         <fieldset disabled={busy || recoveryBusy}>
           {setup ? <>
             <label htmlFor="setup-business">Business name for setup</label><input id="setup-business" maxLength={120} required value={business} onChange={e => setBusiness(e.target.value)}/>
-            <label htmlFor="setup-type">Business type for setup</label><select id="setup-type" value={businessType} onChange={e => setBusinessType(e.target.value)}>{['general','kirana','cafe','gym','salon','electronics','boutique','service'].map(type => <option key={type} value={type}>{type}</option>)}</select>
+            <label htmlFor="setup-type">Business type for setup</label><select id="setup-type" value={businessType} onChange={e => setBusinessType(e.target.value)}>
+              <option value="kirana">Kirana, grocery &amp; FMCG</option>
+              <option value="general">General Indian retail / medical / hardware / stationery</option>
+              <option value="electronics">Electronics, mobile &amp; appliances</option>
+              <option value="boutique">Apparel, boutique &amp; footwear</option>
+              <option value="cafe">Cafe &amp; food counter</option>
+              <option value="salon">Salon &amp; personal care</option>
+              <option value="gym">Fitness &amp; membership</option>
+              <option value="service">Repair &amp; service shop</option>
+            </select>
             <label htmlFor="owner-name">Owner name</label><input id="owner-name" maxLength={80} required value={displayName} onChange={e => setDisplayName(e.target.value)}/>
           </> : null}
           <label htmlFor="account-name">Account name</label><input id="account-name" autoComplete="username" maxLength={80} pattern={'[A-Za-z0-9_\\-]+'} required value={username} onChange={e => setUsername(e.target.value)}/>

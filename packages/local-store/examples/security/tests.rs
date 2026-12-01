@@ -198,6 +198,18 @@ fn cases() -> Vec<Case> {
             json!({"kind":"reopen","closingId":"closing","reason":"Correction"}),
             REPORTS,
         ),
+        (
+            json!({
+                "kind": "cash_adjustment",
+                "day": "2026-10-29",
+                "username": "owner",
+                "direction": "expense_out",
+                "category": "petty_expense",
+                "amountPaise": 500,
+                "reason": "Tea and courier"
+            }),
+            REPORTS,
+        ),
     ];
     for (action, roles) in actions {
         let r = json!({"operationId":"retail","action":action});
@@ -429,6 +441,63 @@ fn cases() -> Vec<Case> {
         json!({"r":{"expectedRevision":1,"receiptLayout":"80mm","receiptLanguage":"en","printerName":"","barcodeSuffix":"enter","cashDrawerMode":"none","backupDestinationNote":""}}),
         SETTINGS
     );
+
+    // R03 shop onboarding profile, catalog details/CSV import & backup config.
+    c!("read_shop_profile", json!({}), ALL);
+    c!(
+        "save_shop_profile",
+        json!({
+            "r": {
+                "expectedRevision": 1,
+                "businessName": "Shop",
+                "retailCategory": "kirana_grocery",
+                "ownerPhone": "",
+                "ownerEmail": "",
+                "addressLine": "",
+                "city": "",
+                "stateName": "",
+                "postalCode": "",
+                "gstRegistered": false,
+                "gstin": "",
+                "defaultTaxBps": 0,
+                "onboardingStep": "shop_profile",
+                "onboardingCompleted": false
+            }
+        }),
+        SETTINGS
+    );
+    c!("list_local_product_details", json!({}), ALL);
+    c!(
+        "save_local_product_details",
+        json!({"r":{"productId":"rice","category":"Staples","purchasePricePaise":3800}}),
+        MANAGE
+    );
+    c!(
+        "import_local_products",
+        json!({
+            "r": {
+                "operationId": "import-1",
+                "items": [{
+                    "itemId": "rice-1",
+                    "name": "Rice",
+                    "sku": "RICE1",
+                    "category": "Staples",
+                    "unit": "kg",
+                    "purchasePricePaise": 3800,
+                    "unitPricePaise": 4250,
+                    "openingStockMilli": 1000
+                }]
+            }
+        }),
+        MANAGE
+    );
+    c!("read_backup_config", json!({}), SETTINGS);
+    c!(
+        "save_backup_config",
+        json!({"r":{"expectedRevision":1,"destinationDir":"","reminderFrequency":"daily"}}),
+        SETTINGS
+    );
+    c!("choose_backup_destination", json!({}), SETTINGS);
 
     out
 }

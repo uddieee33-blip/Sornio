@@ -1,6 +1,14 @@
 fn main() {
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(
         tauri_build::AppManifest::new().commands(&[
+            "read_shop_profile",
+            "save_shop_profile",
+            "list_local_product_details",
+            "save_local_product_details",
+            "import_local_products",
+            "read_backup_config",
+            "save_backup_config",
+            "choose_backup_destination",
             "read_workstation_settings",
             "save_workstation_settings",
             "list_local_printers",
