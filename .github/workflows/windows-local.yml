@@ -314,10 +314,19 @@ jobs:
     name: Phase 23 upgrade (0.3.0 -> 0.4.0), offline install & 10k/50k scale
     needs: local-windows
     runs-on: windows-latest
-    timeout-minutes: 90
+    # This job rebuilds the immutable 0.3.0 source as well as the current
+    # benchmark/bridge. Do not restore a short timeout that only worked while
+    # the baseline happened to survive as a seven-day workflow artifact.
+    timeout-minutes: 120
     env:
       CARGO_TERM_COLOR: never
       CARGO_BUILD_JOBS: '2'
+      # PR #199's merge commit 9dd7235b842ebe1c90b9e3caa70c4235498d0b7c
+      # and this source commit have the identical tree
+      # 16be5e8a8ccaacb8d67ea524c2f03250d0f5a528. Rebuilding this source is
+      # therefore the same 0.3.0 product used by verified run 44943752020,
+      # without depending on that run's expired seven-day artifacts.
+      PHASE23_BASELINE_SHA: 0a9ec374b3a8d877c6332f33d5ba1d23e5f8c0f9
       SORNIO_ACCEPTANCE_SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -349,16 +358,47 @@ jobs:
         with:
           name: Sornio-Local-Workspace-Review
           path: artifacts/new-0.4.0
-      - name: Download verified Phase 22 baseline 0.3.0 installer (run 44943752020)
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Check out immutable Phase 22 baseline 0.3.0 source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ env.PHASE23_BASELINE_SHA }}
+          path: baseline-src
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            baseline-src/package-lock.json
+            baseline-src/apps/desktop/package-lock.json
+      - name: Install baseline 0.3.0 dependencies from its lockfiles
+        shell: bash
         run: |
+          set -euo pipefail
+          npm ci --prefix baseline-src
+          npm ci --prefix baseline-src/apps/desktop
+      - name: Build reproducible Phase 22 baseline 0.3.0 installer
+        shell: bash
+        run: npm run desktop:build --prefix baseline-src/apps/desktop
+      - name: Verify and stage the rebuilt 0.3.0 baseline installer
+        shell: pwsh
+        run: |
+          $source = (git -C baseline-src rev-parse HEAD).Trim()
+          if ($LASTEXITCODE -ne 0) { throw "Could not identify baseline source: $LASTEXITCODE" }
+          if ($source -ne $env:PHASE23_BASELINE_SHA) {
+            throw "Baseline source changed: expected $env:PHASE23_BASELINE_SHA, found $source"
+          }
+          $config = Get-Content 'baseline-src/apps/desktop/src-tauri/tauri.conf.json' -Raw | ConvertFrom-Json
+          if ($config.version -ne '0.3.0') { throw "Expected baseline 0.3.0, found $($config.version)" }
+          $built = @(Get-ChildItem 'baseline-src/apps/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe')
+          if ($built.Count -ne 1) { throw "Expected 1 rebuilt baseline installer, found $($built.Count)" }
           New-Item -ItemType Directory -Force -Path 'artifacts/baseline-0.3.0' | Out-Null
-          gh run download 44943752020 -n Sornio-Local-Workspace-Review -D 'artifacts/baseline-0.3.0'
+          Copy-Item $built[0].FullName -Destination 'artifacts/baseline-0.3.0'
           $old = @(Get-ChildItem 'artifacts/baseline-0.3.0' -Filter '*-setup.exe' -Recurse)
-          if ($old.Count -ne 1) { throw "Expected 1 baseline 0.3.0 installer, found $($old.Count)" }
-          Write-Output "Baseline 0.3.0 installer: $($old[0].FullName) ($($old[0].Length) bytes)"
+          if ($old.Count -ne 1) { throw "Expected 1 staged baseline installer, found $($old.Count)" }
+          $hash = (Get-FileHash $old[0].FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          Write-Output "Baseline source: $source (tree $($config.version))"
+          Write-Output "Baseline 0.3.0 installer: $($old[0].FullName) ($($old[0].Length) bytes), SHA-256 $hash"
       - name: Build native audit bridge and Phase 23 release benchmark binary
         shell: pwsh
         run: |
