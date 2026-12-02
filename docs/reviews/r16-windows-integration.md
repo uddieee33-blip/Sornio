@@ -173,3 +173,68 @@ Historical SQLCipher binaries and fixture comparison, all financial and rollback
 At native source `6f45c77`, both `cargo test --all-targets --locked --manifest-path packages/local-store/Cargo.toml -- --test-threads=4` and the same command with `--release` exited 101. In each run the library result was 394 passed, 0 failed, 9 ignored; two SQLCipher integration tests passed using a current-build fixture, not a historical fixture. Each all-target run then failed one example security-harness test: 8 passed and 1 failed because the registered `read_discount_approvers` command was absent from the review bridge and negative-case registry. The rest of each all-target command did not complete.
 
 `f379b8931f3e4386bd005af646b0dd6bd3928d6f` adds the real `Workspace::discount_approvers` bridge dispatch and a Sell-permission case, exercising the existing wrong-scope, disabled-session and locked-session checks. `cargo test --locked --manifest-path packages/local-store/Cargo.toml --example cashier_review_bridge -- --test-threads=4`, and the same with `--release`, each passed 9/9 at that code tree. Both complete all-target commands were restarted at `f379b89`; their results are not yet available in this entry. Historical SQLCipher 4.6.1 fixture generation from commit `614bd29a565427e5c0588dbe9719f34a37ee403a` was started; no result is claimed until the historical writer and current reader complete.
+
+## R17 authoritative checkout review identity (2026-12-02, Asia/Kolkata)
+
+The assigned branch is `arena/2ebabd25-sornio`, recovered by direct exact-object
+fetch to canonical candidate `30279b4859c9bd00c67043c4d4fc735ece70a2a5` (the
+#213/#214 candidate), not to `main`. The implementation checkpoint is
+`1707248aee597559e7a1eb863251c544cba97a18` and was pushed to
+`origin/arena/2ebabd25-sornio`.
+
+### Implemented identity and enforcement
+
+- `quote_invoice` now returns a versioned SHA-256 `reviewDigest` over a
+  canonical, integer-only financial representation: request lines and expected
+  revisions, quantities, scalar tax basis, discount inputs, shop/GST config
+  state, per-product tax state, priced lines, computed tax components,
+  discount allocations, subtotal, tax, total and line totals. Tender, customer,
+  operation identity, payment references and authorization attribution are
+  deliberately excluded; the digest is financial consistency, not a credential.
+- `post_into` recomputes the same authoritative representation inside the
+  immediate posting transaction and returns `StaleReview` on any mismatch.
+  Gross-total equality alone can no longer hide a price, GST rate,
+  classification, cess, discount/allocation, line-order or tax-config change.
+  Legacy requests without a digest skip the new lookups and keep their existing
+  posting/replay path.
+- Exact committed retries still short-circuit on the persisted request before
+  writes. Changed committed replays remain `OperationConflict`. Stale reviews
+  roll back the transaction, including audit/inventory/GST/payment/journal work.
+- New production staging is review-bound: Tauri `prepare_local_checkout`,
+  `prepare_local_held_checkout` and split-tender sale staging call the
+  `*_reviewed_*` Workspace methods, which require a well-formed native quote
+  digest. The desktop quote is now used for both GST and scalar-tax sales; the
+  renderer no longer substitutes its own financial review when a quote fails.
+  Native Owner/Manager discount authorization is unchanged and still rejects a
+  cashier-supplied principal as approval.
+- A pre-review pending checkout remains recoverable: the UI retries that exact
+  durable legacy request without re-staging it through the reviewed boundary.
+  New requests always carry a digest, so this compatibility path cannot become
+  a new unreviewed checkout route.
+- `review_tests.rs` contains the A–M regression matrix source: unchanged sale,
+  price change, same-gross GST/classification/cess/discount changes, line
+  changes, split tender, historical/changed replay, authorization, GST-disabled
+  scalar/discounted checkout, production staging refusal, legacy staging, and
+  restart/lost-acknowledgement recovery with invoice/inventory/GST/payment/
+  journal snapshots. These are source assertions until compiled and run.
+
+### Evidence at this checkpoint
+
+| Check | Result |
+| --- | --- |
+| `npm run verify` | PASS, exit 0 at `1707248`; includes native-invoice contract 61 request fixtures, checkout display, desktop contract/copy, Windows identity, mobile and replication static checks |
+| Root TypeScript `npm run typecheck` | PASS, exit 0 |
+| Desktop `npm run build` | PASS, `tsc --noEmit` and Vite build; only the existing >500 kB chunk advisory |
+| Desktop `npm run test:split-payments` | PASS: 39 tests, 0 failures |
+| Rust formatting | PASS for all changed `.rs` files using the npm-distributed rustfmt 1.99.0 binary. This is not `cargo fmt --check` on the CI toolchain |
+| Native compilation and `cargo test` | BLOCKED: `rustc`/`cargo` are available only as the npm-distributed 1.99.0 tools, and the crates.io index/dependency download fails in this network-limited environment. No native compile or test result is claimed |
+| Browser/native acceptance scripts | NOT RUN: Playwright/Chromium and the native review-bridge binary are unavailable |
+| GitHub Actions | No branch-push run was admitted. `gh workflow run workspace-browser.yml --ref arena/2ebabd25-sornio` returned HTTP 403 `Resource not accessible by integration`; no temporary CI PR was created |
+| Windows installed app, historical-binary SQLCipher, physical printer/scanner/cash drawer, signing and linguistic acceptance | NOT RUN / still required |
+
+The prior full native 394-pass library result belongs to the earlier Codex
+candidate and is not claimed for this checkpoint. The new review identity and
+regression matrix require native compilation/execution before readiness. Open
+P0 follow-ups remain sales-return authoritative reversal receipts, native
+financial reconciliation, historical SQLCipher compatibility, backup
+hardening, Windows acceptance evidence and the manifest handoff.
