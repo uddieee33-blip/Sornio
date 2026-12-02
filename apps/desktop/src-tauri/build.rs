@@ -123,6 +123,15 @@ fn main() {
             "post_finance_cash_movement",
             "post_finance_opening_cost",
             "export_finance_report",
+            "read_gst_config",
+            "save_gst_config",
+            "save_product_tax",
+            "list_product_tax",
+            "read_gst_document",
+            "record_supplier_tax",
+            "check_gstin",
+            "read_gst_report",
+            "post_gst_sale",
         ]),
     ))
     .expect("Tauri build configuration failed");

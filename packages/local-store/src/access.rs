@@ -1373,6 +1373,62 @@ impl Workspace {
         self.require(Permission::ValueInventory)?;
         self.store.post_opening_cost(request)
     }
+    pub fn read_gst_config(&self) -> Result<crate::gst::GstConfig, StoreError> {
+        self.require(Permission::FinanceRead)?;
+        self.store.read_gst_config(&self.store.1)
+    }
+    pub fn save_gst_config(
+        &mut self,
+        request: crate::gst::SaveGstConfig,
+    ) -> Result<crate::gst::GstConfig, StoreError> {
+        self.require(Permission::Settings)?;
+        self.store.save_gst_config(&self.store.1, request)
+    }
+    pub fn save_product_tax(
+        &mut self,
+        request: crate::gst::SaveProductTax,
+    ) -> Result<crate::gst::ProductTax, StoreError> {
+        self.require(Permission::Settings)?;
+        self.store.save_product_tax(&self.store.1, request)
+    }
+    pub fn list_product_tax(&self) -> Result<Vec<crate::gst::ProductTax>, StoreError> {
+        self.require(Permission::FinanceRead)?;
+        self.store.list_product_tax(&self.store.1)
+    }
+    pub fn read_gst_document(
+        &self,
+        document_id: &str,
+    ) -> Result<Option<crate::gst::GstDocument>, StoreError> {
+        self.require(Permission::FinanceRead)?;
+        self.store.read_gst_document(&self.store.1, document_id)
+    }
+    pub fn record_supplier_tax(
+        &mut self,
+        request: crate::gst::SupplierTaxInput,
+    ) -> Result<crate::gst::GstDocument, StoreError> {
+        self.require(Permission::FinanceRead)?;
+        self.require(Permission::SupplierRead)?;
+        self.store.record_supplier_tax(&self.store.1, request)
+    }
+    pub fn check_gstin(&self, gstin: &str) -> Result<crate::gst::GstinCheck, StoreError> {
+        self.require(Permission::View)?;
+        self.store.gstin_check(gstin)
+    }
+    pub fn gst_report(
+        &self,
+        from: &str,
+        to: &str,
+    ) -> Result<crate::gst::GstReport, StoreError> {
+        self.require(Permission::FinanceRead)?;
+        self.store.gst_report(from, to)
+    }
+    pub fn post_local_sale(
+        &mut self,
+        request: crate::gst::GstSaleRequest,
+    ) -> Result<crate::billing::Invoice, StoreError> {
+        self.require(Permission::Sell)?;
+        self.store.post_gst_sale(&self.store.1, request)
+    }
 
     fn read<T>(
         &self,

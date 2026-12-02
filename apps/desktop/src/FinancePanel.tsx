@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { invoke } from './native';
+import punjabi from './locales/pa.json';
 import type { LocalSession } from './native';
 import { errorCode, errorMessage } from './access';
 import { money, quantity } from './billing-types';
@@ -24,6 +25,7 @@ import type {
   Reconciliation,
   ReverseExpenseRequest,
   SavedFinanceExport,
+  GstReport,
 } from './finance-types';
 import {
   BOOK_LABELS,
@@ -38,7 +40,7 @@ import {
   reportStatusLabel,
 } from './finance-types';
 
-type Tab = 'overview' | 'profit' | 'expenses' | 'cashbook' | 'inventory' | 'parties' | 'reconciliation' | 'export';
+type Tab = 'overview' | 'profit' | 'expenses' | 'cashbook' | 'inventory' | 'parties' | 'reconciliation' | 'gst' | 'export';
 type Grain = 'day' | 'week' | 'month';
 type Pending =
   | { command: 'post_finance_expense'; request: PostExpenseRequest; label: string }
@@ -54,12 +56,14 @@ const TAB_LABELS: Record<Tab, string> = {
   inventory: 'Inventory value',
   parties: 'Payables & credit',
   reconciliation: 'Reconciliation',
+  gst: 'GST',
   export: 'Export',
 };
 const TABS = Object.keys(TAB_LABELS) as Tab[];
 const refusedCodes = new Set([
   'invalid_expense', 'expense_missing', 'expense_reversed', 'duplicate_expense', 'invalid_cash_movement',
   'opening_balance_exists', 'invalid_costing', 'no_unknown_stock', 'forbidden', 'operation_conflict', 'invalid_report',
+  'invalid_gst', 'invalid_gstin', 'invalid_discount', 'supplier_tax_mismatch', 'revision_conflict',
 ]);
 const CASHBOOK_ROWS_SHOWN = 200;
 
@@ -75,6 +79,8 @@ export function FinancePanel({ session, disabled, onLocked, onBusyChange, onDirt
   const manager = owner || session.principal.role === 'manager';
   const today = indianDay();
   const [tab, setTab] = useState<Tab>('overview');
+  const [language, setLanguage] = useState<'en' | 'pa'>('en');
+  const translate = (text: string) => language === 'pa' ? (punjabi as Record<string, string>)[text] ?? text : text;
   const [from, setFrom] = useState(`${today.slice(0, 8)}01`);
   const [to, setTo] = useState(today);
   const [grain, setGrain] = useState<Grain>('day');
@@ -98,6 +104,7 @@ export function FinancePanel({ session, disabled, onLocked, onBusyChange, onDirt
   const [payables, setPayables] = useState<PartyBalance[]>([]);
   const [credit, setCredit] = useState<PartyBalance[]>([]);
   const [reconciliation, setReconciliation] = useState<Reconciliation | null>(null);
+  const [gst, setGst] = useState<GstReport | null>(null);
   const [exported, setExported] = useState<SavedFinanceExport | null>(null);
   const [pending, setPending] = useState<Pending | null>(null);
   const [expenseDate, setExpenseDate] = useState(today);
@@ -172,6 +179,7 @@ export function FinancePanel({ session, disabled, onLocked, onBusyChange, onDirt
       if (keep()) { setPayables(suppliers); setCredit(customers); }
     }
     if (tab === 'reconciliation') { const data = await invoke<Reconciliation>('read_finance_reconciliation', { from, to }); if (keep()) setReconciliation(data); }
+    if (tab === 'gst') { const data = await invoke<GstReport>('read_gst_report', { from, to }); if (keep()) setGst(data); }
     if (keep()) { setFailed(false); setRefused(false); setMessage(`${TAB_LABELS[tab]} loaded for ${from} to ${to}.`); }
   }, [tab, from, to, grain]);
 
@@ -296,9 +304,14 @@ export function FinancePanel({ session, disabled, onLocked, onBusyChange, onDirt
     <h2 id="finance-heading">Financial management</h2>
     <p>Every figure is derived from the journals already posted on this PC. Nothing here is an estimate from outside the workspace, and no figure leaves this device.</p>
     <p role={failed ? 'alert' : 'status'} aria-live="polite">{message}</p>
+    <label htmlFor="finance-language">Language</label>
+    <select id="finance-language" value={language} onChange={event => setLanguage(event.target.value as 'en' | 'pa')}>
+      <option value="en">English</option>
+      <option value="pa">ਪੰਜਾਬੀ</option>
+    </select>
     <div className="finance-tabs" role="tablist" aria-label="Financial reports">
       {TABS.map(id => <button key={id} type="button" role="tab" aria-selected={tab === id} className={tab === id ? 'selected' : undefined}
-        disabled={disabled || busy} onClick={() => { version.current += 1; setTab(id); setHistory([]); }}>{TAB_LABELS[id]}</button>)}
+        disabled={disabled || busy} onClick={() => { version.current += 1; setTab(id); setHistory([]); }}>{translate(TAB_LABELS[id])}</button>)}
     </div>
     <fieldset disabled={disabled || busy}>
       <legend>Report period (Asia/Kolkata business dates)</legend>
@@ -536,11 +549,40 @@ export function FinancePanel({ session, disabled, onLocked, onBusyChange, onDirt
         <tr><th scope="row">Purchases without a goods receipt</th><td>{money(reconciliation.purchasesWithoutReceiptPaise)}</td><td>Shown separately</td></tr>
         <tr><th scope="row">GST output</th><td>{money(reconciliation.gstOutputPaise)}</td><td>Actual</td></tr>
         <tr><th scope="row">GST on returns</th><td>{money(reconciliation.gstReturnsPaise)}</td><td>Actual</td></tr>
-        <tr><th scope="row">GST net payable</th><td>{money(reconciliation.gstNetPayablePaise)}</td><td>{reconciliation.gstInputRecorded ? 'Input recorded' : 'Input GST not recorded'}</td></tr>
+        <tr><th scope="row">GST net payable</th><td>{money(reconciliation.gstNetPayablePaise)}</td><td>{reconciliation.gstInputRecorded ? 'Unverified input recorded' : 'Input GST not recorded'}</td></tr>
         <tr><th scope="row">Operations that do not balance</th><td>{reconciliation.unbalancedOperations}</td><td>{reconciliation.unbalancedOperations === 0 ? 'reconciled' : 'difference'}</td></tr>
         <tr><th scope="row">Units on hand without a known cost</th><td>{quantity(Number(reconciliation.unknownCostOnHandMilli))}</td><td>{reconciliation.status}</td></tr>
       </tbody></table>
       <ul aria-label="Report notes">{reconciliation.notes.map((note, index) => <li key={index}>{note}</li>)}</ul>
+    </div> : null}
+
+    {tab === 'gst' && gst ? <div>
+      <h3>{gst.from} {translate("to")} {gst.to}</h3>
+      <p>Status: {gst.status === 'incomplete' ? translate('Incomplete — some invoices have no GST snapshot') : translate('Recorded from saved documents')}</p>
+      <ul aria-label="GST totals">
+        <li>{translate("Output CGST")} {money(gst.outputCgstPaise)}</li>
+        <li>{translate("Output SGST")} {money(gst.outputSgstPaise)}</li>
+        <li>{translate("Output IGST")} {money(gst.outputIgstPaise)}</li>
+        <li>{translate("Output cess")} {money(gst.outputCessPaise)}</li>
+        <li>{translate("Discounts recorded")} {money(gst.discountPaise)}</li>
+        <li>{translate("Input GST, not confirmed")} {money(gst.inputUnverifiedPaise)}</li>
+        <li>{translate("Input GST marked ineligible")} {money(gst.inputIneligiblePaise)}</li>
+        <li>{translate("Invoices without a GST snapshot")} {gst.unknownDocuments}</li>
+      </ul>
+      <p>{translate("Input GST is not confirmed recoverable credit. This screen is not a GSTR filing.")}</p>
+      <table><caption>GST documents</caption><thead><tr>
+        <th scope="col">Date</th><th scope="col">Document</th><th scope="col">Kind</th><th scope="col">HSN/SAC</th>
+        <th scope="col">CGST</th><th scope="col">SGST</th><th scope="col">IGST</th><th scope="col">Cess</th>
+      </tr></thead><tbody>
+        {gst.lines.map((line, index) => <tr key={`${line.documentId}-${index}`}>
+          <td>{line.businessDate}</td><th scope="row">{line.documentId}</th><td>{line.kind}</td><td>{line.hsnSac || translate('Not recorded')}</td>
+          <td>{line.componentsKnown ? money(line.cgstPaise) : translate('Unknown')}</td>
+          <td>{line.componentsKnown ? money(line.sgstPaise) : translate('Unknown')}</td>
+          <td>{line.componentsKnown ? money(line.igstPaise) : translate('Unknown')}</td>
+          <td>{line.componentsKnown ? money(line.cessPaise) : translate('Unknown')}</td>
+        </tr>)}
+      </tbody></table>
+      <ul aria-label="GST limitations">{gst.limitations.map((note, index) => <li key={index}>{note}</li>)}</ul>
     </div> : null}
 
     {tab === 'export' ? <div>

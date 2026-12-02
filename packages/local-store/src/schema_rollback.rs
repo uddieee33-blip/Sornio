@@ -97,7 +97,18 @@ const POST_V11_TABLES: &[&str] = &[
     "local_cash_movements",
     "local_cost_journal",
     "local_cost_events",
-    "local_inventory_cost",
+        "local_inventory_cost",
+    // v27: gst-schema.sql
+    "local_gst_config",
+    "local_product_tax",
+    "local_gst_ops",
+    "local_gst_documents",
+    "local_gst_lines",
+    "local_gst_journal",
+    "local_discount_events",
+    "local_supplier_tax",
+    "local_gst_sale_stage",
+    "local_backup_verifications",
 ];
 
 /// Tables created after v22, so a test can mint the archive a Phase 20 (v22)
@@ -134,7 +145,18 @@ const POST_V22_TABLES: &[&str] = &[
     "local_cash_movements",
     "local_cost_journal",
     "local_cost_events",
-    "local_inventory_cost",
+        "local_inventory_cost",
+    // v27: gst-schema.sql
+    "local_gst_config",
+    "local_product_tax",
+    "local_gst_ops",
+    "local_gst_documents",
+    "local_gst_lines",
+    "local_gst_journal",
+    "local_discount_events",
+    "local_supplier_tax",
+    "local_gst_sale_stage",
+    "local_backup_verifications",
 ];
 
 /// Tables created after v23, so a test can mint a v23 (Phase 22) fixture.
@@ -154,7 +176,18 @@ const POST_V23_TABLES: &[&str] = &[
     "local_cash_movements",
     "local_cost_journal",
     "local_cost_events",
-    "local_inventory_cost",
+        "local_inventory_cost",
+    // v27: gst-schema.sql
+    "local_gst_config",
+    "local_product_tax",
+    "local_gst_ops",
+    "local_gst_documents",
+    "local_gst_lines",
+    "local_gst_journal",
+    "local_discount_events",
+    "local_supplier_tax",
+    "local_gst_sale_stage",
+    "local_backup_verifications",
 ];
 
 /// Tables created by v25, so a test can mint a v24 (Phase 23) fixture.
@@ -173,9 +206,34 @@ pub(crate) const POST_V24_TABLES: &[&str] = &[
     "local_cash_movements",
     "local_cost_journal",
     "local_cost_events",
-    "local_inventory_cost",
+        "local_inventory_cost",
+    // v27: gst-schema.sql
+    "local_gst_config",
+    "local_product_tax",
+    "local_gst_ops",
+    "local_gst_documents",
+    "local_gst_lines",
+    "local_gst_journal",
+    "local_discount_events",
+    "local_supplier_tax",
+    "local_gst_sale_stage",
+    "local_backup_verifications",
 ];
 
+
+/// Tables created by v27, so a test can mint a v26 fixture.
+pub(crate) const POST_V26_TABLES: &[&str] = &[
+    "local_gst_config",
+    "local_product_tax",
+    "local_gst_ops",
+    "local_gst_documents",
+    "local_gst_lines",
+    "local_gst_journal",
+    "local_discount_events",
+    "local_supplier_tax",
+    "local_gst_sale_stage",
+    "local_backup_verifications",
+];
 /// Tables created by v26, so a test can mint a v25 (Phase 24) fixture.
 pub(crate) const POST_V25_TABLES: &[&str] = &[
     // v26: finance-schema.sql
@@ -186,7 +244,18 @@ pub(crate) const POST_V25_TABLES: &[&str] = &[
     "local_cash_movements",
     "local_cost_journal",
     "local_cost_events",
-    "local_inventory_cost",
+        "local_inventory_cost",
+    // v27: gst-schema.sql
+    "local_gst_config",
+    "local_product_tax",
+    "local_gst_ops",
+    "local_gst_documents",
+    "local_gst_lines",
+    "local_gst_journal",
+    "local_discount_events",
+    "local_supplier_tax",
+    "local_gst_sale_stage",
+    "local_backup_verifications",
 ];
 
 /// Tables that exist at v11 or earlier, plus tables that are not created by a
@@ -256,6 +325,18 @@ pub(crate) fn drop_post_v24_tables(db: &rusqlite::Connection) {
     }
     db.execute_batch(&sql)
         .unwrap_or_else(|e| panic!("removing post-v24 fixture tables failed: {e}"));
+}
+
+/// Drop every table the v27 GST phase created, leaving a v26 database.
+pub(crate) fn drop_post_v26_tables(db: &rusqlite::Connection) {
+    let mut sql = String::new();
+    for table in POST_V26_TABLES {
+        sql.push_str("DROP TABLE IF EXISTS ");
+        sql.push_str(table);
+        sql.push(';');
+    }
+    db.execute_batch(&sql)
+        .unwrap_or_else(|e| panic!("removing post-v26 fixture tables failed: {e}"));
 }
 
 /// Drop every table the v26 finance phase created, leaving a v25 database.
@@ -360,6 +441,12 @@ mod tests {
             assert!(
                 post_v25.contains(table),
                 "{table} is in POST_V25_TABLES but not POST_V11_TABLES"
+            );
+        }
+        for table in POST_V26_TABLES {
+            assert!(
+                post_v25.contains(table),
+                "{table} is in POST_V26_TABLES but not POST_V11_TABLES"
             );
         }
 

@@ -851,6 +851,7 @@ fn export_writes_csv_for_every_supported_report_and_refuses_others() {
         "payables",
         "customers",
         "reconciliation",
+        "gst",
     ] {
         let export = w.finance_export(report, &day, &day).unwrap();
         assert_eq!(export.report, report);

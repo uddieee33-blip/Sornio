@@ -982,7 +982,7 @@ impl Store {
             fold_parts(parts, &mut total)?;
         }
         let mut notes = vec![
-            "Discounts are not recorded by the native sale path; the discounts line is not a measured zero.".to_string(),
+            "Discounts on ordinary sales are not in this profit line. Discounts posted through a GST sale are in the GST report and are already netted in revenue, so they are not subtracted again.".to_string(),
             "GST is shown separately and is never part of profit.".to_string(),
         ];
         let unbalanced = unbalanced_operations(&tx)?;
@@ -1573,10 +1573,22 @@ impl Store {
                     .to_string(),
             );
         }
-        notes.push(
-            "Input GST on purchases is not recorded by the native purchasing path; only output GST and GST on returns are known."
-                .to_string(),
-        );
+        let input_snapshots: i64 = tx.query_row(
+            "SELECT COUNT(*) FROM local_supplier_tax",
+            [],
+            |r| r.get(0),
+        )?;
+        if input_snapshots > 0 {
+            notes.push(
+                "Input GST snapshots exist and are unverified or explicitly ineligible. They are not confirmed recoverable credit."
+                    .to_string(),
+            );
+        } else {
+            notes.push(
+                "No supplier tax snapshot is saved for this workspace. Output GST and GST on returns are the billing figures; input GST is not assumed."
+                    .to_string(),
+            );
+        }
         if unbalanced > 0 {
             notes.push(format!(
                 "{unbalanced} operation(s) have journal legs that do not balance."
@@ -1624,7 +1636,7 @@ impl Store {
             gst_output_paise: gst_output.to_string(),
             gst_returns_paise: gst_returns.to_string(),
             gst_net_payable_paise: sub(gst_output, gst_returns)?.to_string(),
-            gst_input_recorded: false,
+            gst_input_recorded: input_snapshots > 0,
             unbalanced_operations: unbalanced,
             unknown_cost_on_hand_milli: unknown.to_string(),
             status: status.into(),
@@ -1644,7 +1656,7 @@ impl Store {
             fold_parts(parts, &mut total)?;
         }
         let mut notes = vec![
-            "Discounts are not recorded by the native sale path; the discounts line is not a measured zero.".to_string(),
+            "Discounts on ordinary sales are not in this profit line. Discounts posted through a GST sale are in the GST report and are already netted in revenue, so they are not subtracted again.".to_string(),
             "GST is shown separately and is never part of profit.".to_string(),
         ];
         let unbalanced = unbalanced_operations(&tx)?;
@@ -1982,6 +1994,15 @@ impl Store {
                         csv_text(&status),
                     ];
                     csv.push_str(&fields.join(","));
+                    csv.push_str("\r\n");
+                    row_count += 1;
+                }
+            }
+            "gst" => {
+                let report = crate::gst::gst_export_rows(&self.0, from, to)?;
+                csv.push_str("document_id,kind,business_date,source_id,supply,hsn_sac,classification,rate_bps,taxable_paise,cgst_paise,sgst_paise,igst_paise,cess_paise,discount_paise,gross_paise,itc_eligibility,components_known,status,limitation\r\n");
+                for row in report {
+                    csv.push_str(&row.join(","));
                     csv.push_str("\r\n");
                     row_count += 1;
                 }

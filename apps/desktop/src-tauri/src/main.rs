@@ -5,6 +5,10 @@ mod hub_server;
 use sornio_local_store::customers as crate_types;
 #[cfg(any(windows, target_os = "macos"))]
 use sornio_local_store::device::{initialize_desktop, WorkspaceInstanceLock};
+use sornio_local_store::gst::{
+    GstConfig, GstDocument, GstReport, GstSaleRequest, GstinCheck, ProductTax, SaveGstConfig,
+    SaveProductTax, SupplierTaxInput,
+};
 use sornio_local_store::finance::{
     CashMovement as FinanceCashMovement, Expense as FinanceExpense, ExpenseApprover,
     ExpenseReversal as FinanceExpenseReversal, OpeningCost as FinanceOpeningCost, PostCashMovement,
@@ -133,6 +137,12 @@ impl From<StoreError> for CommandError {
             StoreError::NoUnknownStock => "no_unknown_stock",
             StoreError::FinancePosting => "finance_posting",
             StoreError::InvalidReport => "invalid_report",
+            StoreError::InvalidGst => "invalid_gst",
+            StoreError::InvalidGstin => "invalid_gstin",
+            StoreError::InvalidDiscount => "invalid_discount",
+            StoreError::SupplierTaxMismatch => "supplier_tax_mismatch",
+            StoreError::GstStorage => "gst_storage",
+            StoreError::RevisionConflict => "revision_conflict",
             _ => "workspace_error",
         };
         Self {
@@ -1783,6 +1793,87 @@ async fn post_finance_opening_cost(
     with_scoped_workspace(state, scope, move |w| w.post_opening_cost(r)).await
 }
 
+
+#[tauri::command]
+async fn read_gst_config(
+    scope: Scope,
+    state: tauri::State<'_, LocalState>,
+) -> Result<GstConfig, CommandError> {
+    with_scoped_workspace(state, scope, |w| w.read_gst_config()).await
+}
+
+#[tauri::command]
+async fn save_gst_config(
+    scope: Scope,
+    r: SaveGstConfig,
+    state: tauri::State<'_, LocalState>,
+) -> Result<GstConfig, CommandError> {
+    with_scoped_workspace(state, scope, move |w| w.save_gst_config(r)).await
+}
+
+#[tauri::command]
+async fn save_product_tax(
+    scope: Scope,
+    r: SaveProductTax,
+    state: tauri::State<'_, LocalState>,
+) -> Result<ProductTax, CommandError> {
+    with_scoped_workspace(state, scope, move |w| w.save_product_tax(r)).await
+}
+
+#[tauri::command]
+async fn list_product_tax(
+    scope: Scope,
+    state: tauri::State<'_, LocalState>,
+) -> Result<Vec<ProductTax>, CommandError> {
+    with_scoped_workspace(state, scope, |w| w.list_product_tax()).await
+}
+
+#[tauri::command]
+async fn read_gst_document(
+    scope: Scope,
+    document_id: String,
+    state: tauri::State<'_, LocalState>,
+) -> Result<Option<GstDocument>, CommandError> {
+    with_scoped_workspace(state, scope, move |w| w.read_gst_document(&document_id)).await
+}
+
+#[tauri::command]
+async fn record_supplier_tax(
+    scope: Scope,
+    r: SupplierTaxInput,
+    state: tauri::State<'_, LocalState>,
+) -> Result<GstDocument, CommandError> {
+    with_scoped_workspace(state, scope, move |w| w.record_supplier_tax(r)).await
+}
+
+#[tauri::command]
+async fn check_gstin(
+    scope: Scope,
+    gstin: String,
+    state: tauri::State<'_, LocalState>,
+) -> Result<GstinCheck, CommandError> {
+    with_scoped_workspace(state, scope, move |w| w.check_gstin(&gstin)).await
+}
+
+#[tauri::command]
+async fn read_gst_report(
+    scope: Scope,
+    from: String,
+    to: String,
+    state: tauri::State<'_, LocalState>,
+) -> Result<GstReport, CommandError> {
+    with_scoped_workspace(state, scope, move |w| w.gst_report(&from, &to)).await
+}
+
+#[tauri::command]
+async fn post_gst_sale(
+    scope: Scope,
+    r: GstSaleRequest,
+    state: tauri::State<'_, LocalState>,
+) -> Result<sornio_local_store::billing::Invoice, CommandError> {
+    with_scoped_workspace(state, scope, move |w| w.post_local_sale(r)).await
+}
+
 /// Save one finance report as CSV inside the app's own data directory. The
 /// renderer never names a path; the file name comes from the native export.
 #[tauri::command]
@@ -1978,7 +2069,16 @@ fn main() {
             reverse_finance_expense,
             post_finance_cash_movement,
             post_finance_opening_cost,
-            export_finance_report
+            export_finance_report,
+            read_gst_config,
+            save_gst_config,
+            save_product_tax,
+            list_product_tax,
+            read_gst_document,
+            record_supplier_tax,
+            check_gstin,
+            read_gst_report,
+            post_gst_sale
         ])
         .run(tauri::generate_context!())
         .expect("Sornio could not start");

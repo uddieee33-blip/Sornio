@@ -556,6 +556,18 @@ fn dispatch(w: &mut Workspace, c: Call) -> Result<Value, StoreError> {
                 "csv": e.csv
             })
         }
+        "read_gst_config" => serde_json::to_value(w.read_gst_config()?)?,
+        "save_gst_config" => serde_json::to_value(w.save_gst_config(argument(a, "r")?)?)?,
+        "save_product_tax" => serde_json::to_value(w.save_product_tax(argument(a, "r")?)?)?,
+        "list_product_tax" => serde_json::to_value(w.list_product_tax()?)?,
+        "read_gst_document" => serde_json::to_value(w.read_gst_document(&argument::<String>(a, "documentId")?)?)?,
+        "record_supplier_tax" => serde_json::to_value(w.record_supplier_tax(argument(a, "r")?)?)?,
+        "check_gstin" => serde_json::to_value(w.check_gstin(&argument::<String>(a, "gstin")?)?)?,
+        "read_gst_report" => serde_json::to_value(w.gst_report(
+            &argument::<String>(a, "from")?,
+            &argument::<String>(a, "to")?,
+        )?)?,
+        "post_gst_sale" => serde_json::to_value(w.post_local_sale(argument(a, "r")?)?)?,
         _ => return Err(StoreError::InvalidInvoice),
     })
 }

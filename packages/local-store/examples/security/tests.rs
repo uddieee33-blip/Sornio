@@ -602,6 +602,36 @@ fn cases() -> Vec<Case> {
         json!({"report":"profit","from":"2026-01-01","to":"2026-01-31"}),
         REPORTS
     );
+    c!("read_gst_config", json!({}), REPORTS);
+    c!(
+        "save_gst_config",
+        json!({"r":{"expectedRevision":1,"enabled":true,"pricingMode":"exclusive","defaultRateBps":1800,"defaultCessBps":0,"defaultCessFixedPaise":0}}),
+        SETTINGS
+    );
+    c!(
+        "save_product_tax",
+        json!({"r":{"productId":"rice","expectedRevision":0,"hsnSac":"1006","classification":"taxable","rateBps":500,"cessBps":0,"cessFixedPaise":0}}),
+        SETTINGS
+    );
+    c!("list_product_tax", json!({}), REPORTS);
+    c!("read_gst_document", json!({"documentId":"sale-1"}), REPORTS);
+    c!(
+        "record_supplier_tax",
+        json!({"r":{"invoiceId":"inv-1","expectedRevision":1,"supplierGstin":"","invoiceDate":"2026-01-15","taxablePaise":10000,"cgstPaise":0,"sgstPaise":0,"igstPaise":0,"cessPaise":0,"exemptPaise":0,"nilPaise":0,"zeroRatedPaise":0,"nonGstPaise":0,"itcEligibility":"unverified","reason":"Supplier bill"}}),
+        REPORTS
+    );
+    c!("check_gstin", json!({"gstin":"22AAACL6442L1ZK"}), ALL);
+    c!("read_gst_report", json!({"from":"2026-01-01","to":"2026-01-31"}), REPORTS);
+    c!(
+        "post_gst_sale",
+        json!({"r":{"operationId":"gst-sale","lines":[{"productId":"rice","expectedRevision":1,"quantityMilli":1000}],"taxBasisPoints":0,"tender":"cash","customerId":null,"placeOfSupply":"03","counterpartyGstin":"","discounts":[]}}),
+        SELL
+    );
+    c!(
+        "post_gst_sale",
+        json!({"r":{"operationId":"gst-discount","lines":[{"productId":"rice","expectedRevision":1,"quantityMilli":1000}],"taxBasisPoints":0,"tender":"cash","customerId":null,"placeOfSupply":"03","counterpartyGstin":"","discounts":[{"lineIndex":0,"kind":"item_fixed","basisPoints":null,"amountPaise":100,"reason":"Festival"}]}}),
+        REPORTS
+    );
 
     out
 }

@@ -14,6 +14,7 @@ pub mod customers;
 pub mod finance;
 mod finance_costing;
 pub mod finance_reports;
+pub mod gst;
 pub mod held_bills;
 pub mod hub;
 pub mod identity;
@@ -34,6 +35,8 @@ pub mod restaurant_recovery;
 pub mod retail_operations;
 #[cfg(test)]
 mod schema_rollback;
+#[cfg(test)]
+mod gst_tests;
 pub mod security_history;
 mod session_signout;
 pub mod staff_access;
@@ -213,6 +216,18 @@ pub enum StoreError {
     FinancePosting,
     #[error("Check the report dates. The start date must not be after the end date.")]
     InvalidReport,
+    #[error("Check the GST rate, HSN/SAC, place of supply and component amounts. Historical invoices were not changed.")]
+    InvalidGst,
+    #[error("The GSTIN failed the state-code or checksum check. This is not a portal lookup.")]
+    InvalidGstin,
+    #[error("Check the discount. It cannot exceed the item or invoice value, and the same inputs must allocate the same paise.")]
+    InvalidDiscount,
+    #[error("Supplier tax does not reconcile to the invoice gross. No second liability was posted.")]
+    SupplierTaxMismatch,
+    #[error("GST records could not be saved. Keep the operation ID and retry; existing invoices were not rewritten.")]
+    GstStorage,
+    #[error("Another window changed this record. Refresh it before saving again.")]
+    RevisionConflict,
 }
 
 impl StoreError {
@@ -266,7 +281,7 @@ pub struct SavedCopy {
     pub draft: Draft,
 }
 
-const SCHEMA_VERSION: i64 = 26;
+const SCHEMA_VERSION: i64 = 27;
 const HISTORY_LIMIT: i64 = 20;
 
 pub struct Store(Connection, Option<identity::Session>);
@@ -473,6 +488,9 @@ impl Store {
             }
             if locked_version < 26 {
                 finance::migrate(&tx)?;
+            }
+            if locked_version < 27 {
+                gst::migrate(&tx)?;
             }
             tx.commit()?;
         }

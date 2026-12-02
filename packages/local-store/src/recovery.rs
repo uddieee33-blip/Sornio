@@ -54,12 +54,12 @@ pub struct BackupPreview {
 }
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-struct Manifest {
-    format: i64,
-    schema: i64,
-    id: String,
-    created: i64,
-    digest: String,
+pub(crate) struct Manifest {
+    pub(crate) format: i64,
+    pub(crate) schema: i64,
+    pub(crate) id: String,
+    pub(crate) created: i64,
+    pub(crate) digest: String,
 }
 
 fn storage<T>(r: std::io::Result<T>) -> Result<T, StoreError> {
@@ -134,7 +134,7 @@ fn hash_field(hash: &mut Sha256, bytes: &[u8]) {
     hash.update((bytes.len() as u64).to_le_bytes());
     hash.update(bytes);
 }
-fn digest(db: &Connection) -> Result<String, StoreError> {
+pub(crate) fn digest(db: &Connection) -> Result<String, StoreError> {
     digest_inner(db, false)
 }
 fn fingerprint(db: &Connection) -> Result<String, StoreError> {
@@ -368,6 +368,8 @@ fn validate(db: &Connection) -> Result<Manifest, StoreError> {
     let expected_schema = if version == SCHEMA_VERSION {
         let reference = Store::open(Path::new(":memory:"), &random_id()?)?;
         schema(&reference.0)?
+    } else if version == 26 {
+        serde_json::from_str(include_str!("../fixtures/recovery-v26-schema.json"))?
     } else if version == 24 {
         serde_json::from_str(include_str!("../fixtures/recovery-v24-schema.json"))?
     } else if version == 23 {

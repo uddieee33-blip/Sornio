@@ -349,6 +349,7 @@ export const EXPORT_REPORTS: Record<string, string> = {
   payables: 'Supplier payables',
   customers: 'Customer credit',
   reconciliation: 'Reconciliation',
+  gst: 'GST components',
 };
 
 export function reportStatusLabel(status: string): string {
@@ -383,3 +384,20 @@ export function costEventLabel(kind: string): string {
     opening_cost: 'Opening cost',
   } as Record<string, string>)[kind] ?? kind;
 }
+
+export type GstConfig = {
+  enabled: boolean; pricingMode: 'exclusive' | 'inclusive'; defaultRateBps: number;
+  defaultCessBps: number; defaultCessFixedPaise: number; revision: number; updatedAt: string;
+};
+export type GstReportLine = {
+  documentId: string; kind: string; businessDate: string; sourceId: string | null; supply: string;
+  hsnSac: string; classification: string; rateBps: number; taxablePaise: number; cgstPaise: number;
+  sgstPaise: number; igstPaise: number; cessPaise: number; discountPaise: number; grossPaise: number;
+  itcEligibility: string; componentsKnown: boolean;
+};
+export type GstReport = {
+  from: string; to: string; status: string;
+  outputCgstPaise: number; outputSgstPaise: number; outputIgstPaise: number; outputCessPaise: number;
+  inputUnverifiedPaise: number; inputIneligiblePaise: number; discountPaise: number;
+  unknownDocuments: number; lines: GstReportLine[]; limitations: string[];
+};

@@ -942,6 +942,16 @@ fn return_invoice(
             ("refund_payable", -q.total_paise),
         ],
     )?;
+    // Reverse the original component snapshot, if one was saved. Today's rates
+    // are not applied. A sale with no snapshot stays unknown.
+    crate::gst::reverse_sale(
+        db,
+        op,
+        id,
+        s.as_ref().map(|session| session.actor_id.as_str()),
+        q.subtotal_paise,
+        q.tax_paise,
+    )?;
     let mut ids = BTreeSet::new();
     let mut cash = 0i64;
     let mut obligations = Vec::new();

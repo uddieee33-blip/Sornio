@@ -74,6 +74,7 @@ MIGRATION_ORDER = [
     "workstation_settings",
     "retail_operations",
     "finance",
+    "gst",
 ]
 
 # Schema version each module leaves behind, read off lib.rs's `if version < N`
@@ -103,6 +104,7 @@ MODULE_VERSION = {
     "workstation_settings": 24,
     "retail_operations": 25,
     "finance": 26,
+    "gst": 27,
 }
 
 failures: list[str] = []
@@ -1483,9 +1485,10 @@ def upgrade_from_legacy(groups, version: int) -> None:
         [label for label, _ in pending] == MIGRATION_ORDER[1:],
         f"a v4 database needs exactly the remaining migrations {[label for label, _ in pending]}",
     )
-    for _, group in pending:
+    for label, group in pending:
         for statement in group:
             db.execute(statement)
+        db.execute(f"PRAGMA user_version = {MODULE_VERSION[label]}")
     db.commit()
 
     check(
@@ -1534,6 +1537,7 @@ def main() -> int:
     check(len(statements) > 60, f"extracted DDL statements from source ({len(statements)})")
 
     db = build(statements)
+    db.execute(f"PRAGMA user_version = {version}")
     applied = len(statements)
     print(f"ok   applied {applied} schema statements in a real SQLite engine")
 
