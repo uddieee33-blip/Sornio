@@ -5,7 +5,7 @@ use rusqlite::{params, OptionalExtension, Transaction, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 
 pub const MAX_VALUE: i64 = 9_000_000_000_000;
-const MAX_PRODUCTS: i64 = 5_000;
+const MAX_PRODUCTS: i64 = 25_000;
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -143,7 +143,7 @@ impl Store {
     pub(crate) fn list_products(&self) -> Result<Vec<Product>, StoreError> {
         let mut query = self.0.prepare(
             "SELECT id, name, sku, unit, unit_price_paise, stock_milli, revision
-            FROM local_products ORDER BY name COLLATE NOCASE, id LIMIT 5001",
+            FROM local_products ORDER BY name COLLATE NOCASE, id LIMIT 25001",
         )?;
         let products = query
             .query_map([], product_row)?
@@ -453,6 +453,7 @@ mod tests {
         )
         .unwrap();
         crate::lan_authority::remove_fixture_tables(&s.0);
+        crate::schema_rollback::drop_post_v11_tables(&s.0);
         s.0.execute_batch("DROP TABLE local_inventory_pending; DROP TABLE local_inventory_outbox; DROP TABLE local_inventory_actors; DROP TABLE local_retail_outbox; DROP TABLE local_retail_pending; DROP TABLE local_retail_canceled; DROP TABLE local_retail_events; DROP TABLE local_retail_journal; DROP TABLE local_retail_activity; DROP TABLE local_retail_return_items; DROP TABLE local_retail_return_parts; DROP TABLE local_retail_refunds; DROP TABLE local_retail_returns; DROP TABLE local_retail_payments; DROP TABLE local_retail_float_corrections; DROP TABLE local_retail_floats; DROP TABLE local_retail_closings; DROP TABLE local_retail_ops; DROP TABLE local_customer_journal; DROP TABLE local_customer_outbox; DROP TABLE local_customer_pending; DROP TABLE local_customer_canceled; DROP TABLE local_credit_entries; DROP TABLE local_customer_ops; DROP TABLE local_customers; DROP TABLE local_checkout_canceled; DROP TABLE local_checkout; DROP TABLE local_invoice_actors; DROP TABLE local_identity_audit; DROP TABLE local_principals; DROP TABLE local_identity; DROP TABLE local_billing_outbox; DROP TABLE local_billing_audit; DROP TABLE local_billing_ledger; DROP TABLE local_invoice_stock; DROP TABLE local_invoices; DROP TABLE local_inventory_events; DROP TABLE local_products; PRAGMA user_version = 3;").unwrap();
         drop(s);
         let s = Store::open(&path, KEY).unwrap();

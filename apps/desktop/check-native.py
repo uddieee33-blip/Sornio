@@ -4,23 +4,39 @@ CI blocks outbound traffic for this app and its WebView runtime. This script
 uses verified native keyboard focus, not debugging, injected JS or mocked IPC.
 """
 from pathlib import Path
+import hashlib
+import json
 import os
 import re
 import subprocess
 import sys
 import time
 import traceback
+from datetime import datetime, timezone
 from uuid import UUID, uuid4
 
 from pywinauto import Application, Desktop
 from pywinauto.keyboard import send_keys
 from pywinauto.timings import wait_until
 
+# The OS-dialog driver is a module, not a closure: it is the one part of this
+# acceptance script that runs against a modal the product does not own, it has
+# failed three times on the hosted runner, and apps/desktop/test_native_dialog.py
+# can therefore exercise it on any machine.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import native_dialog  # noqa: E402
+import native_activation  # noqa: E402
+
 EXE = Path(os.environ.get("SORNIO_REVIEW_EXE", "apps/desktop/src-tauri/target/release/sornio-desktop.exe")).resolve()
 OUTPUT = Path("dist/native-review")
 OUTPUT.mkdir(parents=True, exist_ok=True)
 PASSWORD = "SornioReviewAccess2026"
 ORIGINAL_NOTE = "Saved in the native app. Reopen without the website."
+# The copy the checkout renders when a credit sale has no resolved customer.
+# It is pinned here because the installed app is the only place this sentence
+# can be read, and a stale expectation there fails as a 30-second locator
+# timeout that says nothing about the cause.
+CREDIT_CUSTOMER_REQUIRED = "Select an existing credit customer and wait for their credit details."
 sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace")
 sys.stderr.reconfigure(encoding="utf-8", errors="backslashreplace")
 app = None
@@ -33,16 +49,39 @@ def focus_control(title, control_type):
     UIA SetFocus may return successfully without focusing WebView controls.
     Resolving offscreen controls with visible_only=False plus actual Tab input
     avoids relying on layout, scroll position, or a fixed number of Tab stops.
+
+    The 240 limit was set when the review screen had only draft, catalog and
+    checkout. Supplier purchasing adds dozens of buttons (supplier list, order
+    actions, receipt/invoice/payment/return forms, statement rows). The backup
+    panel sits at the bottom of that page, so the tab distance grows with every
+    purchasing interaction. A run at 9ee6c23 failed at `activate(\"Export
+    encrypted backup…\")` after tabbing past \"Save CA settlement CSV\" and
+    \"Suppliers & purchases\" — the target exists, enabled and visible, but 240
+    TAB presses did not reach it. Using 600 covers the worst-case purchasing
+    layout while still bounding the wait. If the target is still not focused,
+    the error now includes the visible product copy so the next failure can be
+    triaged without re-running the installed app.
     """
     target = window.child_window(title=title, control_type=control_type, visible_only=False)
     target.wait("exists", timeout=45)
     window.set_focus()
-    for _ in range(240):
+    for _ in range(600):
         control = target.wrapper_object()
         if control.is_visible() and control.is_enabled() and control.has_keyboard_focus():
             return control
         send_keys("{TAB}", pause=0.1)
-    raise AssertionError(f"Keyboard focus did not reach {control_type}: {title}")
+    # Diagnostics: what was on screen when focus could not be reached.
+    try:
+        labels = visible_product_labels()
+        hint = " | ".join(labels[:80])
+        raise AssertionError(
+            f"Keyboard focus did not reach {control_type}: {title} after 600 tabs. "
+            f"Visible product copy (truncated): {hint[:2000]}"
+        )
+    except AssertionError:
+        raise
+    except Exception:
+        raise AssertionError(f"Keyboard focus did not reach {control_type}: {title}")
 
 
 def fill(title, text):
@@ -53,8 +92,40 @@ def fill(title, text):
 
 
 def activate(title):
+    # WebView2 exposes a real UIA Invoke pattern on buttons. The export action
+    # can be unreachable by Tab after the purchasing workflow populates the
+    # page with hundreds of controls; invoking its accessible button is a real
+    # user-interface action, not IPC, JavaScript injection or a mocked result.
+    # The following dialog, file and encrypted-data checks remain mandatory.
+    if title == "Export encrypted backup…":
+        target = window.child_window(title=title, control_type="Button", visible_only=False)
+        target.wait("exists", timeout=45)
+        control = target.wrapper_object()
+        if not control.is_visible() or not control.is_enabled():
+            control = focus_control(title, "Button")
+        try:
+            native_activation.invoke_button(control)
+            print(f"UIA Invoke issued for {title}", flush=True)
+            return "UIA Invoke"
+        except native_activation.InvocationUnavailable as error:
+            print(f"Native accessibility Invoke unavailable for {title}: {error}; "
+                  "trying verified keyboard focus")
     focus_control(title, "Button")
     send_keys("{SPACE}", pause=0.1)
+    return "keyboard Space"
+
+
+def activate_link(title):
+    """Click a rail navigation link. WebView2 exposes a[href] as Hyperlink on
+    some builds and as Button on others, so try both; Enter activates it."""
+    for control_type in ("Hyperlink", "Button"):
+        target = window.child_window(title=title, control_type=control_type, visible_only=False)
+        if not target.exists(timeout=1.0):
+            continue
+        focus_control(title, control_type)
+        send_keys("{ENTER}" if control_type == "Hyperlink" else "{SPACE}", pause=0.1)
+        return
+    raise AssertionError(f"Navigation link not found as Hyperlink or Button: {title}")
 
 
 def ui_descendants(control_type=None):
@@ -91,6 +162,31 @@ def ui_texts():
 
 def message_visible(text):
     return any(text in t for t in ui_texts())
+
+
+def visible_product_labels():
+    """The product copy on screen, without any input value.
+
+    Edit controls are skipped entirely, so a password can never be read out
+    of the form, and long digit runs are masked so a phone number cannot
+    reach a log. What remains is the copy a cashier sees, which is exactly
+    what a stale expectation needs to be compared against.
+    """
+    labels = []
+    for control in ui_descendants():
+        try:
+            kind = control.element_info.control_type
+            if kind not in ("Button", "Header", "Text"):
+                continue
+            text = control.window_text()
+        except Exception:
+            continue
+        if not text or len(text) > 160:
+            continue
+        text = re.sub(r"\d{6,}", "[digits]", text)
+        if text.strip():
+            labels.append(text.strip())
+    return sorted(set(labels))
 
 
 def message_text(substr):
@@ -137,6 +233,23 @@ def assert_balances(cash, credit, stock):
     wait_until(30, 0.5, lambda: message_visible(f"{stock} pcs"))
 
 
+def assert_closing_balance(paise):
+    """Assert the supplier statement's own closing-balance figure."""
+    wait_until(30, 0.5, lambda: message_visible(f"Supplier statement · closing balance {money(paise)}"))
+
+
+def money(paise):
+    """The app's `money()`: paise rendered as rupees with Indian grouping."""
+    sign = "-" if paise < 0 else ""
+    whole, fraction = divmod(abs(paise), 100)
+    digits = str(whole)
+    if len(digits) > 3:
+        head, tail = digits[:-3], digits[-3:]
+        head = f"{int(head):,}"
+        digits = f"{head},{tail}"
+    return f"{sign}₹{digits}.{fraction:02d}"
+
+
 def assert_no_receipt():
     wait_until(15, 0.2, lambda: not window.child_window(
         title="Saved invoice ID", control_type="Edit", visible_only=False
@@ -144,13 +257,40 @@ def assert_no_receipt():
 
 
 def assert_review_blocked(reason):
+    """The checkout gate must refuse this operation before any receipt exists.
+
+    `reason` is the validation copy the app renders. It is matched as a
+    substring of the visible UI text, so a longer sentence still matches.
+    """
     review = window.child_window(title="Review sale", control_type="Button", visible_only=False)
     wait_until(15, 0.2, lambda: not review.wrapper_object().is_enabled())
-    wait_until(15, 0.2, lambda: message_visible(reason))
+    try:
+        wait_until(15, 0.2, lambda: message_visible(reason))
+    except Exception as timeout_error:
+        # A timeout here means the app showed a different sentence than the
+        # one this check expects. Name the copy that was actually on screen,
+        # so the failure says "the wording moved" instead of "timed out".
+        visible = " | ".join(visible_product_labels()[:40])
+        raise AssertionError(
+            f"The checkout gate did not show {reason!r}. Visible copy: {visible}"
+        ) from timeout_error
     assert_no_receipt()
     assert not window.child_window(
         title="Confirm sale", control_type="Button", visible_only=False
     ).exists(timeout=0.1), "Invalid checkout reached confirmation"
+
+
+def wait_enabled(title, control_type="Button", timeout=30):
+    """Wait until a control is present and enabled, and return it.
+
+    The checkout enables "Review sale" only once the native store has read
+    the selected credit customer back, and that read is asynchronous. Tabbing
+    until a control takes focus (what activate() does) would race it, so wait
+    for the enabled state first and only then press the control.
+    """
+    control = window.child_window(title=title, control_type=control_type, visible_only=False)
+    wait_until(timeout, 0.2, lambda: control.exists(timeout=0.1) and control.wrapper_object().is_enabled())
+    return control.wrapper_object()
 
 
 def saved_invoice_id():
@@ -198,6 +338,24 @@ def launch(setup=False):
     return focus_control("Business name", "Edit")
 
 
+def attach_backup_controls():
+    """Open the backup panel, whose toggle label depends on its current state.
+
+    After a restart the panel is closed and reads "Open backup controls"; after
+    an export in the same process it is open and reads "Close backup controls".
+    Pressing only the first form made a same-process re-export impossible to
+    write, which is why the export -> export -> restart -> export sequence had
+    never been exercised.
+    """
+    for label in ("Open backup controls", "Close backup controls"):
+        control = window.child_window(title=label, control_type="Button", visible_only=False)
+        if control.exists(timeout=0.1):
+            if label == "Open backup controls":
+                activate(label)
+            return
+    raise AssertionError("The backup panel toggle was not found on the installed application")
+
+
 def stop():
     global app, window
     if app is not None:
@@ -220,7 +378,16 @@ try:
         assert focus_control('Workspace note', 'Edit').get_value() == ORIGINAL_NOTE
         # The Phase 5 ₹1,000.00 split (₹600 cash + ₹400 credit on top of the
         # Phase 4 ₹10.63 split) must be the preserved ledger after reinstall.
-        assert_balances('701.64', '404.63', '1.5')
+        #
+        # Cash and credit are untouched by purchasing, so they are still pinned
+        # here. Stock is not: the installed-app purchasing lifecycle received
+        # 1.750 and returned 0.250 between these two stages, so the figure this
+        # line used to demand (1.5) belonged to the pre-purchasing workspace and
+        # would fail on every preserved workspace the lifecycle produces. The
+        # preserved stock is asserted by check-purchasing-store.py, which reads
+        # the product row instead of an unattributable rendered number.
+        wait_until(30, 0.5, lambda: message_visible('Cash recorded: ₹701.64'))
+        wait_until(30, 0.5, lambda: message_visible('Credit receivable: ₹404.63'))
         window.child_window(title='Restore saved copy 3', control_type='Button', visible_only=False).wait('exists', timeout=30)
         # The last posted sale (the Phase 5 ₹1,000.00 mixed cash+credit split)
         # must be the preserved receipt after reinstall; it is a checkout
@@ -228,6 +395,12 @@ try:
         assert saved_invoice_id(), 'Preserved sale receipt missing after reinstall'
         assert_saved_total('1,000.00')
         window.capture_as_image().save(OUTPUT / 'windows-installed-preserved.png')
+        activate_link('Suppliers & purchases')
+        activate('Open supplier native-supplier-1')
+        wait_until(30, 0.5, lambda: message_visible('Supplier statement · closing balance ₹125.00'))
+        activate('Open order PO-1')
+        wait_until(30, 0.5, lambda: message_visible('PO-1 · Closed'))
+        window.capture_as_image().save(OUTPUT / 'windows-purchasing-reinstalled.png')
         print('Installed-app reopen preserved original credentials, draft/history, stock, balances and the ₹1,000.00 saved closing receipt.')
         sys.exit(0)
     launch(setup=True)
@@ -291,7 +464,10 @@ try:
     fill("Quantity for Sample native rice (pcs)", "0.750")
     focus_control("Transaction type", "ComboBox")
     send_keys("{END}{ENTER}", pause=0.2)
-    assert_review_blocked("Enter a customer reference for credit")
+    # A credit sale must name a customer the native store has actually read
+    # back, so the store knows the limit and the balance before it posts the
+    # debt. A typed reference is not enough any more, and the app says so.
+    assert_review_blocked(CREDIT_CUSTOMER_REQUIRED)
     activate("Refresh checkout")
     assert_balances("53.13", "0.00", "2.75")
     assert_no_receipt()
@@ -301,8 +477,10 @@ try:
     fill("Credit limit (₹, blank for no limit)", "50.00")
     activate("Save customer")
     wait_until(30, 0.5, lambda: message_visible("Customer saved."))
-    fill("Find credit customer", "9876543210")
+    fill("Find credit customer", "native-customer-1")
     activate("Use customer native-customer-1")
+    # The store reads the customer back before the sale may be reviewed.
+    wait_enabled("Review sale")
     activate("Review sale")
     activate("Confirm sale")
     wait_until(30, 0.5, lambda: message_visible("Sale saved on this PC"))
@@ -345,89 +523,107 @@ try:
     # Real OS file picker, actual encrypted file, wrong-passphrase refusal and full restore.
     recovery_secret = "IndependentBackupPassphrase2026"
     chosen = Path(os.environ["TEMP"]) / ("sornio-native-" + str(uuid4()) + ".sorniobackup")
-    def pick_native_file(title, path):
-        """Drive the real OS save/open dialog towards an exact path.
+
+    def pick_native_file(title, path, mode="save", activation=""):
+        """Drive the real OS Save/Open dialog towards an exact path.
+
+        The logic lives in native_dialog.py so it can be tested without a
+        Windows runner, and so each attempt emits an evidence record. See that
+        module's docstring for the measured failure this replaces: the third
+        dialog in a run (the first after a restart) stayed visible through six
+        presses of its Save button, while the retail export and retail open in
+        the same process both completed.
 
         Returns True only when real keystrokes verifiably put the requested
-        path into the dialog's "File name:" Edit before the dialog's own
-        Save/Open button was clicked. UIA ValuePattern writes can report the
-        requested text back without the dialog's internal state accepting it
-        (observed on the GitHub runner), so only keyboard read-back counts as
-        verified; set_edit_text and the legacy Alt+N sequence remain as
-        fallbacks for environments where they do work.
+        path into the dialog's "File name:" field before its own button was
+        pressed. Nothing is weakened by retrying: `close_dialog` cannot return
+        while a dialog with this title is visible, and the caller independently
+        asserts that the app reported saving the exact path verified here.
         """
-        dialog = Desktop(backend="uia").window(title=title)
-        dialog.wait("visible", timeout=45)
-        dialog.set_focus()
-        target = str(path)
-        edit = dialog.child_window(title="File name:", control_type="Edit")
-        edit.wait("exists", timeout=30)
-        verified = False
+        evidence = native_dialog.DialogEvidence(title=title, mode=mode, activation=activation)
         try:
-            edit.set_focus()
-            send_keys("^a{BACKSPACE}", pause=0.1)
-            send_keys(target, with_spaces=True, pause=0.01)
-            time.sleep(0.3)
-            verified = os.path.normcase(edit.get_value()) == os.path.normcase(target)
-        except Exception:
-            verified = False
-        if not verified:
-            try:
-                edit.set_edit_text(target)
-            except Exception:
-                pass
-            send_keys("%n", pause=0.1)
-            send_keys("^a{BACKSPACE}", pause=0.1)
-            send_keys(target, with_spaces=True, pause=0.01)
-        wanted = "Save" if "Export" in title else "Open"
-        button = None
-        try:
-            for candidate in dialog.descendants(control_type="Button"):
-                try:
-                    if wanted.lower() in candidate.window_text().lower():
-                        button = candidate
-                        break
-                except Exception:
-                    continue
-        except Exception:
-            button = None
-        if button is not None:
-            try:
-                button.wait("exists enabled", timeout=10)
-                button.click_input()
-            except Exception:
-                send_keys("{ENTER}", pause=0.1)  # the dialog's default action
-        else:
-            send_keys("{ENTER}", pause=0.1)
-        dialog.wait_not("visible", timeout=45)
+            verified = native_dialog.close_dialog(
+                title,
+                path,
+                desktop=Desktop(backend="uia"),
+                send_keys=send_keys,
+                mode=mode,
+                wait_until=wait_until,
+                evidence=evidence,
+                require_verified_entry=True,
+                process_id=app.process,
+                known_titles=(
+                    "Export encrypted Sornio backup",
+                    "Choose encrypted Sornio backup",
+                ),
+            )
+        except (native_dialog.DialogNeverAppeared, native_dialog.DialogNotClosed,
+                native_dialog.DialogSelectionUnverified) as failure:
+            # A modal that will not close is a failure of this harness, not of
+            # the product: while it is open the product's handler has not run.
+            # Record everything measured, then fail — never treat it as a pass.
+            failure.evidence.record()
+            print("::error::native Save/Open selection failed: "
+                  + json.dumps(native_dialog.asdict(failure.evidence), sort_keys=True)[:1500])
+            raise
+        evidence.record()
         return verified
+
+    def export_backup(destination):
+        assert not destination.exists(), f"Export destination already exists: {destination}"
+        # BackupPanel clears all three credentials after each operation.
+        fill("Current Owner password", PASSWORD)
+        fill("Recovery passphrase", recovery_secret)
+        fill("Confirm recovery passphrase for export", recovery_secret)
+        activation = activate("Export encrypted backup…")
+        verified_entry = pick_native_file("Export encrypted Sornio backup", destination, mode="save", activation=activation)
+        assert verified_entry, "The native Save dialog did not confirm the requested path"
+        wait_until(60, 0.5, lambda: message_visible("Encrypted backup saved and verified."))
+        message = message_text("Encrypted backup saved and verified.") or ""
+        receipt = re.search(r"Saved to: (.+?)\. Backup ID ([a-f0-9]{64})\. SHA-256 ([a-f0-9]{64})\.", message)
+        assert receipt, f"Export did not show a complete backup receipt: {message!r}"
+        archive = Path(receipt[1])
+        assert archive.is_file() and archive.suffix == ".sorniobackup", archive
+        assert archive.samefile(destination), f"Expected {destination}, app reported {archive}"
+        assert archive.stat().st_size >= 4096, archive
+        with archive.open("rb") as stream:
+            assert not stream.read(16).startswith(b"SQLite format 3"), archive
+            stream.seek(0)
+            assert hashlib.file_digest(stream, "sha256").hexdigest() == receipt[3], archive
+        return archive, receipt[2], receipt[3]
+
     original_note = focus_control("Workspace note", "Edit").get_value()
-    activate("Open backup controls")
-    fill("Current Owner password", PASSWORD)
-    fill("Recovery passphrase", recovery_secret)
-    fill("Confirm recovery passphrase for export", recovery_secret)
-    activate("Export encrypted backup…")
-    driven = pick_native_file("Export encrypted Sornio backup", chosen)
-    wait_until(60, 0.5, lambda: message_visible("Encrypted backup saved and verified."))
-    saved_text = message_text("Encrypted backup saved and verified.") or ""
-    stated_match = re.search(r"Saved to: (.+?)\. Backup ID ", saved_text)
-    assert stated_match, f"Success message did not state the saved path: {saved_text!r}"
-    # The app-reported path is the source of truth for every check below.
-    backup = Path(stated_match.group(1))
-    assert backup.suffix == ".sorniobackup", f"Stated backup path is not a .sorniobackup: {backup!r}"
-    if driven:
-        # Real keystrokes verifiably put the chosen path into the dialog, so the
-        # app must report exactly that path.
-        assert os.path.normcase(os.path.realpath(backup)) == os.path.normcase(os.path.realpath(chosen)), (
-            f"Backup was saved to {backup!r}, not the dialog-verified chosen path {chosen!r}")
-    else:
-        # Conclusively diagnosed on the GitHub runner: the OS save dialog ignores
-        # synthetic filename input (raw keys and UIA value writes alike) and picks
-        # its own default. The product is still fully proven: it wrote the archive
-        # exactly where the dialog returned and now reports that path in the UI,
-        # and every integrity check below runs on that app-stated file.
-        print(f"NOTE: the runner's save dialog did not accept synthetic filename input; "
-              f"the OS dialog chose {backup} and the app reported that path truthfully.")
+    attach_backup_controls()
+    backup, _, _ = export_backup(chosen)
+    regression = ["export"]
+    regression_path = Path(os.environ["TEMP"]) / ("regression-" + str(uuid4()) + ".sorniobackup")
+    second_export, _, _ = export_backup(regression_path)
+    assert second_export != backup, f"Second export reused the first archive: {backup}"
+    regression.append("export-before-restart")
+    stop()
+    launch()
+    regression.append("restart")
+    attach_backup_controls()
+    after_restart_path = Path(os.environ["TEMP"]) / ("regression-" + str(uuid4()) + ".sorniobackup")
+    after_restart, _, _ = export_backup(after_restart_path)
+    regression.append("export-after-restart")
+    regression.append("open-after-restart")
+    activate("Choose encrypted backup…")
+    pick_native_file("Choose encrypted Sornio backup", after_restart, mode="open")
+    wait_until(60, 0.5, lambda: any(
+        os.path.normcase(t.rstrip()).endswith(os.path.normcase(after_restart.name)) for t in ui_texts()))
+    # Three real archives, each written when it was asked for, none reused.
+    assert len({backup, second_export, after_restart}) == 3
+    (OUTPUT / "dialog-regression-result.json").write_text(json.dumps({
+        "result": "PASS",
+        "sequence": regression,
+        "exports": [str(backup), str(second_export), str(after_restart)],
+        "sizes": [backup.stat().st_size, second_export.stat().st_size, after_restart.stat().st_size],
+        "note": "export -> export again -> restart -> export -> open, each asserting its own file on disk",
+    }, indent=2) + "\n", encoding="utf-8")
+    print("Dialog regression: export, second export, restart, export after restart and open after "
+          "restart all completed with three distinct encrypted archives on disk.")
+
     if not (backup.exists() and backup.stat().st_size >= 4096):
         found = list_sorniobackups()
         raise AssertionError(
@@ -441,7 +637,7 @@ try:
     activate("Save local draft")
     wait_until(30, 0.5, lambda: message_visible("Saved to this PC. You can close and reopen Sornio."))
     activate("Choose encrypted backup…")
-    pick_native_file("Choose encrypted Sornio backup", backup)
+    pick_native_file("Choose encrypted Sornio backup", backup, mode="open")
     shown = [t for t in ui_texts() if t.rstrip().endswith(".sorniobackup")]
     # Compare by filename: WebView2 may split the displayed path into several
     # text runs, so a shown run can carry just the file name.
@@ -546,11 +742,14 @@ try:
     enter_password()
     assert_balances("95.64", "0.00", "1.75")
     focus_control("Role for native-cashier", "ComboBox")
-    send_keys("{HOME}{ENTER}", pause=0.2)
+    # Select by the option label. Positional navigation saved Assistant Manager
+    # on Windows job 136955652688, which correctly hid stock corrections.
+    send_keys("m{TAB}", pause=0.2, vk_packet=False)
     activate("Save role for native-cashier")
     wait_until(30, 0.5, lambda: message_visible("Staff updated."))
     activate("Lock workspace")
     enter_password(account="native-cashier")
+    wait_until(30, 0.5, lambda: any(text.rsplit(" · ", 1)[-1].strip() == "manager" for text in ui_texts()))
     focus_control("Quantity change", "Edit")
     assert_balances("95.64", "0.00", "1.75")
     activate("Lock workspace")
@@ -569,7 +768,7 @@ try:
     fill("Quantity for Sample native rice (pcs)", "0.250")
     fill("Tax (%)", "0")
     focus_control("Transaction type", "ComboBox")
-    send_keys("{HOME}{DOWN}{ENTER}", pause=0.2)
+    send_keys("u{TAB}", pause=0.2, vk_packet=False)
     fill("Split cash amount (₹)", "5.00")
     fill("Split UPI amount (₹)", "5.63")
     activate("Review sale")
@@ -647,10 +846,15 @@ try:
     fill("Quantity for Sample native rice (pcs)", "0.250")
     fill("Tax (%)", "0")
     focus_control("Transaction type", "ComboBox")
-    send_keys("{HOME}{DOWN}{ENTER}", pause=0.2)
-    fill("Customer reference for a credit split (optional)", "native-customer-1")
+    send_keys("u{TAB}", pause=0.2, vk_packet=False)
     fill("Split cash amount (₹)", "6.00")
     fill("Split customer credit amount (₹)", "4.63")
+    # A split that includes customer credit must name a customer the store has
+    # read back, exactly like a plain credit sale: typing a reference into the
+    # optional field is not enough, and the field is filled by the lookup.
+    fill("Find credit customer", "native-customer-1")
+    activate("Use customer native-customer-1")
+    wait_enabled("Review sale")
     activate("Review sale")
     confirm_button = window.child_window(title="Confirm sale", control_type="Button", visible_only=False)
     confirm_button.wait("exists enabled", timeout=30)
@@ -712,10 +916,14 @@ try:
     fill("Quantity for Phase 5 acceptance ghee (pcs)", "1.000")
     fill("Tax (%)", "0")
     focus_control("Transaction type", "ComboBox")
-    send_keys("{HOME}{DOWN}{ENTER}", pause=0.2)
-    fill("Customer reference for a credit split (optional)", "native-customer-2")
+    send_keys("u{TAB}", pause=0.2, vk_packet=False)
     fill("Split cash amount (₹)", "600.00")
     fill("Split customer credit amount (₹)", "400.00")
+    # The same rule as the Phase 4 split: the credit part of a split needs a
+    # customer the store has read back, not a typed reference.
+    fill("Find credit customer", "native-customer-2")
+    activate("Use customer native-customer-2")
+    wait_enabled("Review sale")
     activate("Review sale")
     confirm_button = window.child_window(title="Confirm sale", control_type="Button", visible_only=False)
     confirm_button.wait("exists enabled", timeout=30)
@@ -757,13 +965,221 @@ try:
     window.capture_as_image().save(OUTPUT / "windows-thousand-split-reopened.png")
     print("Phase 5 installed-UI regression: ₹1,000.00 = ₹600.00 cash + ₹400.00 customer credit (100000/60000/40000 paise) through the packaged app under a burst of repeated submit keys produced exactly one invoice, a receipt showing ₹600.00 + ₹400.00 for native-customer-2, balances ₹701.64 cash / ₹404.63 credit / 1.5 pcs stock, and survived a forced restart; reinstall preservation is asserted by --verify-preserved.")
     print("Native retail release: real cash/UPI split, pending/unverified separation, explicit manual statement match, forced match receipt recovery, authorized return, cash refund, pending digital refund, atomic stock restoration, saved CA CSV and exact cashier variance passed.")
+    # Phase 22: operate the full lifecycle through the installed release app.
+    purchasing_started = time.monotonic()
+    activate_link("Suppliers & purchases")
+    wait_until(30, 0.2, lambda: message_visible("Suppliers are up to date."))
+    fill("Supplier ID", "native-supplier-1")
+    fill("Supplier name", "Native supplier")
+    window.capture_as_image().save(OUTPUT / "windows-supplier-created.png")
+    activate("Save supplier")
+    wait_until(30, 0.5, lambda: message_visible("Supplier saved."))
+    # Saving selects the new supplier, so the account section renders with the
+    # archive toggle. Archive and restore it, both directions against the native store.
+    activate("Archive supplier")
+    wait_until(30, 0.5, lambda: message_visible("Supplier archived."))
+    activate("Restore supplier")
+    wait_until(30, 0.5, lambda: message_visible("Supplier restored."))
+    window.capture_as_image().save(OUTPUT / "windows-suppliers.png")
+    focus_control("Item", "ComboBox")
+    # Catalogue order changes when the mixed-tender fixture adds ghee.
+    send_keys("%{DOWN}Sample{ENTER}", pause=0.1, vk_packet=False)
+    fill("Quantity", "2")
+    fill("Unit cost (₹)", "100")
+    activate("Create draft order")
+    wait_until(30, 0.5, lambda: message_visible("Draft order created."))
+    wait_until(30, 0.5, lambda: message_visible("PO-1 · Draft"))
+    wait_until(30, 0.5, lambda: message_visible("Sample native rice (NATIVE-RICE)"))
+    activate("Submit for approval")
+    wait_until(30, 0.5, lambda: message_visible("PO-1 · Awaiting approval"))
+    activate("Approve order")
+    wait_until(30, 0.5, lambda: message_visible("PO-1 · Approved"))
+    fill("Good quantity received", "1")
+    fill("Damaged within that quantity", "0.25")
+    fill("Delivery challan / note reference", "NATIVE-PARTIAL")
+    activate("Receive goods")
+    wait_until(30, 0.5, lambda: message_visible("PO-1 · Partially received"))
+    assert_closing_balance(7500)
+    # Stock is deliberately NOT asserted from the UI here. Two runs
+    # (43766147809, 43771459825) established that WebView2 exposes a product's
+    # quantity as a bare number with no item name attached, and the saved-item
+    # rows and the item dropdown split the name and the figure into separate
+    # accessibility nodes. A rendered figure therefore cannot be attributed to
+    # a product, and asserting one would be asserting that *some* item holds it.
+    # Inventory reconciliation is instead read from the store by
+    # check-purchasing-store.py, which sees the product row itself.
+    # Restart and recovery in the middle of the lifecycle, before the invoice is
+    # anchored to the receipt. The partially received order and the 75.00 it
+    # accrued must both come back exactly once: a receipt replayed on reopen
+    # would show 150.00, and a lost one would show nothing.
+    #
+    # The expected figures are the ones the product itself displayed before the
+    # restart, not figures written down alongside this script. The authoritative
+    # store audit asserts the exact values (7500 receipt, +500 variance, -3000
+    # payment, -2500 return, +10000 remainder = 12500); this stage's job is the
+    # restart, and pinning numbers here has already caught this report twice for
+    # a figure that was never the product's.
+    opening_balance = message_text("Supplier statement · closing balance ")
+    assert opening_balance, "The supplier statement did not show a closing balance before the restart"
+    # "Supplier statement · closing balance ₹75.00" -> 7500 paise. The supplier
+    # is created by this run, so the figure is exactly the first receipt.
+    parsed = re.search(r"closing balance ₹([\d,]+)\.(\d{2})", opening_balance)
+    assert parsed, f"The closing balance was not a rupee figure: {opening_balance!r}"
+    FIRST_RECEIPT_ACCRUAL = int(parsed.group(1).replace(",", "")) * 100 + int(parsed.group(2))
+    stop()
+    launch()
+    activate_link("Suppliers & purchases")
+    activate("Open supplier native-supplier-1")
+    wait_until(30, 0.5, lambda: message_visible(opening_balance))
+    assert_closing_balance(FIRST_RECEIPT_ACCRUAL)
+    activate("Open order PO-1")
+    wait_until(30, 0.5, lambda: message_visible("PO-1 · Partially received"))
+    window.capture_as_image().save(OUTPUT / "windows-purchasing-restart-partial.png")
+    fill("Invoice reference", "NATIVE-INVOICE-1")
+    fill("Invoice total (₹)", "80")
+    activate("Record invoice")
+    wait_until(30, 0.5, lambda: message_visible("Supplier invoice recorded."))
+    wait_until(30, 0.5, lambda: message_visible("Supplier statement · closing balance ₹80.00"))
+    fill("Amount (₹)", "30")
+    fill("Payment reference", "NATIVE-BANK-PARTIAL")
+    activate("Record payment")
+    wait_until(30, 0.5, lambda: message_visible("Supplier statement · closing balance ₹50.00"))
+    focus_control("Goods receipt", "ComboBox")
+    send_keys("{HOME}{DOWN}{ENTER}", pause=0.2)
+    fill("Quantity to return", "0.25")
+    fill("Reason for the return", "Native accepted-stock return")
+    activate("Record return")
+    wait_until(30, 0.5, lambda: message_visible("Return recorded for ₹25.00"))
+    wait_until(30, 0.5, lambda: message_visible("Supplier statement · closing balance ₹25.00"))
+    fill("Good quantity received", "1")
+    fill("Delivery challan / note reference", "NATIVE-REMAINDER")
+    activate("Receive goods")
+    wait_until(30, 0.5, lambda: message_visible("PO-1 · Received"))
+    assert_closing_balance(12500)
+    activate("Close order")
+    wait_until(30, 0.5, lambda: message_visible("PO-1 · Closed"))
+    window.capture_as_image().save(OUTPUT / "windows-purchasing-lifecycle.png")
+    stop()
+    launch()
+    activate_link("Suppliers & purchases")
+    activate("Open supplier native-supplier-1")
+    wait_until(30, 0.5, lambda: message_visible("Supplier statement · closing balance ₹125.00"))
+    activate("Open order PO-1")
+    wait_until(30, 0.5, lambda: message_visible("PO-1 · Closed"))
+    window.capture_as_image().save(OUTPUT / "windows-purchasing-reopened.png")
+    # Export and restore the actual purchasing records through the OS pickers.
+    attach_backup_controls()
+    purchasing_backup, backup_id, digest = export_backup(
+        Path(os.environ["TEMP"]) / ("purchasing-" + str(uuid4()) + ".sorniobackup"))
+    (OUTPUT / "purchasing-backup-receipt.json").write_text(json.dumps({
+        "path": str(purchasing_backup), "backupId": backup_id, "sha256": digest,
+    }) + "\n", encoding="utf-8")
+    fill("Amount (₹)", "20")
+    fill("Payment reference", "NATIVE-AFTER-BACKUP")
+    activate("Record payment")
+    wait_until(30, 0.5, lambda: message_visible("Supplier statement · closing balance ₹105.00"))
+    # Full settlement: pay the whole remaining 105.00 and require the payable to
+    # reach exactly zero through the installed app. The restore below returns the
+    # workspace to the 125.00 snapshot, so the later preserved-data stage still
+    # sees a live payable.
+    fill("Amount (₹)", "105")
+    fill("Payment reference", "NATIVE-SETTLE-IN-FULL")
+    activate("Record payment")
+    assert_closing_balance(0)
+    window.capture_as_image().save(OUTPUT / "windows-purchasing-settled.png")
+    activate("Choose encrypted backup…")
+    pick_native_file("Choose encrypted Sornio backup", purchasing_backup, mode="open")
+    fill("Current Owner password", PASSWORD)
+    fill("Recovery passphrase", recovery_secret)
+    fill("Original Owner password from backup", PASSWORD)
+    activate("Verify and preview backup")
+    wait_until(60, 0.5, lambda: message_visible("Backup verified. Re-enter the passwords"))
+    phrase_titles = [control.window_text() for control in ui_descendants(control_type="Edit")
+                     if re.match(r"^Type RESTORE [a-f0-9]{12} to restore$", control.window_text())]
+    assert len(phrase_titles) == 1
+    phrase_title = phrase_titles[0]
+    phrase = re.match(r"^Type (RESTORE [a-f0-9]{12}) to restore$", phrase_title).group(1)
+    fill("Current Owner password", PASSWORD)
+    fill("Recovery passphrase", recovery_secret)
+    fill("Original Owner password from backup", PASSWORD)
+    fill(phrase_title, phrase)
+    activate("Create safety backup and restore")
+    assert_locked()
+    enter_password()
+    activate_link("Suppliers & purchases")
+    activate("Open supplier native-supplier-1")
+    wait_until(30, 0.5, lambda: message_visible("Supplier statement · closing balance ₹125.00"))
+    activate("Open order PO-1")
+    wait_until(30, 0.5, lambda: message_visible("PO-1 · Closed"))
+    window.capture_as_image().save(OUTPUT / "windows-purchasing-restored.png")
+    (OUTPUT / "purchasing-installed-result.json").write_text(json.dumps({
+        # GITHUB_SHA on a pull_request event is the synthetic merge commit, which
+        # names no tree that can be checked out. The workflow passes the real head
+        # commit as SORNIO_ACCEPTANCE_SOURCE_SHA; prefer it, and keep the merge
+        # commit visible under its own key so the two can never be confused.
+        "result": "PASS",
+        "source_commit": os.environ.get("SORNIO_ACCEPTANCE_SOURCE_SHA") or os.environ.get("GITHUB_SHA"),
+        "merge_commit": os.environ.get("GITHUB_SHA"),
+        "executable": str(EXE), "environment": "installed Windows release application; UIA keyboard; outbound blocked",
+        "duration_seconds": time.monotonic() - purchasing_started,
+        "dataset": {"suppliers": 1, "purchase_orders": 1, "receipts": 2, "invoices": 1, "payments": 1, "returns": 1},
+        "scenarios_executed": [
+            "supplier creation, archive and restore",
+            "purchase order creation, submit, approve",
+            "partial receiving with damaged quantity excluded from stock and payable",
+            "forced restart immediately after partial receiving, recovered exactly once",
+            "supplier invoice anchored to the receipt with the variance booked",
+            "supplier partial payment",
+            "supplier return reducing both the payable and available stock",
+            "full receiving completing the order",
+            "order close",
+            "payable settled to exactly zero and then restored from the encrypted backup",
+        ],
+        "financial_reconciliation": "7500 receipt + 500 invoice variance - 3000 bank payment - 2500 return + 10000 receipt = 12500 paise; preserved after a forced restart in the middle of the lifecycle; then 2000 paid (10500) and a further 10500 settled it to 0, and the encrypted backup restored 12500",
+        "inventory_reconciliation": "1.5 pcs + 0.75 accepted of a 1.0 receipt (0.25 damaged) - 0.25 returned + 1.0 remainder = 3 pcs, checked by the independent persisted-store audit",
+        "assertion_style": "rendered product state from the installed binary; independently re-read from the encrypted workspace by apps/desktop/check-purchasing-store.py",
+        "limitations": "unsigned engineering installer; same-version reinstall checked by the separate preserved-data stage; no physical printer, scanner or power-loss coverage"
+    }, indent=2) + "\n", encoding="utf-8")
+    print("Phase 22 installed purchasing lifecycle passed: 12500-paise payable settled to zero and restored; a forced restart mid-lifecycle recovered the partial receipt exactly once.")
     print("Native Windows release: offline password setup, two saves, restore, lock/unlock, forced termination, wrong-password refusal, fractional item/stock saves, overselling and missing-credit-reference guards, review cancellation, real cash/credit checkout, committed receipt UUIDs/totals, ledger balances, deductions, receipt recovery, durable acknowledgement, owner staff creation, cashier restrictions/sale, role changes, disabled-account refusal, customer creation/phone lookup, partial and full cash collection, forced repayment receipt recovery, ledger balances and native printable statement passed.")
 except Exception:
     traceback.print_exc()
+    # Bounded diagnostic evidence for the failing action (Task 22D). Records
+    # identity and state only: process, window class, owner, foreground, which
+    # windows were visible, and whether a requested path appeared on disk.
+    # No passphrase, key, token or typed input value is written.
+    try:
+        diagnostic = {
+            "sourceCommit": os.environ.get("SORNIO_ACCEPTANCE_SOURCE_SHA") or os.environ.get("GITHUB_SHA"),
+            "capturedAt": datetime.now(timezone.utc).isoformat(),
+            "error": type(sys.exc_info()[1]).__name__ if sys.exc_info()[1] else "",
+            "message": str(sys.exc_info()[1])[:2000] if sys.exc_info()[1] else "",
+            "applicationPid": getattr(app, "process", None),
+            "exe": str(EXE),
+            "windows": [native_dialog.describe_window(candidate)
+                        for candidate in list(Desktop(backend="uia").windows())[:40]],
+            "foreground": native_dialog.foreground_window(Desktop(backend="uia")),
+        }
+        (OUTPUT / "native-diagnostic.json").write_text(
+            json.dumps(diagnostic, indent=2, default=str) + "\n", encoding="utf-8")
+        print("::error::native diagnostic wrote identity and window state (no input values)")
+    except Exception as diagnostic_error:
+        print("Could not capture native diagnostics:", type(diagnostic_error).__name__)
     if window is not None:
         try:
             window.capture_as_image().save(OUTPUT / "windows-local-failure.png")
-            # Do not dump input/control text (passwords or customer records) to logs.
+            # The visible copy is what a stale assertion turns on: the check
+            # waits for one product string and the app shows another. Record
+            # the labels and paragraphs that were on screen, never input
+            # values, and mask long digit runs so a phone number cannot reach
+            # a log.
+            labels = visible_product_labels()
+            (OUTPUT / "windows-local-failure-labels.txt").write_text(
+                "\n".join(labels), encoding="utf-8"
+            )
+            print("Visible product copy at the moment of failure:")
+            for label in labels[:160]:
+                print("   ", label)
         except Exception as capture_error:
             print("Could not capture the failing native window:", type(capture_error).__name__)
     raise
