@@ -278,9 +278,10 @@ fn a_backup_with_valid_checksum_but_unbalanced_journal_is_refused() {
 
     let db = Connection::open(&archive).unwrap();
     db.pragma_update(None, "key", SECRET).unwrap();
+    let original_schema = schema(&db).unwrap();
     let trigger: String = db
         .query_row(
-            "SELECT sql FROM sqlite_schema WHERE name='local_billing_ledger_no_update'",
+            "SELECT sql FROM sqlite_schema WHERE lower(name)='local_billing_ledger_no_update'",
             [],
             |row| row.get(0),
         )
@@ -293,6 +294,7 @@ fn a_backup_with_valid_checksum_but_unbalanced_journal_is_refused() {
     )
     .unwrap();
     db.execute_batch(&trigger).unwrap();
+    assert_eq!(schema(&db).unwrap(), original_schema);
     let payload: String = db
         .query_row(
             "SELECT payload FROM sornio_backup_manifest WHERE singleton=1",
