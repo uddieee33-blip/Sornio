@@ -105,6 +105,44 @@ pub struct SaveProductTax {
     pub cess_fixed_paise: i64,
 }
 
+/// Product tax fields supplied by an enclosing product or import operation.
+/// The product identity always comes from that operation, never from a second
+/// renderer-provided identity. A missing optional wrapper means "inherit the
+/// shop default"; a present value with `rate_bps = 0` is an explicit zero.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ProductTaxInput {
+    pub hsn_sac: String,
+    pub classification: String,
+    pub rate_bps: i64,
+    pub cess_bps: i64,
+    pub cess_fixed_paise: i64,
+}
+
+impl ProductTaxInput {
+    pub(crate) fn validate(&self) -> Result<(), StoreError> {
+        validate_product_tax_fields(
+            &self.hsn_sac,
+            &self.classification,
+            self.rate_bps,
+            self.cess_bps,
+            self.cess_fixed_paise,
+        )
+    }
+
+    pub(crate) fn for_product(&self, product_id: String, expected_revision: i64) -> SaveProductTax {
+        SaveProductTax {
+            product_id,
+            expected_revision,
+            hsn_sac: self.hsn_sac.clone(),
+            classification: self.classification.clone(),
+            rate_bps: self.rate_bps,
+            cess_bps: self.cess_bps,
+            cess_fixed_paise: self.cess_fixed_paise,
+        }
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DiscountInput {
@@ -304,61 +342,7 @@ impl Store {
         input: SaveProductTax,
     ) -> Result<ProductTax, StoreError> {
         let tx = self.0.unchecked_transaction()?;
-        identity::guard(
-            &tx,
-            session,
-            Permission::Settings,
-            "gst.product_tax_saved",
-            Some(&input.product_id),
-        )?;
-        validate_product_tax(&input)?;
-        let exists: bool = tx.query_row(
-            "SELECT EXISTS(SELECT 1 FROM local_products WHERE id=?1)",
-            [&input.product_id],
-            |r| r.get(0),
-        )?;
-        if !exists {
-            return Err(StoreError::InvalidGst);
-        }
-        let current: Option<i64> = tx
-            .query_row(
-                "SELECT revision FROM local_product_tax WHERE product_id=?1",
-                [&input.product_id],
-                |r| r.get(0),
-            )
-            .optional()?;
-        let revision = match current {
-            None => {
-                if input.expected_revision != 0 {
-                    return Err(StoreError::RevisionConflict);
-                }
-                1
-            }
-            Some(rev) => {
-                if input.expected_revision != rev {
-                    return Err(StoreError::RevisionConflict);
-                }
-                rev.checked_add(1).ok_or(StoreError::InvalidGst)?
-            }
-        };
-        let hsn = input.hsn_sac.trim().to_ascii_uppercase();
-        tx.execute(
-            "INSERT INTO local_product_tax(product_id,hsn_sac,classification,rate_bps,cess_bps,cess_fixed_paise,revision,updated_at)
-             VALUES(?1,?2,?3,?4,?5,?6,?7,strftime('%Y-%m-%dT%H:%M:%fZ','now'))
-             ON CONFLICT(product_id) DO UPDATE SET hsn_sac=excluded.hsn_sac, classification=excluded.classification,
-             rate_bps=excluded.rate_bps, cess_bps=excluded.cess_bps, cess_fixed_paise=excluded.cess_fixed_paise,
-             revision=excluded.revision, updated_at=excluded.updated_at",
-            params![
-                input.product_id,
-                hsn,
-                input.classification,
-                input.rate_bps,
-                input.cess_bps,
-                input.cess_fixed_paise,
-                revision
-            ],
-        )?;
-        let saved = load_product_tax(&tx, &input.product_id)?.ok_or(StoreError::GstStorage)?;
+        let saved = persist_product_tax(&tx, session, input)?;
         tx.commit()?;
         Ok(saved)
     }
@@ -475,6 +459,75 @@ impl Store {
     }
 }
 
+/// Persist the authoritative product-tax row inside the caller's transaction.
+///
+/// The caller owns the transaction boundary. This helper never commits and
+/// never opens a nested transaction, so product creation, catalog import and
+/// their inventory/audit/outbox effects can commit or roll back as one unit.
+/// Authorization is enforced here as well as at the outer native entry point:
+/// reaching this helper through another command cannot bypass Settings.
+pub(crate) fn persist_product_tax(
+    tx: &Transaction<'_>,
+    session: &Option<Session>,
+    input: SaveProductTax,
+) -> Result<ProductTax, StoreError> {
+    identity::guard(
+        tx,
+        session,
+        Permission::Settings,
+        "gst.product_tax_saved",
+        Some(&input.product_id),
+    )?;
+    validate_product_tax(&input)?;
+    let exists: bool = tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM local_products WHERE id=?1)",
+        [&input.product_id],
+        |r| r.get(0),
+    )?;
+    if !exists {
+        return Err(StoreError::InvalidGst);
+    }
+    let current: Option<i64> = tx
+        .query_row(
+            "SELECT revision FROM local_product_tax WHERE product_id=?1",
+            [&input.product_id],
+            |r| r.get(0),
+        )
+        .optional()?;
+    let revision = match current {
+        None => {
+            if input.expected_revision != 0 {
+                return Err(StoreError::RevisionConflict);
+            }
+            1
+        }
+        Some(rev) => {
+            if input.expected_revision != rev {
+                return Err(StoreError::RevisionConflict);
+            }
+            rev.checked_add(1).ok_or(StoreError::InvalidGst)?
+        }
+    };
+    let hsn = input.hsn_sac.trim().to_ascii_uppercase();
+    tx.execute(
+        "INSERT INTO local_product_tax(product_id,hsn_sac,classification,rate_bps,cess_bps,cess_fixed_paise,revision,updated_at)
+         VALUES(?1,?2,?3,?4,?5,?6,?7,strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+         ON CONFLICT(product_id) DO UPDATE SET hsn_sac=excluded.hsn_sac, classification=excluded.classification,
+         rate_bps=excluded.rate_bps, cess_bps=excluded.cess_bps, cess_fixed_paise=excluded.cess_fixed_paise,
+         revision=excluded.revision, updated_at=excluded.updated_at",
+        params![
+            input.product_id,
+            hsn,
+            input.classification,
+            input.rate_bps,
+            input.cess_bps,
+            input.cess_fixed_paise,
+            revision
+        ],
+    )?;
+    load_product_tax(tx, &input.product_id)?.ok_or(StoreError::GstStorage)
+}
+
 pub(crate) fn is_enabled(tx: &Transaction<'_>) -> Result<bool, StoreError> {
     Ok(load_config(tx)?.enabled)
 }
@@ -513,19 +566,35 @@ fn validate_config(input: &SaveGstConfig) -> Result<(), StoreError> {
 }
 
 fn validate_product_tax(input: &SaveProductTax) -> Result<(), StoreError> {
+    validate_product_tax_fields(
+        &input.hsn_sac,
+        &input.classification,
+        input.rate_bps,
+        input.cess_bps,
+        input.cess_fixed_paise,
+    )
+}
+
+pub(crate) fn validate_product_tax_fields(
+    hsn_sac: &str,
+    classification: &str,
+    rate_bps: i64,
+    cess_bps: i64,
+    cess_fixed_paise: i64,
+) -> Result<(), StoreError> {
     if !matches!(
-        input.classification.as_str(),
+        classification,
         "taxable" | "exempt" | "nil" | "zero_rated" | "non_gst"
     ) {
         return Err(StoreError::InvalidGst);
     }
-    if !(0..=10_000).contains(&input.rate_bps)
-        || !(0..=10_000).contains(&input.cess_bps)
-        || !(0..=MAX_VALUE).contains(&input.cess_fixed_paise)
+    if !(0..=10_000).contains(&rate_bps)
+        || !(0..=10_000).contains(&cess_bps)
+        || !(0..=MAX_VALUE).contains(&cess_fixed_paise)
     {
         return Err(StoreError::InvalidGst);
     }
-    let hsn = input.hsn_sac.trim();
+    let hsn = hsn_sac.trim();
     if !hsn.is_empty()
         && (!hsn.chars().all(|c| c.is_ascii_digit()) || ![4, 6, 8].contains(&hsn.len()))
     {

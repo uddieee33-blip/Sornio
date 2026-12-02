@@ -9,6 +9,7 @@ use crate::catalog::AddProduct;
 use crate::gst::{
     check_gstin, DiscountInput, GstSaleRequest, SaveGstConfig, SaveProductTax, SupplierTaxInput,
 };
+use crate::identity::{Role, StaffDetails};
 use crate::retail_operations::SaveShopProfile;
 use crate::{Store, StoreError};
 
@@ -887,9 +888,18 @@ fn product_tax_bumps_its_revision_and_refuses_a_stale_save() {
         cess_bps: 0,
         cess_fixed_paise: 0,
     };
-    assert_eq!(workspace.save_product_tax(request(0, 500)).unwrap().revision, 1);
     assert_eq!(
-        workspace.save_product_tax(request(1, 1_800)).unwrap().revision,
+        workspace
+            .save_product_tax(request(0, 500))
+            .unwrap()
+            .revision,
+        1
+    );
+    assert_eq!(
+        workspace
+            .save_product_tax(request(1, 1_800))
+            .unwrap()
+            .revision,
         2
     );
     // A caller still holding revision 1 must not silently overwrite revision 2.
@@ -973,4 +983,102 @@ fn product_tax_validation_refuses_bad_hsn_rates_and_unknown_products() {
     }
     // Nothing was persisted by any refused request.
     assert!(workspace.list_product_tax().unwrap().is_empty());
+}
+
+#[test]
+fn product_tax_transaction_helper_rolls_back_with_its_caller() {
+    let (_dir, mut workspace) = open();
+    enable_gst(&mut workspace, "exclusive");
+    let session = workspace.store_for_test().1.clone();
+    let request = SaveProductTax {
+        product_id: "atta".into(),
+        expected_revision: 0,
+        hsn_sac: "1101".into(),
+        classification: "taxable".into(),
+        rate_bps: 500,
+        cess_bps: 0,
+        cess_fixed_paise: 0,
+    };
+    {
+        let tx = workspace
+            .store_for_test()
+            .0
+            .unchecked_transaction()
+            .unwrap();
+        let saved = crate::gst::persist_product_tax(&tx, &session, request.clone()).unwrap();
+        assert_eq!(saved.revision, 1);
+        assert_eq!(saved.rate_bps, 500);
+        // Dropping the caller's transaction must discard the authoritative row.
+    }
+    assert!(workspace.list_product_tax().unwrap().is_empty());
+
+    let tx = workspace
+        .store_for_test()
+        .0
+        .unchecked_transaction()
+        .unwrap();
+    assert_eq!(
+        crate::gst::persist_product_tax(
+            &tx,
+            &session,
+            SaveProductTax {
+                rate_bps: 10_001,
+                ..request.clone()
+            }
+        ),
+        Err(StoreError::InvalidGst)
+    );
+    assert_eq!(
+        crate::gst::persist_product_tax(
+            &tx,
+            &session,
+            SaveProductTax {
+                product_id: "absent".into(),
+                ..request
+            }
+        ),
+        Err(StoreError::InvalidGst)
+    );
+    drop(tx);
+    assert!(workspace.list_product_tax().unwrap().is_empty());
+}
+
+#[test]
+fn product_tax_writes_require_settings_even_through_the_transaction_helper() {
+    let (_dir, mut workspace) = open();
+    enable_gst(&mut workspace, "exclusive");
+    workspace
+        .create_staff(
+            StaffDetails {
+                username: "manager".into(),
+                display_name: "Manager".into(),
+                role: Role::Manager,
+            },
+            LOGIN,
+        )
+        .unwrap();
+    workspace.login("manager", LOGIN).unwrap();
+    let request = SaveProductTax {
+        product_id: "atta".into(),
+        expected_revision: 0,
+        hsn_sac: "1101".into(),
+        classification: "taxable".into(),
+        rate_bps: 500,
+        cess_bps: 0,
+        cess_fixed_paise: 0,
+    };
+    assert_eq!(
+        workspace.save_product_tax(request.clone()),
+        Err(StoreError::Forbidden)
+    );
+    let session = workspace.store_for_test().1.clone();
+    let tx = workspace
+        .store_for_test()
+        .0
+        .unchecked_transaction()
+        .unwrap();
+    assert_eq!(
+        crate::gst::persist_product_tax(&tx, &session, request),
+        Err(StoreError::Forbidden)
+    );
 }
