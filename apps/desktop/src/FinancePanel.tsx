@@ -82,6 +82,7 @@ export function FinancePanel({ session, disabled, onLocked, onBusyChange, onDirt
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const [refused, setRefused] = useState(false);
+  const [uncertain, setUncertain] = useState(false);
   const [message, setMessage] = useState('Choose a report to load.');
   const [overview, setOverview] = useState<Overview | null>(null);
   const [profit, setProfit] = useState<ProfitReport | null>(null);
@@ -202,12 +203,14 @@ export function FinancePanel({ session, disabled, onLocked, onBusyChange, onDirt
         if (item.command === 'post_finance_cash_movement') await invoke<CashMovement>(item.command, { r: item.request });
         if (item.command === 'post_finance_opening_cost') await invoke<OpeningCost>(item.command, { r: item.request });
         if (!mounted.current) return;
-        setPending(null); setRefused(false);
+        setPending(null); setRefused(false); setUncertain(false);
         setMessage(`${item.label} saved on this PC.`);
         await load();
       } catch (error: unknown) {
         if (!mounted.current) return;
-        setRefused(refusedCodes.has(errorCode(error) ?? ''));
+        const deterministicallyRefused = refusedCodes.has(errorCode(error) ?? '');
+        setRefused(deterministicallyRefused);
+        setUncertain(!deterministicallyRefused);
         setFailed(true);
         setMessage(errorMessage(error, 'The result is uncertain. Retry this exact operation; never create a new one.'));
       }
@@ -219,7 +222,7 @@ export function FinancePanel({ session, disabled, onLocked, onBusyChange, onDirt
     if (amount === null || amount <= 0) { setFailed(true); setMessage('Enter a positive expense amount with up to 2 decimals.'); return; }
     if (!expenseDescription.trim()) { setFailed(true); setMessage('Describe what this expense paid for.'); return; }
     if (!owner && !expenseAuthorizer) { setFailed(true); setMessage('A manager expense must be authorised by another account that can manage expenses.'); return; }
-    setFailed(false); setRefused(false);
+    setFailed(false); setRefused(false); setUncertain(false);
     setPending({
       command: 'post_finance_expense',
       label: 'Expense',
@@ -235,7 +238,7 @@ export function FinancePanel({ session, disabled, onLocked, onBusyChange, onDirt
   function reviewReversal() {
     if (!reversalExpenseId) { setFailed(true); setMessage('Choose the expense to reverse.'); return; }
     if (!reversalReason.trim()) { setFailed(true); setMessage('Enter why this expense is being reversed.'); return; }
-    setFailed(false); setRefused(false);
+    setFailed(false); setRefused(false); setUncertain(false);
     setPending({ command: 'reverse_finance_expense', label: 'Expense reversal', request: { operationId: crypto.randomUUID(), expenseId: reversalExpenseId, reason: reversalReason.trim() } });
   }
 
@@ -243,7 +246,7 @@ export function FinancePanel({ session, disabled, onLocked, onBusyChange, onDirt
     const amount = parseFixedDecimal(movementAmount, 2);
     if (amount === null || amount <= 0) { setFailed(true); setMessage('Enter a positive cash amount with up to 2 decimals.'); return; }
     if (!movementReason.trim()) { setFailed(true); setMessage('Enter the reason for this cash movement.'); return; }
-    setFailed(false); setRefused(false);
+    setFailed(false); setRefused(false); setUncertain(false);
     setPending({
       command: 'post_finance_cash_movement',
       label: 'Cash movement',
@@ -262,7 +265,7 @@ export function FinancePanel({ session, disabled, onLocked, onBusyChange, onDirt
       setFailed(true); setMessage('Enter a positive quantity (up to 3 decimals) and a positive unit cost (up to 2 decimals).'); return;
     }
     if (!costReason.trim()) { setFailed(true); setMessage('Enter where this cost came from.'); return; }
-    setFailed(false); setRefused(false);
+    setFailed(false); setRefused(false); setUncertain(false);
     setPending({
       command: 'post_finance_opening_cost',
       label: 'Opening cost',
@@ -306,15 +309,15 @@ export function FinancePanel({ session, disabled, onLocked, onBusyChange, onDirt
       <button type="button" onClick={() => void run(load)}>Refresh report</button>
     </fieldset>
 
-    {pending ? <div role="group" aria-label="Review financial posting" onKeyDown={event => { if (event.key === 'Escape' && !busy && !disabled) { event.preventDefault(); setPending(null); } }}>
+    {pending ? <div role="group" aria-label="Review financial posting" onKeyDown={event => { if (event.key === 'Escape' && !busy && !disabled && !uncertain) { event.preventDefault(); setPending(null); setRefused(false); } }}>
       <h3>Review {pending.label.toLowerCase()}</h3>
       <p>Operation ID: {pending.request.operationId}</p>
       <p>{pending.command === 'post_finance_expense' ? `${categoryLabel(pending.request.category)} · ${money(pending.request.amountPaise)} · ${EXPENSE_METHOD_LABELS[pending.request.paymentMethod] ?? pending.request.paymentMethod} · ${pending.request.expenseDate}` : null}</p>
       <p>{pending.command === 'reverse_finance_expense' ? `Reverse expense ${pending.request.expenseId} · ${pending.request.reason}` : null}</p>
       <p>{pending.command === 'post_finance_cash_movement' ? `${movementLabel(pending.request.kind)} · ${money(pending.request.amountPaise)} · ${pending.request.movementDate}` : null}</p>
       <p>{pending.command === 'post_finance_opening_cost' ? `Value ${quantity(pending.request.quantityMilli)} of ${pending.request.productId} at ${money(pending.request.unitCostPaise)} each` : null}</p>
-      <button type="button" disabled={busy || disabled} onClick={() => void confirm(pending)}>{refused ? 'Retry same operation' : `Confirm ${pending.label.toLowerCase()}`}</button>
-      <button type="button" className="quiet-button" disabled={busy || disabled} onClick={() => setPending(null)}>Cancel review</button>
+      <button type="button" disabled={busy || disabled} onClick={() => void confirm(pending)}>{refused || uncertain ? 'Retry same operation' : `Confirm ${pending.label.toLowerCase()}`}</button>
+      {!uncertain ? <button type="button" className="quiet-button" disabled={busy || disabled} onClick={() => { setPending(null); setRefused(false); }}>Cancel review</button> : null}
     </div> : null}
 
     {tab === 'overview' && overview ? <div>

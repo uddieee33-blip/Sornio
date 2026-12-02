@@ -43,7 +43,8 @@ pub(crate) const CASH_MOVEMENT_KINDS: &[&str] = &[
 ];
 /// Movements that create or take the owner's own money. A manager may run the
 /// drawer but may not create or withdraw owner equity.
-const OWNER_ONLY_MOVEMENTS: &[&str] = &["opening_balance", "owner_contribution", "owner_withdrawal"];
+const OWNER_ONLY_MOVEMENTS: &[&str] =
+    &["opening_balance", "owner_contribution", "owner_withdrawal"];
 
 pub(crate) fn is_capital(category: &str) -> bool {
     CAPITAL_CATEGORIES.contains(&category)
@@ -176,9 +177,11 @@ pub struct SaleCostSummary {
 }
 
 pub(crate) fn now(db: &Connection) -> Result<String, StoreError> {
-    Ok(db.query_row("SELECT strftime('%Y-%m-%dT%H:%M:%fZ','now')", [], |r| {
-        r.get(0)
-    })?)
+    Ok(
+        db.query_row("SELECT strftime('%Y-%m-%dT%H:%M:%fZ','now')", [], |r| {
+            r.get(0)
+        })?,
+    )
 }
 
 pub(crate) fn today(db: &Connection) -> Result<String, StoreError> {
@@ -681,7 +684,9 @@ pub(crate) fn invoice_variance_costs(
         shares[largest] += residual;
     }
     for ((product_id, _), share) in lines.iter().zip(shares) {
-        costing::invoice_variance(db, &key, product_id, share, &day, receipt_id, false, &mut legs)?;
+        costing::invoice_variance(
+            db, &key, product_id, share, &day, receipt_id, false, &mut legs,
+        )?;
     }
     costing::post_legs(db, &key, &day, &legs)?;
     Ok(())
@@ -717,8 +722,8 @@ pub(crate) fn variance_reversal_costs(
     }
     let mut legs = CostLegs::default();
     if rows.is_empty() {
-        // Nothing was ever carried in the subledger for this variance: either
-        // the receipt had no costed lines, or the entry predates schema v26.
+        // Nothing was carried in the subledger for this variance. Either the
+        // receipt had no costed lines, or the entry predates schema v26.
         // The supplier journal still moves the consolidated inventory account,
         // so mirror that movement here and leave the subledger alone.
         let mirrored: i64 = db.query_row(
@@ -727,7 +732,22 @@ pub(crate) fn variance_reversal_costs(
             [target_operation_id],
             |r| r.get(0),
         )?;
-        legs.purchase_variance -= mirrored as i128;
+        // A variance posted under v26 always leaves a cost journal leg: an
+        // inventory leg, a purchase variance leg, or both. A variance with no
+        // cost journal leg predates the migration, which absorbed the legacy
+        // inventory account into opening equity. Its reversal belongs in the
+        // same place; booking it as a purchase variance would report a profit
+        // or loss the business never had.
+        let costed_before: bool = db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM local_cost_journal WHERE operation_id = ?1)",
+            [&target],
+            |r| r.get(0),
+        )?;
+        if costed_before {
+            legs.purchase_variance -= mirrored as i128;
+        } else {
+            legs.opening_equity -= mirrored as i128;
+        }
     }
     for (product_id, value_paise, source_id) in rows {
         let receipt = source_id.unwrap_or_default();
@@ -885,8 +905,12 @@ impl Store {
             || !identity::text(&r.description, 500)
             || !valid_date(&self.0, &r.expense_date)?
             || r.reference.as_ref().is_some_and(|v| !short_text(v, 120))
-            || r.attachment_reference.as_ref().is_some_and(|v| !short_text(v, 200))
-            || r.attachment_note.as_ref().is_some_and(|v| !short_text(v, 500))
+            || r.attachment_reference
+                .as_ref()
+                .is_some_and(|v| !short_text(v, 200))
+            || r.attachment_note
+                .as_ref()
+                .is_some_and(|v| !short_text(v, 500))
             || r.authorized_by.as_ref().is_some_and(|v| !valid_id(v))
         {
             return Err(StoreError::InvalidExpense);
@@ -1043,9 +1067,7 @@ impl Store {
         &mut self,
         r: ReverseExpense,
     ) -> Result<ExpenseReversal, StoreError> {
-        if !valid_id(&r.operation_id)
-            || !valid_id(&r.expense_id)
-            || !identity::text(&r.reason, 500)
+        if !valid_id(&r.operation_id) || !valid_id(&r.expense_id) || !identity::text(&r.reason, 500)
         {
             return Err(StoreError::InvalidExpense);
         }
@@ -1054,7 +1076,8 @@ impl Store {
             .0
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let actor = verify_permission(&tx, &self.1, Permission::ReverseExpenses)?;
-        if let Some(old) = replay::<ExpenseReversal>(&tx, &r.operation_id, "expense.reversed", &raw)?
+        if let Some(old) =
+            replay::<ExpenseReversal>(&tx, &r.operation_id, "expense.reversed", &raw)?
         {
             return Ok(old);
         }
@@ -1204,7 +1227,8 @@ impl Store {
             .0
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let actor = verify_permission(&tx, &self.1, Permission::ManageCashbook)?;
-        if let Some(old) = replay::<CashMovement>(&tx, &r.operation_id, "cash_movement.posted", &raw)?
+        if let Some(old) =
+            replay::<CashMovement>(&tx, &r.operation_id, "cash_movement.posted", &raw)?
         {
             return Ok(old);
         }
@@ -1339,7 +1363,9 @@ impl Store {
             .0
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let actor = verify_permission(&tx, &self.1, Permission::ValueInventory)?;
-        if let Some(old) = replay::<OpeningCost>(&tx, &r.operation_id, "opening_cost.posted", &raw)? {
+        if let Some(old) =
+            replay::<OpeningCost>(&tx, &r.operation_id, "opening_cost.posted", &raw)?
+        {
             return Ok(old);
         }
         audit_action(

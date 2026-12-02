@@ -1059,7 +1059,6 @@ fn summary(
                 cash_expenses = sum(cash_expenses, -(n as i128))?;
             } else if kind == "cash_inflow" && n > 0 {
                 cash_inflows = sum(cash_inflows, n as i128)?;
-
             } else if kind == "expense_reversal" && n > 0 {
                 // A reversed cash expense returns to the drawer and nets
                 // against the expenses of the day.

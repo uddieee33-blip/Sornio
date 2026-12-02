@@ -191,7 +191,9 @@ pub enum StoreError {
     MigrationBackupFailed,
     #[error("The saved draft could not be read. Keep the original files for recovery.")]
     InvalidData(#[from] serde_json::Error),
-    #[error("Check the expense date, category, amount, payment method, description and authorizer.")]
+    #[error(
+        "Check the expense date, category, amount, payment method, description and authorizer."
+    )]
     InvalidExpense,
     #[error("That expense could not be found. Reload expenses before continuing.")]
     ExpenseMissing,
@@ -211,36 +213,6 @@ pub enum StoreError {
     FinancePosting,
     #[error("Check the report dates. The start date must not be after the end date.")]
     InvalidReport,
-}
-
-impl StoreError {
-    /// Actionable operator-facing message that surfaces storage full, busy/locked,
-    /// read-only, and corruption conditions clearly without leaking SQL internals.
-    pub fn user_message(&self) -> String {
-        if let Self::Database(rusqlite::Error::SqliteFailure(err, _)) = self {
-            use rusqlite::ErrorCode;
-            return match err.code {
-                ErrorCode::DiskFull => {
-                    "Disk storage is full on this PC. Free space and retry; previous saved records were not overwritten."
-                        .into()
-                }
-                ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked => {
-                    "The local workspace database is busy. Wait a moment and retry, or close any other Sornio window."
-                        .into()
-                }
-                ErrorCode::ReadOnly => {
-                    "The local workspace folder is read-only. Check Windows folder permissions and retry."
-                        .into()
-                }
-                ErrorCode::DatabaseCorrupt | ErrorCode::NotADatabase => {
-                    "The local workspace file could not be verified. Do not delete the database; keep a copy and restore from a verified encrypted backup."
-                        .into()
-                }
-                _ => self.to_string(),
-            };
-        }
-        self.to_string()
-    }
 }
 
 impl StoreError {

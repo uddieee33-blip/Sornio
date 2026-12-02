@@ -60,7 +60,12 @@ fn current_day(w: &Workspace) -> String {
 
 /// An expense dated on the workspace's real India-time business day, so profit
 /// and cashbook ranges line up with the sale timestamps the journal stores.
-fn expense_today(w: &Workspace, operation_id: &str, amount_paise: i64, method: &str) -> PostExpense {
+fn expense_today(
+    w: &Workspace,
+    operation_id: &str,
+    amount_paise: i64,
+    method: &str,
+) -> PostExpense {
     let mut r = expense(operation_id, amount_paise, method);
     r.expense_date = current_day(w);
     r
@@ -220,10 +225,12 @@ fn a_retry_replays_the_same_expense_instead_of_posting_twice() {
     let directory = tempfile::tempdir().unwrap();
     let mut w = workspace(&directory.path().join("s.db"));
     w.add_product(item()).unwrap();
-    let first = w.post_expense(expense_today(&w, "elec-1", 50_000, "cash")).unwrap();
-    let again = w.post_expense(expense_today(&w, "elec-1", 50_000, "cash")).unwrap();
+    let request = expense_today(&w, "elec-1", 50_000, "cash");
+    let day = request.expense_date.clone();
+    let first = w.post_expense(request.clone()).unwrap();
+    let again = w.post_expense(request).unwrap();
     assert_eq!(first, again);
-    assert_eq!(w.list_expenses(DAY, DAY).unwrap().len(), 1);
+    assert_eq!(w.list_expenses(&day, &day).unwrap().len(), 1);
     balanced(&w);
 }
 
@@ -450,6 +457,16 @@ fn a_sale_relieves_its_cost_and_a_retry_replays_unchanged() {
     let mut rice = item();
     rice.opening_stock_milli = 10_000;
     w.add_product(rice).unwrap();
+    let day = current_day(&w);
+    w.post_opening_cost(PostOpeningCost {
+        operation_id: "cost-1".into(),
+        product_id: "rice".into(),
+        quantity_milli: 10_000,
+        unit_cost_paise: 2_500,
+        effective_date: day,
+        reason: "Opening purchase bill".into(),
+    })
+    .unwrap();
     let request = sale(&w, "sale-1", 2_000);
     let invoice = w.post_invoice(request.clone()).unwrap();
     let cogs: i64 = w
@@ -461,9 +478,19 @@ fn a_sale_relieves_its_cost_and_a_retry_replays_unchanged() {
             |r| r.get(0),
         )
         .unwrap();
-    assert!(cogs > 0, "a recorded sale must relieve a cost");
+    assert_eq!(cogs, 5_000);
     let replay = w.post_invoice(request).unwrap();
     assert_eq!(replay.id, invoice.id);
+    let cogs_after: i64 = w
+        .store_for_test()
+        .0
+        .query_row(
+            "SELECT COALESCE(SUM(cogs_paise),0) FROM local_cost_events WHERE kind='sale'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(cogs_after, 5_000);
     subledger_replays(&w);
     balanced(&w);
 }
@@ -853,16 +880,26 @@ fn inventory_history_is_ordered_and_scoped_to_the_product() {
     let mut rice = item();
     rice.opening_stock_milli = 10_000;
     w.add_product(rice).unwrap();
-    w.post_invoice(sale(&w, "sale-1", 1_000)).unwrap();
     let day = current_day(&w);
+    w.post_opening_cost(PostOpeningCost {
+        operation_id: "cost-1".into(),
+        product_id: "rice".into(),
+        quantity_milli: 10_000,
+        unit_cost_paise: 2_500,
+        effective_date: day.clone(),
+        reason: "Opening purchase bill".into(),
+    })
+    .unwrap();
+    w.post_invoice(sale(&w, "sale-1", 1_000)).unwrap();
     let history = w.finance_inventory_history("rice", &day, &day).unwrap();
-    // Creating the product records the opening balance, so the sale is the
+    // Creating and valuing the product precede the sale, so the sale is the
     // last event rather than the only one.
     let sale = history.last().expect("the sale is on the history");
     assert_eq!(sale.kind, "sale");
     assert_eq!(sale.quantity_milli, -1_000);
-    assert!(sale.cogs_paise > 0);
+    assert_eq!(sale.cogs_paise, 2_500);
     assert!(history.iter().any(|e| e.kind == "opening_balance"));
+    assert!(history.iter().any(|e| e.kind == "opening_cost"));
     assert!(w
         .finance_inventory_history("not-a-product", &day, &day)
         .unwrap()
@@ -1030,4 +1067,465 @@ fn a_raw_connection_cannot_rewrite_finance_history() {
     assert!(raw
         .execute_batch("DELETE FROM local_inventory_cost")
         .is_err());
+}
+
+fn save_test_supplier(w: &mut Workspace, id: &str) {
+    w.save_supplier(crate::purchasing::SaveSupplier {
+        operation_id: format!("save-{id}"),
+        id: id.into(),
+        name: format!("Supplier {id}"),
+        phone: Some("+91 98765 43210".into()),
+        gstin: Some("22AAAAA0000A1Z5".into()),
+        address: Some("12 Market Road".into()),
+        payment_terms_days: 30,
+        notes: String::new(),
+        archived: false,
+        expected_revision: None,
+    })
+    .unwrap();
+}
+
+fn approved_po(
+    w: &mut Workspace,
+    id: &str,
+    quantity_milli: i64,
+    unit_cost_paise: i64,
+) -> crate::purchasing::PurchaseOrder {
+    let order = w
+        .create_purchase_order(crate::purchasing::CreatePurchaseOrder {
+            operation_id: id.into(),
+            supplier_id: "s1".into(),
+            note: "Stock replenishment".into(),
+            lines: vec![crate::purchasing::PurchaseOrderLineInput {
+                product_id: "rice".into(),
+                quantity_milli,
+                unit_cost_paise,
+                tax_bps: Some(0),
+            }],
+        })
+        .unwrap();
+    let submitted = w
+        .submit_purchase_order(crate::purchasing::TransitionPurchaseOrder {
+            operation_id: format!("{id}-submit"),
+            id: order.id,
+            expected_revision: order.revision,
+            reason: None,
+        })
+        .unwrap();
+    w.decide_purchase_order(crate::purchasing::DecidePurchaseOrder {
+        operation_id: format!("{id}-approve"),
+        id: submitted.id,
+        expected_revision: submitted.revision,
+        decision: "approve".into(),
+        reason: None,
+    })
+    .unwrap()
+}
+
+#[test]
+fn sequential_purchasing_sales_returns_variance_and_fractional_quantities_reconcile() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut w = workspace(&directory.path().join("s.db"));
+    let mut rice = item();
+    rice.opening_stock_milli = 0;
+    rice.unit_price_paise = 5_000;
+    w.add_product(rice).unwrap();
+    save_test_supplier(&mut w, "s1");
+
+    // 1. Receipt #1: 6.000 kg ordered @ Rs 30/kg, 1.000 kg damaged -> 5.000 kg
+    //    accepted for 15,000 paise.
+    let po1 = approved_po(&mut w, "po-1", 6_000, 3_000);
+    let rcv1 = w
+        .post_goods_receipt(crate::purchasing::PostGoodsReceipt {
+            operation_id: "rcv-1".into(),
+            order_id: po1.id,
+            reference: Some("CH-1".into()),
+            note: "First lot".into(),
+            lines: vec![crate::purchasing::GoodsReceiptLineInput {
+                line_index: 0,
+                product_id: "rice".into(),
+                quantity_milli: 6_000,
+                damaged_milli: Some(1_000),
+                note: None,
+            }],
+        })
+        .unwrap();
+
+    // 2. Receipt #2: fractional 2.500 kg @ Rs 42/kg -> 10,500 paise.
+    //    Combined lot: 7.500 kg worth 25,500 paise (average 3,400 paise/kg).
+    let po2 = approved_po(&mut w, "po-2", 2_500, 4_200);
+    let rcv2 = w
+        .post_goods_receipt(crate::purchasing::PostGoodsReceipt {
+            operation_id: "rcv-2".into(),
+            order_id: po2.id,
+            reference: Some("CH-2".into()),
+            note: "Second lot".into(),
+            lines: vec![crate::purchasing::GoodsReceiptLineInput {
+                line_index: 0,
+                product_id: "rice".into(),
+                quantity_milli: 2_500,
+                damaged_milli: None,
+                note: None,
+            }],
+        })
+        .unwrap();
+
+    // 3. Purchase return: 1.500 kg returned against rcv-1 (receipt cost 4,500,
+    //    carrying value relieved 5,100 -> 600 paise purchase variance;
+    //    remaining 6.000 kg carried at 20,400 paise).
+    w.post_purchase_return(crate::purchasing::PostPurchaseReturn {
+        operation_id: "pret-1".into(),
+        receipt_id: rcv1.id,
+        disposition: "supplier_credit".into(),
+        refund_method: None,
+        reason: "Torn bag".into(),
+        lines: vec![crate::purchasing::PostPurchaseReturnLine {
+            receipt_line: 0,
+            product_id: "rice".into(),
+            quantity_milli: 1_500,
+        }],
+    })
+    .unwrap();
+
+    // 4. Supplier invoice variance on rcv-2: billed 11,700 vs 10,500 accrued
+    //    (+1,200 paise) -> carrying value 21,600 paise across 6.000 kg.
+    w.post_supplier_invoice(crate::purchasing::PostSupplierInvoice {
+        operation_id: "sinv-2".into(),
+        supplier_id: "s1".into(),
+        receipt_id: Some(rcv2.id),
+        reference: "BILL-2".into(),
+        total_paise: 11_700,
+        due_on: None,
+    })
+    .unwrap();
+
+    // 5. Fractional retail sale: 1.333 kg @ Rs 50/kg + 5% GST.
+    //    Subtotal = 6,665, tax = 333, cash = 6,998; COGS = round(21600*1333/6000)
+    //    = 4,799 paise, leaving 4.667 kg carried at 16,801 paise.
+    let product = w.list_products().unwrap().into_iter().next().unwrap();
+    let sale_req = crate::payments::Request {
+        operation_id: "rsale-1".into(),
+        action: crate::payments::Action::Sale {
+            invoice: PostInvoice {
+                operation_id: "rsale-1".into(),
+                lines: vec![BillLine {
+                    product_id: "rice".into(),
+                    expected_revision: product.revision,
+                    quantity_milli: 1_333,
+                }],
+                tax_basis_points: 500,
+                tender: Tender::Retail,
+                customer_id: None,
+            },
+            payments: vec![crate::payments::PaymentPart {
+                id: "rsale-1-p0".into(),
+                method: "cash".into(),
+                amount_paise: 6_998,
+                reference: String::new(),
+            }],
+        },
+    };
+    w.prepare_retail(sale_req.clone()).unwrap();
+    w.post_retail(sale_req.clone()).unwrap();
+    w.clear_retail(&sale_req.operation_id, true).unwrap();
+
+    // 6. Partial sales return: 0.333 kg restocked as sellable.
+    //    Restores round(4799*333/1333) = 1,199 paise COGS -> net COGS 3,600,
+    //    stock 5.000 kg carried at 18,000 paise.
+    let return_lines = vec![crate::payments::ReturnLine {
+        line_index: 0,
+        quantity_milli: 333,
+        disposition: crate::payments::ReturnDisposition::Sellable,
+    }];
+    let quote = w.quote_retail_return("rsale-1", &return_lines).unwrap();
+    let ret_req = crate::payments::Request {
+        operation_id: "rret-1".into(),
+        action: crate::payments::Action::Return {
+            invoice_id: "rsale-1".into(),
+            expected_revision: quote.revision,
+            lines: return_lines,
+            refunds: quote.suggested_refunds,
+            reason: "Customer exchanged smaller pack".into(),
+        },
+    };
+    w.prepare_retail(ret_req.clone()).unwrap();
+    w.post_retail(ret_req.clone()).unwrap();
+    w.clear_retail(&ret_req.operation_id, true).unwrap();
+
+    // 7. Negative-stock prevention leaves both stock and costing untouched.
+    assert!(matches!(
+        w.post_invoice(sale(&w, "oversell", 5_001)),
+        Err(StoreError::InvalidStock)
+    ));
+    let current = w.list_products().unwrap().into_iter().next().unwrap();
+    assert!(matches!(
+        w.adjust_stock(AdjustStock {
+            operation_id: "overadjust".into(),
+            product_id: "rice".into(),
+            expected_revision: current.revision,
+            delta_milli: -5_001,
+            reason: "Impossible count".into(),
+        }),
+        Err(StoreError::InvalidStock)
+    ));
+
+    let day = current_day(&w);
+    let valuation = w.finance_inventory_valuation(&day).unwrap();
+    assert_eq!(valuation.total_value_paise, "18000");
+    assert_eq!(valuation.unknown_cost_milli, "0");
+    assert_eq!(valuation.drift_products, 0);
+
+    let profit = w.finance_profit(&day, &day).unwrap();
+    assert_eq!(profit.status, "actual");
+    assert_eq!(profit.gross_sales_paise, "6665");
+    assert_eq!(profit.sales_returns_paise, "1665");
+    assert_eq!(profit.net_sales_paise, "5000");
+    assert_eq!(profit.cogs_paise, "3600");
+    assert_eq!(profit.gross_profit_paise, "1400");
+    assert_eq!(profit.other_expenses_paise, "600");
+    assert_eq!(profit.net_profit_paise, "800");
+    assert_eq!(profit.gst_on_sales_paise, "333");
+    assert_eq!(profit.gst_on_returns_paise, "83");
+    assert_eq!(profit.gst_net_payable_paise, "250");
+
+    let rec = w.finance_reconciliation(&day, &day).unwrap();
+    assert_eq!(rec.status, "actual");
+    assert_eq!(rec.cash_difference_paise, "0");
+    assert_eq!(rec.inventory_difference_paise, "0");
+    assert_eq!(rec.inventory_subledger_paise, "18000");
+    assert_eq!(rec.receivables_difference_paise, "0");
+    assert_eq!(rec.payables_difference_paise, "0");
+    assert_eq!(rec.supplier_balances_paise, "22200");
+    assert_eq!(rec.unbalanced_operations, 0);
+
+    let csv = w.finance_export("profit", &day, &day).unwrap();
+    assert_eq!(csv.row_count, 1);
+    assert!(csv.csv.contains(",6665,0,false,1665,5000,3600,1400,0,1400,0,600,800,333,83,250,"));
+    subledger_replays(&w);
+    balanced(&w);
+}
+
+#[test]
+fn v25_upgrade_preserves_records_is_idempotent_and_guards_pre_v26_variance_reversal() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("s.db");
+    {
+        let mut w = workspace(&path);
+        let mut rice = item();
+        rice.opening_stock_milli = 0;
+        w.add_product(rice).unwrap();
+        save_test_supplier(&mut w, "s1");
+        let po = approved_po(&mut w, "po-v25", 10_000, 3_000);
+        let rcv = w
+            .post_goods_receipt(crate::purchasing::PostGoodsReceipt {
+                operation_id: "rcv-v25".into(),
+                order_id: po.id,
+                reference: Some("CH-V25".into()),
+                note: "Pre-v26 receipt".into(),
+                lines: vec![crate::purchasing::GoodsReceiptLineInput {
+                    line_index: 0,
+                    product_id: "rice".into(),
+                    quantity_milli: 10_000,
+                    damaged_milli: None,
+                    note: None,
+                }],
+            })
+            .unwrap();
+        w.post_supplier_invoice(crate::purchasing::PostSupplierInvoice {
+            operation_id: "sinv-v25".into(),
+            supplier_id: "s1".into(),
+            receipt_id: Some(rcv.id),
+            reference: "BILL-V25".into(),
+            total_paise: 31_000,
+            due_on: None,
+        })
+        .unwrap();
+    }
+
+    // Roll the real SQLCipher file back to schema v25, leaving the receipt and
+    // supplier invoice variance in place so Store::open runs the real v25->v26
+    // migration and backfill.
+    {
+        let raw = Connection::open(&path).unwrap();
+        raw.pragma_update(None, "key", KEY).unwrap();
+        crate::schema_rollback::drop_post_v25_tables(&raw);
+        raw.execute_batch("PRAGMA user_version = 25").unwrap();
+    }
+
+    let mut w = Workspace::new(Store::open(&path, KEY).unwrap());
+    w.login("owner", PASSWORD).unwrap();
+    let (version, mode, fk_errors): (i64, String, i64) = {
+        let db = &w.store_for_test().0;
+        let v: i64 = db.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
+        let m: String = db.query_row("PRAGMA journal_mode", [], |r| r.get(0)).unwrap();
+        let fk: i64 = db
+            .prepare("PRAGMA foreign_key_check")
+            .unwrap()
+            .query_map([], |_| Ok(()))
+            .unwrap()
+            .count() as i64;
+        (v, m, fk)
+    };
+    assert_eq!(version, 26);
+    assert_eq!(mode.to_lowercase(), "wal");
+    assert_eq!(fk_errors, 0);
+
+    // Repeating finance::migrate on an already-migrated store is a safe no-op.
+    {
+        let tx = w.store_for_test().0.unchecked_transaction().unwrap();
+        migrate(&tx).unwrap();
+        tx.commit().unwrap();
+    }
+
+    let day = current_day(&w);
+    let valuation = w.finance_inventory_valuation(&day).unwrap();
+    assert_eq!(valuation.total_value_paise, "30000");
+
+    // Reversing a pre-v26 invoice variance must unwind against opening equity
+    // rather than fabricating a current-period purchase variance gain/loss.
+    w.reverse_supplier_entry(crate::purchasing::ReverseSupplierEntry {
+        operation_id: "rev-sinv-v25".into(),
+        target_operation_id: "sinv-v25".into(),
+        reason: "Supplier corrected pre-upgrade bill".into(),
+    })
+    .unwrap();
+    let profit = w.finance_profit(&day, &day).unwrap();
+    assert_eq!(profit.other_income_paise, "0");
+    assert_eq!(profit.other_expenses_paise, "0");
+    assert_eq!(profit.net_profit_paise, "0");
+    let rec = w.finance_reconciliation(&day, &day).unwrap();
+    assert_eq!(rec.inventory_difference_paise, "0");
+    assert_eq!(rec.payables_difference_paise, "0");
+    assert_eq!(rec.unbalanced_operations, 0);
+
+    // Encrypted backup and restore preserve v26 finance state end to end.
+    let backup_path = directory.path().join("finance.sornio-backup");
+    let safety_dir = directory.path().join("safety");
+    std::fs::create_dir_all(&safety_dir).unwrap();
+    let recovery_pw = "Distinct finance backup passphrase 2026";
+    let exported = w.export_backup(&backup_path, PASSWORD, recovery_pw).unwrap();
+    w.post_expense(expense_today(&w, "after-backup", 7_700, "bank"))
+        .unwrap();
+    let preview = w
+        .preview_backup(&backup_path, PASSWORD, recovery_pw, PASSWORD)
+        .unwrap();
+    assert_eq!(preview.backup_id, exported.backup_id);
+    let confirmation = preview.confirmation.clone();
+    w.restore_backup(
+        &backup_path,
+        &safety_dir,
+        PASSWORD,
+        recovery_pw,
+        PASSWORD,
+        &preview,
+        &confirmation,
+    )
+    .unwrap();
+    w.login("owner", PASSWORD).unwrap();
+    assert!(w.list_expenses(&day, &day).unwrap().is_empty());
+    assert_eq!(
+        w.finance_inventory_valuation(&day)
+            .unwrap()
+            .total_value_paise,
+        "30000"
+    );
+    subledger_replays(&w);
+}
+
+#[test]
+fn failed_operations_roll_back_concurrent_writes_serialize_and_audit_trail_records_actors() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("s.db");
+    let mut w = workspace(&path);
+    w.add_product(item()).unwrap();
+    let day = current_day(&w);
+
+    // Locked workspaces refuse every finance read and write before touching SQL.
+    w.lock();
+    assert!(matches!(
+        w.finance_overview(&day, &day),
+        Err(StoreError::Locked)
+    ));
+    assert!(matches!(
+        w.post_expense(expense("locked-1", 1_000, "cash")),
+        Err(StoreError::Locked)
+    ));
+    w.login("owner", PASSWORD).unwrap();
+
+    // Failed writes leave zero partial rows across ops, journals, or audit.
+    let mut bad = expense_today(&w, "forged-auth", 4_000, "cash");
+    bad.authorized_by = Some("nonexistent-staff".into());
+    create(&mut w, "mgr", Role::Manager);
+    w.lock();
+    w.login("mgr", PASSWORD).unwrap();
+    assert!(matches!(w.post_expense(bad), Err(StoreError::Forbidden)));
+    let ops_count: i64 = w
+        .store_for_test()
+        .0
+        .query_row("SELECT COUNT(*) FROM local_finance_ops", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(ops_count, 0);
+
+    // Empty historical period returns clean zero figures and zero CSV rows.
+    w.lock();
+    w.login("owner", PASSWORD).unwrap();
+    let empty = w.finance_profit("2020-01-01", "2020-01-31").unwrap();
+    assert_eq!(empty.net_sales_paise, "0");
+    assert_eq!(empty.net_profit_paise, "0");
+    assert_eq!(
+        w.finance_export("expenses", "2020-01-01", "2020-01-31")
+            .unwrap()
+            .row_count,
+        0
+    );
+
+    // Audit trail records the acting owner on finance mutations.
+    let owner_id = w.local_session().unwrap().principal.id;
+    w.post_expense(expense_today(&w, "audited-exp", 2_500, "bank"))
+        .unwrap();
+    let audited: (String, Option<String>) = w
+        .store_for_test()
+        .0
+        .query_row(
+            "SELECT actor_id, target FROM local_identity_audit
+             WHERE action = 'expense.posted' ORDER BY sequence DESC LIMIT 1",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(audited.0, owner_id);
+    assert_eq!(audited.1.as_deref(), Some("audited-exp"));
+    drop(w);
+
+    // Concurrent writers on separate SQLCipher connections serialize cleanly.
+    std::thread::scope(|scope| {
+        for worker in 0..2 {
+            let db_path = path.clone();
+            let business_day = day.clone();
+            scope.spawn(move || {
+                let mut conn = Workspace::new(Store::open(&db_path, KEY).unwrap());
+                conn.login("owner", PASSWORD).unwrap();
+                for idx in 0..15 {
+                    let mut req = expense(&format!("conc-{worker}-{idx}"), 1_000 + idx, "bank");
+                    req.expense_date = business_day.clone();
+                    conn.post_expense(req).unwrap();
+                }
+            });
+        }
+    });
+
+    let mut w = Workspace::new(Store::open(&path, KEY).unwrap());
+    w.login("owner", PASSWORD).unwrap();
+    let all = w.list_expenses(&day, &day).unwrap();
+    assert_eq!(all.len(), 31);
+    let expected_total: i64 = 2_500 + 2 * (0..15).map(|i| 1_000 + i).sum::<i64>();
+    assert_eq!(
+        w.finance_profit(&day, &day)
+            .unwrap()
+            .operating_expenses_paise,
+        expected_total.to_string()
+    );
+    let rec = w.finance_reconciliation(&day, &day).unwrap();
+    assert_eq!(rec.unbalanced_operations, 0);
+    balanced(&w);
 }
