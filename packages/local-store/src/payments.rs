@@ -265,6 +265,11 @@ pub struct DaySummary {
     pub cash_expenses_paise: String,
     #[serde(default = "default_paise")]
     pub cash_inflows_paise: String,
+
+    /// Owner withdrawals, bank deposits and other authorised cash-out
+    /// movements. Never an expense.
+    #[serde(default = "default_paise")]
+    pub cash_outflows_paise: String,
     pub digital_recorded_paise: String,
     pub digital_pending_paise: String,
     pub manually_matched_paise: String,
@@ -872,6 +877,7 @@ fn return_invoice(
     }
     one(db,"INSERT INTO local_retail_returns(id,invoice_id,subtotal,tax,total,reason) VALUES(?1,?2,?3,?4,?5,?6)",params![op,id,q.subtotal_paise,q.tax_paise,q.total_paise,why])?;
     let mut stock = BTreeMap::<String, i64>::new();
+    let mut restocked: Vec<(i64, String, i64)> = Vec::new();
     for l in lines {
         one(
             db,
@@ -881,14 +887,15 @@ fn return_invoice(
         if !l.disposition.is_sellable() {
             continue;
         }
-        let n = stock
-            .entry(q.invoice.lines[l.line_index].product_id.clone())
-            .or_default();
+        let product_id = q.invoice.lines[l.line_index].product_id.clone();
+        let n = stock.entry(product_id.clone()).or_default();
         *n = n
             .checked_add(l.quantity_milli)
             .ok_or(StoreError::InvalidStock)?;
+        restocked.push((l.line_index as i64, product_id, l.quantity_milli));
     }
     let stock_restored = !stock.is_empty();
+    let mut on_hand_before = BTreeMap::<String, i64>::new();
     for (id, qty) in stock {
         let (before, rev): (i64, i64) = db.query_row(
             "SELECT stock_milli,revision FROM local_products WHERE id=?1",
@@ -909,6 +916,21 @@ fn return_invoice(
                 rev
             ],
         )?;
+        on_hand_before.insert(id, before);
+    }
+    if !restocked.is_empty() {
+        // Restore exactly what the original sale relieved, line by line, in
+        // the same transaction that restored the stock.
+        let mut running = on_hand_before;
+        let entries: Vec<(i64, String, i64, i64)> = restocked
+            .into_iter()
+            .map(|(line_index, product_id, quantity)| {
+                let before = running.get(&product_id).copied().unwrap_or(0);
+                running.insert(product_id.clone(), before + quantity);
+                (line_index, product_id, quantity, before)
+            })
+            .collect();
+        crate::finance::sales_return_costs(db, op, id, &entries, &now(db)?)?;
     }
     journal(
         db,
@@ -1014,6 +1036,8 @@ fn summary(
     let mut credit_collections = 0i128;
     let mut cash_expenses = 0i128;
     let mut cash_inflows = 0i128;
+
+    let mut cash_outflows = 0i128;
     let mut query = db.prepare(
         "SELECT actor_id,kind,cash_delta FROM local_retail_activity WHERE day=?1 AND sequence<=?2",
     )?;
@@ -1035,6 +1059,13 @@ fn summary(
                 cash_expenses = sum(cash_expenses, -(n as i128))?;
             } else if kind == "cash_inflow" && n > 0 {
                 cash_inflows = sum(cash_inflows, n as i128)?;
+
+            } else if kind == "expense_reversal" && n > 0 {
+                // A reversed cash expense returns to the drawer and nets
+                // against the expenses of the day.
+                cash_expenses = sum(cash_expenses, -(n as i128))?;
+            } else if kind == "cash_outflow" && n < 0 {
+                cash_outflows = sum(cash_outflows, -(n as i128))?;
             }
         } else if a.is_none() {
             unknown = sum(unknown, n as i128)?;
@@ -1104,6 +1135,8 @@ fn summary(
         credit_collections_paise: credit_collections.to_string(),
         cash_expenses_paise: cash_expenses.to_string(),
         cash_inflows_paise: cash_inflows.to_string(),
+
+        cash_outflows_paise: cash_outflows.to_string(),
         digital_recorded_paise: digital.to_string(),
         digital_pending_paise: pending.to_string(),
         manually_matched_paise: matched.to_string(),

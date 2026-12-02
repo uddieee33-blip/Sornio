@@ -1745,6 +1745,7 @@ impl Store {
             "INSERT INTO local_goods_receipts(id,order_id,supplier_id,reference,note,goods_total_paise,damaged_total_paise,created_by) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)",
             params![r.operation_id, r.order_id, order.supplier_id, reference, r.note.trim(), goods_total_i64, damaged_total_i64, actor],
         )?;
+        let mut costed: Vec<(String, i64, i64, i64)> = Vec::new();
         for (line, good, _) in &prepared {
             one(
                 &tx,
@@ -1752,6 +1753,11 @@ impl Store {
                 params![r.operation_id, line.line_index, line.product_id, line.quantity_milli, line.damaged_milli, line.unit_cost_paise, line.line_total_paise, line.note],
             )?;
             if *good > 0 {
+                let before: i64 = tx.query_row(
+                    "SELECT stock_milli FROM local_products WHERE id = ?1",
+                    [&line.product_id],
+                    |q| q.get(0),
+                )?;
                 let updated = tx.execute(
                     "UPDATE local_products SET stock_milli = stock_milli + ?1, revision = revision + 1 WHERE id = ?2 AND stock_milli + ?1 <= ?3",
                     params![*good as i64, line.product_id, MAX_VALUE],
@@ -1764,6 +1770,12 @@ impl Store {
                     "INSERT INTO local_purchase_stock_events(operation_id,product_id,kind,delta_milli,receipt_id) VALUES(?1,?2,'goods_received',?3,?4)",
                     params![r.operation_id, line.product_id, *good as i64, r.operation_id],
                 )?;
+                costed.push((
+                    line.product_id.clone(),
+                    *good as i64,
+                    line.line_total_paise,
+                    before,
+                ));
             }
             let updated = tx.execute(
                 "UPDATE local_purchase_order_lines SET received_milli = received_milli + ?1 WHERE order_id = ?2 AND line_index = ?3 AND received_milli + ?1 <= quantity_milli",
@@ -1810,6 +1822,12 @@ impl Store {
         };
         // The journal references this operation; the operations row must exist first.
         record(&tx, &r.operation_id, "goods_receipt.posted", &raw, &result)?;
+        // Mirror the accepted units into the costing subledger at the same
+        // purchase-order cost the accrual used. Damaged units never enter stock
+        // and never enter cost.
+        if !costed.is_empty() {
+            crate::finance::goods_receipt_costs(&tx, &r.operation_id, &costed, &result.created_at)?;
+        }
         // Post the goods accrual: inventory in, payables up, at purchase-order cost.
         if goods_total > 0 {
             let today = today(&tx)?;
@@ -2070,6 +2088,15 @@ impl Store {
                     None,
                     "Invoice differs from the receipt accrual",
                     &[("inventory", variance_i64), ("payables", -variance_i64)],
+                )?;
+                // The variance changes the carrying value of the goods that
+                // were received; allocate it across the receipt's lines.
+                crate::finance::invoice_variance_costs(
+                    &tx,
+                    &r.operation_id,
+                    receipt_id,
+                    variance_i64,
+                    &result.created_at,
                 )?;
             }
         } else {
@@ -2383,6 +2410,16 @@ impl Store {
             &r.reason,
             &postings,
         )?;
+        if kind == "invoice_variance" {
+            // Reverse the cost allocation of the variance, including any part
+            // the original operation could not carry in inventory.
+            crate::finance::variance_reversal_costs(
+                &tx,
+                &r.operation_id,
+                &r.target_operation_id,
+                &result.created_at,
+            )?;
+        }
         outbox(&tx, &r.operation_id, "payable.reversed", &result)?;
         drop(q);
         tx.commit()?;
@@ -2502,11 +2539,17 @@ impl Store {
             "INSERT INTO local_purchase_returns(id,supplier_id,receipt_id,disposition,refund_method,total_paise,reason,created_by) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)",
             params![r.operation_id, supplier_id, receipt_id, r.disposition, r.refund_method.as_deref(), goods_total_i64, r.reason.trim(), actor],
         )?;
+        let mut costed: Vec<(String, i64, i64, i64)> = Vec::new();
         for line in &prepared {
             one(
                 &tx,
                 "INSERT INTO local_purchase_return_lines(return_id,receipt_line,product_id,quantity_milli,unit_cost_paise,line_total_paise) VALUES(?1,?2,?3,?4,?5,?6)",
                 params![r.operation_id, line.receipt_line, line.product_id, line.quantity_milli, line.unit_cost_paise, line.line_total_paise],
+            )?;
+            let before: i64 = tx.query_row(
+                "SELECT stock_milli FROM local_products WHERE id = ?1",
+                [&line.product_id],
+                |q| q.get(0),
             )?;
             let updated = tx.execute(
                 "UPDATE local_products SET stock_milli = stock_milli - ?1, revision = revision + 1 WHERE id = ?2 AND stock_milli >= ?1",
@@ -2520,6 +2563,12 @@ impl Store {
                 "INSERT INTO local_purchase_stock_events(operation_id,product_id,kind,delta_milli,receipt_id,return_id) VALUES(?1,?2,'purchase_return',?3,?4,?5)",
                 params![r.operation_id, line.product_id, -line.quantity_milli, receipt_id, r.operation_id],
             )?;
+            costed.push((
+                line.product_id.clone(),
+                line.quantity_milli,
+                line.line_total_paise,
+                before,
+            ));
         }
         let revision = bump_supplier(&tx, &supplier_id, supplier.revision)?;
         let _ = revision;
@@ -2540,6 +2589,15 @@ impl Store {
             "purchase_return.posted",
             &raw,
             &result,
+        )?;
+        // Relieve the carrying value of the returned units. The supplier side
+        // stays at the supplier's price; the difference is a purchase variance.
+        crate::finance::purchase_return_costs(
+            &tx,
+            &r.operation_id,
+            &receipt_id,
+            &costed,
+            &result.created_at,
         )?;
         match r.disposition.as_str() {
             "supplier_credit" => {

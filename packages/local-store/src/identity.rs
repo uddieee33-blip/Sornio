@@ -40,6 +40,11 @@ pub enum Permission {
     ReceiveStock,
     PaySuppliers,
     CorrectPayables,
+    FinanceRead,
+    ManageExpenses,
+    ReverseExpenses,
+    ManageCashbook,
+    ValueInventory,
 }
 impl Role {
     pub fn allows(&self, permission: Permission) -> bool {
@@ -64,6 +69,9 @@ impl Role {
                     | ApprovePurchaseOrder
                     | ReceiveStock
                     | PaySuppliers
+                    | FinanceRead
+                    | ManageExpenses
+                    | ManageCashbook
             ),
             Self::AssistantManager => matches!(
                 permission,

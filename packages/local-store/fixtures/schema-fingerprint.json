@@ -28,6 +28,39 @@
    "local_cash_adjustments_day_actor"
   ],
   [
+   "local_cash_movements_date"
+  ],
+  [
+   "local_cash_movements_opening_once"
+  ],
+  [
+   "local_cost_events_kind_date"
+  ],
+  [
+   "local_cost_events_operation"
+  ],
+  [
+   "local_cost_events_product"
+  ],
+  [
+   "local_cost_events_source"
+  ],
+  [
+   "local_cost_journal_account"
+  ],
+  [
+   "local_expenses_date"
+  ],
+  [
+   "local_expenses_reference_once"
+  ],
+  [
+   "local_finance_journal_account"
+  ],
+  [
+   "local_finance_ops_date"
+  ],
+  [
    "local_held_bills_one_active"
   ],
   [
@@ -171,6 +204,16 @@
    "reason:TEXT:NOTNULL:0",
    "created_at:TEXT:NOTNULL:0"
   ],
+  "local_cash_movements": [
+   "id:TEXT:NOTNULL:1",
+   "movement_date:TEXT:NOTNULL:0",
+   "kind:TEXT:NOTNULL:0",
+   "amount_paise:INTEGER:NOTNULL:0",
+   "reason:TEXT:NOTNULL:0",
+   "reference:TEXT:NOTNULL:0",
+   "actor_id:TEXT:null:0",
+   "created_at:TEXT:NOTNULL:0"
+  ],
   "local_catalog_imports": [
    "operation_id:TEXT:NOTNULL:1",
    "actor_id:TEXT:null:0",
@@ -187,6 +230,28 @@
   ],
   "local_checkout_canceled": [
    "operation_id:TEXT:NOTNULL:1"
+  ],
+  "local_cost_events": [
+   "sequence:INTEGER:null:1",
+   "operation_id:TEXT:NOTNULL:0",
+   "product_id:TEXT:NOTNULL:0",
+   "kind:TEXT:NOTNULL:0",
+   "business_date:TEXT:NOTNULL:0",
+   "quantity_milli:INTEGER:NOTNULL:0",
+   "known_milli:INTEGER:NOTNULL:0",
+   "unknown_milli:INTEGER:NOTNULL:0",
+   "value_paise:INTEGER:NOTNULL:0",
+   "cogs_paise:INTEGER:NOTNULL:0",
+   "source_id:TEXT:null:0",
+   "line_index:INTEGER:null:0",
+   "created_at:TEXT:NOTNULL:0"
+  ],
+  "local_cost_journal": [
+   "sequence:INTEGER:null:1",
+   "operation_id:TEXT:NOTNULL:0",
+   "business_date:TEXT:NOTNULL:0",
+   "account:TEXT:NOTNULL:0",
+   "amount_paise:INTEGER:NOTNULL:0"
   ],
   "local_credit_entries": [
    "sequence:INTEGER:null:1",
@@ -232,6 +297,42 @@
    "credit_limit_paise:INTEGER:null:0",
    "credit_days:INTEGER:NOTNULL:0",
    "revision:INTEGER:NOTNULL:0"
+  ],
+  "local_expense_reversals": [
+   "operation_id:TEXT:NOTNULL:1",
+   "expense_id:TEXT:NOTNULL:0",
+   "reason:TEXT:NOTNULL:0",
+   "actor_id:TEXT:null:0",
+   "created_at:TEXT:NOTNULL:0"
+  ],
+  "local_expenses": [
+   "id:TEXT:NOTNULL:1",
+   "expense_date:TEXT:NOTNULL:0",
+   "category:TEXT:NOTNULL:0",
+   "amount_paise:INTEGER:NOTNULL:0",
+   "description:TEXT:NOTNULL:0",
+   "payment_method:TEXT:NOTNULL:0",
+   "reference:TEXT:NOTNULL:0",
+   "attachment_reference:TEXT:NOTNULL:0",
+   "attachment_note:TEXT:NOTNULL:0",
+   "created_by:TEXT:null:0",
+   "authorized_by:TEXT:null:0",
+   "created_at:TEXT:NOTNULL:0"
+  ],
+  "local_finance_journal": [
+   "sequence:INTEGER:null:1",
+   "operation_id:TEXT:NOTNULL:0",
+   "account:TEXT:NOTNULL:0",
+   "amount_paise:INTEGER:NOTNULL:0"
+  ],
+  "local_finance_ops": [
+   "operation_id:TEXT:NOTNULL:1",
+   "kind:TEXT:NOTNULL:0",
+   "request:TEXT:NOTNULL:0",
+   "payload:TEXT:NOTNULL:0",
+   "actor_id:TEXT:null:0",
+   "business_date:TEXT:NOTNULL:0",
+   "created_at:TEXT:NOTNULL:0"
   ],
   "local_goods_receipt_lines": [
    "receipt_id:TEXT:NOTNULL:1",
@@ -334,6 +435,14 @@
   "local_inventory_actors": [
    "operation_id:TEXT:null:1",
    "actor_id:TEXT:null:0"
+  ],
+  "local_inventory_cost": [
+   "product_id:TEXT:NOTNULL:1",
+   "on_hand_milli:INTEGER:NOTNULL:0",
+   "known_milli:INTEGER:NOTNULL:0",
+   "unknown_milli:INTEGER:NOTNULL:0",
+   "value_paise:INTEGER:NOTNULL:0",
+   "updated_at:TEXT:NOTNULL:0"
   ],
   "local_inventory_events": [
    "operation_id:TEXT:NOTNULL:1",
@@ -929,6 +1038,12 @@
    "local_cash_adjustments_no_update"
   ],
   [
+   "local_cash_movements_no_delete"
+  ],
+  [
+   "local_cash_movements_no_update"
+  ],
+  [
    "local_catalog_imports_no_delete"
   ],
   [
@@ -939,6 +1054,18 @@
   ],
   [
    "local_checkout_canceled_no_update"
+  ],
+  [
+   "local_cost_events_no_delete"
+  ],
+  [
+   "local_cost_events_no_update"
+  ],
+  [
+   "local_cost_journal_no_delete"
+  ],
+  [
+   "local_cost_journal_no_update"
   ],
   [
    "local_credit_entries_no_DELETE"
@@ -971,6 +1098,30 @@
    "local_customer_outbox_no_UPDATE"
   ],
   [
+   "local_expense_reversals_no_delete"
+  ],
+  [
+   "local_expense_reversals_no_update"
+  ],
+  [
+   "local_expenses_no_delete"
+  ],
+  [
+   "local_expenses_no_update"
+  ],
+  [
+   "local_finance_journal_no_delete"
+  ],
+  [
+   "local_finance_journal_no_update"
+  ],
+  [
+   "local_finance_ops_no_delete"
+  ],
+  [
+   "local_finance_ops_no_update"
+  ],
+  [
    "local_held_bills_no_delete"
   ],
   [
@@ -981,6 +1132,9 @@
   ],
   [
    "local_inventory_actors_no_UPDATE"
+  ],
+  [
+   "local_inventory_cost_no_delete"
   ],
   [
    "local_inventory_no_delete"

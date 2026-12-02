@@ -299,6 +299,10 @@ pub(crate) fn post_into(
         "INSERT INTO local_invoice_actors(invoice_id,actor_id) VALUES(?1,?2)",
         params![invoice.id, session.as_ref().map(|s| s.actor_id.as_str())],
     )?;
+    let sold: Vec<(String, i64)> = quantities
+        .iter()
+        .map(|(id, (quantity, _))| (id.clone(), *quantity))
+        .collect();
     for (id, (quantity, revision)) in quantities {
         let before: i64 = tx.query_row(
             "SELECT stock_milli FROM local_products WHERE id=?1",
@@ -318,6 +322,9 @@ pub(crate) fn post_into(
         }
         insert_one(&tx,"INSERT INTO local_invoice_stock(invoice_id,product_id,quantity_milli,before_milli,after_milli) VALUES(?1,?2,?3,?4,?5)",params![invoice.id,id,quantity,before,before-quantity])?;
     }
+    // Relieve the cost of the units just sold, in the same transaction that
+    // relieved the stock. A replay never reaches this line.
+    crate::finance::sale_costs(&tx, &invoice.id, &sold, &invoice.created_at)?;
     let account = if invoice.tender == Tender::Cash {
         "cash"
     } else {

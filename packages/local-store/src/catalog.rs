@@ -222,6 +222,15 @@ impl Store {
             "product_added",
             &product,
         )?;
+        // Opening stock has no purchase history yet, so it is recorded as
+        // unknown-cost stock rather than as zero-cost stock. The owner values
+        // it explicitly from the product's purchase history.
+        crate::finance::opening_stock_costs(
+            &tx,
+            &request.operation_id,
+            &[(product.id.clone(), product.stock_milli, None)],
+            &crate::finance::now(&tx)?,
+        )?;
         tx.commit()?;
         Ok(product)
     }
@@ -293,6 +302,14 @@ impl Store {
             &request.operation_id,
             "stock_adjusted",
             &product,
+        )?;
+        crate::finance::stock_adjustment_costs(
+            &tx,
+            &request.operation_id,
+            &product.id,
+            request.delta_milli,
+            product.stock_milli,
+            &crate::finance::now(&tx)?,
         )?;
         tx.commit()?;
         Ok(product)

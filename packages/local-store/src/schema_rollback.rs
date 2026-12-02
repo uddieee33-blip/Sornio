@@ -89,6 +89,15 @@ const POST_V11_TABLES: &[&str] = &[
     "local_product_details",
     "local_backup_config",
     "local_shop_profile",
+    // v26: finance-schema.sql
+    "local_finance_ops",
+    "local_finance_journal",
+    "local_expenses",
+    "local_expense_reversals",
+    "local_cash_movements",
+    "local_cost_journal",
+    "local_cost_events",
+    "local_inventory_cost",
 ];
 
 /// Tables created after v22, so a test can mint the archive a Phase 20 (v22)
@@ -117,6 +126,15 @@ const POST_V22_TABLES: &[&str] = &[
     "local_product_details",
     "local_backup_config",
     "local_shop_profile",
+    // v26: finance-schema.sql
+    "local_finance_ops",
+    "local_finance_journal",
+    "local_expenses",
+    "local_expense_reversals",
+    "local_cash_movements",
+    "local_cost_journal",
+    "local_cost_events",
+    "local_inventory_cost",
 ];
 
 /// Tables created after v23, so a test can mint a v23 (Phase 22) fixture.
@@ -128,6 +146,15 @@ const POST_V23_TABLES: &[&str] = &[
     "local_product_details",
     "local_backup_config",
     "local_shop_profile",
+    // v26: finance-schema.sql
+    "local_finance_ops",
+    "local_finance_journal",
+    "local_expenses",
+    "local_expense_reversals",
+    "local_cash_movements",
+    "local_cost_journal",
+    "local_cost_events",
+    "local_inventory_cost",
 ];
 
 /// Tables created by v25, so a test can mint a v24 (Phase 23) fixture.
@@ -138,6 +165,28 @@ pub(crate) const POST_V24_TABLES: &[&str] = &[
     "local_product_details",
     "local_backup_config",
     "local_shop_profile",
+    // v26: finance-schema.sql
+    "local_finance_ops",
+    "local_finance_journal",
+    "local_expenses",
+    "local_expense_reversals",
+    "local_cash_movements",
+    "local_cost_journal",
+    "local_cost_events",
+    "local_inventory_cost",
+];
+
+/// Tables created by v26, so a test can mint a v25 (Phase 24) fixture.
+pub(crate) const POST_V25_TABLES: &[&str] = &[
+    // v26: finance-schema.sql
+    "local_finance_ops",
+    "local_finance_journal",
+    "local_expenses",
+    "local_expense_reversals",
+    "local_cash_movements",
+    "local_cost_journal",
+    "local_cost_events",
+    "local_inventory_cost",
 ];
 
 /// Tables that exist at v11 or earlier, plus tables that are not created by a
@@ -207,6 +256,18 @@ pub(crate) fn drop_post_v24_tables(db: &rusqlite::Connection) {
     }
     db.execute_batch(&sql)
         .unwrap_or_else(|e| panic!("removing post-v24 fixture tables failed: {e}"));
+}
+
+/// Drop every table the v26 finance phase created, leaving a v25 database.
+pub(crate) fn drop_post_v25_tables(db: &rusqlite::Connection) {
+    let mut sql = String::new();
+    for table in POST_V25_TABLES {
+        sql.push_str("DROP TABLE IF EXISTS ");
+        sql.push_str(table);
+        sql.push(';');
+    }
+    db.execute_batch(&sql)
+        .unwrap_or_else(|e| panic!("removing post-v25 fixture tables failed: {e}"));
 }
 
 pub(crate) fn drop_post_v23_tables(db: &rusqlite::Connection) {
@@ -291,6 +352,14 @@ mod tests {
             assert!(
                 post_v22.contains(table),
                 "{table} is in POST_V22_TABLES but not POST_V11_TABLES"
+            );
+        }
+
+        let post_v25: BTreeSet<&str> = POST_V11_TABLES.iter().copied().collect();
+        for table in POST_V25_TABLES {
+            assert!(
+                post_v25.contains(table),
+                "{table} is in POST_V25_TABLES but not POST_V11_TABLES"
             );
         }
 

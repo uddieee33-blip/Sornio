@@ -13,6 +13,7 @@ import { InventoryPanel } from './InventoryPanel';
 import { RetailPanel } from './RetailPanel';
 import { CustomerPanel } from './CustomerPanel';
 import { SupplierPanel } from './SupplierPanel';
+import { FinancePanel } from './FinancePanel';
 import { StaffPanel } from './StaffPanel';
 import { BackupPanel } from './BackupPanel';
 import { CredentialsPanel } from './CredentialsPanel';
@@ -31,7 +32,7 @@ import type { Draft, Snapshot } from './workspace-types';
 import brandIcon from '../../../public/brand/icon-192.png';
 import './style.css';
 
-type WorkArea = 'restaurant' | 'counter' | 'stock' | 'customers' | 'suppliers' | 'operations' | 'settings';
+type WorkArea = 'restaurant' | 'counter' | 'stock' | 'customers' | 'suppliers' | 'operations' | 'finance' | 'settings';
 const empty: Draft = { businessName: '', businessType: 'kirana', note: '' };
 const types = [
   ['kirana', 'Grocery & kiryana'], ['general', 'General store'], ['cafe', 'Café & restaurant'],
@@ -44,6 +45,7 @@ function App({ onLocked, session }: { onLocked: (detail?: string) => void; sessi
   const owner = session.principal.role === 'owner';
   const canAdd = session.principal.role !== 'cashier';
   const canCorrect = owner || session.principal.role === 'manager';
+  const canSeeFinance = canCorrect;
   const native = isTauri();
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [draft, setDraft] = useState<Draft>(empty);
@@ -79,6 +81,8 @@ function App({ onLocked, session }: { onLocked: (detail?: string) => void; sessi
   const [supplierBusy, setSupplierBusy] = useState(false);
   const [supplierDirty, setSupplierDirty] = useState(false);
   const [supplierRefresh, setSupplierRefresh] = useState(0);
+  const [financeBusy, setFinanceBusy] = useState(false);
+  const [financeDirty, setFinanceDirty] = useState(false);
   const [workstationBusy, setWorkstationBusy] = useState(false);
   const [workstationDirty, setWorkstationDirty] = useState(false);
   const [workstationSettings, setWorkstationSettings] = useState<WorkstationSettings>(defaultWorkstationSettings);
@@ -95,7 +99,7 @@ function App({ onLocked, session }: { onLocked: (detail?: string) => void; sessi
   const refreshCheckout = useCallback(() => { setCheckoutRefresh(value => value + 1); setRetailRefresh(value => value + 1); }, []);
   const retailChanged = useCallback(() => { setCheckoutRefresh(value => value + 1); setInventoryRefresh(value => value + 1); setCustomerRefresh(value => value + 1); }, []);
   const draftDirty = snapshot !== null && JSON.stringify(draft) !== JSON.stringify(snapshot.draft ?? empty);
-  const otherDirty = backupDirty || staffDirty || catalogDirty || draftDirty || checkoutDirty || customerDirty || retailDirty || supplierDirty || workstationDirty;
+  const otherDirty = backupDirty || staffDirty || catalogDirty || draftDirty || checkoutDirty || customerDirty || retailDirty || supplierDirty || workstationDirty || financeDirty;
   const dirty = otherDirty || credentialDirty;
 
   useEffect(() => {
@@ -203,7 +207,7 @@ function App({ onLocked, session }: { onLocked: (detail?: string) => void; sessi
     } finally { saving.current = false; }
   }
 
-  const busy = backupBusy || staffBusy || credentialBusy || retailBusy || customerBusy || checkoutBusy || catalogBusy || supplierBusy || workstationBusy || status === 'opening' || status === 'saving';
+  const busy = backupBusy || staffBusy || credentialBusy || retailBusy || customerBusy || checkoutBusy || catalogBusy || supplierBusy || workstationBusy || financeBusy || status === 'opening' || status === 'saving';
 
   async function lock(discard = false) {
     if (!native || saving.current || busy) return;
@@ -224,7 +228,7 @@ function App({ onLocked, session }: { onLocked: (detail?: string) => void; sessi
       <div className="workspace-name"><span className="eyebrow">THIS DEVICE</span><strong>Local workspace</strong><span>Windows foundation</span></div>
       <nav aria-label="Workspace">{([
         ...(snapshot?.draft?.businessType === 'cafe' ? [['restaurant', 'Tables & kitchen'] as const] : []), ['counter', 'Counter'], ['stock', businessProfile(draft.businessType).stockLabel], ['customers', businessProfile(draft.businessType).customerLabel],
-        ['suppliers', 'Suppliers & purchases'], ['operations', 'Payments & closing'], ['settings', owner ? 'Business & settings' : 'My access'],
+        ['suppliers', 'Suppliers & purchases'], ['operations', 'Payments & closing'], ...(canSeeFinance ? [['finance', 'Finance'] as const] : []), ['settings', owner ? 'Business & settings' : 'My access'],
       ] as const).map(([id, label]) => <a key={id} href={`#area-${id}`} className={workArea === id ? 'selected' : ''}
         aria-current={workArea === id ? 'location' : undefined} onClick={event => {
           event.preventDefault(); if (busy) return; setWorkArea(id);
@@ -258,6 +262,7 @@ function App({ onLocked, session }: { onLocked: (detail?: string) => void; sessi
         <section id="area-customers" tabIndex={-1} aria-label="Customers and udhaar">{native && snapshot ? <CustomerPanel role={session.principal.role} disabled={busy} refreshToken={customerRefresh} onChanged={refreshCheckout} onBusyChange={setCustomerBusy} onDirtyChange={setCustomerDirty}/> : null}</section>
         <section id="area-suppliers" tabIndex={-1} aria-label="Suppliers and purchases">{native && snapshot ? <SupplierPanel role={session.principal.role} disabled={busy} refreshToken={supplierRefresh} onChanged={refreshInventory} onBusyChange={setSupplierBusy} onDirtyChange={setSupplierDirty}/> : null}</section>
         <section id="area-operations" tabIndex={-1} aria-label="Payments and closing">{native && snapshot ? <RetailPanel session={session} disabled={busy} refreshToken={retailRefresh} onChanged={retailChanged} onBusyChange={setRetailBusy} onDirtyChange={setRetailDirty}/> : null}</section>
+        <section id="area-finance" tabIndex={-1} aria-label="Financial management">{native && snapshot && canSeeFinance ? <FinancePanel session={session} disabled={busy} onLocked={onLocked} onBusyChange={setFinanceBusy} onDirtyChange={setFinanceDirty}/> : null}</section>
         <section id="area-settings" tabIndex={-1} aria-label="Business and access">
         <div className="workspace-grid">
           {owner ? <form className="panel" onSubmit={(event) => void save(event)}>

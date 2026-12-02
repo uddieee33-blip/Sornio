@@ -740,6 +740,20 @@ impl Store {
             details,
             created_at: created_at.clone(),
         };
+        // Opening stock is valued at the imported purchase price. A row without
+        // one is recorded as unknown-cost stock, never as zero-cost stock.
+        let opening: Vec<(String, i64, Option<i64>)> = request
+            .items
+            .iter()
+            .map(|item| {
+                (
+                    item.item_id.clone(),
+                    item.opening_stock_milli,
+                    item.purchase_price_paise,
+                )
+            })
+            .collect();
+        crate::finance::opening_stock_costs(&tx, &request.operation_id, &opening, &created_at)?;
         crate::inventory_recovery::one(
             &tx,
             "INSERT INTO local_catalog_imports(operation_id, actor_id, item_count, request, result, created_at)

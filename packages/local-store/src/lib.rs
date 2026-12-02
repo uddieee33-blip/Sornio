@@ -11,6 +11,9 @@ pub mod billing;
 pub mod catalog;
 pub mod checkout;
 pub mod customers;
+pub mod finance;
+mod finance_costing;
+pub mod finance_reports;
 pub mod held_bills;
 pub mod hub;
 pub mod identity;
@@ -188,6 +191,56 @@ pub enum StoreError {
     MigrationBackupFailed,
     #[error("The saved draft could not be read. Keep the original files for recovery.")]
     InvalidData(#[from] serde_json::Error),
+    #[error("Check the expense date, category, amount, payment method, description and authorizer.")]
+    InvalidExpense,
+    #[error("That expense could not be found. Reload expenses before continuing.")]
+    ExpenseMissing,
+    #[error("This expense was already reversed. Reload expenses before continuing.")]
+    ExpenseReversed,
+    #[error("An expense with this bill reference was already recorded for that date, category, amount and payment method.")]
+    DuplicateExpense,
+    #[error("Check the cash movement date, kind, amount and reason.")]
+    InvalidCashMovement,
+    #[error("The opening cash balance is already recorded. Use an owner contribution instead.")]
+    OpeningBalanceExists,
+    #[error("The inventory cost could not be applied. Check the quantity, unit cost and the product's stock, then retry.")]
+    InvalidCosting,
+    #[error("This product has no unknown-cost stock left to value.")]
+    NoUnknownStock,
+    #[error("The financial entry could not be posted. Keep the operation ID and retry safely.")]
+    FinancePosting,
+    #[error("Check the report dates. The start date must not be after the end date.")]
+    InvalidReport,
+}
+
+impl StoreError {
+    /// Actionable operator-facing message that surfaces storage full, busy/locked,
+    /// read-only, and corruption conditions clearly without leaking SQL internals.
+    pub fn user_message(&self) -> String {
+        if let Self::Database(rusqlite::Error::SqliteFailure(err, _)) = self {
+            use rusqlite::ErrorCode;
+            return match err.code {
+                ErrorCode::DiskFull => {
+                    "Disk storage is full on this PC. Free space and retry; previous saved records were not overwritten."
+                        .into()
+                }
+                ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked => {
+                    "The local workspace database is busy. Wait a moment and retry, or close any other Sornio window."
+                        .into()
+                }
+                ErrorCode::ReadOnly => {
+                    "The local workspace folder is read-only. Check Windows folder permissions and retry."
+                        .into()
+                }
+                ErrorCode::DatabaseCorrupt | ErrorCode::NotADatabase => {
+                    "The local workspace file could not be verified. Do not delete the database; keep a copy and restore from a verified encrypted backup."
+                        .into()
+                }
+                _ => self.to_string(),
+            };
+        }
+        self.to_string()
+    }
 }
 
 impl StoreError {
@@ -241,7 +294,7 @@ pub struct SavedCopy {
     pub draft: Draft,
 }
 
-const SCHEMA_VERSION: i64 = 25;
+const SCHEMA_VERSION: i64 = 26;
 const HISTORY_LIMIT: i64 = 20;
 
 pub struct Store(Connection, Option<identity::Session>);
@@ -445,6 +498,9 @@ impl Store {
             }
             if locked_version < 25 {
                 retail_operations::migrate(&tx)?;
+            }
+            if locked_version < 26 {
+                finance::migrate(&tx)?;
             }
             tx.commit()?;
         }

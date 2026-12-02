@@ -5,6 +5,18 @@ mod hub_server;
 use sornio_local_store::customers as crate_types;
 #[cfg(any(windows, target_os = "macos"))]
 use sornio_local_store::device::{initialize_desktop, WorkspaceInstanceLock};
+use sornio_local_store::finance::{
+    CashMovement as FinanceCashMovement, Expense as FinanceExpense, ExpenseApprover,
+    ExpenseReversal as FinanceExpenseReversal, OpeningCost as FinanceOpeningCost,
+    PostCashMovement, PostExpense, PostOpeningCost, ReverseExpense,
+};
+use sornio_local_store::finance_reports::{
+    Cashbook as FinanceCashbook, CostEvent as FinanceCostEvent,
+    ExpenseBreakdown as FinanceExpenseBreakdown, FinanceExport, InventoryValuation,
+    Overview as FinanceOverview, PartyBalance as FinancePartyBalance,
+    PeriodSummary as FinancePeriodSummary, ProfitReport as FinanceProfitReport,
+    Reconciliation as FinanceReconciliation,
+};
 use sornio_local_store::payments as retail;
 use sornio_local_store::purchasing as purchase_types;
 use sornio_local_store::recovery::BackupPreview;
@@ -111,6 +123,16 @@ impl From<StoreError> for CommandError {
             StoreError::InvalidPurchase => "invalid_purchase",
             StoreError::NewerSchema => "newer_schema",
             StoreError::MigrationBackupFailed => "migration_backup_failed",
+            StoreError::InvalidExpense => "invalid_expense",
+            StoreError::ExpenseMissing => "expense_missing",
+            StoreError::ExpenseReversed => "expense_reversed",
+            StoreError::DuplicateExpense => "duplicate_expense",
+            StoreError::InvalidCashMovement => "invalid_cash_movement",
+            StoreError::OpeningBalanceExists => "opening_balance_exists",
+            StoreError::InvalidCosting => "invalid_costing",
+            StoreError::NoUnknownStock => "no_unknown_stock",
+            StoreError::FinancePosting => "finance_posting",
+            StoreError::InvalidReport => "invalid_report",
             _ => "workspace_error",
         };
         Self {
@@ -1577,6 +1599,256 @@ async fn list_local_printers(
         .map_err(|_| CommandError::unavailable("Local printer discovery stopped. Retry shortly."))
 }
 
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SavedFinanceExport {
+    file_name: String,
+    path: String,
+    row_count: i64,
+    csv: String,
+}
+
+// R08 financial management. Scope is checked before anything else and the
+// permission is decided in `Workspace`, never by the renderer. Reports are
+// derived from the native journals at read time; nothing here holds a balance.
+#[tauri::command]
+async fn read_finance_overview(
+    scope: Scope,
+    from: String,
+    to: String,
+    state: tauri::State<'_, LocalState>,
+) -> Result<FinanceOverview, CommandError> {
+    with_scoped_workspace(state, scope, move |w| w.finance_overview(&from, &to)).await
+}
+
+#[tauri::command]
+async fn read_finance_profit(
+    scope: Scope,
+    from: String,
+    to: String,
+    state: tauri::State<'_, LocalState>,
+) -> Result<FinanceProfitReport, CommandError> {
+    with_scoped_workspace(state, scope, move |w| w.finance_profit(&from, &to)).await
+}
+
+#[tauri::command]
+async fn read_finance_series(
+    scope: Scope,
+    from: String,
+    to: String,
+    grain: String,
+    state: tauri::State<'_, LocalState>,
+) -> Result<Vec<FinancePeriodSummary>, CommandError> {
+    with_scoped_workspace(state, scope, move |w| {
+        w.finance_series(&from, &to, &grain)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn read_finance_expense_breakdown(
+    scope: Scope,
+    from: String,
+    to: String,
+    state: tauri::State<'_, LocalState>,
+) -> Result<FinanceExpenseBreakdown, CommandError> {
+    with_scoped_workspace(state, scope, move |w| {
+        w.finance_expense_breakdown(&from, &to)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn read_finance_cashbook(
+    scope: Scope,
+    from: String,
+    to: String,
+    state: tauri::State<'_, LocalState>,
+) -> Result<FinanceCashbook, CommandError> {
+    with_scoped_workspace(state, scope, move |w| w.finance_cashbook(&from, &to)).await
+}
+
+#[tauri::command]
+async fn read_finance_inventory_valuation(
+    scope: Scope,
+    through: String,
+    state: tauri::State<'_, LocalState>,
+) -> Result<InventoryValuation, CommandError> {
+    with_scoped_workspace(state, scope, move |w| {
+        w.finance_inventory_valuation(&through)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn read_finance_inventory_history(
+    scope: Scope,
+    product_id: String,
+    from: String,
+    to: String,
+    state: tauri::State<'_, LocalState>,
+) -> Result<Vec<FinanceCostEvent>, CommandError> {
+    with_scoped_workspace(state, scope, move |w| {
+        w.finance_inventory_history(&product_id, &from, &to)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn read_finance_supplier_payables(
+    scope: Scope,
+    through: String,
+    state: tauri::State<'_, LocalState>,
+) -> Result<Vec<FinancePartyBalance>, CommandError> {
+    with_scoped_workspace(state, scope, move |w| {
+        w.finance_supplier_payables(&through)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn read_finance_customer_credit(
+    scope: Scope,
+    through: String,
+    state: tauri::State<'_, LocalState>,
+) -> Result<Vec<FinancePartyBalance>, CommandError> {
+    with_scoped_workspace(state, scope, move |w| {
+        w.finance_customer_credit(&through)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn read_finance_reconciliation(
+    scope: Scope,
+    from: String,
+    to: String,
+    state: tauri::State<'_, LocalState>,
+) -> Result<FinanceReconciliation, CommandError> {
+    with_scoped_workspace(state, scope, move |w| {
+        w.finance_reconciliation(&from, &to)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn read_finance_expense_approvers(
+    scope: Scope,
+    state: tauri::State<'_, LocalState>,
+) -> Result<Vec<ExpenseApprover>, CommandError> {
+    with_scoped_workspace(state, scope, |w| w.finance_expense_approvers()).await
+}
+
+#[tauri::command]
+async fn list_finance_expenses(
+    scope: Scope,
+    from: String,
+    to: String,
+    state: tauri::State<'_, LocalState>,
+) -> Result<Vec<FinanceExpense>, CommandError> {
+    with_scoped_workspace(state, scope, move |w| w.list_expenses(&from, &to)).await
+}
+
+#[tauri::command]
+async fn list_finance_cash_movements(
+    scope: Scope,
+    from: String,
+    to: String,
+    state: tauri::State<'_, LocalState>,
+) -> Result<Vec<FinanceCashMovement>, CommandError> {
+    with_scoped_workspace(state, scope, move |w| w.list_cash_movements(&from, &to)).await
+}
+
+#[tauri::command]
+async fn post_finance_expense(
+    scope: Scope,
+    r: PostExpense,
+    state: tauri::State<'_, LocalState>,
+) -> Result<FinanceExpense, CommandError> {
+    with_scoped_workspace(state, scope, move |w| w.post_expense(r)).await
+}
+
+#[tauri::command]
+async fn reverse_finance_expense(
+    scope: Scope,
+    r: ReverseExpense,
+    state: tauri::State<'_, LocalState>,
+) -> Result<FinanceExpenseReversal, CommandError> {
+    with_scoped_workspace(state, scope, move |w| w.reverse_expense(r)).await
+}
+
+#[tauri::command]
+async fn post_finance_cash_movement(
+    scope: Scope,
+    r: PostCashMovement,
+    state: tauri::State<'_, LocalState>,
+) -> Result<FinanceCashMovement, CommandError> {
+    with_scoped_workspace(state, scope, move |w| w.post_cash_movement(r)).await
+}
+
+#[tauri::command]
+async fn post_finance_opening_cost(
+    scope: Scope,
+    r: PostOpeningCost,
+    state: tauri::State<'_, LocalState>,
+) -> Result<FinanceOpeningCost, CommandError> {
+    with_scoped_workspace(state, scope, move |w| w.post_opening_cost(r)).await
+}
+
+/// Save one finance report as CSV inside the app's own data directory. The
+/// renderer never names a path; the file name comes from the native export.
+#[tauri::command]
+async fn export_finance_report(
+    app: tauri::AppHandle,
+    scope: Scope,
+    report: String,
+    from: String,
+    to: String,
+    state: tauri::State<'_, LocalState>,
+) -> Result<SavedFinanceExport, CommandError> {
+    let directory = app
+        .path()
+        .app_local_data_dir()
+        .map_err(|_| CommandError::unavailable("Could not locate the finance export folder."))?
+        .join("finance-exports")
+        .join(&scope.business_id);
+    // Scope is validated before file IO. No caller path or arbitrary file access.
+    with_scoped_workspace(state, scope, move |w| {
+        use std::io::Write;
+        let export: FinanceExport = w.finance_export(&report, &from, &to)?;
+        std::fs::create_dir_all(&directory).map_err(|_| StoreError::AccessUnavailable)?;
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_err(|_| StoreError::AccessUnavailable)?
+            .as_nanos();
+        let name = format!("{}-{nonce}.csv", export.file_name.trim_end_matches(".csv"));
+        let path = directory.join(&name);
+        let temporary = directory.join(format!("{name}.partial"));
+        let result = (|| -> std::io::Result<()> {
+            let mut f = std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&temporary)?;
+            f.write_all(export.csv.as_bytes())?;
+            f.sync_all()?;
+            drop(f);
+            std::fs::rename(&temporary, &path)?;
+            Ok(())
+        })();
+        if result.is_err() {
+            let _ = std::fs::remove_file(&temporary);
+            return Err(StoreError::AccessUnavailable);
+        }
+        Ok(SavedFinanceExport {
+            file_name: name,
+            path: path.to_string_lossy().into_owned(),
+            row_count: export.row_count,
+            csv: export.csv,
+        })
+    })
+    .await
+}
+
 fn main() {
     tauri::Builder::default()
         .setup(|app| {
@@ -1700,7 +1972,25 @@ fn main() {
             post_supplier_payment,
             post_supplier_opening,
             reverse_supplier_entry,
-            post_purchase_return
+            post_purchase_return,
+            read_finance_overview,
+            read_finance_profit,
+            read_finance_series,
+            read_finance_expense_breakdown,
+            read_finance_cashbook,
+            read_finance_inventory_valuation,
+            read_finance_inventory_history,
+            read_finance_supplier_payables,
+            read_finance_customer_credit,
+            read_finance_reconciliation,
+            read_finance_expense_approvers,
+            list_finance_expenses,
+            list_finance_cash_movements,
+            post_finance_expense,
+            reverse_finance_expense,
+            post_finance_cash_movement,
+            post_finance_opening_cost,
+            export_finance_report
         ])
         .run(tauri::generate_context!())
         .expect("Sornio could not start");

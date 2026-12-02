@@ -1232,6 +1232,148 @@ impl Workspace {
         self.store.save_backup_config(request)
     }
 
+    // R08 financial management. Every read is derived from the native journals
+    // at read time; every write is an append-only posting that names its own
+    // permission here so the IPC boundary cannot widen it.
+    pub fn finance_overview(
+        &self,
+        from: &str,
+        to: &str,
+    ) -> Result<crate::finance_reports::Overview, StoreError> {
+        self.require(Permission::FinanceRead)?;
+        self.store.finance_overview(from, to)
+    }
+    pub fn finance_profit(
+        &self,
+        from: &str,
+        to: &str,
+    ) -> Result<crate::finance_reports::ProfitReport, StoreError> {
+        self.require(Permission::FinanceRead)?;
+        self.store.finance_profit(from, to)
+    }
+    pub fn finance_series(
+        &self,
+        from: &str,
+        to: &str,
+        grain: &str,
+    ) -> Result<Vec<crate::finance_reports::PeriodSummary>, StoreError> {
+        self.require(Permission::FinanceRead)?;
+        self.store.finance_series(from, to, grain)
+    }
+    pub fn finance_expense_breakdown(
+        &self,
+        from: &str,
+        to: &str,
+    ) -> Result<crate::finance_reports::ExpenseBreakdown, StoreError> {
+        self.require(Permission::FinanceRead)?;
+        self.store.finance_expense_breakdown(from, to)
+    }
+    pub fn finance_cashbook(
+        &self,
+        from: &str,
+        to: &str,
+    ) -> Result<crate::finance_reports::Cashbook, StoreError> {
+        self.require(Permission::FinanceRead)?;
+        self.store.finance_cashbook(from, to)
+    }
+    pub fn finance_inventory_valuation(
+        &self,
+        through: &str,
+    ) -> Result<crate::finance_reports::InventoryValuation, StoreError> {
+        self.require(Permission::FinanceRead)?;
+        self.store.finance_inventory_valuation(through)
+    }
+    pub fn finance_inventory_history(
+        &self,
+        product_id: &str,
+        from: &str,
+        to: &str,
+    ) -> Result<Vec<crate::finance_reports::CostEvent>, StoreError> {
+        self.require(Permission::FinanceRead)?;
+        self.store.finance_inventory_history(product_id, from, to)
+    }
+    pub fn finance_supplier_payables(
+        &self,
+        through: &str,
+    ) -> Result<Vec<crate::finance_reports::PartyBalance>, StoreError> {
+        self.require(Permission::FinanceRead)?;
+        self.store.finance_supplier_payables(through)
+    }
+    pub fn finance_customer_credit(
+        &self,
+        through: &str,
+    ) -> Result<Vec<crate::finance_reports::PartyBalance>, StoreError> {
+        self.require(Permission::FinanceRead)?;
+        self.store.finance_customer_credit(through)
+    }
+    pub fn finance_reconciliation(
+        &self,
+        from: &str,
+        to: &str,
+    ) -> Result<crate::finance_reports::Reconciliation, StoreError> {
+        self.require(Permission::FinanceRead)?;
+        self.store.finance_reconciliation(from, to)
+    }
+    pub fn finance_export(
+        &self,
+        report: &str,
+        from: &str,
+        to: &str,
+    ) -> Result<crate::finance_reports::FinanceExport, StoreError> {
+        self.require(Permission::FinanceRead)?;
+        self.store.finance_export(report, from, to)
+    }
+    pub fn list_expenses(
+        &self,
+        from: &str,
+        to: &str,
+    ) -> Result<Vec<crate::finance::Expense>, StoreError> {
+        self.require(Permission::FinanceRead)?;
+        self.store.list_expenses(from, to)
+    }
+    pub fn list_cash_movements(
+        &self,
+        from: &str,
+        to: &str,
+    ) -> Result<Vec<crate::finance::CashMovement>, StoreError> {
+        self.require(Permission::FinanceRead)?;
+        self.store.list_cash_movements(from, to)
+    }
+    pub fn finance_expense_approvers(
+        &self,
+    ) -> Result<Vec<crate::finance::ExpenseApprover>, StoreError> {
+        self.require(Permission::ManageExpenses)?;
+        self.store.expense_approvers()
+    }
+    pub fn post_expense(
+        &mut self,
+        request: crate::finance::PostExpense,
+    ) -> Result<crate::finance::Expense, StoreError> {
+        self.require(Permission::ManageExpenses)?;
+        self.store.post_expense(request)
+    }
+    pub fn reverse_expense(
+        &mut self,
+        request: crate::finance::ReverseExpense,
+    ) -> Result<crate::finance::ExpenseReversal, StoreError> {
+        self.require(Permission::ReverseExpenses)?;
+        self.store.reverse_expense(request)
+    }
+    pub fn post_cash_movement(
+        &mut self,
+        request: crate::finance::PostCashMovement,
+    ) -> Result<crate::finance::CashMovement, StoreError> {
+        self.require(Permission::ManageCashbook)?;
+        self.store.post_cash_movement(request)
+    }
+    pub fn post_opening_cost(
+        &mut self,
+        request: crate::finance::PostOpeningCost,
+    ) -> Result<crate::finance::OpeningCost, StoreError> {
+        self.require(Permission::ValueInventory)?;
+        self.store.post_opening_cost(request)
+    }
+
     fn read<T>(
         &self,
         permission: Permission,
