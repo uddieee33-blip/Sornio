@@ -153,9 +153,12 @@ function bridge() {
     await panel.getByRole('button', { name: 'Confirm expense reversal', exact: true }).click();
     await panel.getByText('Yes · Posted under test', { exact: true }).waitFor();
 
-    // 6. RBAC: Cashier and Assistant Manager cannot see Finance UI or read finance IPC; Manager can read & cannot reverse.
-    for (const restricted of ['cashier', 'assistant']) {
-      await button('Lock workspace').click();
+    // 6. Unsaved finance form edits guard workspace locking until explicitly discarded;
+    //    then Cashier and Assistant Manager cannot see Finance UI or read finance IPC; Manager can read & cannot reverse.
+    await button('Lock workspace').click();
+    await button('Discard edits and lock').click();
+    for (const [index, restricted] of ['cashier', 'assistant'].entries()) {
+      if (index > 0) await button('Lock workspace').click();
       await label('Account name').fill(restricted);
       await label('Local password').fill(password);
       await button('Unlock workspace').click();
