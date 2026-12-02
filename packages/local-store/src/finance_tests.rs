@@ -913,6 +913,10 @@ fn buying_and_selling_at_a_higher_price_keeps_the_subledger_exact() {
     let mut rice = item();
     rice.opening_stock_milli = 4_000;
     w.add_product(rice).unwrap();
+    // Both valuations carry today's business date so the valuation "through
+    // today" below replays them; the declared-before-use order matches the
+    // sibling opening-cost test.
+    let day = current_day(&w);
     w.post_opening_cost(PostOpeningCost {
         operation_id: "cost-1".into(),
         product_id: "rice".into(),
@@ -931,14 +935,15 @@ fn buying_and_selling_at_a_higher_price_keeps_the_subledger_exact() {
         reason: "Second bill".into(),
     })
     .unwrap();
-    let day = current_day(&w);
     let valuation = w.finance_inventory_valuation(&day).unwrap();
-    // 3000 @ ₹10 + 1000 @ ₹20 = ₹50,000 carried against 4,000 units.
+    // 3,000 milli-units at 1,000 paise and 1,000 at 2,000 paise is 5,000 paise
+    // carried against 4,000 milli-units.
     assert_eq!(valuation.total_value_paise, "5000");
     w.post_invoice(sale(&w, "sale-1", 1_500)).unwrap();
     let day = current_day(&w);
     let valuation = w.finance_inventory_valuation(&day).unwrap();
-    // 1500 units at the weighted average of ₹12.50 is ₹18,750.
+    // 1,500 milli-units at the weighted average of 1,250 paise relieve 1,875,
+    // leaving 3,125 paise against 2,500 milli-units.
     assert_eq!(valuation.total_value_paise, "3125");
     subledger_replays(&w);
     balanced(&w);

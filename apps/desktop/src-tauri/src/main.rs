@@ -7,8 +7,8 @@ use sornio_local_store::customers as crate_types;
 use sornio_local_store::device::{initialize_desktop, WorkspaceInstanceLock};
 use sornio_local_store::finance::{
     CashMovement as FinanceCashMovement, Expense as FinanceExpense, ExpenseApprover,
-    ExpenseReversal as FinanceExpenseReversal, OpeningCost as FinanceOpeningCost,
-    PostCashMovement, PostExpense, PostOpeningCost, ReverseExpense,
+    ExpenseReversal as FinanceExpenseReversal, OpeningCost as FinanceOpeningCost, PostCashMovement,
+    PostExpense, PostOpeningCost, ReverseExpense,
 };
 use sornio_local_store::finance_reports::{
     Cashbook as FinanceCashbook, CostEvent as FinanceCostEvent,
@@ -1639,10 +1639,7 @@ async fn read_finance_series(
     grain: String,
     state: tauri::State<'_, LocalState>,
 ) -> Result<Vec<FinancePeriodSummary>, CommandError> {
-    with_scoped_workspace(state, scope, move |w| {
-        w.finance_series(&from, &to, &grain)
-    })
-    .await
+    with_scoped_workspace(state, scope, move |w| w.finance_series(&from, &to, &grain)).await
 }
 
 #[tauri::command]
@@ -1700,10 +1697,7 @@ async fn read_finance_supplier_payables(
     through: String,
     state: tauri::State<'_, LocalState>,
 ) -> Result<Vec<FinancePartyBalance>, CommandError> {
-    with_scoped_workspace(state, scope, move |w| {
-        w.finance_supplier_payables(&through)
-    })
-    .await
+    with_scoped_workspace(state, scope, move |w| w.finance_supplier_payables(&through)).await
 }
 
 #[tauri::command]
@@ -1712,10 +1706,7 @@ async fn read_finance_customer_credit(
     through: String,
     state: tauri::State<'_, LocalState>,
 ) -> Result<Vec<FinancePartyBalance>, CommandError> {
-    with_scoped_workspace(state, scope, move |w| {
-        w.finance_customer_credit(&through)
-    })
-    .await
+    with_scoped_workspace(state, scope, move |w| w.finance_customer_credit(&through)).await
 }
 
 #[tauri::command]
@@ -1725,10 +1716,7 @@ async fn read_finance_reconciliation(
     to: String,
     state: tauri::State<'_, LocalState>,
 ) -> Result<FinanceReconciliation, CommandError> {
-    with_scoped_workspace(state, scope, move |w| {
-        w.finance_reconciliation(&from, &to)
-    })
-    .await
+    with_scoped_workspace(state, scope, move |w| w.finance_reconciliation(&from, &to)).await
 }
 
 #[tauri::command]

@@ -428,7 +428,9 @@ pub(crate) fn invoice_variance(
     if state.on_hand_milli != on_hand {
         return Err(StoreError::InvalidCosting);
     }
-    let applied = if state.value_paise + value_paise as i128 < 0 {
+    // The cast is parenthesised: rustfmt reads `x as i128 < 0` as generic
+    // arguments and refuses to parse the module, which fails `cargo fmt`.
+    let applied = if state.value_paise + (value_paise as i128) < 0 {
         -(state.value_paise as i64)
     } else {
         value_paise
