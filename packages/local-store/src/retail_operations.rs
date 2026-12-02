@@ -686,9 +686,10 @@ impl Store {
                 unit: product.unit.clone(),
                 unit_price_paise: product.unit_price_paise,
                 opening_stock_milli: product.stock_milli,
-                category: None,
-                purchase_price_paise: None,
-                tax: None,
+                category: (!item.category.trim().is_empty())
+                    .then(|| item.category.trim().to_string()),
+                purchase_price_paise: item.purchase_price_paise,
+                tax: item.tax.clone(),
             };
             crate::inventory_recovery::one(
                 &tx,
@@ -1347,6 +1348,20 @@ mod tests {
         assert_eq!(receipt.tax[0].revision, 1);
         assert_eq!(receipt.tax[1].product_id, "tax-five");
         assert_eq!(receipt.tax[1].rate_bps, 500);
+        // A manual retry must not silently omit the import's cost and tax.
+        let mismatched_manual = AddProduct {
+            operation_id: "tax-zero".into(),
+            name: "Item tax-zero".into(),
+            sku: "TAX-ZERO".into(),
+            unit: "pcs".into(),
+            unit_price_paise: 1_000,
+            opening_stock_milli: 2_000,
+            ..Default::default()
+        };
+        assert!(matches!(
+            w.add_product(mismatched_manual),
+            Err(StoreError::OperationConflict)
+        ));
         let stored = w.list_product_tax().unwrap();
         assert_eq!(stored.len(), 2);
         assert!(stored.iter().any(|row| row.product_id == "tax-zero"));

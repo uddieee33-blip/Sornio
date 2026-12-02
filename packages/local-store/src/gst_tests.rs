@@ -1449,6 +1449,16 @@ fn saved_sale_gst_snapshots_use_receipt_not_arbitrary_document_authorization() {
     let (_dir, mut workspace) = open();
     enable_gst(&mut workspace, "exclusive");
     workspace
+        .create_staff(
+            StaffDetails {
+                username: "manager".into(),
+                display_name: "Manager".into(),
+                role: Role::Manager,
+            },
+            LOGIN,
+        )
+        .unwrap();
+    workspace
         .save_product_tax(SaveProductTax {
             product_id: "atta".into(),
             expected_revision: 0,
