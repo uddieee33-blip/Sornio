@@ -1395,7 +1395,17 @@ pub(crate) fn prepare_into(
     )? {
         return Err(StoreError::OperationConflict);
     }
-    if matches!(r.action, Action::Sale { .. }) {
+    if let Action::Sale { invoice, .. } = &r.action {
+        let details = crate::gst::ordinary_details(invoice);
+        crate::gst::authorize_discounts(
+            tx,
+            session,
+            details
+                .as_ref()
+                .map(|d| d.discounts.as_slice())
+                .unwrap_or(&[]),
+            details.as_ref().and_then(|d| d.authorized_by.as_deref()),
+        )?;
         crate::held_bills::guard_checkout(tx, session, &r.operation_id)?;
         sale_clear(&tx)?;
     }
