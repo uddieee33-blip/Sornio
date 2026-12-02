@@ -1052,6 +1052,16 @@ fn a_raw_connection_cannot_rewrite_finance_history() {
     let path = directory.path().join("s.db");
     let mut w = workspace(&path);
     w.add_product(item()).unwrap();
+    let day = current_day(&w);
+    w.post_opening_cost(PostOpeningCost {
+        operation_id: "cost-raw-1".into(),
+        product_id: "rice".into(),
+        quantity_milli: 1_000,
+        unit_cost_paise: 2_000,
+        effective_date: day,
+        reason: "Seed cost journal row for trigger check".into(),
+    })
+    .unwrap();
     w.post_expense(expense("elec-1", 3_000, "cash")).unwrap();
     w.reverse_expense(ReverseExpense {
         operation_id: "rev-1".into(),
@@ -1406,14 +1416,14 @@ fn v25_upgrade_preserves_records_is_idempotent_and_guards_pre_v26_variance_rever
     assert_eq!(mode.to_lowercase(), "wal");
     assert_eq!(fk_errors, 0);
 
-    // Reopening an already-v26 database and re-running the opening backfill
-    // are both safe no-ops that leave balances and events untouched.
+    // Reopening an already-v26 database and re-running finance::migrate are
+    // both safe no-ops that leave balances and events untouched.
     drop(w);
     let mut w = Workspace::new(Store::open(&path, KEY).unwrap());
     w.login("owner", PASSWORD).unwrap();
     {
         let tx = w.store_for_test().0.unchecked_transaction().unwrap();
-        backfill_opening_costs(&tx).unwrap();
+        migrate(&tx).unwrap();
         tx.commit().unwrap();
     }
 

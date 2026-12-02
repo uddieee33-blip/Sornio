@@ -420,6 +420,15 @@ fn cost_key(domain: &str, id: &str) -> String {
 /// to the catalogue purchase price, and units with neither are recorded as
 /// unknown-cost stock, never as zero-cost stock.
 fn backfill_opening_costs(db: &Connection) -> Result<(), StoreError> {
+    let already_seeded: bool = db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM local_cost_journal WHERE operation_id = ?1)
+                OR EXISTS(SELECT 1 FROM local_cost_events WHERE operation_id = ?1)",
+        [costing::OPENING_OPERATION],
+        |r| r.get(0),
+    )?;
+    if already_seeded {
+        return Ok(());
+    }
     let day = today(db)?;
     let mut basis: BTreeMap<String, (i128, i128)> = BTreeMap::new();
     {
@@ -527,7 +536,16 @@ fn backfill_opening_costs(db: &Connection) -> Result<(), StoreError> {
 }
 
 pub(crate) fn migrate(tx: &Transaction<'_>) -> Result<(), StoreError> {
-    tx.execute_batch(include_str!("finance-schema.sql"))?;
+    let tables_exist: bool = tx.query_row(
+        "SELECT EXISTS(
+            SELECT 1 FROM sqlite_master WHERE type='table' AND name='local_finance_ops'
+        )",
+        [],
+        |r| r.get(0),
+    )?;
+    if !tables_exist {
+        tx.execute_batch(include_str!("finance-schema.sql"))?;
+    }
     backfill_opening_costs(tx)?;
     Ok(())
 }
