@@ -488,7 +488,7 @@ struct Rate {
     cess_fixed_paise: i64,
 }
 
-fn rate_for(tx: &Transaction<'_>, product_id: &str) -> Result<(Rate, String), StoreError> {
+fn rate_for(tx: &Transaction<'_>, product_id: &str, fallback_bps: i64) -> Result<(Rate, String), StoreError> {
     let row = load_product_tax(tx, product_id)?;
     if let Some(tax) = row {
         let classification = match tax.classification.as_str() {
@@ -514,7 +514,7 @@ fn rate_for(tx: &Transaction<'_>, product_id: &str) -> Result<(Rate, String), St
     Ok((
         Rate {
             classification: "taxable",
-            rate_bps: config.default_rate_bps,
+            rate_bps: fallback_bps,
             cess_bps: config.default_cess_bps,
             cess_fixed_paise: config.default_cess_fixed_paise,
         },
@@ -732,6 +732,32 @@ pub(crate) fn staged_price(
         .map(|(_, price)| *price);
     Ok(price)
 }
+
+/// When GST is enabled, an ordinary sale gets a component snapshot in the same
+/// transaction. A product tax row overrides the cashier rate. No row keeps that
+/// rate, so enabling GST does not silently change the amount.
+pub(crate) fn stage_enabled_sale(
+    tx: &Transaction<'_>,
+    operation_id: &str,
+    tax_basis_points: i64,
+    lines: &[(String, i64, i64, i64)],
+) -> Result<(), StoreError> {
+    if take_staged_totals(tx, operation_id)?.is_some() {
+        return Ok(());
+    }
+    let enabled: i64 = tx
+        .query_row(
+            "SELECT enabled FROM local_gst_config WHERE singleton=1",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap_or(0);
+    if enabled != 1 {
+        return Ok(());
+    }
+    stage_sale(tx, operation_id, tax_basis_points, lines, &[], "", "")?;
+    Ok(())
+}
 pub(crate) fn take_staged_totals(
     tx: &Transaction<'_>,
     operation_id: &str,
@@ -870,7 +896,7 @@ fn compute_sale(
         let shelf = shelves[index];
         let discount = line_discounts[index];
         let net = shelf.checked_sub(discount).ok_or(StoreError::InvalidDiscount)?;
-        let (rate, hsn) = rate_for(tx, product_id)?;
+        let (rate, hsn) = rate_for(tx, product_id, tax_basis_points)?;
         let cess_fixed = if config.enabled { rate.cess_fixed_paise } else { 0 };
         let mut line = ComputedLine {
             product_id: product_id.clone(),
