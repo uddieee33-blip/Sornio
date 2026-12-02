@@ -51,10 +51,25 @@ for (const file of readdirSync(join(TAURI, 'permissions'))) {
 assert.deepEqual([...allowed].sort(), [...registered].sort(), 'capability permissions and commands differ');
 check(true, `all ${allowed.size} commands are permitted by a capability permission file`);
 
-// 3. The capability is scoped to the bundled window only.
+// 3. The capability is scoped to the bundled window only, and grants every
+//    permission set the ACL defines. A permission file that lists commands but
+//    is never referenced by the capability denies each of those commands at
+//    runtime while step 2 above stays green: the R08 finance commands shipped
+//    exactly that way, complete in Rust, in the manifest and in the permission
+//    file, and refused by the window's capability.
 const capability = JSON.parse(readFileSync(join(TAURI, 'capabilities/local-workspace.json'), 'utf8'));
 const config = JSON.parse(readFileSync(join(TAURI, 'tauri.conf.json'), 'utf8'));
 const labels = config.app.windows.map(window => window.label);
+const permissionSets = new Set();
+for (const file of readdirSync(join(TAURI, 'permissions'))) {
+  const toml = readFileSync(join(TAURI, 'permissions', file), 'utf8');
+  for (const [, id] of toml.matchAll(/^\s*identifier\s*=\s*"([a-z0-9-]+)"/gm)) permissionSets.add(id);
+}
+check(permissionSets.size > 0, `the ACL defines ${permissionSets.size} permission set(s)`);
+const ungranted = [...permissionSets].filter(id => !capability.permissions.includes(id));
+check(ungranted.length === 0, `the window grants every defined permission set (missing: ${ungranted.join(', ') || 'none'})`);
+const undefinedGrants = capability.permissions.filter(id => !permissionSets.has(id));
+check(undefinedGrants.length === 0, `the window grants only defined permission sets (unknown: ${undefinedGrants.join(', ') || 'none'})`);
 check(capability.local === true, 'capability applies to bundled app code only (local: true)');
 check(capability.windows.every(label => labels.includes(label)), 'capability targets an existing window');
 check(labels.length === 1 && labels[0] === 'main', `only the main window exists (${labels.join(', ')})`);
