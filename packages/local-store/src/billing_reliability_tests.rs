@@ -70,7 +70,7 @@ fn seeded(path: &Path) -> Store {
     store.add_product(item()).unwrap();
     store
 }
-fn bill(store: &Store, id: &str) -> PostInvoice { discounts: Vec::new(), authorized_by: None,
+fn bill(store: &Store, id: &str) -> PostInvoice {
     let rice = store
         .list_products()
         .unwrap()

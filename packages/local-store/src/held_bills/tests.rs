@@ -51,6 +51,8 @@ fn save(id: &str) -> Mutation {
                 customer_id: None,
                 payments: vec![],
                 note: "Waiting customer".into(),
+                discounts: Vec::new(),
+                authorized_by: None,
             },
         },
     }

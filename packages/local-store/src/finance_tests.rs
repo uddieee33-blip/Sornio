@@ -82,7 +82,7 @@ fn movement(operation_id: &str, kind: &str, amount_paise: i64) -> PostCashMoveme
     }
 }
 
-fn sale(store: &Workspace, operation_id: &str, quantity_milli: i64) -> PostInvoice { discounts: Vec::new(), authorized_by: None,
+fn sale(store: &Workspace, operation_id: &str, quantity_milli: i64) -> PostInvoice {
     let product = store
         .list_products()
         .unwrap()

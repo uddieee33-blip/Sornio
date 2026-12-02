@@ -566,3 +566,301 @@ fn ordinary_mixed_rate_sale_refunds_each_original_line_and_retains_all_component
         original
     );
 }
+
+/// Inter-state supplier whose IGST snapshot backs the purchase-return
+/// reversal. Delhi gstin is independently checksum-valid; the shop's
+/// Punjab gstin makes the supply inter.
+const INTER_SUPPLIER_GSTIN: &str = "07AAGFF2194N1Z1";
+
+fn approved_atta_receipt(
+    workspace: &mut Workspace,
+    supplier_id: &str,
+    id: &str,
+    gstin: Option<&str>,
+) -> String {
+    workspace
+        .save_supplier(crate::purchasing::SaveSupplier {
+            operation_id: format!("save-{id}"),
+            id: supplier_id.into(),
+            name: "Supplier".into(),
+            phone: None,
+            gstin: gstin.map(str::to_string),
+            address: None,
+            payment_terms_days: 10,
+            notes: String::new(),
+            archived: false,
+            expected_revision: None,
+        })
+        .unwrap();
+    let order = workspace
+        .create_purchase_order(crate::purchasing::CreatePurchaseOrder {
+            operation_id: format!("{id}-po"),
+            supplier_id: supplier_id.into(),
+            note: "Stock replenishment".into(),
+            lines: vec![crate::purchasing::PurchaseOrderLineInput {
+                product_id: "atta".into(),
+                quantity_milli: 5_000,
+                unit_cost_paise: 3_000,
+                tax_bps: Some(0),
+            }],
+        })
+        .unwrap();
+    let submitted = workspace
+        .submit_purchase_order(crate::purchasing::TransitionPurchaseOrder {
+            operation_id: format!("{id}-po-submit"),
+            id: order.id,
+            expected_revision: order.revision,
+            reason: None,
+        })
+        .unwrap();
+    workspace
+        .decide_purchase_order(crate::purchasing::DecidePurchaseOrder {
+            operation_id: format!("{id}-po-approve"),
+            id: submitted.id,
+            expected_revision: submitted.revision,
+            decision: "approve".into(),
+            reason: None,
+        })
+        .unwrap();
+    workspace
+        .post_goods_receipt(crate::purchasing::PostGoodsReceipt {
+            operation_id: format!("{id}-receipt"),
+            order_id: submitted.id,
+            reference: None,
+            note: "Receipt".into(),
+            lines: vec![crate::purchasing::GoodsReceiptLineInput {
+                line_index: 0,
+                product_id: "atta".into(),
+                quantity_milli: 5_000,
+                damaged_milli: None,
+                note: None,
+            }],
+        })
+        .unwrap()
+        .id
+}
+
+#[test]
+fn purchase_returns_reverse_recorded_input_tax_proportionally_and_accumulate() {
+    let (_dir, mut workspace) = open();
+    enable_gst(&mut workspace, "exclusive");
+    let receipt_id = approved_atta_receipt(&mut workspace, "vendor", "r16", Some(INTER_SUPPLIER_GSTIN));
+    // The invoice carries 18% IGST on 15,000 paise of goods: 2,700 paise.
+    workspace
+        .post_supplier_invoice(crate::purchasing::PostSupplierInvoice {
+            operation_id: "r16-invoice".into(),
+            supplier_id: "vendor".into(),
+            receipt_id: Some(receipt_id.clone()),
+            reference: "BILL-1".into(),
+            total_paise: 17_700,
+            due_on: None,
+        })
+        .unwrap();
+    workspace
+        .record_supplier_tax(SupplierTaxInput {
+            invoice_id: "r16-invoice".into(),
+            expected_revision: 1,
+            supplier_gstin: INTER_SUPPLIER_GSTIN.into(),
+            invoice_date: "2026-12-01".into(),
+            taxable_paise: 15_000,
+            cgst_paise: 0,
+            sgst_paise: 0,
+            igst_paise: 2_700,
+            cess_paise: 0,
+            exempt_paise: 0,
+            nil_paise: 0,
+            zero_rated_paise: 0,
+            non_gst_paise: 0,
+            itc_eligibility: "unverified".into(),
+            reason: "Supplier invoice".into(),
+        })
+        .unwrap();
+
+    // Returning 2 of the 5 kg relieves 6,000 paise of goods value and 2/5 of
+    // the recorded input tax (6,000/15,000 of 2,700 = 1,080).
+    let first = workspace
+        .post_purchase_return(crate::purchasing::PostPurchaseReturn {
+            operation_id: "pret-1".into(),
+            receipt_id: receipt_id.clone(),
+            disposition: "supplier_credit".into(),
+            refund_method: None,
+            reason: "Torn bag".into(),
+            lines: vec![crate::purchasing::PostPurchaseReturnLine {
+                receipt_line: 0,
+                product_id: "atta".into(),
+                quantity_milli: 2_000,
+            }],
+        })
+        .unwrap();
+    // The return record stays the pre-tax goods value exactly as it was
+    // before GST snapshots existed; the tax relief lives in the journal.
+    assert_eq!(first.total_paise, 6_000);
+    let document = workspace.read_gst_document("pret-1").unwrap().unwrap();
+    assert_eq!(document.kind, "purchase_return");
+    assert_eq!(document.supply, "inter");
+    assert_eq!(document.pricing_mode, "exclusive");
+    assert!(document.components_known);
+    assert_eq!(document.taxable_paise, 6_000);
+    assert_eq!(document.igst_paise, 1_080);
+    assert_eq!(document.cgst_paise, 0);
+    assert_eq!(document.sgst_paise, 0);
+    assert_eq!(document.gross_paise, 7_080);
+    assert_eq!(document.itc_eligibility, "unverified");
+    assert_eq!(document.source_id.as_deref(), Some(receipt_id.as_str()));
+    assert_eq!(document.lines.len(), 1);
+    assert_eq!(document.lines[0].taxable_paise, 6_000);
+    assert_eq!(document.lines[0].igst_paise, 1_080);
+    let journal = |account: &str, operation: &str| {
+        workspace
+            .store_for_test()
+            .test_i64(&format!(
+                "SELECT COALESCE(SUM(amount_paise),0) FROM local_gst_journal WHERE operation_id='{operation}' AND account='{account}'"
+            ))
+            .unwrap()
+    };
+    assert_eq!(journal("input_igst_reversal", "pret-1"), -1_080);
+    let supplier_journal = |account: &str, operation: &str| {
+        workspace
+            .store_for_test()
+            .test_i64(&format!(
+                "SELECT COALESCE(SUM(amount_paise),0) FROM local_supplier_journal WHERE operation_id='{operation}' AND account='{account}'"
+            ))
+            .unwrap()
+    };
+    assert_eq!(supplier_journal("payables", "pret-1"), 7_080);
+    assert_eq!(supplier_journal("inventory", "pret-1"), -7_080);
+
+    // A refund comes with the tax money back instead of a payable credit;
+    // the payable is untouched and the cumulative share keeps growing.
+    let second = workspace
+        .post_purchase_return(crate::purchasing::PostPurchaseReturn {
+            operation_id: "pret-2".into(),
+            receipt_id: receipt_id.clone(),
+            disposition: "refund".into(),
+            refund_method: Some("cash".into()),
+            reason: "Supplier refunded in cash".into(),
+            lines: vec![crate::purchasing::PostPurchaseReturnLine {
+                receipt_line: 0,
+                product_id: "atta".into(),
+                quantity_milli: 1_000,
+            }],
+        })
+        .unwrap();
+    assert_eq!(second.total_paise, 3_000);
+    let document = workspace.read_gst_document("pret-2").unwrap().unwrap();
+    // Cumulative 9,000/15,000 of the snapshot is 1,620; 540 of it belongs
+    // to this return.
+    assert_eq!(document.taxable_paise, 3_000);
+    assert_eq!(document.igst_paise, 540);
+    assert_eq!(document.gross_paise, 3_540);
+    assert_eq!(supplier_journal("cash", "pret-2"), 3_540);
+    assert_eq!(supplier_journal("inventory", "pret-2"), -3_540);
+    assert_eq!(supplier_journal("payables", "pret-2"), 0);
+    // The two returns together never reverse more input tax than was
+    // recorded against the receipt.
+    assert_eq!(
+        workspace
+            .store_for_test()
+            .test_i64(
+                "SELECT COALESCE(SUM(amount_paise),0) FROM local_gst_journal WHERE operation_id IN ('pret-1','pret-2') AND account='input_igst_reversal'"
+            )
+            .unwrap(),
+        -1_620
+    );
+    // Replaying the second return returns the stored outcome; it does not
+    // reverse the tax a second time.
+    let replay = workspace
+        .post_purchase_return(crate::purchasing::PostPurchaseReturn {
+            operation_id: "pret-2".into(),
+            receipt_id,
+            disposition: "refund".into(),
+            refund_method: Some("cash".into()),
+            reason: "Supplier refunded in cash".into(),
+            lines: vec![crate::purchasing::PostPurchaseReturnLine {
+                receipt_line: 0,
+                product_id: "atta".into(),
+                quantity_milli: 1_000,
+            }],
+        })
+        .unwrap();
+    assert_eq!(replay.id, second.id);
+    assert_eq!(replay.total_paise, second.total_paise);
+    assert_eq!(replay.created_at, second.created_at);
+    assert_eq!(
+        workspace
+            .store_for_test()
+            .test_i64(
+                "SELECT COALESCE(SUM(amount_paise),0) FROM local_gst_journal WHERE operation_id='pret-2' AND account='input_igst_reversal'"
+            )
+            .unwrap(),
+        -540
+    );
+}
+
+#[test]
+fn purchase_return_without_a_supplier_tax_snapshot_reverses_goods_value_only() {
+    let (_dir, mut workspace) = open();
+    enable_gst(&mut workspace, "exclusive");
+    let receipt_id = approved_atta_receipt(&mut workspace, "vendor", "r17", Some(INTER_SUPPLIER_GSTIN));
+    workspace
+        .post_supplier_invoice(crate::purchasing::PostSupplierInvoice {
+            operation_id: "r17-invoice".into(),
+            supplier_id: "vendor".into(),
+            receipt_id: Some(receipt_id.clone()),
+            reference: "BILL-1".into(),
+            total_paise: 15_000,
+            due_on: None,
+        })
+        .unwrap();
+    // No record_supplier_tax call: the GST side of the invoice is unknown,
+    // so the return must relieve goods value only and must not invent input
+    // tax reversals.
+    let posted = workspace
+        .post_purchase_return(crate::purchasing::PostPurchaseReturn {
+            operation_id: "pret-unknown".into(),
+            receipt_id,
+            disposition: "supplier_credit".into(),
+            refund_method: None,
+            reason: "Torn bag".into(),
+            lines: vec![crate::purchasing::PostPurchaseReturnLine {
+                receipt_line: 0,
+                product_id: "atta".into(),
+                quantity_milli: 1_000,
+            }],
+        })
+        .unwrap();
+    assert_eq!(posted.total_paise, 3_000);
+    let document = workspace.read_gst_document("pret-unknown").unwrap().unwrap();
+    assert_eq!(document.kind, "purchase_return");
+    assert!(!document.components_known);
+    assert_eq!(document.pricing_mode, "unknown");
+    assert_eq!(document.itc_eligibility, "not_applicable");
+    assert_eq!(document.igst_paise, 0);
+    assert_eq!(document.taxable_paise, 0);
+    assert_eq!(document.gross_paise, 0);
+    let journal_rows: i64 = workspace
+        .store_for_test()
+        .test_i64(
+            "SELECT COUNT(*) FROM local_gst_journal WHERE operation_id='pret-unknown'",
+        )
+        .unwrap();
+    assert_eq!(journal_rows, 0);
+    assert_eq!(
+        workspace
+            .store_for_test()
+            .test_i64(
+                "SELECT COALESCE(SUM(amount_paise),0) FROM local_supplier_journal WHERE operation_id='pret-unknown' AND account='payables'"
+            )
+            .unwrap(),
+        3_000
+    );
+    assert_eq!(
+        workspace
+            .store_for_test()
+            .test_i64(
+                "SELECT COALESCE(SUM(amount_paise),0) FROM local_supplier_journal WHERE operation_id='pret-unknown' AND account='inventory'"
+            )
+            .unwrap(),
+        -3_000
+    );
+}

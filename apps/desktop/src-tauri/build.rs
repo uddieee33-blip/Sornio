@@ -133,6 +133,7 @@ fn main() {
             "check_gstin",
             "read_gst_report",
             "post_gst_sale",
+            "read_discount_approvers",
         ]),
     ))
     .expect("Tauri build configuration failed");
