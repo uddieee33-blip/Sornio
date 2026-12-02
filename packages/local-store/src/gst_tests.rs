@@ -644,7 +644,8 @@ fn approved_atta_receipt(
 fn purchase_returns_reverse_recorded_input_tax_proportionally_and_accumulate() {
     let (_dir, mut workspace) = open();
     enable_gst(&mut workspace, "exclusive");
-    let receipt_id = approved_atta_receipt(&mut workspace, "vendor", "r16", Some(INTER_SUPPLIER_GSTIN));
+    let receipt_id =
+        approved_atta_receipt(&mut workspace, "vendor", "r16", Some(INTER_SUPPLIER_GSTIN));
     // The invoice carries 18% IGST on 15,000 paise of goods: 2,700 paise.
     workspace
         .post_supplier_invoice(crate::purchasing::PostSupplierInvoice {
@@ -801,7 +802,8 @@ fn purchase_returns_reverse_recorded_input_tax_proportionally_and_accumulate() {
 fn purchase_return_without_a_supplier_tax_snapshot_reverses_goods_value_only() {
     let (_dir, mut workspace) = open();
     enable_gst(&mut workspace, "exclusive");
-    let receipt_id = approved_atta_receipt(&mut workspace, "vendor", "r17", Some(INTER_SUPPLIER_GSTIN));
+    let receipt_id =
+        approved_atta_receipt(&mut workspace, "vendor", "r17", Some(INTER_SUPPLIER_GSTIN));
     workspace
         .post_supplier_invoice(crate::purchasing::PostSupplierInvoice {
             operation_id: "r17-invoice".into(),
