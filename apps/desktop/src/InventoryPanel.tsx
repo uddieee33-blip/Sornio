@@ -98,6 +98,7 @@ export function InventoryPanel({ canAdd, canCorrect, canManageGst, disabled, onL
   const [taxForm, setTaxForm] = useState<TaxDraft | null>(null);
   const [taxMessage, setTaxMessage] = useState('');
   const [taxFailed, setTaxFailed] = useState(false);
+  const [taxConflict, setTaxConflict] = useState(false);
   const taxSaving = useRef(false);
   const [ready, setReady] = useState(false);
   const [openedToken, setOpenedToken] = useState(-1);
@@ -190,9 +191,27 @@ export function InventoryPanel({ canAdd, canCorrect, canManageGst, disabled, onL
     setTaxForm(taxSelection ? draftFromRow(taxSelection, taxByProduct[taxSelection]) : null);
   }, [taxByProduct, taxSelection]);
 
+  async function reloadConflictingTax() {
+    const read = ++taxGeneration.current;
+    setTaxMessage('GST details changed elsewhere. Loading the latest saved values…');
+    try {
+      const rows = await invoke<ProductTax[]>('list_product_tax');
+      if (!current.current || read !== taxGeneration.current) return;
+      setTaxRows(rows);
+      setTaxConflict(false);
+      setTaxFailed(false);
+      setTaxMessage('Latest saved GST values loaded. Review them before saving again.');
+    } catch (error: unknown) {
+      if (!current.current || read !== taxGeneration.current) return;
+      if (errorCode(error) === 'locked') { onLocked(); return; }
+      setTaxFailed(true);
+      setTaxMessage('GST details changed elsewhere, but the latest values could not be loaded. Retry loading before saving.');
+    }
+  }
+
   async function saveTax(event: FormEvent) {
     event.preventDefault();
-    if (!taxForm || !canManageGst || taxSaving.current || disabled) return;
+    if (!taxForm || !canManageGst || taxSaving.current || taxConflict || disabled) return;
     const rate = parseFixedDecimal(taxForm.ratePercent, 2, true);
     const cess = parseFixedDecimal(taxForm.cessPercent, 2, true);
     const fixed = parseFixedDecimal(taxForm.cessFixedRupees, 2, true);
@@ -226,13 +245,13 @@ export function InventoryPanel({ canAdd, canCorrect, canManageGst, disabled, onL
       // the operator review the values that actually won before saving again.
       if (code === 'revision_conflict') {
         setTaxFailed(true);
-        setTaxMessage('Another change saved GST details for this item first. The latest saved values were reloaded — review them and save again.');
-        void invoke<ProductTax[]>('list_product_tax').then(rows => { if (current.current) setTaxRows(rows); }).catch(() => {});
+        setTaxConflict(true);
+        await reloadConflictingTax();
         return;
       }
       setTaxFailed(true);
       setTaxMessage(code === 'forbidden'
-        ? 'This sign-in cannot change GST details. Ask the owner or a manager to sign in.'
+        ? 'This sign-in cannot change GST details. Ask the owner to sign in.'
         : errorMessage(error, 'GST details were not saved. Check HSN/SAC and rates, then retry.'));
     } finally {
       taxSaving.current = false;
@@ -545,7 +564,8 @@ export function InventoryPanel({ canAdd, canCorrect, canManageGst, disabled, onL
           <input id="tax-cess" inputMode="decimal" maxLength={8} placeholder="0 = no cess" value={taxForm.cessPercent} onChange={e => setTaxForm({ ...taxForm, cessPercent: e.target.value })}/>
           <label htmlFor="tax-cess-fixed">Fixed cess per unit (₹)</label>
           <input id="tax-cess-fixed" inputMode="decimal" maxLength={24} placeholder="0.00" value={taxForm.cessFixedRupees} onChange={e => setTaxForm({ ...taxForm, cessFixedRupees: e.target.value })}/>
-          <button type="submit" disabled={busy}>Save GST details</button>
+          <button type="submit" disabled={busy || taxConflict}>Save GST details</button>
+          {taxConflict ? <button type="button" disabled={busy} onClick={() => void reloadConflictingTax()}>Retry loading GST details</button> : null}
           <p role={taxFailed ? 'alert' : 'status'} aria-live="polite">{taxMessage}</p>
         </> : null}
       </fieldset></form> : null}
