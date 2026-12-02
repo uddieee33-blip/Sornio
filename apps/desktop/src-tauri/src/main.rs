@@ -1746,6 +1746,14 @@ async fn read_finance_expense_approvers(
 }
 
 #[tauri::command]
+async fn read_discount_approvers(
+    scope: Scope,
+    state: tauri::State<'_, LocalState>,
+) -> Result<Vec<ExpenseApprover>, CommandError> {
+    with_scoped_workspace(state, scope, |w| w.discount_approvers()).await
+}
+
+#[tauri::command]
 async fn list_finance_expenses(
     scope: Scope,
     from: String,
@@ -2071,6 +2079,7 @@ fn main() {
             read_finance_customer_credit,
             read_finance_reconciliation,
             read_finance_expense_approvers,
+            read_discount_approvers,
             list_finance_expenses,
             list_finance_cash_movements,
             post_finance_expense,

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { invoke } from './native';
 import punjabi from './locales/pa.json';
-import { calculateNativeInvoice, validateNativeInvoiceRequest } from '../../../packages/business-domain/src/native-invoice';
+import { allocateNativeDiscounts, calculateNativeInvoice, validateNativeInvoiceRequest } from '../../../packages/business-domain/src/native-invoice';
+import type { NativeDiscount } from '../../../packages/business-domain/src/native-invoice';
 import { indianDay } from './retail-types';
 import type { CheckoutRequest, RetailRequest, RetailReceipt, RetailView } from './retail-types';
 import { parseFixedDecimal } from '../../../packages/business-domain/src/fixed-decimal';
@@ -38,6 +39,15 @@ function formatBasisPointsInput(bps: number): string {
   if (remainder === 0) return String(whole);
   return `${whole}.${String(remainder).padStart(2, '0').replace(/0$/, '')}`;
 }
+function describeDiscount(discount: NativeDiscount, lineName: (index: number) => string): string {
+  const isPercent = discount.kind.endsWith('_percent');
+  const amount = isPercent
+    ? `${discount.basisPoints === null ? '' : formatBasisPointsInput(discount.basisPoints)}% off`
+    : `${money(discount.amountPaise ?? 0)} off`;
+  return discount.kind.startsWith('item')
+    ? `${amount} ${lineName(discount.lineIndex ?? 0)}`
+    : `${amount} the bill`;
+}
 
 export function CheckoutPanel({ username, disabled, refreshToken, customerRefreshToken, workstationSettings, printers, shopProfile, onLocked, onDirtyChange, onBusyChange, onPosted }: {
   username: string; disabled: boolean; refreshToken: number; customerRefreshToken: number;
@@ -72,6 +82,14 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
   const defaultTaxStr = formatBasisPointsInput(shopProfile?.defaultTaxBps ?? 0);
   const [cart, setCart] = useState<CartLine[]>([]);
   const [gstEnabled, setGstEnabled] = useState(false);
+  const [canApproveDiscounts, setCanApproveDiscounts] = useState(false);
+  const [discounts, setDiscounts] = useState<NativeDiscount[]>([]);
+  const [discountKind, setDiscountKind] = useState<NativeDiscount['kind']>('item_percent');
+  const [discountLine, setDiscountLine] = useState(0);
+  const [discountValue, setDiscountValue] = useState('');
+  const [discountReason, setDiscountReason] = useState('');
+  const [discountApprover, setDiscountApprover] = useState('');
+  const [discountApprovers, setDiscountApprovers] = useState<{ id: string; username: string; displayName: string; role: string }[]>([]);
   const [clearCartPrompt, setClearCartPrompt] = useState(false);
   const [search, setSearch] = useState('');
   const [taxDraft, setTaxDraft] = useState<{ baseDefault: string; value: string } | null>(null);
@@ -158,14 +176,14 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
   const emptyBill = useCallback(() => {
     setClearCartPrompt(false); setCart([]); setTax(defaultTaxStr); setTender('cash'); setCustomer(''); setSearch('');
     setPaymentAmounts({ cash: '', upi: '', card: '', credit: '' }); setPaymentReferences({ upi: '', card: '' });
-    setCreditCustomer(null); clearHeldContext();
+    setCreditCustomer(null); setDiscounts([]); setDiscountApprover(''); setDiscountValue(''); setDiscountReason(''); clearHeldContext();
   }, [clearHeldContext, defaultTaxStr, setTax]);
   const restoreHeld = useCallback((resumed: ResumedBill) => {
     const input = resumed.bill.draft.input;
     heldActiveRef.current = resumed.bill; heldPrepareRef.current = null; setHeldActive(resumed.bill);
     setHeldNote(input.note); setHeldWarnings(resumed.warnings); setHeldCreditRefresh(value => value + 1);
     setCart(input.lines.map(l => ({ productId: l.productId, typedQuantity: quantity(l.quantityMilli) })));
-    setTax(formatBasisPointsInput(input.taxBasisPoints)); setTender(input.tender); setCustomer(input.customerId ?? '');
+    setTax(formatBasisPointsInput(input.taxBasisPoints)); setTender(input.tender); setCustomer(input.customerId ?? ''); setDiscounts(input.discounts ?? []); setDiscountApprover(input.authorizedBy ?? '');
     setPaymentAmounts(Object.fromEntries(paymentMethods.map(method => [method, formatPaiseInput(input.payments.filter(p => p.method === method).reduce((sum,p) => sum + p.amountPaise, 0))])) as typeof paymentAmounts);
     setPaymentReferences({ upi: input.payments.find(p => p.method === 'upi')?.reference ?? '', card: input.payments.find(p => p.method === 'card')?.reference ?? '' });
     setSearch(''); setReview(false); setHistoryOpen(false); setHeldOpen(false);
@@ -173,7 +191,7 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
   }, [setTax]);
 
   const apply = useCallback((state: CashierState) => {
-    setReportsAllowed(state.reportsAllowed); setGstEnabled(Boolean(state.gstEnabled)); setProducts(state.products); setBalances(state.balances); setReady(true); setReview(false);
+    setReportsAllowed(state.reportsAllowed); setGstEnabled(Boolean(state.gstEnabled)); setCanApproveDiscounts(Boolean(state.canApproveDiscounts)); setProducts(state.products); setBalances(state.balances); setReady(true); setReview(false);
     if (state.checkout) {
       clearHeldContext();
       const { request, invoice: saved, retailRequest } = state.checkout;
@@ -191,7 +209,7 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
       } else {
         setInvoicePayments([]);
       }
-      remember(request); setInvoice(saved); setRefused(false); setReview(false);
+      remember(request); setInvoice(saved); setRefused(false); setReview(false); setDiscounts(request.discounts ?? []); setDiscountApprover(request.authorizedBy ?? '');
       setCart(request.lines.map(line => ({ productId: line.productId, typedQuantity: quantity(line.quantityMilli) })));
       setTax(formatBasisPointsInput(request.taxBasisPoints)); setTender(request.tender); setCustomer(request.customerId ?? '');
       setMessage(saved ? 'Recovered the saved invoice from this PC.' : 'This checkout is waiting for confirmation. Retry the same sale to resolve it.');
@@ -211,6 +229,9 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
     }
   }, [remember, restoreHeld, emptyBill, clearHeldContext, defaultTaxStr, setTax]);
 
+  useEffect(() => {
+    void invoke<{ id: string; username: string; displayName: string; role: string }[]>('read_discount_approvers').then(setDiscountApprovers).catch(() => setDiscountApprovers([]));
+  }, [refreshToken]);
   useEffect(() => {
     let current = true;
     const generation = ++readGeneration.current;
@@ -272,7 +293,7 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
   function holdBill() {
     if (blocked || review || !cart.length) return;
     try {
-      const draft = heldDraftInput(cart, tax, tender, customer, paymentAmounts, paymentReferences, heldNote);
+      const draft = heldDraftInput(cart, tax, tender, customer, paymentAmounts, paymentReferences, heldNote, discounts, canApproveDiscounts ? null : discountApprover || null);
       const active = heldActiveRef.current;
       void changeHeld({ id: active?.id ?? crypto.randomUUID(), expectedRevision: active?.revision ?? 0, action: { kind: 'save', draft } });
     } catch (error) { setFailed(true); setMessage(error instanceof Error ? error.message : 'Check this bill before holding it.'); }
@@ -410,7 +431,7 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
       if (!mounted.current) return;
       remember(null); setInvoice(null); setInvoicePayments([]); setReview(false); setRefused(false);
       pendingFocus.current = { kind: 'search', select: false };
-      if (saved) { clearHeldContext(); setPaymentAmounts({ cash: '', upi: '', card: '', credit: '' }); setPaymentReferences({ upi: '', card: '' }); setCart([]); setTax(defaultTaxStr); setTender('cash'); setCustomer(''); setSearch(''); }
+      if (saved) { clearHeldContext(); setPaymentAmounts({ cash: '', upi: '', card: '', credit: '' }); setPaymentReferences({ upi: '', card: '' }); setCart([]); setTax(defaultTaxStr); setTender('cash'); setCustomer(''); setSearch(''); setDiscounts([]); setDiscountApprover(''); }
       const state = await invoke<CashierState>('read_cashier_state');
       if (mounted.current) { apply(state); setFailed(false); if (pending.tender === 'retail') onPosted(); }
     } catch (error: unknown) {
@@ -432,8 +453,8 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
       if (!product || quantityMilli === null || quantityMilli <= 0 || quantityMilli > product.stockMilli) return null;
       lines.push({ productId: product.id, expectedRevision: product.revision, quantityMilli });
     }
-    return { operationId: 'counter-quote', tender: 'cash', taxBasisPoints, lines } satisfies CheckoutRequest;
-  }, [cart, gstEnabled, productMap, taxBasisPoints]);
+    return { operationId: 'counter-quote', tender: 'cash', taxBasisPoints, lines, discounts, authorizedBy: canApproveDiscounts ? null : discountApprover || null } satisfies CheckoutRequest;
+  }, [cart, gstEnabled, productMap, taxBasisPoints, discounts, canApproveDiscounts, discountApprover]);
   const [nativeQuote, setNativeQuote] = useState<{
     request: CheckoutRequest;
     preview: InvoicePreview | null;
@@ -449,6 +470,43 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
     }, 120);
     return () => { canceled = true; window.clearTimeout(timer); };
   }, [nativeQuoteRequest, ready, pending, disabled]);
+  const discountShelves = useMemo(() => {
+    const lines: { quantityMilli: number; unitPricePaise: number }[] = [];
+    for (const line of cart) {
+      const product = productMap.get(line.productId);
+      const amount = parseFixedDecimal(line.typedQuantity, 3);
+      if (!product || amount === null || amount <= 0 || amount > product.stockMilli) return [];
+      lines.push({ quantityMilli: amount, unitPricePaise: product.unitPricePaise });
+    }
+    return lines.length ? calculateNativeInvoice(lines, 0).lineTotalsPaise : [];
+  }, [cart, productMap]);
+  const discountAllocation = useMemo(() => {
+    if (!discountShelves.length || !discounts.length) return [] as number[];
+    try { return allocateNativeDiscounts(discounts, discountShelves); } catch { return [] as number[]; }
+  }, [discounts, discountShelves]);
+  const discountTotalPaise = useMemo(() => discountAllocation.reduce((sum, value) => sum + value, 0), [discountAllocation]);
+  const addDiscount = useCallback(() => {
+    const isPercent = discountKind.endsWith('_percent');
+    const isItem = discountKind.startsWith('item');
+    if (isItem && cart.length === 0) { setFailed(true); setMessage('Add an item before applying a line discount.'); return; }
+    const lineIndex = isItem ? Math.min(Math.max(0, discountLine), cart.length - 1) : null;
+    let basisPoints: number | null = null;
+    let amountPaise: number | null = null;
+    if (isPercent) {
+      const bps = parseFixedDecimal(discountValue, 2);
+      if (bps === null || bps < 0 || bps > 10000) { setFailed(true); setMessage('Enter a discount percentage between 0 and 100.'); return; }
+      basisPoints = bps;
+    } else {
+      const paise = parseFixedDecimal(discountValue, 2);
+      if (paise === null || paise <= 0) { setFailed(true); setMessage('Enter a discount amount in ₹.'); return; }
+      amountPaise = paise;
+    }
+    const reason = discountReason.trim();
+    if (!reason) { setFailed(true); setMessage('Give the discount a reason.'); return; }
+    setDiscounts(list => [...list, { lineIndex, kind: discountKind, basisPoints, amountPaise, reason }]);
+    setDiscountValue(''); setDiscountReason('');
+  }, [discountKind, discountLine, discountValue, discountReason, cart.length]);
+  const removeDiscount = useCallback((index: number) => setDiscounts(list => list.filter((_, i) => i !== index)), []);
   const { preview, problem, problemFieldId } = useMemo(() => {
     if (!cart.length) return { preview: null as ReturnType<typeof calculateNativeInvoice> | null, problem: '', problemFieldId: '' };
     let fieldId = '';
@@ -470,7 +528,7 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
       if (gstEnabled && nativeQuote?.request !== nativeQuoteRequest) {
         return { preview: null, problem: translate('Calculating GST totals…'), problemFieldId: '' };
       }
-      const computed = gstEnabled ? nativeQuote?.preview : calculateNativeInvoice(lines, taxBasisPoints);
+      const computed = gstEnabled ? nativeQuote?.preview : calculateNativeInvoice(lines, taxBasisPoints, discounts);
       if (!computed) {
         return { preview: null, problem: translate('Refresh checkout and verify the GST setup and prices.'), problemFieldId: '' };
       }
@@ -481,6 +539,10 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
           : allocation.remainingPaise > 0 ? `Still to allocate: ${money(allocation.remainingPaise)}`
           : `Allocated too much: ${money(-allocation.remainingPaise)}. Reduce a payment amount.`;
         fieldId = `split-${allocation.invalidMethod ?? 'cash'}`;
+      }
+      if (!nextProblem && discounts.length && !canApproveDiscounts && !discountApprovers.some(person => person.id === discountApprover)) {
+        nextProblem = 'Choose a manager who can authorise this discount.';
+        fieldId = 'sale-discount-approver';
       }
       const credit = tender === 'credit' ? computed.totalPaise : tender === 'retail' ? allocation.creditPaise : 0;
       if (!nextProblem && credit > 0) {
@@ -502,9 +564,12 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
       if (detail === 'Invalid native invoice') {
         return { preview: null, problem: 'Use a tax percentage between 0 and 100.', problemFieldId: 'sale-tax' };
       }
+      if (detail === 'Invalid discount') {
+        return { preview: null, problem: 'A discount exceeds the sale value. Check the discount amount.', problemFieldId: 'sale-discount-value' };
+      }
       return { preview: null, problem: detail || 'Check the sale quantities and tax.', problemFieldId: fieldId };
     }
-  }, [cart, productMap, taxBasisPoints, tender, paymentAmounts, customer, creditCustomer, gstEnabled, nativeQuote, nativeQuoteRequest]);
+  }, [cart, productMap, taxBasisPoints, tender, paymentAmounts, customer, creditCustomer, gstEnabled, nativeQuote, nativeQuoteRequest, discounts, canApproveDiscounts, discountApprover, discountApprovers]);
   const allocation = allocationPreview(preview?.totalPaise ?? 0, paymentAmounts);
   const needsCreditCustomer = tender === 'credit' || (tender === 'retail' && allocation.creditPaise > 0);
   const blocked = disabled || busy || !ready || pending !== null || historyOpen || heldPending !== null;
@@ -639,6 +704,7 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
     const request: CheckoutRequest = {
       operationId: crypto.randomUUID(), taxBasisPoints, expectedTotalPaise: preview.totalPaise, tender, customerId: tender === 'credit' ? customer : tender === 'retail' && creditSplitPaise > 0 ? customer : null,
       lines: cart.map(line => ({ productId: line.productId, expectedRevision: productMap.get(line.productId)!.revision, quantityMilli: parseFixedDecimal(line.typedQuantity, 3)! })),
+      discounts, authorizedBy: canApproveDiscounts ? null : discountApprover || null,
     };
     try { validateNativeInvoiceRequest(request.tender === 'retail' ? { ...request, tender: 'cash' } : request); } catch { setFailed(true); setMessage('Check the sale items and customer reference.'); return; }
     void confirm(request);
@@ -849,7 +915,7 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
               <button type="button" className="quiet-button" disabled={currentQuantity + 1000 > product.stockMilli} aria-label={`${translate('Increase quantity')} · ${product.name}`} onClick={() => changeQuantity(1000)}>+</button>
             </div> : null}
             {preview ? <span className="checkout-line-total">{translate('Line subtotal')} {money(preview.lineTotalsPaise[index])}</span> : null}
-            <button type="button" className="quiet-button" aria-label={`Remove ${product?.name ?? line.productId} from sale`} onClick={() => { pendingFocus.current = { kind: 'search', select: false }; setCart(lines => lines.filter(entry => entry.productId !== line.productId)); }}>Remove</button>
+            <button type="button" className="quiet-button" aria-label={`Remove ${product?.name ?? line.productId} from sale`} onClick={() => { pendingFocus.current = { kind: 'search', select: false }; setCart(lines => lines.filter(entry => entry.productId !== line.productId)); setDiscounts(list => list.flatMap(entry => entry.lineIndex === null ? [entry] : entry.lineIndex === index ? [] : entry.lineIndex > index ? [{ ...entry, lineIndex: entry.lineIndex - 1 }] : [entry])); }}>Remove</button>
           </div></li>;
         })}</ul>
         <div className="checkout-options"><div><label htmlFor="sale-tax">Tax (%)</label><input id="sale-tax" inputMode="decimal" maxLength={8} value={tax} onChange={event => setTax(event.target.value)}/></div>
@@ -874,6 +940,40 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
             </div>;
           })}</div>
         </fieldset> : null}
+        <fieldset className="discount-entry"><legend>Discount (optional)</legend>
+          {discounts.length > 0 ? <ul aria-label="Discounts on this sale">{discounts.map((discount, index) => (
+            <li key={index}>
+              <div><strong>{describeDiscount(discount, line => productMap.get(cart[line]?.productId ?? '')?.name ?? `line ${line + 1}`)}</strong>
+                <span>{discount.reason}</span></div>
+              <button type="button" className="quiet-button" aria-label={`Remove discount ${index + 1}`} onClick={() => removeDiscount(index)}>Remove</button>
+            </li>
+          ))}</ul> : <p className="muted">No discounts on this sale.</p>}
+          {discountTotalPaise > 0 ? <p className="checkout-total">Discount total: −{money(discountTotalPaise)}</p> : null}
+          <div className="discount-form">
+            <label htmlFor="discount-kind">Discount type</label>
+            <select id="discount-kind" value={discountKind} onChange={event => setDiscountKind(event.target.value as NativeDiscount['kind'])}>
+              <option value="item_percent">Item · % off</option>
+              <option value="item_fixed">Item · ₹ off</option>
+              <option value="invoice_percent">Bill · % off</option>
+              <option value="invoice_fixed">Bill · ₹ off</option>
+            </select>
+            {discountKind.startsWith('item') ? <><label htmlFor="discount-line">For item</label>
+              <select id="discount-line" value={discountLine} onChange={event => setDiscountLine(Number(event.target.value))}>{cart.map((line, index) => { const product = productMap.get(line.productId); return <option key={line.productId} value={index}>{product?.name ?? line.productId}</option>; })}</select></> : null}
+            <label htmlFor="sale-discount-value">{discountKind.endsWith('_percent') ? 'Percent off (e.g. 10 or 12.5)' : 'Amount off (₹)'}</label>
+            <input id="sale-discount-value" inputMode="decimal" maxLength={24} value={discountValue} onChange={event => setDiscountValue(event.target.value)} placeholder={discountKind.endsWith('_percent') ? '0' : '0.00'}/>
+            <label htmlFor="sale-discount-reason">Reason (required)</label>
+            <input id="sale-discount-reason" maxLength={500} value={discountReason} onChange={event => setDiscountReason(event.target.value)} placeholder="e.g. Damaged packaging"/>
+            <button type="button" disabled={cart.length === 0} onClick={addDiscount}>Add discount</button>
+          </div>
+          {!canApproveDiscounts ? <div className="discount-approver">
+            <label htmlFor="sale-discount-approver">Authorised by (owner or manager)</label>
+            <select id="sale-discount-approver" value={discountApprover} onChange={event => setDiscountApprover(event.target.value)}>
+              <option value="">Choose who authorises this discount</option>
+              {discountApprovers.map(person => <option key={person.id} value={person.id}>{person.displayName} ({person.role.replaceAll('_', ' ')})</option>)}
+            </select>
+            <small>The sale records who authorised the discount. A cashier cannot authorise one, not even for themselves.</small>
+          </div> : <p className="field-hint">You can authorise this discount. It is recorded with the sale.</p>}
+        </fieldset>
       </fieldset>
       {!pending && cart.length ? <><p className="muted">{problem || 'Preview only. The native store checks prices, stock and totals before saving.'}</p>
         {preview ? <p className="checkout-total">Subtotal: {money(preview.subtotalPaise)} · {gstEnabled ? translate('GST') : 'Tax'} {money(preview.taxPaise)}<br/><output aria-live="polite">Total: {money(preview.totalPaise)}</output></p> : null}
@@ -887,6 +987,7 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
                 <strong>{money(preview.lineTotalsPaise[index] ?? 0)}</strong>
               </li>;
             })}</ul>
+            {discounts.length > 0 ? <p>Discount total: −{money(discountTotalPaise)}{!canApproveDiscounts && discountApprover ? ` · Authorised by ${discountApprovers.find(person => person.id === discountApprover)?.displayName ?? 'a manager'}` : ' · Authorised by you (recorded with the sale)'}</p> : null}
             {tender === 'cash' ? <p>Payment allocation: Cash · {money(preview.totalPaise)}</p>
               : tender === 'credit' ? <p>Payment allocation: Customer credit · Customer: {creditCustomer?.name} ({customer}) · Credit amount: {money(preview.totalPaise)}</p>
               : <>

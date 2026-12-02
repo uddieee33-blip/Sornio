@@ -2534,6 +2534,38 @@ impl Store {
         }
         let goods_total_i64 = goods_total as i64;
         let actor = self.1.as_ref().map(|s| s.actor_id.clone());
+        let gst_lines: Vec<crate::gst::PurchaseReturnLineInput> = prepared
+            .iter()
+            .map(|line| crate::gst::PurchaseReturnLineInput {
+                receipt_line: line.receipt_line,
+                product_id: line.product_id.clone(),
+                quantity_milli: line.quantity_milli,
+                line_total_paise: line.line_total_paise,
+            })
+            .collect();
+        // The GST reversal runs inside this transaction; the return's own rows
+        // do not exist yet, so the cumulative share sees only earlier returns.
+        let gst_return = crate::gst::record_purchase_return_reversal(
+            &tx,
+            &r.operation_id,
+            &receipt_id,
+            &gst_lines,
+            goods_total_i64,
+            actor.as_deref(),
+        )?;
+        // The tax money relief follows the recorded supplier snapshot and is
+        // carried by the journal, not by local_purchase_returns.total_paise,
+        // which stays the pre-tax goods value exactly as it was before GST
+        // snapshots existed (and exactly what the cumulative share below
+        // consumes).
+        let tax_relief = gst_return.tax_relief_paise();
+        let total_relief = (goods_total_i64 as i128)
+            .checked_add(tax_relief as i128)
+            .ok_or(StoreError::InvalidReturn)?;
+        if total_relief > MAX_VALUE as i128 {
+            return Err(StoreError::InvalidReturn);
+        }
+        let total_relief = total_relief as i64;
         one(
             &tx,
             "INSERT INTO local_purchase_returns(id,supplier_id,receipt_id,disposition,refund_method,total_paise,reason,created_by) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)",
@@ -2601,12 +2633,19 @@ impl Store {
         )?;
         match r.disposition.as_str() {
             "supplier_credit" => {
+                // Like the receipt accrual (and the invoice variance, which
+                // capitalises the tax into inventory), the return relieves
+                // payables and inventory by the same amount: the goods value
+                // plus the proportional share of the recorded input-tax
+                // snapshot. Anything else leaves a permanent overstated
+                // payable on goods sent back to the supplier.
+                let legs = [("payables", total_relief), ("inventory", -total_relief)];
                 add_entry_and_journal(
                     &tx,
                     &r.operation_id,
                     &supplier_id,
                     "return_credit",
-                    -goods_total_i64,
+                    -total_relief,
                     None,
                     receipt_reference.as_deref(),
                     Some(&order_id),
@@ -2614,18 +2653,19 @@ impl Store {
                     None,
                     None,
                     &r.reason,
-                    &[
-                        ("payables", goods_total_i64),
-                        ("inventory", -goods_total_i64),
-                    ],
+                    &legs,
                 )?;
             }
             "refund" => {
                 let account = refund_account.ok_or(StoreError::InvalidReturn)?;
                 // Money comes back; the payable is untouched. The refund is
-                // visible in the journal and the return record.
-                let postings: [(&str, i64); 2] =
-                    [(account, goods_total_i64), ("inventory", -goods_total_i64)];
+                // visible in the journal and the return record. The input-tax
+                // portion of the snapshot comes back too when it is known.
+                // Money comes back; the payable is untouched. The refund is
+                // visible in the journal and the return record. The input-tax
+                // portion of the snapshot comes back too when it is known.
+                let postings: Vec<(&str, i64)> =
+                    vec![(account, total_relief), ("inventory", -total_relief)];
                 let total: i128 = postings.iter().map(|(_, n)| *n as i128).sum();
                 if total != 0 {
                     return Err(StoreError::CreditUnavailable);

@@ -12,6 +12,7 @@ export type CashierState = {
   products: Product[];
   checkout: { request: CheckoutRequest; invoice: Invoice | null; retailRequest?: RetailRequest } | null;
   reportsAllowed: boolean;
+  canApproveDiscounts: boolean;
   balances: { cashPaise: string; creditPaise: string };
 };
 export const quantity = (milli: number) => (milli / 1000).toLocaleString('en-IN', { maximumFractionDigits: 3, useGrouping: false });

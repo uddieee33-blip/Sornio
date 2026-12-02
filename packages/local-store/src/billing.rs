@@ -32,6 +32,10 @@ pub struct PostInvoice {
     pub customer_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expected_total_paise: Option<i64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub discounts: Vec<crate::gst::DiscountInput>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub authorized_by: Option<String>,
 }
 impl PostInvoice {
     /// Keep the IPC contract aligned with business-domain's shared validation fixtures.
@@ -44,6 +48,19 @@ impl PostInvoice {
                 .expected_total_paise
                 .is_some_and(|value| !(1..=MAX_VALUE).contains(&value))
             || self.customer_id.as_ref().is_some_and(|s| !valid_id(s))
+            || self.authorized_by.as_ref().is_some_and(|s| !valid_id(s))
+            || self.discounts.len() > 100
+            || self.discounts.iter().any(|discount| {
+                discount.reason.chars().count() > 500
+                    || discount.reason.chars().any(char::is_control)
+                    || !matches!(
+                        discount.kind.as_str(),
+                        "item_fixed" | "item_percent" | "invoice_fixed" | "invoice_percent"
+                    )
+                    || discount.basis_points.is_some_and(|bps| !(0..=10_000).contains(&bps))
+                    || discount.amount_paise.is_some_and(|amount| !(0..=MAX_VALUE).contains(&amount))
+                    || discount.line_index.is_some_and(|index| !(0..100).contains(&index))
+            })
             || (self.tender == Tender::Credit && self.customer_id.is_none())
         {
             return Err(StoreError::InvalidInvoice);
@@ -227,7 +244,8 @@ pub(crate) fn quote_invoice(
 ) -> Result<InvoiceTotals, StoreError> {
     request.validate()?;
     let (lines, subtotal) = priced_lines(tx, &request.lines)?;
-    let gst = crate::gst::sale_snapshot(tx, request.tax_basis_points, &lines, None)?;
+    let details = crate::gst::ordinary_details(request);
+    let gst = crate::gst::sale_snapshot(tx, request.tax_basis_points, &lines, details.as_ref())?;
     invoice_totals(subtotal, request.tax_basis_points, &lines, gst.as_ref())
 }
 
@@ -243,6 +261,8 @@ pub(crate) fn post_into(
     if (request.tender == Tender::Retail) != retail.is_some() {
         return Err(StoreError::InvalidPayment);
     }
+    let ordinary = gst_details.is_none().then(|| crate::gst::ordinary_details(&request)).flatten();
+    let details: Option<&crate::gst::GstSaleRequest> = gst_details.or(ordinary.as_ref());
     let raw = serde_json::to_string(&request)?;
     // The replay short-circuit has to come *before* anything that writes, or a
     // repeated operation id is not idempotent at the database level. It used to
@@ -254,6 +274,12 @@ pub(crate) fn post_into(
     if let Some(s) = session {
         crate::identity::verify(&tx, s, crate::identity::Permission::Sell)?;
     }
+    let approver = crate::gst::authorize_discounts(
+        tx,
+        session,
+        details.map(|d| d.discounts.as_slice()).unwrap_or(&[]),
+        details.and_then(|d| d.authorized_by.as_deref()),
+    )?;
     let previous: Option<(String, String)> = tx
         .query_row(
             "SELECT request,payload FROM local_invoices WHERE id=?1",
@@ -266,7 +292,7 @@ pub(crate) fn post_into(
         if old != raw {
             return Err(StoreError::OperationConflict);
         }
-        crate::gst::verify_sale_replay(tx, &request.operation_id, gst_details)?;
+        crate::gst::verify_sale_replay(tx, &request.operation_id, details)?;
         return Ok(serde_json::from_str(&payload)?);
     }
     // Only a first, authoritative posting is audited. `guard` re-verifies the
@@ -314,7 +340,7 @@ pub(crate) fn post_into(
     }
     let (mut lines, subtotal) = priced_lines(tx, &request.lines)?;
     let gst_snapshot =
-        crate::gst::sale_snapshot(tx, request.tax_basis_points, &lines, gst_details)?;
+        crate::gst::sale_snapshot(tx, request.tax_basis_points, &lines, details)?;
     let totals = invoice_totals(
         subtotal,
         request.tax_basis_points,
@@ -415,7 +441,8 @@ pub(crate) fn post_into(
             &invoice.id,
             session.as_ref().map(|s| s.actor_id.as_str()),
             snapshot,
-            gst_details,
+            details,
+            approver.as_deref(),
         )?;
     }
     let account = if invoice.tender == Tender::Cash {
@@ -577,7 +604,7 @@ mod tests {
         }
     }
     fn bill() -> PostInvoice {
-        PostInvoice {
+        PostInvoice { discounts: Vec::new(), authorized_by: None,
             expected_total_paise: None,
             operation_id: "bill-1".into(),
             lines: vec![BillLine {

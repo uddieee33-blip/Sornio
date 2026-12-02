@@ -120,7 +120,7 @@ fn held_checkout_and_completion_are_atomic_and_retry_safe() {
             action: Action::Resume,
         })
         .unwrap();
-    let invoice = PostInvoice {
+    let invoice = PostInvoice { discounts: Vec::new(), authorized_by: None,
         expected_total_paise: None,
         operation_id: "held-sale".into(),
         lines: vec![billing::BillLine {

@@ -1,6 +1,7 @@
 //! Cashier-owned encrypted drafts. Only the existing billing transaction posts money.
 use crate::{
     billing::{self, PostInvoice, Tender},
+    gst::DiscountInput,
     catalog::{Product, MAX_VALUE},
     customers::Customer,
     identity::{self, Permission, Session},
@@ -33,6 +34,10 @@ pub struct DraftInput {
     pub customer_id: Option<String>,
     pub payments: Vec<Allocation>,
     pub note: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub discounts: Vec<DiscountInput>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub authorized_by: Option<String>,
 }
 impl DraftInput {
     fn validate(&self) -> Result<(), StoreError> {
@@ -59,6 +64,18 @@ impl DraftInput {
                     || !methods.insert(&p.method)
                     || p.reference.len() > 80
                     || p.reference.chars().any(char::is_control)
+            })
+            || self.discounts.len() > 100
+            || self.authorized_by.as_ref().is_some_and(|id| !billing::valid_id(id))
+            || self.discounts.iter().any(|d| {
+                d.reason.chars().count() > 500
+                    || d.reason.chars().any(char::is_control)
+                    || !matches!(
+                        d.kind.as_str(),
+                        "item_fixed" | "item_percent" | "invoice_fixed" | "invoice_percent"
+                    )
+                    || d.basis_points.is_some_and(|bps| !(0..=10_000).contains(&bps))
+                    || d.line_index.is_some_and(|line| line < 0 || line as usize >= self.lines.len())
             })
         {
             return Err(StoreError::InvalidHeldBill);
@@ -158,18 +175,25 @@ fn product(db: &Connection, id: &str) -> Result<Option<Product>, StoreError> {
 }
 fn total(input: &DraftInput, products: &[Product]) -> Result<i64, StoreError> {
     let mut subtotal = 0i64;
+    let mut shelves = Vec::with_capacity(input.lines.len());
     for l in &input.lines {
         let p = products
             .iter()
             .find(|p| p.id == l.product_id)
             .ok_or(StoreError::InvalidHeldBill)?;
+        let shelf = billing::line_total(l.quantity_milli, p.unit_price_paise)?;
+        shelves.push(shelf);
         subtotal = subtotal
-            .checked_add(billing::line_total(l.quantity_milli, p.unit_price_paise)?)
+            .checked_add(shelf)
             .filter(|n| *n <= MAX_VALUE)
             .ok_or(StoreError::InvalidHeldBill)?;
     }
-    subtotal
-        .checked_add(billing::tax_total(subtotal, input.tax_basis_points)?)
+    let discount = crate::gst::ordinary_discount_total(&shelves, &input.discounts)?;
+    if discount > subtotal {
+        return Err(StoreError::InvalidDiscount);
+    }
+    let net = subtotal - discount;
+    net.checked_add(billing::tax_total(net, input.tax_basis_points)?)
         .filter(|n| *n <= MAX_VALUE)
         .ok_or(StoreError::InvalidHeldBill)
 }
@@ -481,6 +505,8 @@ impl Store {
                 })
                 .collect(),
             note: bill.draft.input.note,
+            discounts: r.invoice.discounts.clone(),
+            authorized_by: r.invoice.authorized_by.clone(),
         };
         let payload = serde_json::to_string(&snapshot(&tx, input)?)?;
         tx.execute("UPDATE local_held_bills SET state='checkout',revision=revision+1,payload=?1,checkout_id=?2,checkout_request=?3,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?4 AND revision=?5",params![payload,r.invoice.operation_id,raw,r.id,r.expected_revision])?;

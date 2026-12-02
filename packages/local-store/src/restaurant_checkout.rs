@@ -183,7 +183,7 @@ impl Store {
         let request = payments::Request {
             operation_id: r.operation_id.clone(),
             action: payments::Action::Sale {
-                invoice: PostInvoice {
+                invoice: PostInvoice { discounts: Vec::new(), authorized_by: None,
                     expected_total_paise: None,
                     operation_id: r.operation_id.clone(),
                     lines,

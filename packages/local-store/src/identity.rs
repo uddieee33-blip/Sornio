@@ -41,6 +41,7 @@ pub enum Permission {
     PaySuppliers,
     CorrectPayables,
     FinanceRead,
+    Discount,
     ManageExpenses,
     ReverseExpenses,
     ManageCashbook,
@@ -70,6 +71,7 @@ impl Role {
                     | ReceiveStock
                     | PaySuppliers
                     | FinanceRead
+                    | Discount
                     | ManageExpenses
                     | ManageCashbook
             ),

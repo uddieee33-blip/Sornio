@@ -36,7 +36,7 @@ fn store(path: &std::path::Path) -> Store {
 }
 fn sale(s: &mut Store, id: &str, customer_id: &str) -> Invoice {
     let rev = s.list_products().unwrap()[0].revision;
-    s.post_invoice(PostInvoice {
+    s.post_invoice(PostInvoice { discounts: Vec::new(), authorized_by: None,
         expected_total_paise: None,
         operation_id: id.into(),
         lines: vec![BillLine {
@@ -231,7 +231,7 @@ fn credit_limits_are_checked_inside_original_invoice_transaction() {
     s.save_customer(p).unwrap();
     sale(&mut s, "first", "c1");
     let before = rows(&s);
-    let r = PostInvoice {
+    let r = PostInvoice { discounts: Vec::new(), authorized_by: None,
         expected_total_paise: None,
         operation_id: "over-limit".into(),
         lines: vec![BillLine {
@@ -249,7 +249,7 @@ fn credit_limits_are_checked_inside_original_invoice_transaction() {
         .unwrap();
     sale(&mut s, "second", "c1");
     assert_eq!(customer(&s.0, "c1").unwrap().balance_paise, "15000");
-    let r = PostInvoice {
+    let r = PostInvoice { discounts: Vec::new(), authorized_by: None,
         expected_total_paise: None,
         operation_id: "cash".into(),
         lines: vec![BillLine {
@@ -413,7 +413,7 @@ fn subledger_failure_rolls_back_original_invoice_stock_general_ledger_and_outbox
             "INSERT"
         };
         s.0.execute_batch(&format!("CREATE TRIGGER fail_subledger BEFORE {action} ON {table} BEGIN SELECT RAISE(IGNORE); END;")).unwrap();
-        let r = PostInvoice {
+        let r = PostInvoice { discounts: Vec::new(), authorized_by: None,
             expected_total_paise: None,
             operation_id: "refused-sale".into(),
             lines: vec![BillLine {

@@ -149,7 +149,7 @@ fn password_change_revokes_other_sessions_survives_lost_reply_and_preserves_data
     let mut b = Workspace::new(Store::open(&path, KEY).unwrap());
     b.login("cashier", OLD).unwrap();
     a.login("cashier", OLD).unwrap();
-    a.prepare_checkout(crate::billing::PostInvoice {
+    a.prepare_checkout(crate::billing::PostInvoice { discounts: Vec::new(), authorized_by: None,
         expected_total_paise: None,
         operation_id: "pending-sale".into(),
         lines: vec![crate::billing::BillLine {

@@ -38,7 +38,7 @@ fn correction() -> AdjustStock {
     }
 }
 fn bill() -> PostInvoice {
-    PostInvoice {
+        PostInvoice { discounts: Vec::new(), authorized_by: None,
         expected_total_paise: None,
         operation_id: "sale".into(),
         lines: vec![BillLine {

@@ -36,6 +36,10 @@ try {
     if (f.result) assert.deepEqual(calculate(f.lines, f.taxBasisPoints), f.result, f.name);
     else assert.throws(() => calculate(f.lines, f.taxBasisPoints), Error, f.name);
   }
+  for (const f of contract.discountCalculations ?? []) {
+    if (f.result) assert.deepEqual(calculate(f.lines, f.taxBasisPoints, f.discounts), f.result, f.name);
+    else assert.throws(() => calculate(f.lines, f.taxBasisPoints, f.discounts), Error, f.name);
+  }
   const base = contract.requests[0].input;
   const hundred = { ...base, lines: Array.from({ length: 100 }, () => ({ ...base.lines[0] })) };
   assert.doesNotThrow(() => validate(hundred));
@@ -51,7 +55,7 @@ try {
   }
   for (const bad of [null, [], 'invoice', 1]) assert.throws(() => validate(bad));
   assert.throws(() => calculate([], 0));
-  console.log(`Native invoice contract passed: ${contract.requests.length} request fixtures, ${contract.calculations.length + 5} money fixtures, line limits and invalid numeric inputs.`);
+  console.log(`Native invoice contract passed: ${contract.requests.length} request fixtures, ${contract.calculations.length + 5} money fixtures, ${(contract.discountCalculations ?? []).length} discount fixtures, line limits and invalid numeric inputs.`);
 } finally {
   rmSync(out, { recursive: true, force: true });
 }

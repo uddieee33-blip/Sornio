@@ -70,14 +70,14 @@ fn seeded(path: &Path) -> Store {
     store.add_product(item()).unwrap();
     store
 }
-fn bill(store: &Store, id: &str) -> PostInvoice {
+fn bill(store: &Store, id: &str) -> PostInvoice { discounts: Vec::new(), authorized_by: None,
     let rice = store
         .list_products()
         .unwrap()
         .into_iter()
         .find(|p| p.id == "rice")
         .unwrap();
-    PostInvoice {
+    PostInvoice { discounts: Vec::new(), authorized_by: None,
         expected_total_paise: None,
         operation_id: id.into(),
         lines: vec![BillLine {

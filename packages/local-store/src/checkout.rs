@@ -31,6 +31,7 @@ pub struct CashierState {
     pub balances: LedgerBalances,
     pub reports_allowed: bool,
     pub active_held_bill: Option<crate::held_bills::Resumed>,
+    pub can_approve_discounts: bool,
 }
 
 pub(crate) fn migrate(tx: &Transaction<'_>) -> Result<(), StoreError> {
@@ -55,6 +56,13 @@ pub(crate) fn prepare_into(
     request: PostInvoice,
 ) -> Result<bool, StoreError> {
     request.validate()?;
+    let ordinary = crate::gst::ordinary_details(&request);
+    crate::gst::authorize_discounts(
+        tx,
+        session,
+        ordinary.as_ref().map(|d| d.discounts.as_slice()).unwrap_or(&[]),
+        ordinary.as_ref().and_then(|d| d.authorized_by.as_deref()),
+    )?;
     let raw = serde_json::to_string(&request)?;
     crate::identity::guard(
         &tx,
@@ -207,6 +215,13 @@ impl Store {
         } else {
             true
         };
+        let can_approve_discounts = if let Some(s) = &self.1 {
+            crate::identity::verify(&tx, s, crate::identity::Permission::Sell)?
+                .role
+                .allows(crate::identity::Permission::Discount)
+        } else {
+            true
+        };
         crate::identity::checkout_actor(&tx, &self.1)?;
         let products = self.list_products()?;
         let pending: Option<String> = tx
@@ -302,6 +317,7 @@ impl Store {
                 },
             },
             reports_allowed,
+            can_approve_discounts,
         })
     }
 }
@@ -316,7 +332,7 @@ mod tests {
     };
     const KEY: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
     fn request() -> PostInvoice {
-        PostInvoice {
+        PostInvoice { discounts: Vec::new(), authorized_by: None,
             expected_total_paise: None,
             operation_id: "checkout-1".into(),
             lines: vec![BillLine {

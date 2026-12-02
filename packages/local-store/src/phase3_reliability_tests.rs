@@ -95,7 +95,7 @@ fn retail_1000(s: &Store, id: &str, who: Option<&str>, parts: &[(&str, i64)]) ->
     req(
         id,
         Action::Sale {
-            invoice: PostInvoice {
+            invoice: PostInvoice { discounts: Vec::new(), authorized_by: None,
                 expected_total_paise: None,
                 operation_id: id.into(),
                 lines: vec![rice(s, 10000)],
@@ -118,7 +118,7 @@ fn retail_1000(s: &Store, id: &str, who: Option<&str>, parts: &[(&str, i64)]) ->
 }
 
 fn cash_or_credit(s: &Store, id: &str, tender: Tender, who: Option<&str>) -> PostInvoice {
-    PostInvoice {
+        PostInvoice { discounts: Vec::new(), authorized_by: None,
         expected_total_paise: None,
         operation_id: id.into(),
         lines: vec![rice(s, 10000)],
@@ -627,7 +627,7 @@ fn last_unit_inventory_race_never_oversells() {
     })
     .unwrap();
     let mut b = authenticated(&path);
-    let invoice = |id: &str| PostInvoice {
+    let invoice = |id: &str| PostInvoice { discounts: Vec::new(), authorized_by: None,
         expected_total_paise: None,
         operation_id: id.into(),
         lines: vec![BillLine {
@@ -683,7 +683,7 @@ fn three_cashiers_two_units_never_oversell() {
     .unwrap();
     let mut b = authenticated(&path);
     let mut c = authenticated(&path);
-    let invoice = |id: &str| PostInvoice {
+    let invoice = |id: &str| PostInvoice { discounts: Vec::new(), authorized_by: None,
         expected_total_paise: None,
         operation_id: id.into(),
         lines: vec![BillLine {

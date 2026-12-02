@@ -82,14 +82,14 @@ fn movement(operation_id: &str, kind: &str, amount_paise: i64) -> PostCashMoveme
     }
 }
 
-fn sale(store: &Workspace, operation_id: &str, quantity_milli: i64) -> PostInvoice {
+fn sale(store: &Workspace, operation_id: &str, quantity_milli: i64) -> PostInvoice { discounts: Vec::new(), authorized_by: None,
     let product = store
         .list_products()
         .unwrap()
         .into_iter()
         .find(|p| p.id == "rice")
         .unwrap();
-    PostInvoice {
+    PostInvoice { discounts: Vec::new(), authorized_by: None,
         expected_total_paise: None,
         operation_id: operation_id.into(),
         lines: vec![BillLine {
@@ -1248,7 +1248,7 @@ fn sequential_purchasing_sales_returns_variance_and_fractional_quantities_reconc
     let sale_req = crate::payments::Request {
         operation_id: "rsale-1".into(),
         action: crate::payments::Action::Sale {
-            invoice: PostInvoice {
+            invoice: PostInvoice { discounts: Vec::new(), authorized_by: None,
                 expected_total_paise: None,
                 operation_id: "rsale-1".into(),
                 lines: vec![BillLine {

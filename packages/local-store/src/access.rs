@@ -1415,8 +1415,13 @@ impl Workspace {
         &self,
         document_id: &str,
     ) -> Result<Option<crate::gst::GstDocument>, StoreError> {
-        self.require(Permission::FinanceRead)?;
+        // The store decides the permission from the document's own kind:
+        // sale documents are counter business, input-tax documents are not.
         self.store.read_gst_document(&self.store.1, document_id)
+    }
+    pub fn discount_approvers(&self) -> Result<Vec<crate::finance::ExpenseApprover>, StoreError> {
+        self.require(Permission::Sell)?;
+        self.store.discount_approvers()
     }
     pub fn record_supplier_tax(
         &mut self,

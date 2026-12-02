@@ -483,6 +483,7 @@ function cashierState() {
     products: state.products.map(p => ({ ...p })),
     checkout: null,
     reportsAllowed: local.principal?.role !== 'cashier',
+    canApproveDiscounts: local.principal?.role === 'owner' || local.principal?.role === 'manager',
     balances: { ...state.balances },
   };
 }
@@ -635,6 +636,10 @@ const handlers = {
     return state.outbox.slice(after);
   },
   read_local_retail: args => retailView(args.day, args.username, args.invoiceId ?? null),
+  // The mock proves nothing about GST; returning the same shapes the UI
+  // tolerates keeps non-GST flows working end to end.
+  read_discount_approvers: () => state.staff.filter(p => p.role === 'owner' || p.role === 'manager').map(p => ({ id: p.id, username: p.username, displayName: p.displayName, role: p.role })),
+  read_gst_document: () => null,
   save_local_customer: args => {
     const request = args.r;
     const existing = state.customers.find(c => c.id === request.id);

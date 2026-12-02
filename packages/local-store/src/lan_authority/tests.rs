@@ -109,7 +109,7 @@ fn scope(w: &Workspace) -> (Scope, String) {
     )
 }
 fn sale(id: &str) -> PostInvoice {
-    PostInvoice {
+        PostInvoice { discounts: Vec::new(), authorized_by: None,
         expected_total_paise: None,
         operation_id: id.into(),
         lines: vec![BillLine {

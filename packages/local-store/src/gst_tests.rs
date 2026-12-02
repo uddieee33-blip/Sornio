@@ -117,7 +117,7 @@ fn gstin_checksum_matches_published_examples_and_rejects_a_typo() {
 fn exclusive_intra_state_sale_splits_cgst_and_sgst_without_rewriting_a_prior_invoice() {
     let (_dir, mut workspace) = open();
     let historical = workspace
-        .post_invoice(PostInvoice {
+        .post_invoice(PostInvoice { discounts: Vec::new(), authorized_by: None,
             expected_total_paise: None,
             operation_id: "before-gst".into(),
             lines: vec![BillLine {
@@ -160,6 +160,7 @@ fn exclusive_intra_state_sale_splits_cgst_and_sgst_without_rewriting_a_prior_inv
             place_of_supply: "03".into(),
             counterparty_gstin: String::new(),
             discounts: vec![],
+            authorized_by: None,
         })
         .unwrap();
     // Two bags at 450.00 = 900.00. 5% = 45.00, split 22.50 / 22.50.
@@ -253,6 +254,7 @@ fn inclusive_inter_state_discount_allocates_deterministically_and_posts_igst() {
             customer_id: None,
             place_of_supply: "07".into(),
             counterparty_gstin: "07AAGFF2194N1Z1".into(),
+            authorized_by: None,
             discounts: vec![DiscountInput {
                 line_index: None,
                 kind: "invoice_fixed".into(),
@@ -364,7 +366,7 @@ fn supplier_tax_must_equal_the_existing_gross_and_does_not_post_a_second_liabili
 fn gst_report_marks_pre_enablement_invoices_unknown_and_does_not_claim_itc() {
     let (_dir, mut workspace) = open();
     workspace
-        .post_invoice(PostInvoice {
+        .post_invoice(PostInvoice { discounts: Vec::new(), authorized_by: None,
             expected_total_paise: None,
             operation_id: "old-sale".into(),
             lines: vec![BillLine {
@@ -411,6 +413,7 @@ fn dedicated_gst_checkout_rolls_back_and_replays_the_full_request() {
         customer_id: None,
         place_of_supply: "03".into(),
         counterparty_gstin: String::new(),
+        authorized_by: None,
         discounts: vec![DiscountInput {
             line_index: Some(0),
             kind: "item_percent".into(),
@@ -480,7 +483,7 @@ fn ordinary_mixed_rate_sale_refunds_each_original_line_and_retains_all_component
             })
             .unwrap();
     }
-    let mut request = PostInvoice {
+    let mut request = PostInvoice { discounts: Vec::new(), authorized_by: None,
         expected_total_paise: None,
         operation_id: "normal-gst".into(),
         lines: vec![

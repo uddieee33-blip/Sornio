@@ -1154,7 +1154,7 @@ mod tests {
         let s_req = Request {
             operation_id: "op-sale-1".into(),
             action: Action::Sale {
-                invoice: PostInvoice {
+                invoice: PostInvoice { discounts: Vec::new(), authorized_by: None,
                     expected_total_paise: None,
                     operation_id: "op-sale-1".into(),
                     lines: vec![BillLine {

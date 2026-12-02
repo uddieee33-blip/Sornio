@@ -168,6 +168,10 @@ pub struct GstDocument {
     pub gross_paise: i64,
     pub itc_eligibility: String,
     pub reconciliation_status: String,
+    /// Shop GSTIN captured on the sale document itself. None for historical
+    /// rows recorded before snapshots carried it; never backfilled.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shop_gstin: Option<String>,
     pub lines: Vec<GstLineSnapshot>,
     pub created_at: String,
 }
@@ -380,18 +384,72 @@ impl Store {
         Ok(rows)
     }
 
+    /// Sales documents are the cashier's own counter business (Sell); the
+    /// input-tax side is finance-only (FinanceRead). Unknown ids verify
+    /// against FinanceRead so the IPC cannot be used to probe which
+    /// documents exist.
     pub(crate) fn read_gst_document(
         &self,
         session: &Option<Session>,
         document_id: &str,
     ) -> Result<Option<GstDocument>, StoreError> {
         let tx = self.0.unchecked_transaction()?;
+        let kind: Option<String> = tx
+            .query_row(
+                "SELECT kind FROM local_gst_documents WHERE document_id=?1",
+                [document_id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let required = match kind.as_deref() {
+            Some("sale") | Some("sales_return") => Permission::Sell,
+            _ => Permission::FinanceRead,
+        };
         if let Some(s) = session {
-            identity::verify(&tx, s, Permission::FinanceRead)?;
+            identity::verify(&tx, s, required)?;
         }
         let doc = load_document(&tx, document_id)?;
         tx.commit()?;
         Ok(doc)
+    }
+    /// Staff who may countersign a checkout discount. Any signed-in staff
+    /// member may see it; it exists so the counter can ask the right person.
+    pub(crate) fn discount_approvers(
+        &self,
+    ) -> Result<Vec<crate::finance::ExpenseApprover>, StoreError> {
+        let tx = self.0.unchecked_transaction()?;
+        if let Some(s) = &self.1 {
+            identity::verify(&tx, s, Permission::Sell)?;
+        }
+        let business = identity::scope(&tx)?.business_id;
+        let mut out = Vec::new();
+        let mut query = tx.prepare(
+            "SELECT id, username, display_name, role FROM local_principals
+             WHERE business_id = ?1 AND enabled = 1
+             ORDER BY display_name COLLATE NOCASE, id LIMIT 500",
+        )?;
+        let rows = query.query_map([&business], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, String>(3)?,
+            ))
+        })?;
+        for row in rows {
+            let (id, username, display_name, role) = row?;
+            if identity::Role::parse(&role)?.allows(Permission::Discount) {
+                out.push(crate::finance::ExpenseApprover {
+                    id,
+                    username,
+                    display_name,
+                    role,
+                });
+            }
+        }
+        drop(query);
+        tx.commit()?;
+        Ok(out)
     }
 
     pub(crate) fn record_supplier_tax(
@@ -671,6 +729,88 @@ fn now(tx: &Transaction<'_>) -> Result<String, StoreError> {
     .map_err(|_| StoreError::GstStorage)
 }
 
+/// Ordinary counter sales carry their discount request on the checkout
+/// request itself. The GST details shape used for storage and replay is
+/// derived from it so both sale entry points share one code path.
+pub(crate) fn ordinary_details(
+    request: &crate::billing::PostInvoice,
+) -> Option<GstSaleRequest> {
+    if request.discounts.is_empty() {
+        return None;
+    }
+    Some(GstSaleRequest {
+        operation_id: request.operation_id.clone(),
+        lines: request.lines.clone(),
+        tax_basis_points: request.tax_basis_points,
+        tender: request.tender.clone(),
+        customer_id: request.customer_id.clone(),
+        place_of_supply: String::new(),
+        counterparty_gstin: String::new(),
+        discounts: request.discounts.clone(),
+        authorized_by: request.authorized_by.clone(),
+    })
+}
+
+/// Native authorisation for checkout discounts. The signed-in actor may
+/// authorise their own discount when their role includes the Discount
+/// permission (owner or manager); anyone else must name an enabled,
+/// same-business principal whose role allows it. The returned id is what
+/// the discount event records as its approver.
+pub(crate) fn authorize_discounts(
+    tx: &Transaction<'_>,
+    session: &Option<crate::identity::Session>,
+    discounts: &[DiscountInput],
+    authorized_by: Option<&str>,
+) -> Result<Option<String>, StoreError> {
+    if discounts.is_empty() {
+        if authorized_by.is_some() {
+            return Err(StoreError::InvalidDiscount);
+        }
+        return Ok(None);
+    }
+    let actor = match session {
+        Some(s) => Some(identity::verify(tx, s, Permission::Sell)?),
+        None => None,
+    };
+    let actor_can_discount = actor
+        .as_ref()
+        .is_some_and(|p| p.role.allows(Permission::Discount));
+    let approver = |id: &str| -> Result<String, StoreError> {
+        if !crate::billing::valid_id(id) {
+            return Err(StoreError::Forbidden);
+        }
+        let row: Option<(String, bool, String)> = tx
+            .query_row(
+                "SELECT role, enabled, business_id FROM local_principals WHERE id=?1",
+                [id],
+                |q| Ok((q.get(0)?, q.get(1)?, q.get(2)?)),
+            )
+            .optional()?;
+        let (role, enabled, business) = row.ok_or(StoreError::Forbidden)?;
+        let role = identity::Role::parse(&role)?;
+        let expected_business = identity::scope(tx)?.business_id;
+        if !enabled || business != expected_business || !role.allows(Permission::Discount) {
+            return Err(StoreError::Forbidden);
+        }
+        Ok(id.to_string())
+    };
+    match authorized_by {
+        Some(id) => {
+            let verified = approver(id)?;
+            // A non-approver cannot smuggle in a discount by pointing at
+            // themselves; an approver may always countersign for themselves.
+            if !actor_can_discount && actor.as_ref().is_some_and(|p| p.id == id) {
+                return Err(StoreError::Forbidden);
+            }
+            Ok(Some(verified))
+        }
+        None => match (&actor, actor_can_discount) {
+            (Some(p), true) => Ok(Some(p.id.clone())),
+            _ => Err(StoreError::Forbidden),
+        },
+    }
+}
+
 pub(crate) fn sale_snapshot(
     tx: &Transaction<'_>,
     tax_basis_points: i64,
@@ -741,6 +881,7 @@ pub(crate) fn commit_sale(
     actor: Option<&str>,
     computed: &ComputedSale,
     details: Option<&GstSaleRequest>,
+    approver: Option<&str>,
 ) -> Result<(), StoreError> {
     persist_document(
         tx,
@@ -755,7 +896,7 @@ pub(crate) fn commit_sale(
         persist_discounts(
             tx,
             operation_id,
-            actor,
+            approver.or(actor),
             &request.discounts,
             &computed.discount_allocations,
         )?;
@@ -901,6 +1042,23 @@ fn compute_sale(
         },
         components_known,
     })
+}
+
+/// Total paise discounted by the request's discount set. Mirrors the
+/// allocation math in `compute_sale` exactly, so callers (held-bill snapshots)
+/// can agree with the native posting path without a database.
+pub(crate) fn ordinary_discount_total(
+    shelves: &[i64],
+    discounts: &[DiscountInput],
+) -> Result<i64, StoreError> {
+    let mut line_discounts = vec![0i64; shelves.len()];
+    let mut total = 0i64;
+    for discount in discounts {
+        total = total
+            .checked_add(apply_discount(&mut line_discounts, shelves, discount)?)
+            .ok_or(StoreError::InvalidDiscount)?;
+    }
+    Ok(total)
 }
 
 fn apply_discount(
@@ -1075,9 +1233,17 @@ fn persist_document(
         .into_iter()
         .try_fold(0i64, |sum, part| sum.checked_add(part))
         .ok_or(StoreError::InvalidGst)?;
+    let shop_gstin: Option<String> = tx
+        .query_row(
+            "SELECT NULLIF(TRIM(gstin), '') FROM local_shop_profile WHERE singleton = 1",
+            [],
+            |r| r.get(0),
+        )
+        .optional()?;
     let snapshot = serde_json::json!({
         "pricingMode": computed.pricing_mode,
         "supply": computed.supply,
+        "shopGstin": shop_gstin,
         "rates": computed.lines.iter().map(|l| serde_json::json!({
             "productId": l.product_id,
             "hsnSac": l.hsn,
@@ -1297,6 +1463,7 @@ fn load_document(tx: &Connection, document_id: &str) -> Result<Option<GstDocumen
                     gross_paise: r.get(21)?,
                     itc_eligibility: r.get(22)?,
                     reconciliation_status: r.get(23)?,
+                    shop_gstin: None,
                     lines: Vec::new(),
                     created_at: r.get(24)?,
                 })
@@ -1307,6 +1474,16 @@ fn load_document(tx: &Connection, document_id: &str) -> Result<Option<GstDocumen
     let Some(mut document) = header else {
         return Ok(None);
     };
+    let raw_snapshot: String = tx
+        .query_row(
+            "SELECT rate_snapshot FROM local_gst_documents WHERE document_id=?1",
+            [document_id],
+            |r| r.get(0),
+        )
+        .map_err(|_| StoreError::GstStorage)?;
+    document.shop_gstin = serde_json::from_str::<serde_json::Value>(&raw_snapshot)
+        .ok()
+        .and_then(|v| v.get("shopGstin").and_then(|g| g.as_str()).map(str::to_string));
     let mut stmt = tx.prepare(
         "SELECT product_id,hsn_sac,classification,rate_bps,cess_bps,quantity_milli,shelf_paise,discount_paise,
                 taxable_paise,cgst_paise,sgst_paise,igst_paise,cess_paise,exempt_paise,nil_paise,
@@ -1478,11 +1655,333 @@ fn record_supplier_tax_in_tx(
         gross_paise: gross,
         itc_eligibility: itc.into(),
         reconciliation_status: "unreconciled".into(),
+        shop_gstin: None,
         lines: Vec::new(),
         created_at: created,
     };
     persist_supplier_document(tx, &document)?;
     Ok(document)
+}
+
+/// Allocation of an incoming-goods return against the supplier invoice's
+/// recorded tax snapshot. Amounts are paise; all allocation is proportional
+/// to the fraction of the *receipt* value returned, accumulated over every
+/// return against the same receipt, so repeated partial returns can never
+/// reverse more input tax than the originally recorded snapshot.
+pub(crate) struct SupplierReturnAllocation {
+    pub components_known: bool,
+    pub invoice_id: Option<String>,
+    pub taxable_paise: i64,
+    pub cgst_paise: i64,
+    pub sgst_paise: i64,
+    pub igst_paise: i64,
+    pub cess_paise: i64,
+    pub exempt_paise: i64,
+    pub nil_paise: i64,
+    pub zero_rated_paise: i64,
+    pub non_gst_paise: i64,
+    pub discount_paise: i64,
+    pub supply: String,
+    pub counterparty_gstin: String,
+    pub itc_eligibility: String,
+}
+
+impl SupplierReturnAllocation {
+    /// The tax and taxable portions relieved, excluding exempt-style value
+    /// and excluding the pre-tax goods value (which the existing payable and
+    /// inventory postings already carry).
+    pub(crate) fn tax_relief_paise(&self) -> i64 {
+        self.cgst_paise + self.sgst_paise + self.igst_paise + self.cess_paise
+    }
+    /// Value portion relieved (taxable + exempt-style value), for payables
+    /// reduction together with the tax portion.
+    pub(crate) fn value_relief_paise(&self) -> i64 {
+        self.taxable_paise + self.exempt_paise + self.nil_paise + self.zero_rated_paise
+            + self.non_gst_paise
+    }
+    pub(crate) fn gross_relief_paise(&self) -> i64 {
+        self.value_relief_paise() + self.tax_relief_paise()
+    }
+}
+
+pub(crate) struct PurchaseReturnLineInput {
+    pub receipt_line: i64,
+    pub product_id: String,
+    pub quantity_milli: i64,
+    pub line_total_paise: i64,
+}
+
+/// Record the GST side of a purchase return. Called inside the same
+/// transaction that posts the return, *before* the return's own rows exist,
+/// so the cumulative share math sees only earlier returns. Historical tax
+/// values come exclusively from the recorded supplier-tax snapshot; nothing
+/// is inferred from current product rates.
+pub(crate) fn record_purchase_return_reversal(
+    tx: &Transaction<'_>,
+    operation_id: &str,
+    receipt_id: &str,
+    lines: &[PurchaseReturnLineInput],
+    pre_tax_total: i64,
+    actor: Option<&str>,
+) -> Result<SupplierReturnAllocation, StoreError> {
+    let receipt: Option<(i64, String)> = tx
+        .query_row(
+            "SELECT goods_total_paise, supplier_id FROM local_goods_receipts WHERE id=?1",
+            [receipt_id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?;
+    let shop = shop_state(tx)?;
+    fn supply_for(shop: &str, gstin: &str) -> String {
+        if gstin.len() < 2 || shop.is_empty() {
+            "unknown".to_string()
+        } else if &gstin[..2] == shop {
+            "intra".to_string()
+        } else {
+            "inter".to_string()
+        }
+    }
+    let unknown = SupplierReturnAllocation {
+        components_known: false,
+        invoice_id: None,
+        taxable_paise: 0,
+        cgst_paise: 0,
+        sgst_paise: 0,
+        igst_paise: 0,
+        cess_paise: 0,
+        exempt_paise: 0,
+        nil_paise: 0,
+        zero_rated_paise: 0,
+        non_gst_paise: 0,
+        discount_paise: 0,
+        supply: "unknown".to_string(),
+        counterparty_gstin: String::new(),
+        itc_eligibility: "not_applicable".to_string(),
+    };
+    let Some((base_value, _supplier_id)) = receipt else {
+        return Err(StoreError::InvalidReturn);
+    };
+    let already_returned: i64 = tx.query_row(
+        "SELECT COALESCE(SUM(total_paise), 0) FROM local_purchase_returns WHERE receipt_id=?1",
+        [receipt_id],
+        |r| r.get(0),
+    )?;
+    let invoice_id: Option<String> = tx
+        .query_row(
+            "SELECT id FROM local_supplier_invoices WHERE receipt_id=?1",
+            [receipt_id],
+            |r| r.get(0),
+        )
+        .optional()?;
+    let snapshot = invoice_id.as_deref().and_then(|invoice_id| {
+        tx.query_row(
+            "SELECT supplier_gstin, taxable_paise, cgst_paise, sgst_paise, igst_paise, cess_paise,
+                    exempt_paise, nil_paise, zero_rated_paise, non_gst_paise, itc_eligibility
+             FROM local_supplier_tax WHERE invoice_id=?1",
+            [invoice_id],
+            |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, i64>(1)?,
+                    r.get::<_, i64>(2)?,
+                    r.get::<_, i64>(3)?,
+                    r.get::<_, i64>(4)?,
+                    r.get::<_, i64>(5)?,
+                    r.get::<_, i64>(6)?,
+                    r.get::<_, i64>(7)?,
+                    r.get::<_, i64>(8)?,
+                    r.get::<_, i64>(9)?,
+                    r.get::<_, String>(10)?,
+                ))
+            },
+        )
+        .optional()
+        .ok()
+        .flatten()
+    });
+    if already_returned as i128 + pre_tax_total as i128 > base_value as i128 {
+        // Returns beyond the receipt accrual should be impossible (quantity
+        // checks run first). If they ever happen, stop rather than over-
+        // reverse recorded input tax.
+        return Err(StoreError::InvalidReturn);
+    }
+    let allocation = (|| -> Result<SupplierReturnAllocation, StoreError> {
+        match (invoice_id, snapshot) {
+        (Some(invoice_id), Some((gstin, taxable, cgst, sgst, igst, cess, exempt, nil, zero, non_gst, itc)))
+            if base_value > 0 =>
+        {
+            let cumul_after = already_returned as i128 + pre_tax_total as i128;
+            let cumul_before = already_returned as i128;
+            let base = base_value as i128;
+            let share = |component: i64| -> Result<i64, StoreError> {
+                let after = div_half_up(component as i128 * cumul_after, base)?;
+                let before = div_half_up(component as i128 * cumul_before, base)?;
+                after.checked_sub(before).ok_or(StoreError::InvalidGst)
+            };
+            let alloc = SupplierReturnAllocation {
+                components_known: true,
+                invoice_id: Some(invoice_id),
+                taxable_paise: share(taxable)?,
+                cgst_paise: share(cgst)?,
+                sgst_paise: share(sgst)?,
+                igst_paise: share(igst)?,
+                cess_paise: share(cess)?,
+                exempt_paise: share(exempt)?,
+                nil_paise: share(nil)?,
+                zero_rated_paise: share(zero)?,
+                non_gst_paise: share(non_gst)?,
+                discount_paise: 0,
+                supply: supply_for(&shop, gstin.as_str()),
+                counterparty_gstin: gstin.clone(),
+                itc_eligibility: itc,
+            };
+            Ok::<_, StoreError>(alloc)
+        }
+        (invoice_id, _) => Ok(unknown.invoice_id_is(invoice_id)),
+        }
+    })()?;
+    let date = business_date(tx)?;
+    let created = now(tx)?;
+    let document_id = operation_id.to_string();
+    let rate_snapshot = serde_json::json!({
+        "pricingMode": "exclusive",
+        "supply": allocation.supply,
+        "counterpartyGstin": allocation.counterparty_gstin,
+        "itcEligibilityRecorded": allocation.itc_eligibility,
+        "basis": "supplier_tax_snapshot_proportional_by_receipt_value",
+        "cumulativeReturnedBeforePaise": already_returned,
+        "preTaxReturnPaise": pre_tax_total,
+        "receiptBasePaise": base_value,
+    })
+    .to_string();
+    tx.execute(
+        "INSERT INTO local_gst_documents(
+            document_id,kind,source_id,business_date,pricing_mode,supply,place_of_supply,shop_state,
+            counterparty_gstin,gstin_state_consistent,components_known,taxable_paise,cgst_paise,sgst_paise,
+            igst_paise,cess_paise,exempt_paise,nil_paise,zero_rated_paise,non_gst_paise,discount_paise,
+            gross_paise,itc_eligibility,reconciliation_status,rate_snapshot,created_at)
+         VALUES(?1,'purchase_return',?2,?3,?4,?5,'',?6,?7,1,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,0,?18,?19,'not_applicable',?20,?21)",
+        params![
+            document_id,
+            receipt_id,
+            date,
+            if allocation.components_known { "exclusive" } else { "unknown" },
+            allocation.supply,
+            shop,
+            allocation.counterparty_gstin,
+            i64::from(allocation.components_known),
+            allocation.taxable_paise,
+            allocation.cgst_paise,
+            allocation.sgst_paise,
+            allocation.igst_paise,
+            allocation.cess_paise,
+            allocation.exempt_paise,
+            allocation.nil_paise,
+            allocation.zero_rated_paise,
+            allocation.non_gst_paise,
+            allocation.gross_relief_paise(),
+            allocation.itc_eligibility,
+            rate_snapshot,
+            created,
+        ],
+    )?;
+    // Line-level allocations, deterministic largest-remainder by returned value.
+    let weights: Vec<i64> = lines.iter().map(|line| line.line_total_paise).collect();
+    let component_sets = [
+        allocation.taxable_paise,
+        allocation.cgst_paise,
+        allocation.sgst_paise,
+        allocation.igst_paise,
+        allocation.cess_paise,
+        allocation.exempt_paise,
+        allocation.nil_paise,
+        allocation.zero_rated_paise,
+        allocation.non_gst_paise,
+    ];
+    let allocated: Vec<Vec<i64>> = component_sets
+        .iter()
+        .map(|total| allocate(*total, &weights))
+        .collect::<Result<_, _>>()?;
+    for (index, line) in lines.iter().enumerate() {
+        tx.execute(
+            "INSERT INTO local_gst_lines(
+                document_id,line_index,product_id,hsn_sac,classification,rate_bps,cess_bps,quantity_milli,
+                shelf_paise,discount_paise,taxable_paise,cgst_paise,sgst_paise,igst_paise,cess_paise,
+                exempt_paise,nil_paise,zero_rated_paise,non_gst_paise)
+             VALUES(?1,?2,?3,'',?4,0,0,?5,?6,0,?7,?8,?9,?10,?11,?12,?13,?14,?15)",
+            params![
+                document_id,
+                index as i64,
+                line.product_id,
+                if allocation.components_known { "taxable" } else { "unknown" },
+                line.quantity_milli,
+                line.line_total_paise,
+                allocated[0][index],
+                allocated[1][index],
+                allocated[2][index],
+                allocated[3][index],
+                allocated[4][index],
+                allocated[5][index],
+                allocated[6][index],
+                allocated[7][index],
+                allocated[8][index],
+            ],
+        )?;
+    }
+    let payload = serde_json::json!({
+        "kind": "purchase_return",
+        "receiptId": receipt_id,
+        "invoiceId": allocation.invoice_id,
+        "componentsKnown": allocation.components_known,
+        "grossReliefPaise": allocation.gross_relief_paise(),
+    })
+    .to_string();
+    let request = serde_json::json!({
+        "operationId": operation_id,
+        "receiptId": receipt_id,
+        "preTaxTotalPaise": pre_tax_total,
+        "lines": lines
+            .iter()
+            .map(|line| serde_json::json!({
+                "receiptLine": line.receipt_line,
+                "productId": line.product_id,
+                "quantityMilli": line.quantity_milli,
+                "lineTotalPaise": line.line_total_paise,
+            }))
+            .collect::<Vec<_>>(),
+    })
+    .to_string();
+    tx.execute(
+        "INSERT INTO local_gst_ops(operation_id,kind,request,payload,actor_id,business_date)
+         VALUES(?1,'purchase_return',?2,?3,?4,?5)",
+        params![document_id, request, payload, actor, date],
+    )?;
+    if allocation.components_known {
+        let sign = -1i64;
+        let accounts = [
+            ("input_cgst_reversal", sign * allocation.cgst_paise),
+            ("input_sgst_reversal", sign * allocation.sgst_paise),
+            ("input_igst_reversal", sign * allocation.igst_paise),
+            ("input_cess_reversal", sign * allocation.cess_paise),
+        ];
+        for (account, amount) in accounts {
+            if amount == 0 {
+                continue;
+            }
+            tx.execute(
+                "INSERT INTO local_gst_journal(operation_id,account,amount_paise) VALUES(?1,?2,?3)",
+                params![operation_id, account, amount],
+            )?;
+        }
+    }
+    Ok(allocation)
+}
+
+impl SupplierReturnAllocation {
+    fn invoice_id_is(mut self, invoice_id: Option<String>) -> Self {
+        self.invoice_id = invoice_id;
+        self
+    }
 }
 
 fn persist_supplier_document(
@@ -1656,6 +2155,10 @@ pub struct GstSaleRequest {
     pub counterparty_gstin: String,
     #[serde(default)]
     pub discounts: Vec<DiscountInput>,
+    /// Principal who authorised the discount. Required for staff whose role
+    /// does not include the Discount permission; verified natively.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub authorized_by: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -1703,7 +2206,7 @@ impl Store {
         &mut self,
         request: GstSaleRequest,
     ) -> Result<crate::billing::Invoice, StoreError> {
-        let invoice_request = crate::billing::PostInvoice {
+        let invoice_request = crate::billing::PostInvoice { discounts: Vec::new(), authorized_by: None,
             expected_total_paise: None,
             operation_id: request.operation_id.clone(),
             lines: request.lines.clone(),
@@ -1714,10 +2217,6 @@ impl Store {
         let tx = self
             .0
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-        let session = self.1.as_ref().ok_or(StoreError::Locked)?;
-        if !request.discounts.is_empty() {
-            identity::verify(&tx, session, Permission::Refund)?;
-        }
         let invoice =
             crate::billing::post_into(&tx, &self.1, invoice_request, false, None, Some(&request))?;
         tx.commit()?;
