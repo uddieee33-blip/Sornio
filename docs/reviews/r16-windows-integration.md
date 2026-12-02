@@ -135,3 +135,34 @@ A stale `check-ui.cjs` assertion was also corrected to match the product's curre
 | Windows installed app, exact-head CI and physical acceptance | NOT RUN / still required |
 
 No native financial, SQLCipher, RBAC, recovery, GST reconciliation, Windows installer, signing, statutory or production acceptance is inferred from the frontend/static checks. The initial root verification attempt exposed the stale UI assertion and failed; after updating the assertion, the full root verification succeeded. Node 22.22.3 ran these checks although the desktop package declares Node 24.x. The workspace changes remain subject to native compilation and native test execution before the GST checkpoint can be called fully accepted.
+
+## Master integration execution (2026-12-03, Asia/Kolkata)
+
+Starting checkout: fresh clone of `arena/012d4b53-sornio` at `9e592843c3e62975e0f56f9e4c624947f31d0476`; its no-checkout clone state was materialized before inspection. The supplied shared head `a767a5248231e5feede7dfc11269f9670c71eef3` was verified locally with `git merge-base --is-ancestor` and `git rev-list --left-right --count`: 0 behind, 10 ahead. The shared branch was updated using a guarded, non-forced fast-forward. PR #213 is the integration PR; #214 is verification-only and must not be merged. No main merge or force push occurred.
+
+Published repair commits on `arena/ec3c2d64-sornio`:
+
+- `96a7ebe75067c0fc02c2a6dc4779e8473e0bd1e3`: GST editor waits for conflict reload, reports failure, offers retry, blocks stale saves, and directs settings refusals to the owner.
+- `6483fba5a17c16d0cb582072e7e71a3305185375`: restore missing rusqlite imports in catalog and use error-pattern assertions in native tests. Initial locked all-target compilation had failed with 11 production and 18 test compilation errors.
+- `2e0fed97b1538c17b0ef3b4a13e00af75d99a08c`: nullable blank shop GSTIN no longer fails document persistence; invoice discount request validation enforces actual line bounds and appropriate fields.
+- `6f45c77cc34e286fb4df597b2055ed5ab88a7912`: new imported inventory events include category, cost and tax in their product-creation payload; mismatched manual replay is refused. Existing historical event rows are not rewritten; their older semantics require further review. Fix a receipt authorization test fixture that attempted to log in as a manager it had not created.
+- `115870bdf1ea0b5f16aa5ac88d4f9aee4f16d06b`: accept a GST-disabled legacy scalar-tax snapshot only when the recorded snapshot subtotal, invoice subtotal, tax and total reconcile. This does not infer tax components.
+
+All commands below ran from the repository root unless otherwise stated, under Linux, Node `v24.22.3` / npm `11.19.1`, Rust `1.100.1` / Cargo `1.100.1`, against the named tree or its identical relevant files. `npm ci --ignore-scripts` succeeded at root and desktop. The official stable Rust toolchain and locked crates were restored.
+
+| Gate | Result / evidence |
+| --- | --- |
+| Native fmt | PASS: `cargo fmt --manifest-path packages/local-store/Cargo.toml -- --check` and same with `apps/desktop/src-tauri/Cargo.toml`; exit 0, tree `115870b`. |
+| Native test-target and example compilation | PASS: `cargo test --all-targets --locked --manifest-path packages/local-store/Cargo.toml --no-run`; exit 0 at `6483fba`; subsequent targeted native tests compile the changed source at `6f45c77`. |
+| Native GST suite | PASS: built lib test executable run with `gst_tests:: --test-threads=4`, 19 passed, exit 0, code tree `6f45c77` (same native source as `115870b`). Covers only the specific tests, not all statutory or financial scenarios. |
+| Native targeted authorization and recovery | PASS: discount authenticated-actor and split-discount replay tests each passed; shared request validation passed; v26 archive restore test passed; new import identity/permission test passed; sale receipt access test passed. Individual runs each had one test. |
+| Root verification | PASS: `npm run verify`, exit 0 at tree `96a7ebe`; this is static, Node and SQLite verification, not native financial acceptance. |
+| Desktop | PASS: in `apps/desktop`, `npm run build` and `npm run test:split-payments`, exit 0, 39 tests, code tree `115870b`. Vite reported a large-chunk advisory. |
+| Browser | BLOCKED locally: Playwright 1.62.1 installed but its Chromium download returned HTTP 403; `/usr/bin/chromium` exists only as a launcher and its binary `/usr/lib/chromium/chromium` is missing. `check-ui.cjs` exited 1 on launch, before UI assertions. |
+| Tauri Linux | BLOCKED: pkg-config reports missing GTK 3, WebKitGTK 4.1 and JavaScriptCoreGTK 4.1 development libraries. |
+| Full native debug/release | IN PROGRESS at time of this entry for native tree `6f45c77`; an earlier debug suite was interrupted after source repairs. Do not count the interrupted run as a completed pass. |
+| Windows CI | The earlier `9e59284` Windows run 46985300224, job 143837261324, failed native encrypted-storage step and skipped the installer; the later candidate has its own queued/pending workflow. Earlier-head outcomes do not validate later candidates. |
+
+Known unresolved financial risk: checkout sends `expectedTotalPaise`, while native posting recomputes tax and only compares the gross total. A same-gross change to tax allocation or classification is not bound to the reviewed quote; product revision checks and total equality do not prove full quote identity. This needs an authoritative, compatibility-preserving quote identity and native tests before readiness.
+
+Historical SQLCipher binaries and fixture comparison, all financial and rollback matrices, print-time real-app behavior, desktop UI race testing, actual Windows installer/upgrade/offline/scale and hardware acceptance, signed release, linguistic review and qualified statutory review remain incomplete. The source-level receipt compatibility case is tested with a representative Node fixture; it has not yet been checked end-to-end through the printed Windows app. Do not claim commercial readiness.
