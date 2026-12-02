@@ -500,7 +500,11 @@ pub(crate) fn purchase_return(
     }
     let known_returned = quantity_milli.min(state.known_milli);
     let unknown_returned = quantity_milli - known_returned;
-    let carrying = allocate(state.value_paise, known_returned as i128, state.known_milli as i128)?;
+    let carrying = allocate(
+        state.value_paise,
+        known_returned as i128,
+        state.known_milli as i128,
+    )?;
     let next = CostState {
         on_hand_milli: state.on_hand_milli - quantity_milli,
         known_milli: state.known_milli - known_returned,
@@ -559,7 +563,11 @@ pub(crate) fn sale(
     }
     let known_sold = quantity_milli.min(state.known_milli);
     let unknown_sold = quantity_milli - known_sold;
-    let cogs = allocate(state.value_paise, known_sold as i128, state.known_milli as i128)?;
+    let cogs = allocate(
+        state.value_paise,
+        known_sold as i128,
+        state.known_milli as i128,
+    )?;
     let next = CostState {
         on_hand_milli: state.on_hand_milli - quantity_milli,
         known_milli: state.known_milli - known_sold,
@@ -701,7 +709,11 @@ pub(crate) fn stock_adjustment(
     let next;
     let applied;
     if delta_milli > 0 {
-        let added = allocate(state.value_paise, delta_milli as i128, state.known_milli as i128)?;
+        let added = allocate(
+            state.value_paise,
+            delta_milli as i128,
+            state.known_milli as i128,
+        )?;
         let (known, unknown) = if state.known_milli > 0 {
             (state.known_milli + delta_milli, state.unknown_milli)
         } else {
@@ -727,7 +739,11 @@ pub(crate) fn stock_adjustment(
         }
         let known_lost = lost.min(state.known_milli);
         let unknown_lost = lost - known_lost;
-        let relieved = allocate(state.value_paise, known_lost as i128, state.known_milli as i128)?;
+        let relieved = allocate(
+            state.value_paise,
+            known_lost as i128,
+            state.known_milli as i128,
+        )?;
         next = CostState {
             on_hand_milli: state.on_hand_milli - lost,
             known_milli: state.known_milli - known_lost,

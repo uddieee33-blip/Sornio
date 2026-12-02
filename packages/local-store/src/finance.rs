@@ -1363,8 +1363,7 @@ impl Store {
             .0
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let actor = verify_permission(&tx, &self.1, Permission::ValueInventory)?;
-        if let Some(old) =
-            replay::<OpeningCost>(&tx, &r.operation_id, "opening_cost.posted", &raw)?
+        if let Some(old) = replay::<OpeningCost>(&tx, &r.operation_id, "opening_cost.posted", &raw)?
         {
             return Ok(old);
         }

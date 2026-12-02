@@ -470,7 +470,9 @@ fn day_parts(
                 "inventory_adjustment" => {
                     p.inventory_adjustment = add(p.inventory_adjustment, amount as i128)?
                 }
-                "purchase_variance" => p.purchase_variance = add(p.purchase_variance, amount as i128)?,
+                "purchase_variance" => {
+                    p.purchase_variance = add(p.purchase_variance, amount as i128)?
+                }
                 _ => {}
             }
         }
@@ -617,7 +619,10 @@ fn fold_parts(parts: &DayParts, into: &mut DayParts) -> Result<(), StoreError> {
 
 /// Cash movements of the period, folded into the day map so the series and
 /// the range report share one definition of cash in and cash out.
-fn fold_cashbook(parts: &mut BTreeMap<String, DayParts>, book: &Cashbook) -> Result<(), StoreError> {
+fn fold_cashbook(
+    parts: &mut BTreeMap<String, DayParts>,
+    book: &Cashbook,
+) -> Result<(), StoreError> {
     for row in &book.rows {
         let p = parts.entry(row.business_date.clone()).or_default();
         if row.book == "cash" {
@@ -1862,27 +1867,95 @@ impl Store {
                 csv.push_str("from,to,check,amount_paise,status\r\n");
                 let checks = [
                     ("cash_legs_net", r.cash_legs_net_paise.clone(), r.cash_status.clone()),
-                    ("drawer_activity_net", r.drawer_activity_net_paise.clone(), r.cash_status.clone()),
-                    ("drawer_opening_float", r.drawer_opening_float_paise.clone(), r.cash_status.clone()),
-                    ("supplier_cash_outside_drawer", r.supplier_cash_outside_drawer_paise.clone(), r.cash_status.clone()),
+                    (
+                        "drawer_activity_net",
+                        r.drawer_activity_net_paise.clone(),
+                        r.cash_status.clone(),
+                    ),
+                    (
+                        "drawer_opening_float",
+                        r.drawer_opening_float_paise.clone(),
+                        r.cash_status.clone(),
+                    ),
+                    (
+                        "supplier_cash_outside_drawer",
+                        r.supplier_cash_outside_drawer_paise.clone(),
+                        r.cash_status.clone(),
+                    ),
                     ("cash_difference", r.cash_difference_paise.clone(), r.cash_status.clone()),
-                    ("inventory_subledger", r.inventory_subledger_paise.clone(), r.inventory_status.clone()),
-                    ("inventory_consolidated", r.inventory_consolidated_paise.clone(), r.inventory_status.clone()),
-                    ("inventory_difference", r.inventory_difference_paise.clone(), r.inventory_status.clone()),
-                    ("purchases_without_receipt", r.purchases_without_receipt_paise.clone(), "attention".into()),
-                    ("customer_balances", r.customer_balances_paise.clone(), r.receivables_status.clone()),
-                    ("receivables_consolidated", r.receivables_consolidated_paise.clone(), r.receivables_status.clone()),
-                    ("receivables_difference", r.receivables_difference_paise.clone(), r.receivables_status.clone()),
-                    ("digital_pending", r.digital_pending_paise.clone(), r.receivables_status.clone()),
-                    ("refunds_pending", r.refunds_pending_paise.clone(), r.receivables_status.clone()),
-                    ("supplier_balances", r.supplier_balances_paise.clone(), r.payables_status.clone()),
-                    ("payables_consolidated", r.payables_consolidated_paise.clone(), r.payables_status.clone()),
-                    ("payables_difference", r.payables_difference_paise.clone(), r.payables_status.clone()),
-                    ("supplier_cash_adjustments", r.supplier_cash_adjustments_paise.clone(), "attention".into()),
+                    (
+                        "inventory_subledger",
+                        r.inventory_subledger_paise.clone(),
+                        r.inventory_status.clone(),
+                    ),
+                    (
+                        "inventory_consolidated",
+                        r.inventory_consolidated_paise.clone(),
+                        r.inventory_status.clone(),
+                    ),
+                    (
+                        "inventory_difference",
+                        r.inventory_difference_paise.clone(),
+                        r.inventory_status.clone(),
+                    ),
+                    (
+                        "purchases_without_receipt",
+                        r.purchases_without_receipt_paise.clone(),
+                        "attention".into(),
+                    ),
+                    (
+                        "customer_balances",
+                        r.customer_balances_paise.clone(),
+                        r.receivables_status.clone(),
+                    ),
+                    (
+                        "receivables_consolidated",
+                        r.receivables_consolidated_paise.clone(),
+                        r.receivables_status.clone(),
+                    ),
+                    (
+                        "receivables_difference",
+                        r.receivables_difference_paise.clone(),
+                        r.receivables_status.clone(),
+                    ),
+                    (
+                        "digital_pending",
+                        r.digital_pending_paise.clone(),
+                        r.receivables_status.clone(),
+                    ),
+                    (
+                        "refunds_pending",
+                        r.refunds_pending_paise.clone(),
+                        r.receivables_status.clone(),
+                    ),
+                    (
+                        "supplier_balances",
+                        r.supplier_balances_paise.clone(),
+                        r.payables_status.clone(),
+                    ),
+                    (
+                        "payables_consolidated",
+                        r.payables_consolidated_paise.clone(),
+                        r.payables_status.clone(),
+                    ),
+                    (
+                        "payables_difference",
+                        r.payables_difference_paise.clone(),
+                        r.payables_status.clone(),
+                    ),
+                    (
+                        "supplier_cash_adjustments",
+                        r.supplier_cash_adjustments_paise.clone(),
+                        "attention".into(),
+                    ),
                     ("gst_output", r.gst_output_paise.clone(), "actual".into()),
                     ("gst_returns", r.gst_returns_paise.clone(), "actual".into()),
                     ("gst_net_payable", r.gst_net_payable_paise.clone(), "actual".into()),
-                    ("unknown_cost_on_hand_milli", r.unknown_cost_on_hand_milli.clone(), r.status.clone()),
+                    (
+                        "unknown_cost_on_hand_milli",
+                        r.unknown_cost_on_hand_milli.clone(),
+                        r.status.clone(),
+                    ),
                 ];
                 for (check, amount, status) in checks {
                     let fields = [
