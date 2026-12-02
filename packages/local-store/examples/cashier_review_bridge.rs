@@ -512,12 +512,12 @@ fn dispatch(w: &mut Workspace, c: Call) -> Result<Value, StoreError> {
             &argument::<String>(a, "from")?,
             &argument::<String>(a, "to")?,
         )?)?,
-        "read_finance_supplier_payables" => serde_json::to_value(
-            w.finance_supplier_payables(&argument::<String>(a, "through")?)?,
-        )?,
-        "read_finance_customer_credit" => serde_json::to_value(
-            w.finance_customer_credit(&argument::<String>(a, "through")?)?,
-        )?,
+        "read_finance_supplier_payables" => {
+            serde_json::to_value(w.finance_supplier_payables(&argument::<String>(a, "through")?)?)?
+        }
+        "read_finance_customer_credit" => {
+            serde_json::to_value(w.finance_customer_credit(&argument::<String>(a, "through")?)?)?
+        }
         "read_finance_reconciliation" => serde_json::to_value(w.finance_reconciliation(
             &argument::<String>(a, "from")?,
             &argument::<String>(a, "to")?,
