@@ -14,10 +14,9 @@ use crate::{Store, StoreError};
 
 const KEY: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 const LOGIN: &str = "Local test password!";
-const SECRET: &str = "Separate recovery passphrase 2026!";
 /// Published example whose check character is independently K.
 const SUPPLIER_GSTIN: &str = "22AAACL6442L1ZK";
-/// Same algorithm, Punjab state code, independently calculated check character N.
+/// Punjab state code, independently calculated check character X.
 const PUNJAB_GSTIN: &str = "03AABCU9603R1ZX";
 
 fn half_up(numerator: i128, denominator: i128) -> i64 {
@@ -64,21 +63,23 @@ fn open() -> (tempfile::TempDir, Workspace) {
             operation_id: "atta".into(),
             name: "Atta 10kg".into(),
             sku: "ATTA10".into(),
-            unit: "bag".into(),
+            unit: "pcs".into(),
             unit_price_paise: 45_000,
             opening_stock_milli: 20_000,
         })
         .unwrap();
+    workspace.acknowledge_inventory("atta").unwrap();
     workspace
         .add_product(AddProduct {
             operation_id: "milk".into(),
             name: "Toned milk".into(),
             sku: "MILK".into(),
-            unit: "ltr".into(),
+            unit: "litre".into(),
             unit_price_paise: 5_600,
             opening_stock_milli: 50_000,
         })
         .unwrap();
+    workspace.acknowledge_inventory("milk").unwrap();
     (dir, workspace)
 }
 
@@ -92,11 +93,6 @@ fn enable_gst(workspace: &mut Workspace, mode: &str) {
             default_cess_bps: 0,
             default_cess_fixed_paise: 0,
         })
-        .unwrap();
-    // Shop state comes from the GSTIN prefix when the profile stores a name only.
-    workspace
-        .store_for_test()
-        .test_exec("UPDATE local_shop_profile SET state_code='03' WHERE singleton=1")
         .unwrap();
 }
 
@@ -297,33 +293,70 @@ fn inclusive_inter_state_discount_allocates_deterministically_and_posts_igst() {
 fn supplier_tax_must_equal_the_existing_gross_and_does_not_post_a_second_liability() {
     let (_dir, mut workspace) = open();
     enable_gst(&mut workspace, "exclusive");
-    // A supplier invoice is created through the existing purchasing path in other
-    // tests. Here the invariant is the reconciliation check itself: a gross that
-    // does not match the invoice is refused, and a matching split does not add
-    // another payables row.
-    let error = workspace.record_supplier_tax(SupplierTaxInput {
-        invoice_id: "missing".into(),
+    workspace
+        .save_supplier(crate::purchasing::SaveSupplier {
+            operation_id: "save-vendor".into(),
+            id: "vendor".into(),
+            name: "Test supplier".into(),
+            phone: None,
+            gstin: Some(SUPPLIER_GSTIN.into()),
+            address: None,
+            payment_terms_days: 10,
+            notes: String::new(),
+            archived: false,
+            expected_revision: None,
+        })
+        .unwrap();
+    workspace
+        .post_supplier_invoice(crate::purchasing::PostSupplierInvoice {
+            operation_id: "supplier-bill".into(),
+            supplier_id: "vendor".into(),
+            receipt_id: None,
+            reference: "BILL-77".into(),
+            total_paise: 11_800,
+            due_on: None,
+        })
+        .unwrap();
+    let journal_count = |w: &Workspace| {
+        w.store_for_test()
+            .test_i64("SELECT COUNT(*) FROM local_supplier_journal")
+            .unwrap()
+    };
+    let before = journal_count(&workspace);
+    assert!(before > 0);
+    let input = SupplierTaxInput {
+        invoice_id: "supplier-bill".into(),
         expected_revision: 1,
         supplier_gstin: SUPPLIER_GSTIN.into(),
         invoice_date: "2026-12-01".into(),
         taxable_paise: 10_000,
-        cgst_paise: 900,
-        sgst_paise: 900,
-        igst_paise: 0,
+        cgst_paise: 0,
+        sgst_paise: 0,
+        igst_paise: 1_800,
         cess_paise: 0,
         exempt_paise: 0,
         nil_paise: 0,
         zero_rated_paise: 0,
         non_gst_paise: 0,
         itc_eligibility: "unverified".into(),
-        reason: "No invoice".into(),
-    });
-    assert!(matches!(error, Err(StoreError::InvalidGst)));
-    let payables: i64 = workspace
-        .store_for_test()
-        .test_i64("SELECT COUNT(*) FROM local_supplier_journal")
-        .unwrap();
-    assert_eq!(payables, 0);
+        reason: "Supplier invoice".into(),
+    };
+    let mut wrong_total = input.clone();
+    wrong_total.igst_paise -= 1;
+    assert!(matches!(
+        workspace.record_supplier_tax(wrong_total),
+        Err(StoreError::SupplierTaxMismatch)
+    ));
+    assert!(workspace
+        .read_gst_document("supplier-bill")
+        .unwrap()
+        .is_none());
+    let tax = workspace.record_supplier_tax(input.clone()).unwrap();
+    assert_eq!(tax.gross_paise, 11_800);
+    assert_eq!(tax.itc_eligibility, "unverified");
+    assert_eq!(tax.igst_paise, 1_800);
+    assert_eq!(workspace.record_supplier_tax(input).unwrap(), tax);
+    assert_eq!(journal_count(&workspace), before);
 }
 
 #[test]
@@ -358,4 +391,161 @@ fn gst_report_marks_pre_enablement_invoices_unknown_and_does_not_claim_itc() {
         .iter()
         .any(|note| note.contains("not confirmed")));
     assert_eq!(report.input_unverified_paise, 0);
+}
+
+#[test]
+fn dedicated_gst_checkout_rolls_back_and_replays_the_full_request() {
+    let (_dir, mut workspace) = open();
+    enable_gst(&mut workspace, "exclusive");
+    let mut request = GstSaleRequest {
+        operation_id: "gst-retry".into(),
+        lines: vec![BillLine {
+            product_id: "atta".into(),
+            expected_revision: 1,
+            quantity_milli: 21_000,
+        }],
+        tax_basis_points: 500,
+        tender: Tender::Cash,
+        customer_id: None,
+        place_of_supply: "03".into(),
+        counterparty_gstin: String::new(),
+        discounts: vec![DiscountInput {
+            line_index: Some(0),
+            kind: "item_percent".into(),
+            basis_points: Some(1000),
+            amount_paise: None,
+            reason: "Counter offer".into(),
+        }],
+    };
+    assert!(matches!(
+        workspace.post_local_sale(request.clone()),
+        Err(StoreError::InvalidStock)
+    ));
+    assert!(workspace.read_gst_document("gst-retry").unwrap().is_none());
+    assert!(matches!(
+        workspace.read_invoice("gst-retry"),
+        Err(StoreError::InvoiceMissing)
+    ));
+    assert_eq!(
+        workspace
+            .store_for_test()
+            .test_i64("SELECT COUNT(*) FROM local_gst_sale_stage WHERE operation_id='gst-retry'")
+            .unwrap(),
+        0
+    );
+
+    request.lines[0].quantity_milli = 1_250;
+    request.counterparty_gstin = SUPPLIER_GSTIN.into();
+    assert!(matches!(
+        workspace.post_local_sale(request.clone()),
+        Err(StoreError::InvalidGstin)
+    ));
+    request.counterparty_gstin = PUNJAB_GSTIN.into();
+    let invoice = workspace.post_local_sale(request.clone()).unwrap();
+    assert_eq!(
+        (
+            invoice.subtotal_paise,
+            invoice.tax_paise,
+            invoice.total_paise
+        ),
+        (50_625, 2_531, 53_156)
+    );
+    assert_eq!(workspace.post_local_sale(request.clone()).unwrap(), invoice);
+    request.discounts[0].basis_points = Some(1100);
+    assert!(matches!(
+        workspace.post_local_sale(request),
+        Err(StoreError::OperationConflict)
+    ));
+    assert_eq!(workspace.store_for_test().test_i64(
+        "SELECT COALESCE(SUM(amount_paise),0) FROM local_billing_ledger WHERE invoice_id='gst-retry'").unwrap(), 0);
+}
+
+#[test]
+fn ordinary_mixed_rate_sale_refunds_each_original_line_and_retains_all_components() {
+    use crate::payments::{Action, Request, ReturnDisposition, ReturnLine};
+    let (_dir, mut workspace) = open();
+    enable_gst(&mut workspace, "inclusive");
+    for (id, classification, rate_bps) in [("atta", "taxable", 1800), ("milk", "zero_rated", 0)] {
+        workspace
+            .save_product_tax(SaveProductTax {
+                product_id: id.into(),
+                expected_revision: 0,
+                hsn_sac: String::new(),
+                classification: classification.into(),
+                rate_bps,
+                cess_bps: 0,
+                cess_fixed_paise: 0,
+            })
+            .unwrap();
+    }
+    let invoice = workspace
+        .post_invoice(PostInvoice {
+            operation_id: "normal-gst".into(),
+            lines: vec![
+                BillLine {
+                    product_id: "atta".into(),
+                    expected_revision: 1,
+                    quantity_milli: 1_000,
+                },
+                BillLine {
+                    product_id: "milk".into(),
+                    expected_revision: 1,
+                    quantity_milli: 1_000,
+                },
+            ],
+            tax_basis_points: 500,
+            tender: Tender::Cash,
+            customer_id: None,
+        })
+        .unwrap();
+    let original = workspace.read_gst_document(&invoice.id).unwrap().unwrap();
+    assert_eq!(invoice.total_paise, 50_600);
+    assert_eq!(invoice.tax_paise, 6_864);
+    assert_eq!(original.zero_rated_paise, 5_600);
+    let mut totals = (0, 0, 0);
+    for (index, line_index, qty) in [(0, 1, 1_000), (1, 0, 333), (2, 0, 667)] {
+        let lines = vec![ReturnLine {
+            line_index,
+            quantity_milli: qty,
+            disposition: ReturnDisposition::Sellable,
+        }];
+        let quote = workspace.quote_retail_return(&invoice.id, &lines).unwrap();
+        if line_index == 1 {
+            assert_eq!((quote.subtotal_paise, quote.tax_paise), (5_600, 0));
+        }
+        let request = Request {
+            operation_id: format!("gst-return-{index}"),
+            action: Action::Return {
+                invoice_id: invoice.id.clone(),
+                expected_revision: quote.revision,
+                lines,
+                refunds: quote.suggested_refunds,
+                reason: "Customer return".into(),
+            },
+        };
+        workspace.prepare_retail(request.clone()).unwrap();
+        let receipt = workspace.post_retail(request.clone()).unwrap();
+        assert_eq!(workspace.post_retail(request.clone()).unwrap(), receipt);
+        workspace.clear_retail(&request.operation_id, true).unwrap();
+        let snapshot = workspace
+            .read_gst_document(&request.operation_id)
+            .unwrap()
+            .unwrap();
+        assert_eq!(snapshot.gross_paise, quote.total_paise);
+        totals.0 += snapshot.gross_paise;
+        totals.1 += snapshot.cgst_paise;
+        totals.2 += snapshot.sgst_paise;
+    }
+    assert_eq!(
+        totals,
+        (
+            invoice.total_paise,
+            original.cgst_paise,
+            original.sgst_paise
+        )
+    );
+    assert_eq!(
+        workspace.read_gst_document(&invoice.id).unwrap().unwrap(),
+        original
+    );
 }

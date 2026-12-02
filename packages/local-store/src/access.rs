@@ -1407,7 +1407,7 @@ impl Workspace {
         request: crate::gst::SupplierTaxInput,
     ) -> Result<crate::gst::GstDocument, StoreError> {
         self.require(Permission::FinanceRead)?;
-        self.require(Permission::SupplierRead)?;
+        self.require(Permission::ManageSuppliers)?;
         self.store.record_supplier_tax(&self.store.1, request)
     }
     pub fn check_gstin(&self, gstin: &str) -> Result<crate::gst::GstinCheck, StoreError> {
@@ -1416,15 +1416,15 @@ impl Workspace {
     }
     pub fn gst_report(&self, from: &str, to: &str) -> Result<crate::gst::GstReport, StoreError> {
         self.require(Permission::FinanceRead)?;
-        self.store.gst_report(from, to)
+        self.store
+            .gst_report(self.store.1.as_ref().ok_or(StoreError::Locked)?, from, to)
     }
     pub fn post_local_sale(
         &mut self,
         request: crate::gst::GstSaleRequest,
     ) -> Result<crate::billing::Invoice, StoreError> {
         self.require(Permission::Sell)?;
-        let session = self.store.1.clone();
-        self.store.post_gst_sale(&session, request)
+        self.store.post_gst_sale(request)
     }
 
     fn read<T>(

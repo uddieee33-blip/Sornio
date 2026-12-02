@@ -1413,11 +1413,11 @@ fn v25_upgrade_preserves_records_is_idempotent_and_guards_pre_v26_variance_rever
             .count() as i64;
         (v, m, fk)
     };
-    assert_eq!(version, 26);
+    assert_eq!(version, crate::SCHEMA_VERSION);
     assert_eq!(mode.to_lowercase(), "wal");
     assert_eq!(fk_errors, 0);
 
-    // Reopening an already-v26 database and re-running finance::migrate are
+    // Reopening the upgraded database and re-running finance::migrate are
     // both safe no-ops that leave balances and events untouched.
     drop(w);
     let mut w = Workspace::new(Store::open(&path, KEY).unwrap());

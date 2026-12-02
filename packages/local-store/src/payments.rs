@@ -200,6 +200,8 @@ pub struct ReturnQuote {
     pub tax_paise: i64,
     pub total_paise: i64,
     pub suggested_refunds: Vec<RefundPart>,
+    #[serde(skip)]
+    gst_snapshot: Option<crate::gst::ComputedSale>,
 }
 fn default_paise() -> String {
     "0".into()
@@ -769,6 +771,7 @@ fn quote(db: &Connection, id: &str, lines: &[ReturnLine]) -> Result<ReturnQuote,
     }
     let (old_sub,old_tax):(i64,i64)=db.query_row("SELECT COALESCE(SUM(subtotal),0),COALESCE(SUM(tax),0) FROM local_retail_returns WHERE invoice_id=?1",[id],|r|Ok((r.get(0)?,r.get(1)?)))?;
     let mut cumulative = 0i64;
+    let mut quantities = Vec::with_capacity(inv.lines.len());
     for (index, l) in inv.lines.iter().enumerate() {
         let returned:i64=db.query_row("SELECT COALESCE(SUM(x.quantity),0) FROM local_retail_return_items x JOIN local_retail_returns r ON r.id=x.operation_id WHERE r.invoice_id=?1 AND x.line_index=?2",params![id,index as i64],|r|r.get(0))?;
         let after = returned
@@ -777,6 +780,7 @@ fn quote(db: &Connection, id: &str, lines: &[ReturnLine]) -> Result<ReturnQuote,
         if after > l.quantity_milli {
             return Err(StoreError::InvalidPayment);
         }
+        quantities.push((returned, after));
         cumulative = cumulative
             .checked_add(round(
                 l.total_paise as i128 * after as i128,
@@ -784,15 +788,21 @@ fn quote(db: &Connection, id: &str, lines: &[ReturnLine]) -> Result<ReturnQuote,
             )?)
             .ok_or(StoreError::InvalidPayment)?;
     }
-    let sub = cumulative
-        .checked_sub(old_sub)
+    let gst_snapshot = crate::gst::quote_return(db, &inv, &quantities)?;
+    let (sub, tax) = if let Some(snapshot) = &gst_snapshot {
+        (snapshot.subtotal_paise, snapshot.tax_paise)
+    } else {
+        let sub = cumulative
+            .checked_sub(old_sub)
+            .ok_or(StoreError::InvalidPayment)?;
+        let tax = round(
+            inv.tax_paise as i128 * cumulative as i128,
+            inv.subtotal_paise as i128,
+        )?
+        .checked_sub(old_tax)
         .ok_or(StoreError::InvalidPayment)?;
-    let tax = round(
-        inv.tax_paise as i128 * cumulative as i128,
-        inv.subtotal_paise as i128,
-    )?
-    .checked_sub(old_tax)
-    .ok_or(StoreError::InvalidPayment)?;
+        (sub, tax)
+    };
     let total = sub.checked_add(tax).ok_or(StoreError::InvalidPayment)?;
     if sub < 0 || tax < 0 {
         return Err(StoreError::InvalidPayment);
@@ -850,6 +860,7 @@ fn quote(db: &Connection, id: &str, lines: &[ReturnLine]) -> Result<ReturnQuote,
         tax_paise: tax,
         total_paise: total,
         suggested_refunds: suggested,
+        gst_snapshot,
     })
 }
 fn return_invoice(
@@ -942,16 +953,15 @@ fn return_invoice(
             ("refund_payable", -q.total_paise),
         ],
     )?;
-    // Reverse the original component snapshot, if one was saved. Today's rates
-    // are not applied. A sale with no snapshot stays unknown.
-    crate::gst::reverse_sale(
-        db,
-        op,
-        id,
-        s.as_ref().map(|session| session.actor_id.as_str()),
-        q.subtotal_paise,
-        q.tax_paise,
-    )?;
+    if let Some(snapshot) = &q.gst_snapshot {
+        crate::gst::reverse_sale(
+            db,
+            op,
+            id,
+            s.as_ref().map(|session| session.actor_id.as_str()),
+            snapshot,
+        )?;
+    }
     let mut ids = BTreeSet::new();
     let mut cash = 0i64;
     let mut obligations = Vec::new();
@@ -1525,7 +1535,8 @@ impl Store {
                 })? {
                     return Err(StoreError::CheckoutActive);
                 }
-                let inv = billing::post_into(&tx, &self.1, invoice.clone(), false, Some(payments))?;
+                let inv =
+                    billing::post_into(&tx, &self.1, invoice.clone(), false, Some(payments), None)?;
                 json!({"invoice":inv,"payments":invoice_payments(&tx,&inv.id)?,"externallyVerified":false})
             }
             Action::Match {

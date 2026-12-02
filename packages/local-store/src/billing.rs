@@ -152,6 +152,7 @@ pub(crate) fn post_into(
     request: PostInvoice,
     prepared: bool,
     retail: Option<&[crate::payments::PaymentPart]>,
+    gst_details: Option<&crate::gst::GstSaleRequest>,
 ) -> Result<Invoice, StoreError> {
     request.validate()?;
     if (request.tender == Tender::Retail) != retail.is_some() {
@@ -180,6 +181,7 @@ pub(crate) fn post_into(
         if old != raw {
             return Err(StoreError::OperationConflict);
         }
+        crate::gst::verify_sale_replay(tx, &request.operation_id, gst_details)?;
         return Ok(serde_json::from_str(&payload)?);
     }
     // Only a first, authoritative posting is audited. `guard` re-verifies the
@@ -219,7 +221,7 @@ pub(crate) fn post_into(
     let mut lines = Vec::new();
     let mut subtotal = 0i64;
     for l in &request.lines {
-        let (name, unit, mut price, revision): (String, String, i64, i64) = tx
+        let (name, unit, price, revision): (String, String, i64, i64) = tx
             .query_row(
                 "SELECT name,unit,unit_price_paise,revision FROM local_products WHERE id=?1",
                 [&l.product_id],
@@ -227,11 +229,6 @@ pub(crate) fn post_into(
             )
             .optional()?
             .ok_or(StoreError::ProductMissing)?;
-        if let Some(staged_price) =
-            crate::gst::staged_price(tx, &request.operation_id, &l.product_id)?
-        {
-            price = staged_price;
-        }
         if revision != l.expected_revision {
             return Err(StoreError::StockConflict);
         }
@@ -255,40 +252,18 @@ pub(crate) fn post_into(
     if subtotal == 0 {
         return Err(StoreError::InvalidInvoice);
     }
-    let tax = tax_total(subtotal, request.tax_basis_points)?;
-    let total = amount(subtotal as i128 + tax as i128)?;
-    let priced: Vec<(String, i64, i64, i64)> = lines
-        .iter()
-        .map(|line| {
-            (
-                line.product_id.clone(),
-                line.quantity_milli,
-                line.unit_price_paise,
-                0,
-            )
-        })
-        .collect();
-    crate::gst::stage_enabled_sale(tx, &request.operation_id, request.tax_basis_points, &priced)?;
-    let (subtotal, tax, total) = match crate::gst::take_staged_totals(tx, &request.operation_id)? {
-        None => (subtotal, tax, total),
-        Some((staged_subtotal, staged_tax, staged_lines)) => {
-            if staged_lines.len() != lines.len()
-                || staged_subtotal < 0
-                || staged_tax < 0
-                || staged_lines.iter().any(|v| *v < 0)
-            {
-                return Err(StoreError::InvalidGst);
+    let gst_snapshot =
+        crate::gst::sale_snapshot(tx, request.tax_basis_points, &lines, gst_details)?;
+    let (subtotal, tax) = match &gst_snapshot {
+        None => (subtotal, tax_total(subtotal, request.tax_basis_points)?),
+        Some(snapshot) => {
+            for (line, total) in lines.iter_mut().zip(&snapshot.line_totals) {
+                line.total_paise = *total;
             }
-            for (line, staged) in lines.iter_mut().zip(staged_lines) {
-                line.total_paise = staged;
-            }
-            (
-                staged_subtotal,
-                staged_tax,
-                amount(staged_subtotal as i128 + staged_tax as i128)?,
-            )
+            (snapshot.subtotal_paise, snapshot.tax_paise)
         }
     };
+    let total = amount(subtotal as i128 + tax as i128)?;
     if let Some(parts) = retail {
         crate::payments::validate_allocation(parts, total, request.customer_id.as_deref(), true)?;
     }
@@ -362,11 +337,15 @@ pub(crate) fn post_into(
     // Relieve the cost of the units just sold, in the same transaction that
     // relieved the stock. A replay never reaches this line.
     crate::finance::sale_costs(&tx, &invoice.id, &sold, &invoice.created_at)?;
-    crate::gst::commit_sale(
-        &tx,
-        &invoice.id,
-        session.as_ref().map(|s| s.actor_id.as_str()),
-    )?;
+    if let Some(snapshot) = &gst_snapshot {
+        crate::gst::commit_sale(
+            tx,
+            &invoice.id,
+            session.as_ref().map(|s| s.actor_id.as_str()),
+            snapshot,
+            gst_details,
+        )?;
+    }
     let account = if invoice.tender == Tender::Cash {
         "cash"
     } else {
@@ -450,7 +429,7 @@ impl Store {
         let tx = self
             .0
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let invoice = post_into(&tx, &self.1, request, prepared, None)?;
+        let invoice = post_into(&tx, &self.1, request, prepared, None, None)?;
         #[cfg(test)]
         if std::env::var("SORNIO_TEST_BILL_CRASH_PHASE").as_deref() == Ok("before_commit") {
             std::process::exit(88);

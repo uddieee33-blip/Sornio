@@ -346,8 +346,14 @@ pub(crate) fn post(
     )? {
         return Err(StoreError::OperationConflict);
     }
-    let invoice =
-        crate::billing::post_into(&tx, &Some(session.human.clone()), request, false, None)?;
+    let invoice = crate::billing::post_into(
+        &tx,
+        &Some(session.human.clone()),
+        request,
+        false,
+        None,
+        None,
+    )?;
     if tx.execute("INSERT INTO local_lan_operations(operation_id,device_id,actor_id,generation,request) VALUES(?1,?2,?3,?4,?5)",params![invoice.id,session.device.id,session.human.actor_id,generation,raw])?!=1 { return Err(StoreError::AccessUnavailable); }
     let sequence = tx.last_insert_rowid();
     let actor = identity::verify(&tx, &session.human, Permission::Sell)?;

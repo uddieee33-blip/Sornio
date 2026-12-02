@@ -215,6 +215,7 @@ fn legacy_v24_archive_remains_verifiable_and_restorable_after_retail_operations_
         SCHEMA_VERSION
     );
 }
+#[test]
 fn legacy_v26_archive_remains_verifiable_and_restores_onto_gst_schema() {
     let d = tempfile::tempdir().unwrap();
     let mut source = seeded(&d.path().join("live"));
