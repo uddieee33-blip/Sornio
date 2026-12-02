@@ -460,9 +460,10 @@ mod tests {
         assert_eq!(s.list_invoices(0).unwrap()[0].invoice, invoice);
         assert_eq!(s.cashier_state().unwrap().balances.cash_paise, "5579");
         // 1002 maximum-size cash sales exceed Number.MAX_SAFE_INTEGER.
-        s.0.execute(
-            "UPDATE local_products SET unit_price_paise=9000000000000,stock_milli=2000000",
-            [],
+        s.0.execute_batch(
+            "UPDATE local_products SET unit_price_paise=9000000000000,stock_milli=2000000;
+             UPDATE local_inventory_cost SET on_hand_milli=2000000,unknown_milli=2000000
+             WHERE product_id='rice';",
         )
         .unwrap();
         for i in 0..1002 {

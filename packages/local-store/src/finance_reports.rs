@@ -798,7 +798,8 @@ fn cashbook_rows(db: &Connection, from: &str, to: &str) -> Result<Cashbook, Stor
         closing.insert(book.clone(), balance.to_string());
     }
     let mut opening_out: BTreeMap<String, String> = BTreeMap::new();
-    for (book, balance) in &opening {
+    for book in running.keys() {
+        let balance = opening.get(book).copied().unwrap_or(0);
         opening_out.insert(book.clone(), balance.to_string());
     }
     Ok(Cashbook {

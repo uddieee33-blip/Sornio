@@ -916,11 +916,10 @@ fn inventory_history_is_ordered_and_scoped_to_the_product() {
     assert_eq!(sale.cogs_paise, 2_500);
     assert!(history.iter().any(|e| e.kind == "opening_balance"));
     assert!(history.iter().any(|e| e.kind == "opening_cost"));
-    assert!(
-        w.finance_inventory_history("not-a-product", &day, &day)
-            .unwrap()
-            .is_empty()
-    );
+    assert!(w
+        .finance_inventory_history("not-a-product", &day, &day)
+        .unwrap()
+        .is_empty());
 }
 
 #[test]
@@ -930,6 +929,7 @@ fn a_stock_adjustment_moves_cost_in_the_same_direction_as_stock() {
     let mut rice = item();
     rice.opening_stock_milli = 10_000;
     w.add_product(rice).unwrap();
+    w.acknowledge_inventory("rice").unwrap();
     let day = current_day(&w);
     w.post_opening_cost(PostOpeningCost {
         operation_id: "cost-1".into(),
@@ -1053,6 +1053,14 @@ fn a_raw_connection_cannot_rewrite_finance_history() {
     let mut w = workspace(&path);
     w.add_product(item()).unwrap();
     w.post_expense(expense("elec-1", 3_000, "cash")).unwrap();
+    w.reverse_expense(ReverseExpense {
+        operation_id: "rev-1".into(),
+        expense_id: "elec-1".into(),
+        reason: "Seed reversal row for trigger check".into(),
+    })
+    .unwrap();
+    w.post_cash_movement(movement("move-1", "bank_deposit", 1_000))
+        .unwrap();
     drop(w);
     // A raw connection bypasses the store entirely. The guards must still hold,
     // which is what makes "append only" a property of the database rather than
@@ -1060,11 +1068,15 @@ fn a_raw_connection_cannot_rewrite_finance_history() {
     let raw = Connection::open(&path).unwrap();
     raw.pragma_update(None, "key", KEY).unwrap();
     let journal: i64 = raw
-        .query_row("SELECT COUNT(*) FROM local_finance_journal", [], |r| r.get(0))
+        .query_row("SELECT COUNT(*) FROM local_finance_journal", [], |r| {
+            r.get(0)
+        })
         .unwrap();
     assert!(journal > 0, "the fixture should have posted a journal");
     let costed: i64 = raw
-        .query_row("SELECT COUNT(*) FROM local_inventory_cost", [], |r| r.get(0))
+        .query_row("SELECT COUNT(*) FROM local_inventory_cost", [], |r| {
+            r.get(0)
+        })
         .unwrap();
     assert!(costed > 0, "the fixture should carry costing state");
     for statement in [
@@ -1081,7 +1093,9 @@ fn a_raw_connection_cannot_rewrite_finance_history() {
     }
     // The published costing state is the one row that may change, but it can
     // never be removed: deleting it would hide cost from the next replay.
-    assert!(raw.execute_batch("DELETE FROM local_inventory_cost").is_err());
+    assert!(raw
+        .execute_batch("DELETE FROM local_inventory_cost")
+        .is_err());
 }
 
 fn save_test_supplier(w: &mut Workspace, id: &str) {
@@ -1145,6 +1159,7 @@ fn sequential_purchasing_sales_returns_variance_and_fractional_quantities_reconc
     rice.opening_stock_milli = 0;
     rice.unit_price_paise = 5_000;
     w.add_product(rice).unwrap();
+    w.acknowledge_inventory("rice").unwrap();
     save_test_supplier(&mut w, "s1");
 
     // 1. Receipt #1: 6.000 kg ordered @ Rs 30/kg, 1.000 kg damaged -> 5.000 kg
@@ -1391,10 +1406,14 @@ fn v25_upgrade_preserves_records_is_idempotent_and_guards_pre_v26_variance_rever
     assert_eq!(mode.to_lowercase(), "wal");
     assert_eq!(fk_errors, 0);
 
-    // Repeating finance::migrate on an already-migrated store is a safe no-op.
+    // Reopening an already-v26 database and re-running the opening backfill
+    // are both safe no-ops that leave balances and events untouched.
+    drop(w);
+    let mut w = Workspace::new(Store::open(&path, KEY).unwrap());
+    w.login("owner", PASSWORD).unwrap();
     {
         let tx = w.store_for_test().0.unchecked_transaction().unwrap();
-        migrate(&tx).unwrap();
+        backfill_opening_costs(&tx).unwrap();
         tx.commit().unwrap();
     }
 
