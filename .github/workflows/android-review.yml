@@ -5,7 +5,7 @@ on:
     # `[main]`-only filter meant every one of those PRs produced no Android
     # result at all. Keep the list explicit rather than using `**` so a fork PR
     # cannot quietly change what a required check means.
-    branches: [main, 'feature/*phase1*', 'feature/*lane*', 'repair/*', 'arena/*']
+    branches: [main, 'recovery/windows-r16-integration', 'feature/*phase1*', 'feature/*lane*', 'repair/*', 'arena/*']
     paths:
       - 'mobile/android/**'
       - 'apps/mobile/**'

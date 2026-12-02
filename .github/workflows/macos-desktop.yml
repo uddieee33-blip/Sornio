@@ -27,7 +27,7 @@ on:
     # hardening/phase22-native-recovery-20261116; omitting it would let a pull
     # request touch this workflow and the installed-app probe without producing
     # a macOS result.
-    branches: [main, 'hardening/phase22-native-recovery-20261116', 'feature/*phase1*', 'feature/*lane*', 'repair/*', 'arena/*']
+    branches: [main, 'recovery/windows-r16-integration', 'hardening/phase22-native-recovery-20261116', 'feature/*phase1*', 'feature/*lane*', 'repair/*', 'arena/*']
     paths:
       - 'apps/desktop/**'
       - 'packages/business-domain/**'
