@@ -66,6 +66,23 @@ impl PostInvoice {
                     || discount
                         .line_index
                         .is_some_and(|index| !(0..100).contains(&index))
+                    || match discount.kind.as_str() {
+                        "item_fixed" | "item_percent" => discount
+                            .line_index
+                            .is_none_or(|index| index < 0 || index as usize >= self.lines.len()),
+                        "invoice_fixed" | "invoice_percent" => discount.line_index.is_some(),
+                        _ => true,
+                    }
+                    || match discount.kind.as_str() {
+                        "item_percent" | "invoice_percent" => {
+                            discount.basis_points.is_none() || discount.amount_paise.is_some()
+                        }
+                        "item_fixed" | "invoice_fixed" => {
+                            discount.amount_paise.is_none_or(|amount| amount <= 0)
+                                || discount.basis_points.is_some()
+                        }
+                        _ => true,
+                    }
             })
             || (self.tender == Tender::Credit && self.customer_id.is_none())
         {

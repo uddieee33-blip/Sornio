@@ -1319,9 +1319,10 @@ fn persist_document(
         .query_row(
             "SELECT NULLIF(TRIM(gstin), '') FROM local_shop_profile WHERE singleton = 1",
             [],
-            |r| r.get(0),
+            |r| r.get::<_, Option<String>>(0),
         )
-        .optional()?;
+        .optional()?
+        .flatten();
     let snapshot = serde_json::json!({
         "pricingMode": computed.pricing_mode,
         "supply": computed.supply,
