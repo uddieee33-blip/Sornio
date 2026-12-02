@@ -266,6 +266,70 @@ fn legacy_v26_archive_remains_verifiable_and_restores_onto_gst_schema() {
         SCHEMA_VERSION
     );
 }
+#[test]
+fn a_backup_with_valid_checksum_but_unbalanced_journal_is_refused() {
+    let d = tempfile::tempdir().unwrap();
+    let mut source = seeded(&d.path().join("live"));
+    let invoice = source
+        .post_invoice(sale("before-corrupt-preview", 1))
+        .unwrap();
+    let archive = d.path().join("archive");
+    export(&mut source, &archive, SECRET).unwrap();
+
+    let db = Connection::open(&archive).unwrap();
+    db.pragma_update(None, "key", SECRET).unwrap();
+    let trigger: String = db
+        .query_row(
+            "SELECT sql FROM sqlite_schema WHERE name='local_billing_ledger_no_update'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    db.execute_batch("DROP TRIGGER local_billing_ledger_no_update")
+        .unwrap();
+    db.execute(
+        "UPDATE local_billing_ledger SET amount_paise=amount_paise+1 WHERE account='cash'",
+        [],
+    )
+    .unwrap();
+    db.execute_batch(&trigger).unwrap();
+    let payload: String = db
+        .query_row(
+            "SELECT payload FROM sornio_backup_manifest WHERE singleton=1",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    let mut manifest: Manifest = serde_json::from_str(&payload).unwrap();
+    manifest.digest = digest(&db).unwrap();
+    db.execute(
+        "UPDATE sornio_backup_manifest SET payload=?1 WHERE singleton=1",
+        [serde_json::to_string(&manifest).unwrap()],
+    )
+    .unwrap();
+    drop(db);
+
+    assert!(matches!(
+        preview(&mut source, &archive, SECRET, LOGIN),
+        Err(StoreError::InvalidBackup)
+    ));
+    assert_eq!(source.list_invoices(0).unwrap()[0].invoice, invoice);
+    assert!(archive.is_file());
+}
+
+#[cfg(windows)]
+#[test]
+fn backup_parent_sync_requires_an_existing_directory() {
+    let d = tempfile::tempdir().unwrap();
+    let parent = d.path().join("backups");
+    std::fs::create_dir(&parent).unwrap();
+    sync_backup_directory(&parent.join("snapshot.sornio")).unwrap();
+    assert!(matches!(
+        sync_backup_directory(&parent.join("missing").join("snapshot.sornio")),
+        Err(StoreError::BackupStorage)
+    ));
+}
+
 fn seeded(path: &Path) -> Store {
     let mut w = Workspace::new(Store::open(path, KEY).unwrap());
     w.setup(LOGIN).unwrap();
@@ -291,6 +355,7 @@ fn seeded(path: &Path) -> Store {
 }
 fn sale(id: &str, revision: i64) -> PostInvoice {
     PostInvoice {
+        expected_total_paise: None,
         operation_id: id.into(),
         lines: vec![BillLine {
             product_id: "rice".into(),

@@ -356,6 +356,27 @@ fn encrypted(path: &Path, secret: &str) -> Result<Connection, StoreError> {
     db.pragma_update(None, "temp_store", "MEMORY")?;
     Ok(db)
 }
+/// Archive schema and digest checks establish structural integrity. Verify the
+/// accounting balances independently before an archive can replace live data.
+fn verify_archive_journals(db: &Connection, version: i64) -> Result<(), StoreError> {
+    for (introduced, table, key, amount) in [
+        (5, "local_billing_ledger", "invoice_id", "amount_paise"),
+        (8, "local_customer_journal", "operation_id", "amount_paise"),
+        (9, "local_retail_journal", "operation_id", "amount"),
+    ] {
+        if version < introduced {
+            continue;
+        }
+        let sql = format!(
+            "SELECT EXISTS(SELECT 1 FROM {table} GROUP BY {key} HAVING SUM({amount}) <> 0)"
+        );
+        if db.query_row(&sql, [], |row| row.get::<_, bool>(0))? {
+            return Err(StoreError::InvalidBackup);
+        }
+    }
+    Ok(())
+}
+
 fn validate(db: &Connection) -> Result<Manifest, StoreError> {
     // Version and trusted schema are checked before any application triggers/migrations can execute.
     let version: i64 = db.pragma_query_value(None, "user_version", |r| r.get(0))?;
@@ -452,6 +473,7 @@ fn validate(db: &Connection) -> Result<Manifest, StoreError> {
     if version >= 7 && crate::identity::scope(db)?.business_id != identity.0 {
         return Err(StoreError::InvalidBackup);
     }
+    verify_archive_journals(db, version)?;
     Ok(m)
 }
 #[cfg(test)]
@@ -465,6 +487,23 @@ fn crash_point(phase: &str) {
         }
     }
 }
+#[cfg(windows)]
+fn sync_backup_directory(destination: &Path) -> Result<(), StoreError> {
+    use std::os::windows::fs::OpenOptionsExt;
+
+    // Windows requires backup semantics to open a directory and write access
+    // for File::sync_all (FlushFileBuffers).
+    const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x02000000;
+    let parent = destination.parent().ok_or(StoreError::BackupStorage)?;
+    let directory = storage(
+        std::fs::OpenOptions::new()
+            .write(true)
+            .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
+            .open(parent),
+    )?;
+    storage(directory.sync_all())
+}
+
 fn publish(temp: NamedTempFile, destination: &Path) -> Result<(), StoreError> {
     storage(temp.as_file().sync_all())?;
     temp.persist_noclobber(destination)
@@ -474,6 +513,8 @@ fn publish(temp: NamedTempFile, destination: &Path) -> Result<(), StoreError> {
         File::open(destination.parent().ok_or(StoreError::BackupStorage)?)
             .and_then(|f| f.sync_all()),
     )?;
+    #[cfg(windows)]
+    sync_backup_directory(destination)?;
     Ok(())
 }
 pub(crate) fn export(
