@@ -93,7 +93,10 @@ pub(crate) fn prepare_into(
     crate::gst::authorize_discounts(
         tx,
         session,
-        ordinary.as_ref().map(|d| d.discounts.as_slice()).unwrap_or(&[]),
+        ordinary
+            .as_ref()
+            .map(|d| d.discounts.as_slice())
+            .unwrap_or(&[]),
         ordinary.as_ref().and_then(|d| d.authorized_by.as_deref()),
     )?;
     crate::held_bills::guard_checkout(tx, session, &request.operation_id)?;
@@ -332,7 +335,9 @@ mod tests {
     };
     const KEY: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
     fn request() -> PostInvoice {
-        PostInvoice { discounts: Vec::new(), authorized_by: None,
+        PostInvoice {
+            discounts: Vec::new(),
+            authorized_by: None,
             expected_total_paise: None,
             operation_id: "checkout-1".into(),
             lines: vec![BillLine {

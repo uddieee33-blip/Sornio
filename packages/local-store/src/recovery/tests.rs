@@ -356,7 +356,9 @@ fn seeded(path: &Path) -> Store {
     w.into_recovery_store()
 }
 fn sale(id: &str, revision: i64) -> PostInvoice {
-        PostInvoice { discounts: Vec::new(), authorized_by: None,
+    PostInvoice {
+        discounts: Vec::new(),
+        authorized_by: None,
         expected_total_paise: None,
         operation_id: id.into(),
         lines: vec![BillLine {

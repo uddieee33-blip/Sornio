@@ -89,7 +89,9 @@ fn sale(store: &Workspace, operation_id: &str, quantity_milli: i64) -> PostInvoi
         .into_iter()
         .find(|p| p.id == "rice")
         .unwrap();
-    PostInvoice { discounts: Vec::new(), authorized_by: None,
+    PostInvoice {
+        discounts: Vec::new(),
+        authorized_by: None,
         expected_total_paise: None,
         operation_id: operation_id.into(),
         lines: vec![BillLine {
@@ -1248,7 +1250,9 @@ fn sequential_purchasing_sales_returns_variance_and_fractional_quantities_reconc
     let sale_req = crate::payments::Request {
         operation_id: "rsale-1".into(),
         action: crate::payments::Action::Sale {
-            invoice: PostInvoice { discounts: Vec::new(), authorized_by: None,
+            invoice: PostInvoice {
+                discounts: Vec::new(),
+                authorized_by: None,
                 expected_total_paise: None,
                 operation_id: "rsale-1".into(),
                 lines: vec![BillLine {

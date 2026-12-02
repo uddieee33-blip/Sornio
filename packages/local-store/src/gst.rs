@@ -732,9 +732,7 @@ fn now(tx: &Transaction<'_>) -> Result<String, StoreError> {
 /// Ordinary counter sales carry their discount request on the checkout
 /// request itself. The GST details shape used for storage and replay is
 /// derived from it so both sale entry points share one code path.
-pub(crate) fn ordinary_details(
-    request: &crate::billing::PostInvoice,
-) -> Option<GstSaleRequest> {
+pub(crate) fn ordinary_details(request: &crate::billing::PostInvoice) -> Option<GstSaleRequest> {
     if request.discounts.is_empty() {
         return None;
     }
@@ -767,9 +765,7 @@ pub(crate) fn authorize_discounts(
     }
     let session = session.as_ref().ok_or(StoreError::Forbidden)?;
     let actor = identity::verify(tx, session, Permission::Sell)?;
-    if !actor.role.allows(Permission::Discount)
-        || authorized_by.is_some_and(|id| id != actor.id)
-    {
+    if !actor.role.allows(Permission::Discount) || authorized_by.is_some_and(|id| id != actor.id) {
         return Err(StoreError::Forbidden);
     }
     Ok(Some(actor.id))
@@ -1447,7 +1443,11 @@ fn load_document(tx: &Connection, document_id: &str) -> Result<Option<GstDocumen
         .map_err(|_| StoreError::GstStorage)?;
     document.shop_gstin = serde_json::from_str::<serde_json::Value>(&raw_snapshot)
         .ok()
-        .and_then(|v| v.get("shopGstin").and_then(|g| g.as_str()).map(str::to_string));
+        .and_then(|v| {
+            v.get("shopGstin")
+                .and_then(|g| g.as_str())
+                .map(str::to_string)
+        });
     let mut stmt = tx.prepare(
         "SELECT product_id,hsn_sac,classification,rate_bps,cess_bps,quantity_milli,shelf_paise,discount_paise,
                 taxable_paise,cgst_paise,sgst_paise,igst_paise,cess_paise,exempt_paise,nil_paise,
@@ -1660,7 +1660,10 @@ impl SupplierReturnAllocation {
     /// Value portion relieved (taxable + exempt-style value), for payables
     /// reduction together with the tax portion.
     pub(crate) fn value_relief_paise(&self) -> i64 {
-        self.taxable_paise + self.exempt_paise + self.nil_paise + self.zero_rated_paise
+        self.taxable_paise
+            + self.exempt_paise
+            + self.nil_paise
+            + self.zero_rated_paise
             + self.non_gst_paise
     }
     pub(crate) fn gross_relief_paise(&self) -> i64 {
@@ -1771,37 +1774,38 @@ pub(crate) fn record_purchase_return_reversal(
     }
     let allocation = (|| -> Result<SupplierReturnAllocation, StoreError> {
         match (invoice_id, snapshot) {
-        (Some(invoice_id), Some((gstin, taxable, cgst, sgst, igst, cess, exempt, nil, zero, non_gst, itc)))
-            if base_value > 0 =>
-        {
-            let cumul_after = already_returned as i128 + pre_tax_total as i128;
-            let cumul_before = already_returned as i128;
-            let base = base_value as i128;
-            let share = |component: i64| -> Result<i64, StoreError> {
-                let after = div_half_up(component as i128 * cumul_after, base)?;
-                let before = div_half_up(component as i128 * cumul_before, base)?;
-                after.checked_sub(before).ok_or(StoreError::InvalidGst)
-            };
-            let alloc = SupplierReturnAllocation {
-                components_known: true,
-                invoice_id: Some(invoice_id),
-                taxable_paise: share(taxable)?,
-                cgst_paise: share(cgst)?,
-                sgst_paise: share(sgst)?,
-                igst_paise: share(igst)?,
-                cess_paise: share(cess)?,
-                exempt_paise: share(exempt)?,
-                nil_paise: share(nil)?,
-                zero_rated_paise: share(zero)?,
-                non_gst_paise: share(non_gst)?,
-                discount_paise: 0,
-                supply: supply_for(&shop, gstin.as_str()),
-                counterparty_gstin: gstin.clone(),
-                itc_eligibility: itc,
-            };
-            Ok::<_, StoreError>(alloc)
-        }
-        (invoice_id, _) => Ok(unknown.invoice_id_is(invoice_id)),
+            (
+                Some(invoice_id),
+                Some((gstin, taxable, cgst, sgst, igst, cess, exempt, nil, zero, non_gst, itc)),
+            ) if base_value > 0 => {
+                let cumul_after = already_returned as i128 + pre_tax_total as i128;
+                let cumul_before = already_returned as i128;
+                let base = base_value as i128;
+                let share = |component: i64| -> Result<i64, StoreError> {
+                    let after = div_half_up(component as i128 * cumul_after, base)?;
+                    let before = div_half_up(component as i128 * cumul_before, base)?;
+                    after.checked_sub(before).ok_or(StoreError::InvalidGst)
+                };
+                let alloc = SupplierReturnAllocation {
+                    components_known: true,
+                    invoice_id: Some(invoice_id),
+                    taxable_paise: share(taxable)?,
+                    cgst_paise: share(cgst)?,
+                    sgst_paise: share(sgst)?,
+                    igst_paise: share(igst)?,
+                    cess_paise: share(cess)?,
+                    exempt_paise: share(exempt)?,
+                    nil_paise: share(nil)?,
+                    zero_rated_paise: share(zero)?,
+                    non_gst_paise: share(non_gst)?,
+                    discount_paise: 0,
+                    supply: supply_for(&shop, gstin.as_str()),
+                    counterparty_gstin: gstin.clone(),
+                    itc_eligibility: itc,
+                };
+                Ok::<_, StoreError>(alloc)
+            }
+            (invoice_id, _) => Ok(unknown.invoice_id_is(invoice_id)),
         }
     })()?;
     let date = business_date(tx)?;
@@ -2170,7 +2174,9 @@ impl Store {
         &mut self,
         request: GstSaleRequest,
     ) -> Result<crate::billing::Invoice, StoreError> {
-        let invoice_request = crate::billing::PostInvoice { discounts: Vec::new(), authorized_by: None,
+        let invoice_request = crate::billing::PostInvoice {
+            discounts: Vec::new(),
+            authorized_by: None,
             expected_total_paise: None,
             operation_id: request.operation_id.clone(),
             lines: request.lines.clone(),

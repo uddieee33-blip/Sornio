@@ -26,7 +26,9 @@ fn open(path: &Path) -> Workspace {
 }
 
 fn sale(id: String, product: String, revision: i64) -> PostInvoice {
-        PostInvoice { discounts: Vec::new(), authorized_by: None,
+    PostInvoice {
+        discounts: Vec::new(),
+        authorized_by: None,
         expected_total_paise: None,
         operation_id: id,
         lines: vec![BillLine {

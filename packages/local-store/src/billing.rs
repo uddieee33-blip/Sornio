@@ -57,9 +57,15 @@ impl PostInvoice {
                         discount.kind.as_str(),
                         "item_fixed" | "item_percent" | "invoice_fixed" | "invoice_percent"
                     )
-                    || discount.basis_points.is_some_and(|bps| !(0..=10_000).contains(&bps))
-                    || discount.amount_paise.is_some_and(|amount| !(0..=MAX_VALUE).contains(&amount))
-                    || discount.line_index.is_some_and(|index| !(0..100).contains(&index))
+                    || discount
+                        .basis_points
+                        .is_some_and(|bps| !(0..=10_000).contains(&bps))
+                    || discount
+                        .amount_paise
+                        .is_some_and(|amount| !(0..=MAX_VALUE).contains(&amount))
+                    || discount
+                        .line_index
+                        .is_some_and(|index| !(0..100).contains(&index))
             })
             || (self.tender == Tender::Credit && self.customer_id.is_none())
         {
@@ -261,7 +267,10 @@ pub(crate) fn post_into(
     if (request.tender == Tender::Retail) != retail.is_some() {
         return Err(StoreError::InvalidPayment);
     }
-    let ordinary = gst_details.is_none().then(|| crate::gst::ordinary_details(&request)).flatten();
+    let ordinary = gst_details
+        .is_none()
+        .then(|| crate::gst::ordinary_details(&request))
+        .flatten();
     let details: Option<&crate::gst::GstSaleRequest> = gst_details.or(ordinary.as_ref());
     let raw = serde_json::to_string(&request)?;
     // The replay short-circuit has to come *before* anything that writes, or a
@@ -339,8 +348,7 @@ pub(crate) fn post_into(
             .ok_or(StoreError::InvalidInvoice)?;
     }
     let (mut lines, subtotal) = priced_lines(tx, &request.lines)?;
-    let gst_snapshot =
-        crate::gst::sale_snapshot(tx, request.tax_basis_points, &lines, details)?;
+    let gst_snapshot = crate::gst::sale_snapshot(tx, request.tax_basis_points, &lines, details)?;
     let totals = invoice_totals(
         subtotal,
         request.tax_basis_points,
@@ -604,7 +612,9 @@ mod tests {
         }
     }
     fn bill() -> PostInvoice {
-        PostInvoice { discounts: Vec::new(), authorized_by: None,
+        PostInvoice {
+            discounts: Vec::new(),
+            authorized_by: None,
             expected_total_paise: None,
             operation_id: "bill-1".into(),
             lines: vec![BillLine {

@@ -40,7 +40,9 @@ fn scalar(w: &Workspace, sql: &str) -> i64 {
 }
 
 fn sale(id: String, product: String, revision: i64) -> PostInvoice {
-        PostInvoice { discounts: Vec::new(), authorized_by: None,
+    PostInvoice {
+        discounts: Vec::new(),
+        authorized_by: None,
         expected_total_paise: None,
         operation_id: id,
         lines: vec![BillLine {
@@ -99,7 +101,9 @@ fn seed_v23_workspace(path: &Path) {
         expected_revision: None,
     })
     .unwrap();
-    w.post_invoice(PostInvoice { discounts: Vec::new(), authorized_by: None,
+    w.post_invoice(PostInvoice {
+        discounts: Vec::new(),
+        authorized_by: None,
         expected_total_paise: None,
         operation_id: "inv-v23-1".into(),
         lines: vec![BillLine {
@@ -356,7 +360,9 @@ fn damaged_truncated_and_incompatible_backups_never_replace_live_workspace() {
 fn restart_during_checkout_and_supplier_payment_prevents_duplicates() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("restart-ops.db");
-    let checkout_req = PostInvoice { discounts: Vec::new(), authorized_by: None,
+    let checkout_req = PostInvoice {
+        discounts: Vec::new(),
+        authorized_by: None,
         expected_total_paise: None,
         operation_id: "checkout-interrupted-1".into(),
         lines: vec![BillLine {
@@ -533,7 +539,9 @@ fn synthetic_bicycle_retail_pilot_reconciles_end_to_end() {
     let bike_sale = Request {
         operation_id: "pilot-sale-bike".into(),
         action: Action::Sale {
-            invoice: PostInvoice { discounts: Vec::new(), authorized_by: None,
+            invoice: PostInvoice {
+                discounts: Vec::new(),
+                authorized_by: None,
                 expected_total_paise: None,
                 operation_id: "pilot-sale-bike".into(),
                 lines: vec![BillLine {
@@ -572,7 +580,9 @@ fn synthetic_bicycle_retail_pilot_reconciles_end_to_end() {
     let spares_sale = Request {
         operation_id: "pilot-sale-spares".into(),
         action: Action::Sale {
-            invoice: PostInvoice { discounts: Vec::new(), authorized_by: None,
+            invoice: PostInvoice {
+                discounts: Vec::new(),
+                authorized_by: None,
                 expected_total_paise: None,
                 operation_id: "pilot-sale-spares".into(),
                 lines: vec![
@@ -820,7 +830,9 @@ fn controlled_interruption_across_split_retail_backup_and_rbac_preserves_invaria
     let split_req = Request {
         operation_id: "split-interrupted-1".into(),
         action: Action::Sale {
-            invoice: PostInvoice { discounts: Vec::new(), authorized_by: None,
+            invoice: PostInvoice {
+                discounts: Vec::new(),
+                authorized_by: None,
                 expected_total_paise: None,
                 operation_id: "split-interrupted-1".into(),
                 lines: vec![BillLine {
@@ -1045,7 +1057,9 @@ fn backup_during_active_shift_and_post_recovery_reconciliation_preserves_all_inv
     let sale_before_backup = Request {
         operation_id: "mid-sale-1".into(),
         action: Action::Sale {
-            invoice: PostInvoice { discounts: Vec::new(), authorized_by: None,
+            invoice: PostInvoice {
+                discounts: Vec::new(),
+                authorized_by: None,
                 expected_total_paise: None,
                 operation_id: "mid-sale-1".into(),
                 lines: vec![BillLine {
@@ -1122,7 +1136,9 @@ fn backup_during_active_shift_and_post_recovery_reconciliation_preserves_all_inv
     let sale_after_backup = Request {
         operation_id: "mid-sale-2".into(),
         action: Action::Sale {
-            invoice: PostInvoice { discounts: Vec::new(), authorized_by: None,
+            invoice: PostInvoice {
+                discounts: Vec::new(),
+                authorized_by: None,
                 expected_total_paise: None,
                 operation_id: "mid-sale-2".into(),
                 lines: vec![BillLine {

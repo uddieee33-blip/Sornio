@@ -38,7 +38,9 @@ fn correction() -> AdjustStock {
     }
 }
 fn bill() -> PostInvoice {
-        PostInvoice { discounts: Vec::new(), authorized_by: None,
+    PostInvoice {
+        discounts: Vec::new(),
+        authorized_by: None,
         expected_total_paise: None,
         operation_id: "sale".into(),
         lines: vec![BillLine {
@@ -822,8 +824,11 @@ fn discount_requires_the_authenticated_discount_capable_actor() {
     let mut w = owner(&d.path().join("s.db"));
     w.add_product(item()).unwrap();
     w.acknowledge_inventory("rice").unwrap();
-    let manager = w.create_staff(details("manager", Role::Manager), PASSWORD).unwrap();
-    w.create_staff(details("cashier", Role::Cashier), PASSWORD).unwrap();
+    let manager = w
+        .create_staff(details("manager", Role::Manager), PASSWORD)
+        .unwrap();
+    w.create_staff(details("cashier", Role::Cashier), PASSWORD)
+        .unwrap();
     let mut request = bill();
     request.discounts = vec![crate::gst::DiscountInput {
         line_index: Some(0),
@@ -834,10 +839,19 @@ fn discount_requires_the_authenticated_discount_capable_actor() {
     }];
     w.login("cashier", PASSWORD).unwrap();
     request.authorized_by = Some(manager.id.clone());
-    assert!(matches!(w.prepare_checkout(request.clone()), Err(StoreError::Forbidden)));
-    assert!(matches!(w.post_invoice(request.clone()), Err(StoreError::Forbidden)));
+    assert!(matches!(
+        w.prepare_checkout(request.clone()),
+        Err(StoreError::Forbidden)
+    ));
+    assert!(matches!(
+        w.post_invoice(request.clone()),
+        Err(StoreError::Forbidden)
+    ));
     request.authorized_by = None;
-    assert!(matches!(w.post_invoice(request.clone()), Err(StoreError::Forbidden)));
+    assert!(matches!(
+        w.post_invoice(request.clone()),
+        Err(StoreError::Forbidden)
+    ));
     w.login("manager", PASSWORD).unwrap();
     w.prepare_checkout(request.clone()).unwrap();
     let invoice = w.post_prepared_invoice(request.clone()).unwrap();

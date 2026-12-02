@@ -117,7 +117,9 @@ fn gstin_checksum_matches_published_examples_and_rejects_a_typo() {
 fn exclusive_intra_state_sale_splits_cgst_and_sgst_without_rewriting_a_prior_invoice() {
     let (_dir, mut workspace) = open();
     let historical = workspace
-        .post_invoice(PostInvoice { discounts: Vec::new(), authorized_by: None,
+        .post_invoice(PostInvoice {
+            discounts: Vec::new(),
+            authorized_by: None,
             expected_total_paise: None,
             operation_id: "before-gst".into(),
             lines: vec![BillLine {
@@ -366,7 +368,9 @@ fn supplier_tax_must_equal_the_existing_gross_and_does_not_post_a_second_liabili
 fn gst_report_marks_pre_enablement_invoices_unknown_and_does_not_claim_itc() {
     let (_dir, mut workspace) = open();
     workspace
-        .post_invoice(PostInvoice { discounts: Vec::new(), authorized_by: None,
+        .post_invoice(PostInvoice {
+            discounts: Vec::new(),
+            authorized_by: None,
             expected_total_paise: None,
             operation_id: "old-sale".into(),
             lines: vec![BillLine {
@@ -483,7 +487,9 @@ fn ordinary_mixed_rate_sale_refunds_each_original_line_and_retains_all_component
             })
             .unwrap();
     }
-    let mut request = PostInvoice { discounts: Vec::new(), authorized_by: None,
+    let mut request = PostInvoice {
+        discounts: Vec::new(),
+        authorized_by: None,
         expected_total_paise: None,
         operation_id: "normal-gst".into(),
         lines: vec![
@@ -616,7 +622,7 @@ fn approved_atta_receipt(
     workspace
         .decide_purchase_order(crate::purchasing::DecidePurchaseOrder {
             operation_id: format!("{id}-po-approve"),
-            id: submitted.id,
+            id: submitted.id.clone(),
             expected_revision: submitted.revision,
             decision: "approve".into(),
             reason: None,
@@ -720,7 +726,7 @@ fn purchase_returns_reverse_recorded_input_tax_proportionally_and_accumulate() {
             .unwrap()
     };
     assert_eq!(journal("input_igst_reversal", "pret-1"), -1_080);
-    let supplier_journal = |account: &str, operation: &str| {
+    let supplier_journal = |workspace: &Workspace, account: &str, operation: &str| {
         workspace
             .store_for_test()
             .test_i64(&format!(
@@ -728,8 +734,8 @@ fn purchase_returns_reverse_recorded_input_tax_proportionally_and_accumulate() {
             ))
             .unwrap()
     };
-    assert_eq!(supplier_journal("payables", "pret-1"), 7_080);
-    assert_eq!(supplier_journal("inventory", "pret-1"), -7_080);
+    assert_eq!(supplier_journal(&workspace, "payables", "pret-1"), 7_080);
+    assert_eq!(supplier_journal(&workspace, "inventory", "pret-1"), -7_080);
 
     // A refund comes with the tax money back instead of a payable credit;
     // the payable is untouched and the cumulative share keeps growing.
@@ -754,9 +760,9 @@ fn purchase_returns_reverse_recorded_input_tax_proportionally_and_accumulate() {
     assert_eq!(document.taxable_paise, 3_000);
     assert_eq!(document.igst_paise, 540);
     assert_eq!(document.gross_paise, 3_540);
-    assert_eq!(supplier_journal("cash", "pret-2"), 3_540);
-    assert_eq!(supplier_journal("inventory", "pret-2"), -3_540);
-    assert_eq!(supplier_journal("payables", "pret-2"), 0);
+    assert_eq!(supplier_journal(&workspace, "cash", "pret-2"), 3_540);
+    assert_eq!(supplier_journal(&workspace, "inventory", "pret-2"), -3_540);
+    assert_eq!(supplier_journal(&workspace, "payables", "pret-2"), 0);
     // The two returns together never reverse more input tax than was
     // recorded against the receipt.
     assert_eq!(
@@ -832,7 +838,10 @@ fn purchase_return_without_a_supplier_tax_snapshot_reverses_goods_value_only() {
         })
         .unwrap();
     assert_eq!(posted.total_paise, 3_000);
-    let document = workspace.read_gst_document("pret-unknown").unwrap().unwrap();
+    let document = workspace
+        .read_gst_document("pret-unknown")
+        .unwrap()
+        .unwrap();
     assert_eq!(document.kind, "purchase_return");
     assert!(!document.components_known);
     assert_eq!(document.pricing_mode, "unknown");
@@ -842,9 +851,7 @@ fn purchase_return_without_a_supplier_tax_snapshot_reverses_goods_value_only() {
     assert_eq!(document.gross_paise, 0);
     let journal_rows: i64 = workspace
         .store_for_test()
-        .test_i64(
-            "SELECT COUNT(*) FROM local_gst_journal WHERE operation_id='pret-unknown'",
-        )
+        .test_i64("SELECT COUNT(*) FROM local_gst_journal WHERE operation_id='pret-unknown'")
         .unwrap();
     assert_eq!(journal_rows, 0);
     assert_eq!(

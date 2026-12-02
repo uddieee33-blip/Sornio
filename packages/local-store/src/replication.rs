@@ -491,7 +491,9 @@ mod tests {
     }
 
     fn cash_sale(id: &str) -> PostInvoice {
-        PostInvoice { discounts: Vec::new(), authorized_by: None,
+        PostInvoice {
+            discounts: Vec::new(),
+            authorized_by: None,
             expected_total_paise: None,
             operation_id: id.into(),
             lines: vec![BillLine {

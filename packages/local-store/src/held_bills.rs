@@ -1,9 +1,9 @@
 //! Cashier-owned encrypted drafts. Only the existing billing transaction posts money.
 use crate::{
     billing::{self, PostInvoice, Tender},
-    gst::DiscountInput,
     catalog::{Product, MAX_VALUE},
     customers::Customer,
+    gst::DiscountInput,
     identity::{self, Permission, Session},
     payments::{self, PaymentPart},
     Store, StoreError,
@@ -66,7 +66,10 @@ impl DraftInput {
                     || p.reference.chars().any(char::is_control)
             })
             || self.discounts.len() > 100
-            || self.authorized_by.as_ref().is_some_and(|id| !billing::valid_id(id))
+            || self
+                .authorized_by
+                .as_ref()
+                .is_some_and(|id| !billing::valid_id(id))
             || self.discounts.iter().any(|d| {
                 d.reason.chars().count() > 500
                     || d.reason.chars().any(char::is_control)
@@ -74,8 +77,10 @@ impl DraftInput {
                         d.kind.as_str(),
                         "item_fixed" | "item_percent" | "invoice_fixed" | "invoice_percent"
                     )
-                    || d.basis_points.is_some_and(|bps| !(0..=10_000).contains(&bps))
-                    || d.line_index.is_some_and(|line| line < 0 || line as usize >= self.lines.len())
+                    || d.basis_points
+                        .is_some_and(|bps| !(0..=10_000).contains(&bps))
+                    || d.line_index
+                        .is_some_and(|line| line < 0 || line as usize >= self.lines.len())
             })
         {
             return Err(StoreError::InvalidHeldBill);
