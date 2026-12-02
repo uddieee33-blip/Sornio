@@ -138,7 +138,7 @@ function bridge() {
 
     // 4. Reconciliation and CSV export succeed against the real SQLCipher ledger.
     await panel.getByRole('tab', { name: 'Reconciliation', exact: true }).click();
-    await panel.getByText('Status: Reconciled', { exact: true }).waitFor();
+    await panel.getByText('Status: Actual — every figure is traced to a posted journal', { exact: true }).waitFor();
     await panel.getByRole('tab', { name: 'Export', exact: true }).click();
     await panel.getByRole('button', { name: 'Save report CSV', exact: true }).click();
     await panel.locator('#finance-export-preview').waitFor();
