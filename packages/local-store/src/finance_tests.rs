@@ -190,7 +190,9 @@ fn expense_posts_a_balanced_journal_and_survives_a_reload() {
     let path = directory.path().join("s.db");
     let mut w = workspace(&path);
     w.add_product(item()).unwrap();
-    let posted = w.post_expense(expense_today(&w, "elec-1", 50_000, "cash")).unwrap();
+    let posted = w
+        .post_expense(expense_today(&w, "elec-1", 50_000, "cash"))
+        .unwrap();
     assert_eq!(posted.id, "elec-1");
     assert_eq!(posted.classification, "operating");
     assert_eq!(posted.amount_paise, 50_000);
@@ -505,7 +507,11 @@ fn opening_cost_values_unknown_stock_without_revaluing_known_stock() {
     w.add_product(rice).unwrap();
     let day = current_day(&w);
     let valuation = w.finance_inventory_valuation(&day).unwrap();
-    let row = valuation.rows.iter().find(|r| r.product_id == "rice").unwrap();
+    let row = valuation
+        .rows
+        .iter()
+        .find(|r| r.product_id == "rice")
+        .unwrap();
     assert_eq!(row.unknown_cost_milli, 10_000);
     assert_eq!(row.value_paise, "0");
     // Valuing more units than are unknown is refused rather than clamped.
@@ -533,7 +539,11 @@ fn opening_cost_values_unknown_stock_without_revaluing_known_stock() {
     assert_eq!(posted.value_paise, 4_000);
     let day = current_day(&w);
     let valuation = w.finance_inventory_valuation(&day).unwrap();
-    let row = valuation.rows.iter().find(|r| r.product_id == "rice").unwrap();
+    let row = valuation
+        .rows
+        .iter()
+        .find(|r| r.product_id == "rice")
+        .unwrap();
     assert_eq!(row.known_cost_milli, 4_000);
     assert_eq!(row.unknown_cost_milli, 6_000);
     assert_eq!(row.value_paise, "4000");
@@ -573,7 +583,10 @@ fn cashier_accounts_cannot_read_or_write_finance_at_all() {
         w.finance_profit(DAY, DAY),
         Err(StoreError::Forbidden)
     ));
-    assert!(matches!(w.list_expenses(DAY, DAY), Err(StoreError::Forbidden)));
+    assert!(matches!(
+        w.list_expenses(DAY, DAY),
+        Err(StoreError::Forbidden)
+    ));
     assert!(matches!(
         w.post_expense(expense("cashier-1", 1_000, "cash")),
         Err(StoreError::Forbidden)
@@ -634,7 +647,8 @@ fn operating_expenses_reduce_net_profit_and_capital_purchases_do_not() {
     let mut w = workspace(&directory.path().join("s.db"));
     w.add_product(item()).unwrap();
     let day = current_day(&w);
-    w.post_expense(expense_today(&w, "elec-1", 3_000, "cash")).unwrap();
+    w.post_expense(expense_today(&w, "elec-1", 3_000, "cash"))
+        .unwrap();
     let mut capital = expense_today(&w, "equip-1", 9_000, "bank");
     capital.category = "equipment_purchase".into();
     let posted = w.post_expense(capital).unwrap();
@@ -654,7 +668,8 @@ fn reversal_nets_the_expense_out_of_profit() {
     let mut w = workspace(&directory.path().join("s.db"));
     w.add_product(item()).unwrap();
     let day = current_day(&w);
-    w.post_expense(expense_today(&w, "elec-1", 3_000, "cash")).unwrap();
+    w.post_expense(expense_today(&w, "elec-1", 3_000, "cash"))
+        .unwrap();
     w.reverse_expense(ReverseExpense {
         operation_id: "rev-1".into(),
         expense_id: "elec-1".into(),
@@ -674,16 +689,14 @@ fn cashbook_opens_closes_and_totals_the_same_cash_as_the_drawer() {
     let day = current_day(&w);
     w.post_cash_movement(movement("open-1", "opening_balance", 100_000))
         .unwrap();
-    w.post_expense(expense_today(&w, "elec-1", 20_000, "cash")).unwrap();
+    w.post_expense(expense_today(&w, "elec-1", 20_000, "cash"))
+        .unwrap();
     let book = w.finance_cashbook(&day, &day).unwrap();
     assert_eq!(book.opening.get("cash").map(String::as_str), Some("0"));
     assert_eq!(book.closing.get("cash").map(String::as_str), Some("80000"));
     assert!(!book.truncated);
-    let cash_rows: Vec<&crate::finance_reports::CashbookRow> = book
-        .rows
-        .iter()
-        .filter(|r| r.book == "cash")
-        .collect();
+    let cash_rows: Vec<&crate::finance_reports::CashbookRow> =
+        book.rows.iter().filter(|r| r.book == "cash").collect();
     assert_eq!(cash_rows.len(), 2);
     // Both rows can share a millisecond; the tie-break is the operation id, so
     // read each leg by its operation instead of by row position.
@@ -747,7 +760,8 @@ fn overview_lists_the_same_profit_it_was_derived_from() {
     let mut w = workspace(&directory.path().join("s.db"));
     w.add_product(item()).unwrap();
     let day = current_day(&w);
-    w.post_expense(expense_today(&w, "elec-1", 3_000, "cash")).unwrap();
+    w.post_expense(expense_today(&w, "elec-1", 3_000, "cash"))
+        .unwrap();
     let overview = w.finance_overview(&day, &day).unwrap();
     let profit = w.finance_profit(&day, &day).unwrap();
     assert_eq!(overview.profit.net_profit_paise, profit.net_profit_paise);
@@ -760,7 +774,8 @@ fn the_series_and_the_report_agree_per_bucket() {
     let mut w = workspace(&directory.path().join("s.db"));
     w.add_product(item()).unwrap();
     let day = current_day(&w);
-    w.post_expense(expense_today(&w, "elec-1", 3_000, "cash")).unwrap();
+    w.post_expense(expense_today(&w, "elec-1", 3_000, "cash"))
+        .unwrap();
     let series = w.finance_series(&day, &day, "day").unwrap();
     assert_eq!(series.len(), 1);
     let report = w.finance_profit(&day, &day).unwrap();
@@ -823,7 +838,8 @@ fn export_writes_csv_for_every_supported_report_and_refuses_others() {
     let mut w = workspace(&directory.path().join("s.db"));
     w.add_product(item()).unwrap();
     let day = current_day(&w);
-    w.post_expense(expense_today(&w, "elec-1", 3_000, "cash")).unwrap();
+    w.post_expense(expense_today(&w, "elec-1", 3_000, "cash"))
+        .unwrap();
     for report in [
         "profit",
         "daily",
@@ -900,10 +916,11 @@ fn inventory_history_is_ordered_and_scoped_to_the_product() {
     assert_eq!(sale.cogs_paise, 2_500);
     assert!(history.iter().any(|e| e.kind == "opening_balance"));
     assert!(history.iter().any(|e| e.kind == "opening_cost"));
-    assert!(w
-        .finance_inventory_history("not-a-product", &day, &day)
-        .unwrap()
-        .is_empty());
+    assert!(
+        w.finance_inventory_history("not-a-product", &day, &day)
+            .unwrap()
+            .is_empty()
+    );
 }
 
 #[test]
@@ -1064,9 +1081,7 @@ fn a_raw_connection_cannot_rewrite_finance_history() {
     }
     // The published costing state is the one row that may change, but it can
     // never be removed: deleting it would hide cost from the next replay.
-    assert!(raw
-        .execute_batch("DELETE FROM local_inventory_cost")
-        .is_err());
+    assert!(raw.execute_batch("DELETE FROM local_inventory_cost").is_err());
 }
 
 fn save_test_supplier(w: &mut Workspace, id: &str) {
@@ -1300,7 +1315,9 @@ fn sequential_purchasing_sales_returns_variance_and_fractional_quantities_reconc
 
     let csv = w.finance_export("profit", &day, &day).unwrap();
     assert_eq!(csv.row_count, 1);
-    assert!(csv.csv.contains(",6665,0,false,1665,5000,3600,1400,0,1400,0,600,800,333,83,250,"));
+    assert!(csv
+        .csv
+        .contains(",6665,0,false,1665,5000,3600,1400,0,1400,0,600,800,333,83,250,"));
     subledger_replays(&w);
     balanced(&w);
 }
@@ -1356,8 +1373,12 @@ fn v25_upgrade_preserves_records_is_idempotent_and_guards_pre_v26_variance_rever
     w.login("owner", PASSWORD).unwrap();
     let (version, mode, fk_errors): (i64, String, i64) = {
         let db = &w.store_for_test().0;
-        let v: i64 = db.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
-        let m: String = db.query_row("PRAGMA journal_mode", [], |r| r.get(0)).unwrap();
+        let v: i64 = db
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .unwrap();
+        let m: String = db
+            .query_row("PRAGMA journal_mode", [], |r| r.get(0))
+            .unwrap();
         let fk: i64 = db
             .prepare("PRAGMA foreign_key_check")
             .unwrap()
@@ -1403,7 +1424,9 @@ fn v25_upgrade_preserves_records_is_idempotent_and_guards_pre_v26_variance_rever
     let safety_dir = directory.path().join("safety");
     std::fs::create_dir_all(&safety_dir).unwrap();
     let recovery_pw = "Distinct finance backup passphrase 2026";
-    let exported = w.export_backup(&backup_path, PASSWORD, recovery_pw).unwrap();
+    let exported = w
+        .export_backup(&backup_path, PASSWORD, recovery_pw)
+        .unwrap();
     w.post_expense(expense_today(&w, "after-backup", 7_700, "bank"))
         .unwrap();
     let preview = w
