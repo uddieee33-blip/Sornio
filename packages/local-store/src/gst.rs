@@ -234,7 +234,10 @@ pub(crate) fn migrate(tx: &Transaction<'_>) -> Result<(), StoreError> {
 }
 
 impl Store {
-    pub(crate) fn read_gst_config(&self, session: &Option<Session>) -> Result<GstConfig, StoreError> {
+    pub(crate) fn read_gst_config(
+        &self,
+        session: &Option<Session>,
+    ) -> Result<GstConfig, StoreError> {
         let tx = self.0.unchecked_transaction()?;
         if let Some(s) = session {
             identity::verify(&tx, s, Permission::FinanceRead)?;
@@ -258,7 +261,10 @@ impl Store {
             return Err(StoreError::RevisionConflict);
         }
         validate_config(&input)?;
-        let next = current.revision.checked_add(1).ok_or(StoreError::InvalidGst)?;
+        let next = current
+            .revision
+            .checked_add(1)
+            .ok_or(StoreError::InvalidGst)?;
         let actor = session.as_ref().map(|s| s.actor_id.as_str());
         let n = tx.execute(
             "UPDATE local_gst_config SET enabled=?1, pricing_mode=?2, default_rate_bps=?3, default_cess_bps=?4,
@@ -449,7 +455,8 @@ fn validate_product_tax(input: &SaveProductTax) -> Result<(), StoreError> {
         return Err(StoreError::InvalidGst);
     }
     let hsn = input.hsn_sac.trim();
-    if !hsn.is_empty() && (!hsn.chars().all(|c| c.is_ascii_digit()) || ![4, 6, 8].contains(&hsn.len()))
+    if !hsn.is_empty()
+        && (!hsn.chars().all(|c| c.is_ascii_digit()) || ![4, 6, 8].contains(&hsn.len()))
     {
         return Err(StoreError::InvalidGst);
     }
@@ -469,7 +476,10 @@ fn map_product_tax(r: &rusqlite::Row<'_>) -> rusqlite::Result<ProductTax> {
     })
 }
 
-fn load_product_tax(tx: &Transaction<'_>, product_id: &str) -> Result<Option<ProductTax>, StoreError> {
+fn load_product_tax(
+    tx: &Transaction<'_>,
+    product_id: &str,
+) -> Result<Option<ProductTax>, StoreError> {
     tx.query_row(
         "SELECT product_id,hsn_sac,classification,rate_bps,cess_bps,cess_fixed_paise,revision,updated_at
          FROM local_product_tax WHERE product_id=?1",
@@ -488,7 +498,11 @@ struct Rate {
     cess_fixed_paise: i64,
 }
 
-fn rate_for(tx: &Transaction<'_>, product_id: &str, fallback_bps: i64) -> Result<(Rate, String), StoreError> {
+fn rate_for(
+    tx: &Transaction<'_>,
+    product_id: &str,
+    fallback_bps: i64,
+) -> Result<(Rate, String), StoreError> {
     let row = load_product_tax(tx, product_id)?;
     if let Some(tax) = row {
         let classification = match tax.classification.as_str() {
@@ -637,11 +651,9 @@ fn business_date(tx: &Transaction<'_>) -> Result<String, StoreError> {
 }
 
 fn now(tx: &Transaction<'_>) -> Result<String, StoreError> {
-    tx.query_row(
-        "SELECT strftime('%Y-%m-%dT%H:%M:%fZ','now')",
-        [],
-        |r| r.get(0),
-    )
+    tx.query_row("SELECT strftime('%Y-%m-%dT%H:%M:%fZ','now')", [], |r| {
+        r.get(0)
+    })
     .map_err(|_| StoreError::GstStorage)
 }
 
@@ -674,7 +686,8 @@ pub(crate) fn stage_sale(
         line_prices: lines.iter().map(|l| l.2).collect(),
     };
     let payload = serde_json::to_string(&stage).map_err(|_| StoreError::InvalidGst)?;
-    let totals = serde_json::to_string(&computed.line_totals).map_err(|_| StoreError::InvalidGst)?;
+    let totals =
+        serde_json::to_string(&computed.line_totals).map_err(|_| StoreError::InvalidGst)?;
     let existing: Option<String> = tx
         .query_row(
             "SELECT gst_json FROM local_gst_sale_stage WHERE operation_id=?1",
@@ -687,7 +700,11 @@ pub(crate) fn stage_sale(
         if previous != payload {
             return Err(StoreError::OperationConflict);
         }
-        return Ok((computed.subtotal_paise, computed.tax_paise, computed.line_totals));
+        return Ok((
+            computed.subtotal_paise,
+            computed.tax_paise,
+            computed.line_totals,
+        ));
     }
     let n = tx.execute(
         "INSERT INTO local_gst_sale_stage(operation_id,subtotal_paise,tax_paise,line_totals,gst_json)
@@ -703,9 +720,12 @@ pub(crate) fn stage_sale(
     if n != 1 {
         return Err(StoreError::GstStorage);
     }
-    Ok((computed.subtotal_paise, computed.tax_paise, computed.line_totals))
+    Ok((
+        computed.subtotal_paise,
+        computed.tax_paise,
+        computed.line_totals,
+    ))
 }
-
 
 pub(crate) fn staged_price(
     tx: &Transaction<'_>,
@@ -864,10 +884,7 @@ fn compute_sale(
         }
         Some(checked)
     };
-    let consistent = check
-        .as_ref()
-        .map(|c| c.state_code == pos)
-        .unwrap_or(true);
+    let consistent = check.as_ref().map(|c| c.state_code == pos).unwrap_or(true);
     let supply = if shop.is_empty() || pos.is_empty() {
         "unknown".to_string()
     } else if shop == pos {
@@ -895,14 +912,24 @@ fn compute_sale(
     for (index, (product_id, quantity, price, _)) in lines.iter().enumerate() {
         let shelf = shelves[index];
         let discount = line_discounts[index];
-        let net = shelf.checked_sub(discount).ok_or(StoreError::InvalidDiscount)?;
+        let net = shelf
+            .checked_sub(discount)
+            .ok_or(StoreError::InvalidDiscount)?;
         let (rate, hsn) = rate_for(tx, product_id, tax_basis_points)?;
-        let cess_fixed = if config.enabled { rate.cess_fixed_paise } else { 0 };
+        let cess_fixed = if config.enabled {
+            rate.cess_fixed_paise
+        } else {
+            0
+        };
         let mut line = ComputedLine {
             product_id: product_id.clone(),
             hsn,
             classification: rate.classification.to_string(),
-            rate_bps: if config.enabled { rate.rate_bps } else { tax_basis_points },
+            rate_bps: if config.enabled {
+                rate.rate_bps
+            } else {
+                tax_basis_points
+            },
             cess_bps: if config.enabled { rate.cess_bps } else { 0 },
             quantity_milli: *quantity,
             shelf_paise: shelf,
@@ -939,7 +966,9 @@ fn compute_sale(
         // extracted taxable value, and the billing tax is the extracted components,
         // so subtotal + tax equals the inclusive net rather than adding tax twice.
         let billing_base = if inclusive { line.taxable_paise } else { net };
-        subtotal = subtotal.checked_add(billing_base).ok_or(StoreError::InvalidGst)?;
+        subtotal = subtotal
+            .checked_add(billing_base)
+            .ok_or(StoreError::InvalidGst)?;
         let billing_tax = if config.enabled {
             line.cgst_paise + line.sgst_paise + line.igst_paise + line.cess_paise
         } else {
@@ -963,15 +992,7 @@ fn compute_sale(
     // When GST is off, the invoice tax must match the existing invoice-level scalar
     // on the post-discount subtotal, not a sum of per-line taxes that can drift by a paise.
     if !config.enabled {
-        let invoice_tax = crate::billing::tax_total(subtotal, tax_basis_points)?;
-        tax = invoice_tax;
-        if let Some(last) = line_totals.last_mut() {
-            let prior: i64 = line_totals.iter().take(line_totals.len() - 1).sum();
-            let expected = subtotal
-                .checked_add(invoice_tax)
-                .ok_or(StoreError::InvalidGst)?;
-            *last = expected.checked_sub(prior).ok_or(StoreError::InvalidGst)?;
-        }
+        tax = crate::billing::tax_total(subtotal, tax_basis_points)?;
     }
     Ok(ComputedSale {
         lines: computed_lines,
@@ -1042,7 +1063,9 @@ fn discount_amount(base: i64, discount: &DiscountInput) -> Result<i64, StoreErro
             }
             div_half_up(base as i128 * bps as i128, 10_000)?
         }
-        "item_fixed" | "invoice_fixed" => discount.amount_paise.ok_or(StoreError::InvalidDiscount)?,
+        "item_fixed" | "invoice_fixed" => {
+            discount.amount_paise.ok_or(StoreError::InvalidDiscount)?
+        }
         _ => return Err(StoreError::InvalidDiscount),
     };
     if amount < 0 || amount > base {
@@ -1305,10 +1328,22 @@ fn post_output_journal(
     let sign = if reversal { -1 } else { 1 };
     let suffix = if reversal { "_reversal" } else { "" };
     let accounts = [
-        (format!("output_cgst{suffix}"), sign * computed.lines.iter().map(|l| l.cgst_paise).sum::<i64>()),
-        (format!("output_sgst{suffix}"), sign * computed.lines.iter().map(|l| l.sgst_paise).sum::<i64>()),
-        (format!("output_igst{suffix}"), sign * computed.lines.iter().map(|l| l.igst_paise).sum::<i64>()),
-        (format!("output_cess{suffix}"), sign * computed.lines.iter().map(|l| l.cess_paise).sum::<i64>()),
+        (
+            format!("output_cgst{suffix}"),
+            sign * computed.lines.iter().map(|l| l.cgst_paise).sum::<i64>(),
+        ),
+        (
+            format!("output_sgst{suffix}"),
+            sign * computed.lines.iter().map(|l| l.sgst_paise).sum::<i64>(),
+        ),
+        (
+            format!("output_igst{suffix}"),
+            sign * computed.lines.iter().map(|l| l.igst_paise).sum::<i64>(),
+        ),
+        (
+            format!("output_cess{suffix}"),
+            sign * computed.lines.iter().map(|l| l.cess_paise).sum::<i64>(),
+        ),
     ];
     for (account, amount) in accounts {
         if amount == 0 {
@@ -1344,7 +1379,10 @@ fn post_discount_journal(
     Ok(())
 }
 
-fn load_document(tx: &Transaction<'_>, document_id: &str) -> Result<Option<GstDocument>, StoreError> {
+fn load_document(
+    tx: &Transaction<'_>,
+    document_id: &str,
+) -> Result<Option<GstDocument>, StoreError> {
     let header = tx
         .query_row(
             "SELECT document_id,kind,source_id,business_date,pricing_mode,supply,place_of_supply,shop_state,
@@ -1465,7 +1503,9 @@ fn record_supplier_tax_in_tx(
         return Err(StoreError::InvalidGstin);
     }
     let itc = match input.itc_eligibility.as_str() {
-        "unverified" | "ineligible" | "eligible_pending_reconciliation" => input.itc_eligibility.as_str(),
+        "unverified" | "ineligible" | "eligible_pending_reconciliation" => {
+            input.itc_eligibility.as_str()
+        }
         _ => return Err(StoreError::InvalidGst),
     };
     if itc == "eligible_pending_reconciliation" && gstin.is_empty() {
@@ -1556,7 +1596,10 @@ fn record_supplier_tax_in_tx(
     Ok(document)
 }
 
-fn persist_supplier_document(tx: &Transaction<'_>, document: &GstDocument) -> Result<(), StoreError> {
+fn persist_supplier_document(
+    tx: &Transaction<'_>,
+    document: &GstDocument,
+) -> Result<(), StoreError> {
     tx.execute(
         "INSERT INTO local_gst_documents(
             document_id,kind,source_id,business_date,pricing_mode,supply,place_of_supply,shop_state,
@@ -1598,7 +1641,11 @@ fn post_input_memo(
     input: &SupplierTaxInput,
     itc: &str,
 ) -> Result<(), StoreError> {
-    let suffix = if itc == "ineligible" { "_ineligible" } else { "_unverified" };
+    let suffix = if itc == "ineligible" {
+        "_ineligible"
+    } else {
+        "_unverified"
+    };
     let rows = [
         (format!("input_cgst{suffix}"), input.cgst_paise),
         (format!("input_sgst{suffix}"), input.sgst_paise),
@@ -1656,7 +1703,11 @@ pub(crate) fn check_gstin(raw: &str) -> GstinCheck {
     }
     let bytes = gstin.as_bytes();
     let state = &gstin[..2];
-    let Some(state_name) = STATES.iter().find(|(code, _)| *code == state).map(|(_, name)| *name) else {
+    let Some(state_name) = STATES
+        .iter()
+        .find(|(code, _)| *code == state)
+        .map(|(_, name)| *name)
+    else {
         return invalid;
     };
     let pan = &gstin[2..12];
@@ -1676,11 +1727,11 @@ pub(crate) fn check_gstin(raw: &str) -> GstinCheck {
         };
     }
     GstinCheck {
+        state_code: state.into(),
+        pan: pan.into(),
+        state_name: state_name.into(),
         gstin,
         valid: true,
-        state_code: state.into(),
-        state_name: state_name.into(),
-        pan: pan.into(),
         checksum_ok: true,
         limitation: limitation.into(),
     }
@@ -1702,9 +1753,7 @@ fn gstin_checksum_ok(gstin: &str) -> bool {
     bytes[14] == check
 }
 
-
-
-#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct GstSaleRequest {
     pub operation_id: String,
@@ -1779,9 +1828,10 @@ impl Store {
             identity::verify(&tx, s, Permission::Sell)?;
             // A recorded discount reduces the price. Cashiers can sell; only a
             // role that may refund can authorise a discount.
-            let discounts = request.discounts.iter().any(|d| {
-                d.amount_paise.unwrap_or(0) > 0 || d.basis_points.unwrap_or(0) > 0
-            });
+            let discounts = request
+                .discounts
+                .iter()
+                .any(|d| d.amount_paise.unwrap_or(0) > 0 || d.basis_points.unwrap_or(0) > 0);
             if discounts {
                 identity::verify(&tx, s, Permission::Refund)?;
             }
@@ -1890,7 +1940,11 @@ impl Store {
                 discount += sign * line.discount_paise;
             }
         }
-        let status = if unknown > 0 { "incomplete" } else { "recorded" };
+        let status = if unknown > 0 {
+            "incomplete"
+        } else {
+            "recorded"
+        };
         let report = GstReport {
             from: from.to_string(),
             to: to.to_string(),
@@ -1999,7 +2053,11 @@ pub(crate) fn gst_export_rows(
 
 fn csv_cell(value: &str) -> String {
     let risky = value.starts_with(['=', '+', '-', '@', '\t', '\r']);
-    let body = if risky { format!("'{value}") } else { value.to_string() };
+    let body = if risky {
+        format!("'{value}")
+    } else {
+        value.to_string()
+    };
     let mut out = String::with_capacity(body.len() + 2);
     out.push('"');
     for ch in body.chars() {
@@ -2011,7 +2069,6 @@ fn csv_cell(value: &str) -> String {
     out.push('"');
     out
 }
-
 
 /// Reverse the original GST snapshot for a sales return. Components are a
 /// split of the tax the return already reversed. They are not recomputed from
@@ -2051,7 +2108,8 @@ pub(crate) fn reverse_sale(
     } else {
         (0, 0, 0, 0)
     };
-    let known = original.components_known && (returned_tax == 0 || cgst + sgst + igst + cess == returned_tax);
+    let known = original.components_known
+        && (returned_tax == 0 || cgst + sgst + igst + cess == returned_tax);
     let taxable = returned_subtotal;
     let gross = taxable
         .checked_add(cgst)
@@ -2103,7 +2161,11 @@ pub(crate) fn reverse_sale(
     if known && returned_tax > 0 {
         let computed = ComputedSale {
             lines: vec![ComputedLine {
-                product_id: original.lines.first().map(|l| l.product_id.clone()).unwrap_or_default(),
+                product_id: original
+                    .lines
+                    .first()
+                    .map(|l| l.product_id.clone())
+                    .unwrap_or_default(),
                 hsn: String::new(),
                 classification: "taxable".into(),
                 rate_bps: 0,
@@ -2150,12 +2212,19 @@ pub(crate) fn reverse_sale(
 #[cfg(test)]
 impl Store {
     pub(crate) fn test_exec(&self, sql: &str) -> Result<(), StoreError> {
-        self.0.execute(sql, []).map(|_| ()).map_err(StoreError::from)
+        self.0
+            .execute(sql, [])
+            .map(|_| ())
+            .map_err(StoreError::from)
     }
     pub(crate) fn test_i64(&self, sql: &str) -> Result<i64, StoreError> {
-        self.0.query_row(sql, [], |r| r.get(0)).map_err(StoreError::from)
+        self.0
+            .query_row(sql, [], |r| r.get(0))
+            .map_err(StoreError::from)
     }
     pub(crate) fn test_string(&self, sql: &str) -> Result<String, StoreError> {
-        self.0.query_row(sql, [], |r| r.get(0)).map_err(StoreError::from)
+        self.0
+            .query_row(sql, [], |r| r.get(0))
+            .map_err(StoreError::from)
     }
 }

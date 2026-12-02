@@ -15,6 +15,8 @@ pub mod finance;
 mod finance_costing;
 pub mod finance_reports;
 pub mod gst;
+#[cfg(test)]
+mod gst_tests;
 pub mod held_bills;
 pub mod hub;
 pub mod identity;
@@ -35,8 +37,6 @@ pub mod restaurant_recovery;
 pub mod retail_operations;
 #[cfg(test)]
 mod schema_rollback;
-#[cfg(test)]
-mod gst_tests;
 pub mod security_history;
 mod session_signout;
 pub mod staff_access;
@@ -222,7 +222,9 @@ pub enum StoreError {
     InvalidGstin,
     #[error("Check the discount. It cannot exceed the item or invoice value, and the same inputs must allocate the same paise.")]
     InvalidDiscount,
-    #[error("Supplier tax does not reconcile to the invoice gross. No second liability was posted.")]
+    #[error(
+        "Supplier tax does not reconcile to the invoice gross. No second liability was posted."
+    )]
     SupplierTaxMismatch,
     #[error("GST records could not be saved. Keep the operation ID and retry; existing invoices were not rewritten.")]
     GstStorage,

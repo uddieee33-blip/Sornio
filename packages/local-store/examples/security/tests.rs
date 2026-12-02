@@ -621,7 +621,11 @@ fn cases() -> Vec<Case> {
         REPORTS
     );
     c!("check_gstin", json!({"gstin":"22AAACL6442L1ZK"}), ALL);
-    c!("read_gst_report", json!({"from":"2026-01-01","to":"2026-01-31"}), REPORTS);
+    c!(
+        "read_gst_report",
+        json!({"from":"2026-01-01","to":"2026-01-31"}),
+        REPORTS
+    );
     c!(
         "post_gst_sale",
         json!({"r":{"operationId":"gst-sale","lines":[{"productId":"rice","expectedRevision":1,"quantityMilli":1000}],"taxBasisPoints":0,"tender":"cash","customerId":null,"placeOfSupply":"03","counterpartyGstin":"","discounts":[]}}),

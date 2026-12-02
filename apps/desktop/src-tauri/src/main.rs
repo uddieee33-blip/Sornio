@@ -5,10 +5,6 @@ mod hub_server;
 use sornio_local_store::customers as crate_types;
 #[cfg(any(windows, target_os = "macos"))]
 use sornio_local_store::device::{initialize_desktop, WorkspaceInstanceLock};
-use sornio_local_store::gst::{
-    GstConfig, GstDocument, GstReport, GstSaleRequest, GstinCheck, ProductTax, SaveGstConfig,
-    SaveProductTax, SupplierTaxInput,
-};
 use sornio_local_store::finance::{
     CashMovement as FinanceCashMovement, Expense as FinanceExpense, ExpenseApprover,
     ExpenseReversal as FinanceExpenseReversal, OpeningCost as FinanceOpeningCost, PostCashMovement,
@@ -20,6 +16,10 @@ use sornio_local_store::finance_reports::{
     Overview as FinanceOverview, PartyBalance as FinancePartyBalance,
     PeriodSummary as FinancePeriodSummary, ProfitReport as FinanceProfitReport,
     Reconciliation as FinanceReconciliation,
+};
+use sornio_local_store::gst::{
+    GstConfig, GstDocument, GstReport, GstSaleRequest, GstinCheck, ProductTax, SaveGstConfig,
+    SaveProductTax, SupplierTaxInput,
 };
 use sornio_local_store::payments as retail;
 use sornio_local_store::purchasing as purchase_types;
@@ -1792,7 +1792,6 @@ async fn post_finance_opening_cost(
 ) -> Result<FinanceOpeningCost, CommandError> {
     with_scoped_workspace(state, scope, move |w| w.post_opening_cost(r)).await
 }
-
 
 #[tauri::command]
 async fn read_gst_config(

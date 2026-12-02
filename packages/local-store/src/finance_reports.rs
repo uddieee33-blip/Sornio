@@ -1573,11 +1573,8 @@ impl Store {
                     .to_string(),
             );
         }
-        let input_snapshots: i64 = tx.query_row(
-            "SELECT COUNT(*) FROM local_supplier_tax",
-            [],
-            |r| r.get(0),
-        )?;
+        let input_snapshots: i64 =
+            tx.query_row("SELECT COUNT(*) FROM local_supplier_tax", [], |r| r.get(0))?;
         if input_snapshots > 0 {
             notes.push(
                 "Input GST snapshots exist and are unverified or explicitly ineligible. They are not confirmed recoverable credit."

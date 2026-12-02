@@ -227,7 +227,9 @@ pub(crate) fn post_into(
             )
             .optional()?
             .ok_or(StoreError::ProductMissing)?;
-        if let Some(staged_price) = crate::gst::staged_price(tx, &request.operation_id, &l.product_id)? {
+        if let Some(staged_price) =
+            crate::gst::staged_price(tx, &request.operation_id, &l.product_id)?
+        {
             price = staged_price;
         }
         if revision != l.expected_revision {
@@ -257,7 +259,14 @@ pub(crate) fn post_into(
     let total = amount(subtotal as i128 + tax as i128)?;
     let priced: Vec<(String, i64, i64, i64)> = lines
         .iter()
-        .map(|line| (line.product_id.clone(), line.quantity_milli, line.unit_price_paise, 0))
+        .map(|line| {
+            (
+                line.product_id.clone(),
+                line.quantity_milli,
+                line.unit_price_paise,
+                0,
+            )
+        })
         .collect();
     crate::gst::stage_enabled_sale(tx, &request.operation_id, request.tax_basis_points, &priced)?;
     let (subtotal, tax, total) = match crate::gst::take_staged_totals(tx, &request.operation_id)? {

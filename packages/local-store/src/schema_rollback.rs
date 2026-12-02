@@ -97,7 +97,7 @@ const POST_V11_TABLES: &[&str] = &[
     "local_cash_movements",
     "local_cost_journal",
     "local_cost_events",
-        "local_inventory_cost",
+    "local_inventory_cost",
     // v27: gst-schema.sql
     "local_gst_config",
     "local_product_tax",
@@ -145,7 +145,7 @@ const POST_V22_TABLES: &[&str] = &[
     "local_cash_movements",
     "local_cost_journal",
     "local_cost_events",
-        "local_inventory_cost",
+    "local_inventory_cost",
     // v27: gst-schema.sql
     "local_gst_config",
     "local_product_tax",
@@ -176,7 +176,7 @@ const POST_V23_TABLES: &[&str] = &[
     "local_cash_movements",
     "local_cost_journal",
     "local_cost_events",
-        "local_inventory_cost",
+    "local_inventory_cost",
     // v27: gst-schema.sql
     "local_gst_config",
     "local_product_tax",
@@ -206,7 +206,7 @@ pub(crate) const POST_V24_TABLES: &[&str] = &[
     "local_cash_movements",
     "local_cost_journal",
     "local_cost_events",
-        "local_inventory_cost",
+    "local_inventory_cost",
     // v27: gst-schema.sql
     "local_gst_config",
     "local_product_tax",
@@ -219,7 +219,6 @@ pub(crate) const POST_V24_TABLES: &[&str] = &[
     "local_gst_sale_stage",
     "local_backup_verifications",
 ];
-
 
 /// Tables created by v27, so a test can mint a v26 fixture.
 pub(crate) const POST_V26_TABLES: &[&str] = &[
@@ -244,7 +243,7 @@ pub(crate) const POST_V25_TABLES: &[&str] = &[
     "local_cash_movements",
     "local_cost_journal",
     "local_cost_events",
-        "local_inventory_cost",
+    "local_inventory_cost",
     // v27: gst-schema.sql
     "local_gst_config",
     "local_product_tax",

@@ -226,7 +226,9 @@ fn legacy_v26_archive_remains_verifiable_and_restores_onto_gst_schema() {
     crate::schema_rollback::drop_post_v26_tables(&db);
     db.pragma_update(None, "user_version", 26).unwrap();
     let payload: String = db
-        .query_row("SELECT payload FROM sornio_backup_manifest", [], |r| r.get(0))
+        .query_row("SELECT payload FROM sornio_backup_manifest", [], |r| {
+            r.get(0)
+        })
         .unwrap();
     let mut manifest: Manifest = serde_json::from_str(&payload).unwrap();
     manifest.schema = 26;

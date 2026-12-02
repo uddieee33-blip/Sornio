@@ -1414,11 +1414,7 @@ impl Workspace {
         self.require(Permission::View)?;
         self.store.gstin_check(gstin)
     }
-    pub fn gst_report(
-        &self,
-        from: &str,
-        to: &str,
-    ) -> Result<crate::gst::GstReport, StoreError> {
+    pub fn gst_report(&self, from: &str, to: &str) -> Result<crate::gst::GstReport, StoreError> {
         self.require(Permission::FinanceRead)?;
         self.store.gst_report(from, to)
     }
@@ -1427,7 +1423,8 @@ impl Workspace {
         request: crate::gst::GstSaleRequest,
     ) -> Result<crate::billing::Invoice, StoreError> {
         self.require(Permission::Sell)?;
-        self.store.post_gst_sale(&self.store.1, request)
+        let session = self.store.1.clone();
+        self.store.post_gst_sale(&session, request)
     }
 
     fn read<T>(

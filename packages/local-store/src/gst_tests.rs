@@ -108,7 +108,10 @@ fn gstin_checksum_matches_published_examples_and_rejects_a_typo() {
     assert_eq!(valid.pan, "AAACL6442L");
     assert!(check_gstin("27AABCU9603R1ZN").valid);
     assert!(check_gstin("27AAACB1234C1ZF").valid);
-    assert!(!check_gstin("22AAAAA0000A1Z5").valid, "format sample is not a checksum");
+    assert!(
+        !check_gstin("22AAAAA0000A1Z5").valid,
+        "format sample is not a checksum"
+    );
     assert!(!check_gstin("22AAACL6442L1ZA").valid);
     assert!(!check_gstin("03AABCU9603R1ZY").valid);
     assert!(valid.limitation.contains("not GST portal"));
@@ -124,7 +127,7 @@ fn exclusive_intra_state_sale_splits_cgst_and_sgst_without_rewriting_a_prior_inv
                 product_id: "atta".into(),
                 expected_revision: 1,
                 quantity_milli: 1_000,
-                }],
+            }],
             tax_basis_points: 500,
             tender: Tender::Cash,
             customer_id: None,
@@ -346,7 +349,13 @@ fn gst_report_marks_pre_enablement_invoices_unknown_and_does_not_claim_itc() {
     let report = workspace.gst_report(&today, &today).unwrap();
     assert_eq!(report.status, "incomplete");
     assert!(report.unknown_documents >= 1);
-    assert!(report.limitations.iter().any(|note| note.contains("not a GSTR")));
-    assert!(report.limitations.iter().any(|note| note.contains("not confirmed")));
+    assert!(report
+        .limitations
+        .iter()
+        .any(|note| note.contains("not a GSTR")));
+    assert!(report
+        .limitations
+        .iter()
+        .any(|note| note.contains("not confirmed")));
     assert_eq!(report.input_unverified_paise, 0);
 }
