@@ -225,7 +225,7 @@ const baseUrl = process.argv[2] || 'http://127.0.0.1:1420';
   await page.getByText('Reopened the latest item counts from this PC.',{exact:true}).waitFor();
   await page.evaluate(()=>{globalThis.review.failReadAfterSave=true;});
   await button('Save stock change').click();
-  await page.getByRole('alert').filter({hasText:'Item changes were saved.'}).waitFor();
+  await page.getByRole('alert').filter({hasText:'Item changes were saved, but the latest counts could not be opened.'}).waitFor();
   assert.equal(await button('Retry item save').count(),0);
   assert.equal(await button('Save stock change').isDisabled(),true);
   await button('Acknowledge item save').click();

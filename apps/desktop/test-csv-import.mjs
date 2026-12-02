@@ -122,3 +122,65 @@ test('parses 7-column Indian retail CSV with category, purchase price, UOM norma
     openingStockMilli: 2500,
   });
 });
+
+test('parses optional HSN/GST columns with absent-versus-explicit-zero semantics', () => {
+  const csv = [
+    'name,sku,category,unit,purchase_price_rupees,price_rupees,opening_stock,hsn_sac,tax_classification,gst_rate,cess_rate,cess_fixed_rupees',
+    'Inherited item,SKU-INHERIT,Staples,pcs,10.00,12.00,5,,,,,',
+    'Explicit zero,SKU-ZERO,Staples,pcs,10.00,12.00,5,1101,taxable,0,0,0',
+    'Taxed item,SKU-TAX,Spices,kg,40.00,55.00,2.5,0904,taxable,5.25,1.5,2.50',
+  ].join('\n');
+  const result = parseProductCatalogCsv(csv);
+  assert.deepEqual(result.errors, []);
+  assert.equal(result.rows.length, 3);
+  assert.equal(result.rows[0].tax, undefined, 'blank tax cells inherit shop defaults');
+  assert.deepEqual(result.rows[1].tax, {
+    hsnSac: '1101', classification: 'taxable', rateBps: 0, cessBps: 0, cessFixedPaise: 0,
+  });
+  assert.deepEqual(result.rows[2].tax, {
+    hsnSac: '0904', classification: 'taxable', rateBps: 525, cessBps: 150, cessFixedPaise: 250,
+  });
+});
+
+test('supports headerless 12-column tax-aware rows without changing 5/7-column behavior', () => {
+  const csv = 'Headerless taxed,SKU-12,Staples,10.00,12.00,5,pcs,1101,zero_rated,0,0,0';
+  const result = parseProductCatalogCsv(csv);
+  assert.deepEqual(result.errors, []);
+  assert.deepEqual(result.rows[0].tax, {
+    hsnSac: '1101', classification: 'zero_rated', rateBps: 0, cessBps: 0, cessFixedPaise: 0,
+  });
+});
+
+test('never infers a statutory rate and rejects malformed tax cells strictly', () => {
+  const hsnOnly = [
+    'name,sku,unit,price_rupees,opening_stock,hsn_sac',
+    'No rate,SKU-HSN,pcs,10.00,5,1101',
+  ].join('\n');
+  const missingRate = parseProductCatalogCsv(hsnOnly);
+  assert.equal(missingRate.rows.length, 0);
+  assert.match(missingRate.errors[0].message, /GST rate is required/);
+
+  const invalid = [
+    'name,sku,unit,price_rupees,opening_stock,hsn_sac,tax_classification,gst_rate',
+    'Bad HSN,SKU-BAD-HSN,pcs,10.00,5,12,taxable,5',
+    'Bad class,SKU-BAD-CLASS,pcs,10.00,5,1101,standard,5',
+    'Bad rate,SKU-BAD-RATE,pcs,10.00,5,1101,taxable,100.01',
+  ].join('\n');
+  const result = parseProductCatalogCsv(invalid);
+  assert.equal(result.rows.length, 0);
+  assert.deepEqual(result.errors.map(error => error.lineNumber), [2, 3, 4]);
+});
+
+test('accepts common tax-column aliases and displays explicit zero distinctly from no override', () => {
+  const csv = [
+    'product_name,barcode,department,uom,cost_price,selling_price,opening_quantity,hsn_code,gst_treatment,gst_percent,cess_percent,fixed_cess',
+    'Zero GST,SKU-Z,Staples,pcs,10.00,12.00,5,1101,zero rated,0,0,0.00',
+    'No override,SKU-N,Staples,pcs,10.00,12.00,5,,,,,',
+  ].join('\n');
+  const result = parseProductCatalogCsv(csv);
+  assert.deepEqual(result.errors, []);
+  assert.deepEqual(result.rows[0].tax, {
+    hsnSac: '1101', classification: 'zero_rated', rateBps: 0, cessBps: 0, cessFixedPaise: 0,
+  });
+  assert.equal(result.rows[1].tax, undefined);
+});

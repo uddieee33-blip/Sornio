@@ -108,4 +108,30 @@ The bundle reports one 584.19 kB chunk (163.64 kB gzip) above Vite's 500 kB advi
 
 Two regression tests for product-tax revision conflicts and validation refusals were added to `gst_tests.rs`; like every other native assertion here they are **source-only**. Rust and Cargo remain unavailable, `cargo fmt --check` could not be run, and no native, debug, release, SQLCipher, RBAC or GST reconciliation result is claimed for this head. Native financial correctness is unverified until genuine native execution occurs.
 
-This branch is 6 commits ahead of the shared branch `arena/ec3c2d64-sornio` and 0 behind, with merge-base `a767a5248231e5feede7dfc11269f9670c71eef3`. Arena restricts this session to its assigned branch, so it was not moved and no PR was created or merged. A maintainer may fast-forward it non-forced to this head. Still outstanding: exact-head CI on Windows/macOS/browser, installed-upgrade and offline installation, SQLCipher and vault behaviour, physical printer and scanner acceptance, 58 mm/80 mm/A4 paper reality, Punjabi linguistic review, and Authenticode signing. Tax-aware CSV import and a single-transaction tax-enabled product creation remain unimplemented rather than unverified.
+This branch is 6 commits ahead of the shared branch `arena/ec3c2d64-sornio` and 0 behind, with merge-base `a767a5248231e5feede7dfc11269f9670c71eef3`. Arena restricts this session to its assigned branch, so it was not moved and no PR was created or merged. A maintainer may fast-forward it non-forced to this head. Still outstanding: exact-head CI on Windows/macOS/browser, installed-upgrade and offline installation, SQLCipher and vault behaviour, physical printer and scanner acceptance, 58 mm/80 mm/A4 paper reality, Punjabi linguistic review, and Authenticode signing. Tax-aware CSV import and a single-transaction tax-enabled product creation were unimplemented at that checkpoint; see the later assigned-branch continuation below.
+
+## GST continuation: atomic item setup and tax-aware catalog import (2026-12-02)
+
+The current assigned branch `arena/012d4b53-sornio` continues from main commit `1cc5c798d1eada9a16463213b0776c01e99d36f9`. Inspection found the published history through `3317b73168cdd444b7741496b9e80c0694d8e8fd` and a valid, uncommitted working diff; no file reset was needed. The checked-in implementation now extends product-tax setup in these areas:
+
+- Manual product creation accepts optional category, purchase price and product tax in one `AddProduct` request. The native transaction persists product, inventory recovery/audit, details, tax and opening-stock cost together. A `Settings` check protects supplied tax fields while tax-free manager item creation remains permitted. Native tests cover exact replay, mismatched replay, invalid-tax rollback, permission refusal, and restart recovery, but Rust tests have not been run here.
+- CSV parsing recognizes optional HSN/SAC, classification, GST %, cess %, and fixed cess columns with common header aliases. Empty tax cells mean “inherit shop defaults”; explicit zero is a product override. Rates are never inferred from HSN. Invalid, missing-rate, out-of-range and malformed tax fields are blocking errors. Tax-bearing batch imports pass those inputs to the native atomic import; native authorization requires `Settings` if any row includes tax. Headerless 5- and 7-column formats remain supported, with an optional tax-aware 12-column format.
+- Inventory preview distinguishes inherited defaults from explicit tax overrides, and the Indian retail sample remains tax-inheriting by default. The existing item tax editor stays available under the owner-only native Settings boundary.
+- `read_gst_document` now authorizes historical absence and existing snapshots using the owning invoice/return receipt boundary, while unknown identifiers remain behind `FinanceRead`. Added native tests cover own/other cashier sales, historical absence and return absence; these are source assertions only until native execution.
+
+A stale `check-ui.cjs` assertion was also corrected to match the product's current failed-refresh alert (“Item changes were saved, but the latest counts could not be opened.”); the broad desktop-copy verifier then passed.
+
+### Verification at this checkpoint
+
+| Check | Result |
+| --- | --- |
+| `npm run verify` | PASS, exit 0 after correcting the stale UI expectation |
+| `apps/desktop: npm run build` | PASS: TypeScript no-emit and Vite production build (Vite reports a >500 kB advisory chunk) |
+| `apps/desktop: npm run test:split-payments` | PASS: 38 Node tests, including CSV tax semantics and receipt/payment coverage |
+| `python3 -m unittest test_acceptance_contracts.py` | PASS: 13 checks |
+| `git diff --check` | PASS |
+| Rust/Cargo tests and `cargo fmt --check` | BLOCKED: `rustc` and `cargo` are absent |
+| Browser acceptance scripts (`check-retail.cjs`, etc.) | BLOCKED: Playwright dependency is absent |
+| Windows installed app, exact-head CI and physical acceptance | NOT RUN / still required |
+
+No native financial, SQLCipher, RBAC, recovery, GST reconciliation, Windows installer, signing, statutory or production acceptance is inferred from the frontend/static checks. The initial root verification attempt exposed the stale UI assertion and failed; after updating the assertion, the full root verification succeeded. Node 22.22.3 ran these checks although the desktop package declares Node 24.x. The workspace changes remain subject to native compilation and native test execution before the GST checkpoint can be called fully accepted.

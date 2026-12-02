@@ -6,15 +6,24 @@ import { errorCode, errorMessage } from './access';
 import { formatPaiseInput, money, quantity } from './billing-types';
 import type { Product } from './billing-types';
 import { parseProductCatalogCsv } from './csv-import';
-import type { GstConfig, ProductTax } from './finance-types';
+import type { GstConfig, ProductTax, ProductTaxInput } from './finance-types';
 import type {
   ImportCatalogReceipt,
   ImportCatalogRequest,
   ProductDetails,
-  SaveProductDetails,
 } from './shop-types';
 
-type AddProduct = { operationId: string; name: string; sku: string; unit: string; unitPricePaise: number; openingStockMilli: number };
+type AddProduct = {
+  operationId: string;
+  name: string;
+  sku: string;
+  unit: string;
+  unitPricePaise: number;
+  openingStockMilli: number;
+  category?: string;
+  purchasePricePaise?: number;
+  tax?: ProductTaxInput;
+};
 type AdjustStock = { operationId: string; productId: string; expectedRevision: number; deltaMilli: number; reason: string };
 type Pending = { command: 'add_local_product'; request: AddProduct } | { command: 'adjust_local_stock'; request: AdjustStock };
 type TaxDraft = {
@@ -29,7 +38,26 @@ const taxClassifications: [ProductTax['classification'], string][] = [
   ['taxable', 'Taxable'], ['exempt', 'Exempt'], ['nil', 'Nil rated'],
   ['zero_rated', 'Zero rated'], ['non_gst', 'Outside GST'],
 ];
-const empty = { name: '', sku: '', category: '', unit: 'pcs', costPrice: '', price: '', quantity: '' };
+type ItemForm = {
+  name: string;
+  sku: string;
+  category: string;
+  unit: string;
+  costPrice: string;
+  price: string;
+  quantity: string;
+  taxEnabled: boolean;
+  hsnSac: string;
+  taxClassification: ProductTax['classification'];
+  taxRate: string;
+  cessRate: string;
+  cessFixed: string;
+};
+
+const empty: ItemForm = {
+  name: '', sku: '', category: '', unit: 'pcs', costPrice: '', price: '', quantity: '',
+  taxEnabled: false, hsnSac: '', taxClassification: 'taxable', taxRate: '', cessRate: '', cessFixed: '',
+};
 
 /** Percentages are basis points in the database; '' means an explicit zero. */
 function draftFromRow(productId: string, row: ProductTax | undefined): TaxDraft {
@@ -45,11 +73,11 @@ function draftFromRow(productId: string, row: ProductTax | undefined): TaxDraft 
 }
 
 const SAMPLE_INDIAN_RETAIL_CSV = [
-  'name,sku,category,unit,purchase_price_rupees,price_rupees,opening_stock',
-  'Tata Salt 1kg,8904043901015,Staples,pcs,22.50,28.00,48',
-  'Aashirvaad Shudh Chakki Atta 5kg,8901725121747,Flour & Grains,pcs,238.00,265.00,20',
-  'Loose Basmati Rice,RICE-BAS-LOOSE,Staples,kg,92.00,115.00,75.500',
-  'Amul Taaza Toned Milk 1L,8901262150118,Dairy,litre,66.00,72.00,30',
+  'name,sku,category,unit,purchase_price_rupees,price_rupees,opening_stock,hsn_sac,tax_classification,gst_rate,cess_rate,cess_fixed_rupees',
+  'Tata Salt 1kg,8904043901015,Staples,pcs,22.50,28.00,48,,,,,',
+  'Aashirvaad Shudh Chakki Atta 5kg,8901725121747,Flour & Grains,pcs,238.00,265.00,20,,,,,',
+  'Loose Basmati Rice,RICE-BAS-LOOSE,Staples,kg,92.00,115.00,75.500,,,,,',
+  'Amul Taaza Toned Milk 1L,8901262150118,Dairy,litre,66.00,72.00,30,,,,,',
 ].join('\n');
 
 export function InventoryPanel({ canAdd, canCorrect, canManageGst, disabled, onLocked, onDirtyChange, onBusyChange, refreshToken, onSaved }: {
@@ -79,9 +107,9 @@ export function InventoryPanel({ canAdd, canCorrect, canManageGst, disabled, onL
   const generation = useRef(0);
   const [message, setMessage] = useState('Opening items on this PC…');
   const [failed, setFailed] = useState(false);
+  const [reloadFailed, setReloadFailed] = useState(false);
   const submitting = useRef(false);
   const current = useRef(true);
-  const pendingDetailsRef = useRef<{ category: string; purchasePricePaise: number | null } | null>(null);
   const dirty =
     form.name !== '' ||
     form.sku !== '' ||
@@ -89,6 +117,11 @@ export function InventoryPanel({ canAdd, canCorrect, canManageGst, disabled, onL
     form.costPrice !== '' ||
     form.price !== '' ||
     form.quantity !== '' ||
+    form.taxEnabled ||
+    form.hsnSac !== '' ||
+    form.taxRate !== '' ||
+    form.cessRate !== '' ||
+    form.cessFixed !== '' ||
     delta !== '' ||
     reason !== '' ||
     pending !== null;
@@ -212,31 +245,36 @@ export function InventoryPanel({ canAdd, canCorrect, canManageGst, disabled, onL
     const read = ++generation.current;
     submitting.current = true; setBusy(true); onBusyChange(true);
     try {
-      const [items, receipt, detailRows] = await Promise.all([
+      const [items, receipt, detailRows, latestTax] = await Promise.all([
         invoke<Product[]>('list_local_products'),
         invoke<(Pending & { product: Product }) | null>('pending_local_inventory'),
         invoke<ProductDetails[]>('list_local_product_details').catch(() => [] as ProductDetails[]),
+        invoke<ProductTax[]>('list_product_tax').catch(() => null),
       ]);
       if (!current.current || read !== generation.current) return;
       setProducts(items);
       setDetailsByProduct(indexDetails(detailRows));
+      if (latestTax) setTaxRows(latestTax);
       setReady(true);
       setOpenedToken(refreshToken);
       setFailed(false);
+      setReloadFailed(false);
       setPending(receipt ? { command: receipt.command, request: receipt.request } as Pending : null);
       setSavedInventory(receipt?.product ?? null);
       setMessage(receipt ? 'Recovered a saved item change. Acknowledge it before recording another delivery.' : 'Reopened the latest item counts from this PC.');
     } catch (error: unknown) {
       if (!current.current) return;
       if (errorCode(error) === 'locked') { onLocked(); return; }
-      setFailed(true); setMessage(errorMessage(error, 'Items could not be reopened.'));
+      setFailed(true);
+      setReloadFailed(true);
+      setMessage(errorMessage(error, 'Items could not be reopened. Retry loading your saved items.'));
     } finally { submitting.current = false; if (current.current) { setBusy(false); onBusyChange(false); } }
   }
 
   async function submit(operation: Pending) {
     if (submitting.current) return;
     generation.current += 1;
-    submitting.current = true; setBusy(true); onBusyChange(true); setPending(operation); setFailed(false); setMessage('Saving item changes to this PC…');
+    submitting.current = true; setBusy(true); onBusyChange(true); setPending(operation); setFailed(false); setReloadFailed(false); setMessage('Saving item changes to this PC…');
     try {
       const saved = await invoke<Product>(operation.command, { request: operation.request });
       if (!current.current) return;
@@ -244,48 +282,35 @@ export function InventoryPanel({ canAdd, canCorrect, canManageGst, disabled, onL
       // a failed read must never turn a committed write into a failed save.
       setProducts(items => [...items.filter(item => item.id !== saved.id), saved].sort((a, b) => a.name.localeCompare(b.name)));
       setSavedInventory(saved); onSaved();
-      if (operation.command === 'add_local_product' && pendingDetailsRef.current) {
-        const extra = pendingDetailsRef.current;
-        pendingDetailsRef.current = null;
-        if (extra.category || extra.purchasePricePaise !== null) {
-          try {
-            const detailPayload: SaveProductDetails = {
-              productId: saved.id,
-              category: extra.category,
-              purchasePricePaise: extra.purchasePricePaise,
-            };
-            const savedDetail = await invoke<ProductDetails>('save_local_product_details', { r: detailPayload });
-            if (current.current) {
-              setDetailsByProduct(prev => ({ ...prev, [saved.id]: savedDetail }));
-            }
-          } catch {
-            /* Metadata save is optional after core product commit. */
-          }
-        }
-      }
       if (operation.command === 'add_local_product') setForm(empty);
       else { setDelta(''); setReason(''); }
       setReady(false);
       setMessage('Saved item changes to this PC. Refreshing counts…');
       try {
-        const [items, detailRows] = await Promise.all([
+        const [items, detailRows, latestTax] = await Promise.all([
           invoke<Product[]>('list_local_products'),
           invoke<ProductDetails[]>('list_local_product_details').catch(() => [] as ProductDetails[]),
+          invoke<ProductTax[]>('list_product_tax').catch(() => null),
         ]);
         if (!current.current) return;
         setProducts(items);
         setDetailsByProduct(indexDetails(detailRows));
+        if (latestTax) setTaxRows(latestTax);
         setReady(true);
         setOpenedToken(refreshToken);
+        setReloadFailed(false);
         setMessage('Saved item changes to this PC.');
       } catch (readError: unknown) {
         if (!current.current) return;
         if (errorCode(readError) === 'locked') { onLocked(); return; }
-        setFailed(true); setMessage('Item changes were saved. Latest counts could not be opened; reload item counts before making another change.');
+        // The durable write succeeded. The follow-up read did not, so expose a
+        // real retry control instead of claiming the counts were refreshed.
+        setFailed(true);
+        setReloadFailed(true);
+        setMessage('Item changes were saved, but the latest counts could not be opened. Retry loading your saved items before making another change.');
       }
     } catch (error: unknown) {
       if (!current.current) return;
-      pendingDetailsRef.current = null;
       const code = errorCode(error);
       if (code === 'locked') { onLocked(); return; }
       // Validation/conflict/guard errors definitively refuse the mutation. An unknown
@@ -320,11 +345,42 @@ export function InventoryPanel({ canAdd, canCorrect, canManageGst, disabled, onL
     if (price === null || stock === null || !form.name.trim() || (costTrimmed !== '' && costPaise === null)) {
       setFailed(true); setMessage('Enter a name, a price with up to 2 decimals and stock with up to 3 decimals.'); return;
     }
-    pendingDetailsRef.current = {
-      category: form.category.trim(),
-      purchasePricePaise: costPaise,
+    const request: AddProduct = {
+      operationId: crypto.randomUUID(),
+      name: form.name,
+      sku: form.sku,
+      unit: form.unit,
+      unitPricePaise: price,
+      openingStockMilli: stock,
     };
-    void submit({ command: 'add_local_product', request: { operationId: crypto.randomUUID(), name: form.name, sku: form.sku, unit: form.unit, unitPricePaise: price, openingStockMilli: stock } });
+    const category = form.category.trim();
+    if (category) request.category = category;
+    if (costPaise !== null) request.purchasePricePaise = costPaise;
+    if (canManageGst && form.taxEnabled) {
+      const rateBps = parseFixedDecimal(form.taxRate, 2);
+      const cessBps = parseFixedDecimal(form.cessRate, 2);
+      const cessFixedPaise = parseFixedDecimal(form.cessFixed, 2);
+      if (rateBps === null || cessBps === null || cessFixedPaise === null
+        || rateBps > 10_000 || cessBps > 10_000) {
+        setFailed(true);
+        setMessage('Enter GST rate, cess rate and fixed cess with up to 2 decimals. Use 0 for an explicit zero rate; rates are never inferred.');
+        return;
+      }
+      const hsnSac = form.hsnSac.trim();
+      if (hsnSac !== '' && (!/^\d+$/.test(hsnSac) || ![4, 6, 8].includes(hsnSac.length))) {
+        setFailed(true);
+        setMessage('HSN/SAC must be 4, 6 or 8 digits, or blank.');
+        return;
+      }
+      request.tax = {
+        hsnSac,
+        classification: form.taxClassification,
+        rateBps,
+        cessBps,
+        cessFixedPaise,
+      };
+    }
+    void submit({ command: 'add_local_product', request });
   }
 
   function adjust(event: FormEvent<HTMLFormElement>) {
@@ -382,6 +438,7 @@ export function InventoryPanel({ canAdd, canCorrect, canManageGst, disabled, onL
           purchasePricePaise: row.purchasePricePaise ?? null,
           unitPricePaise: row.unitPricePaise,
           openingStockMilli: row.openingStockMilli,
+          ...(row.tax ? { tax: row.tax } : {}),
         })),
       };
       const receipt = await invoke<ImportCatalogReceipt>('import_local_products', { r: request });
@@ -431,6 +488,7 @@ export function InventoryPanel({ canAdd, canCorrect, canManageGst, disabled, onL
     <div className="panel-heading"><div><p className="eyebrow">LOCAL STOCK REVIEW</p><h2 id="inventory-heading">Items & stock</h2></div><span className="small-chip">{products.length} items</span></div>
     <p className="muted">Add sample items and record counted stock. These records belong to this PC’s review workspace. Use Checkout to record a cash or credit sale.</p>
     <p role={failed ? 'alert' : 'status'} aria-live="polite">{message}</p>
+    {reloadFailed ? <div className="pending-stock" role="alert"><p>The item save is durable, but the latest items or counts are not loaded. Retry the read; do not repeat the save.</p><button type="button" disabled={busy || disabled} onClick={() => void reload()}>Retry loading saved items</button></div> : null}
     {pending ? <div className="pending-stock"><p>Item save ID: <span className="operation-id">{pending.request.operationId}</span></p>{savedInventory ? <><p>Item change saved. The receipt remains on this PC until acknowledged.</p><button type="button" disabled={busy || disabled} onClick={() => void acknowledge()}>Acknowledge item save</button></> : <><p>This save is waiting for confirmation. Retry uses the same save ID and values.</p><button type="button" disabled={busy || disabled} onClick={() => void submit(pending)}>Retry item save</button></>}</div> : null}
     <div className="inventory-forms">
       {canAdd ? <form onSubmit={add} aria-label="Add local item"><fieldset disabled={blocked || pending !== null}>
@@ -442,6 +500,22 @@ export function InventoryPanel({ canAdd, canCorrect, canManageGst, disabled, onL
         <label htmlFor="item-cost">Purchase / cost price (₹, optional)</label><input id="item-cost" inputMode="decimal" maxLength={24} placeholder="0.00" value={form.costPrice} onChange={e => setForm({ ...form, costPrice: e.target.value })}/>
         <label htmlFor="item-price">Unit price (₹)</label><input id="item-price" inputMode="decimal" maxLength={24} required value={form.price} onChange={e => setForm({ ...form, price: e.target.value })}/>
         <label htmlFor="item-stock">Opening stock</label><input id="item-stock" inputMode="decimal" maxLength={24} required value={form.quantity} onChange={e => setForm({ ...form, quantity: e.target.value })}/>
+        {canManageGst ? <div className="item-tax-setup">
+          <label htmlFor="item-tax-enabled"><input id="item-tax-enabled" type="checkbox" checked={form.taxEnabled} onChange={e => setForm({ ...form, taxEnabled: e.target.checked })}/> Set GST details with this item (otherwise it inherits shop defaults)</label>
+          {form.taxEnabled ? <>
+            <label htmlFor="item-hsn">HSN / SAC (4, 6 or 8 digits, optional)</label>
+            <input id="item-hsn" inputMode="numeric" maxLength={8} placeholder="e.g. 1006" value={form.hsnSac} onChange={e => setForm({ ...form, hsnSac: e.target.value })}/>
+            <label htmlFor="item-tax-class">Tax treatment</label>
+            <select id="item-tax-class" value={form.taxClassification} onChange={e => setForm({ ...form, taxClassification: e.target.value as ProductTax['classification'] })}>{taxClassifications.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select>
+            <label htmlFor="item-tax-rate">GST rate (%)</label>
+            <input id="item-tax-rate" inputMode="decimal" maxLength={8} required placeholder="0 = explicit zero" value={form.taxRate} onChange={e => setForm({ ...form, taxRate: e.target.value })}/>
+            <label htmlFor="item-cess-rate">Cess (%)</label>
+            <input id="item-cess-rate" inputMode="decimal" maxLength={8} required placeholder="0 = no cess" value={form.cessRate} onChange={e => setForm({ ...form, cessRate: e.target.value })}/>
+            <label htmlFor="item-cess-fixed">Fixed cess per unit (₹)</label>
+            <input id="item-cess-fixed" inputMode="decimal" maxLength={24} required placeholder="0.00" value={form.cessFixed} onChange={e => setForm({ ...form, cessFixed: e.target.value })}/>
+            <p className="muted">These values are saved atomically with the item and opening stock. Rates are never inferred from HSN/SAC.</p>
+          </> : null}
+        </div> : null}
         <button type="submit">Save item on this PC</button>
       </fieldset></form> : null}
       {canCorrect ? <form onSubmit={adjust} aria-label="Adjust local stock"><fieldset disabled={blocked || pending !== null || products.length === 0}>
@@ -478,7 +552,7 @@ export function InventoryPanel({ canAdd, canCorrect, canManageGst, disabled, onL
     </div>
     {canAdd ? <details className="csv-import-details">
       <summary>Bulk CSV product import (for shop setup)</summary>
-      <p className="muted">Supports 5-column (<code>name,sku,unit,price_rupees,opening_stock</code>) or 7-column Indian retail CSVs with <code>category</code> and <code>purchase_price_rupees</code>. Units like <code>pack</code>, <code>box</code>, <code>gm</code>, and <code>ml</code> normalize automatically, and the entire batch commits atomically inside SQLCipher.</p>
+      <p className="muted">Supports 5-column, 7-column, or tax-aware CSVs. Optional columns are <code>hsn_sac</code>, <code>tax_classification</code>, <code>gst_rate</code>, <code>cess_rate</code>, and <code>cess_fixed_rupees</code> (or a headerless 12-column row in that order). Blank tax cells inherit shop defaults; entering <code>0</code> is an explicit zero-rate override. Rates are never inferred from HSN/SAC. Units like <code>pack</code>, <code>box</code>, <code>gm</code>, and <code>ml</code> normalize automatically, and the entire batch commits atomically inside SQLCipher.</p>
       <div className="csv-toolbar">
         <label htmlFor="csv-file-picker" className="quiet-button csv-file-label">Load .csv file…</label>
         <input id="csv-file-picker" type="file" accept=".csv,text/csv" disabled={blocked || pending !== null} onChange={onCsvFileSelected}/>
@@ -488,7 +562,7 @@ export function InventoryPanel({ canAdd, canCorrect, canManageGst, disabled, onL
           disabled={blocked || pending !== null}
           onClick={() => {
             setCsvText(SAMPLE_INDIAN_RETAIL_CSV);
-            setCsvStatus('Loaded 4-row Indian kirana sample CSV. Review preview and click Import CSV rows.');
+            setCsvStatus('Loaded 4-row Indian kirana sample CSV. Blank tax cells inherit shop defaults; enter an explicit GST rate (0 included) to override an item.');
           }}
         >
           Insert Indian retail sample CSV
@@ -509,6 +583,17 @@ export function InventoryPanel({ canAdd, canCorrect, canManageGst, disabled, onL
               ))}
             </ul>
           ) : null}
+          {csvPreview.rows.length > 0 ? (
+            <ul className="csv-preview-rows" aria-label="CSV row tax preview">
+              {csvPreview.rows.slice(0, 5).map(row => (
+                <li key={`${row.lineNumber}-${row.name}`}>
+                  Line {row.lineNumber}: {row.name} · {row.tax
+                    ? `GST override ${row.tax.rateBps / 100}% (${row.tax.classification})${row.tax.hsnSac ? ` · HSN ${row.tax.hsnSac}` : ''}`
+                    : 'inherits shop GST defaults'}
+                </li>
+              ))}
+            </ul>
+          ) : null}
         </div>
       ) : null}
       <div className="form-footer">
@@ -517,7 +602,7 @@ export function InventoryPanel({ canAdd, canCorrect, canManageGst, disabled, onL
       </div>
     </details> : null}
     <div className="inventory-list"><label htmlFor="item-search">Find an item</label><input id="item-search" type="search" value={search} onChange={e => setSearch(e.target.value)}/>
-      <button className="quiet-button" type="button" disabled={busy || disabled || pending !== null} onClick={() => void reload()}>Reload item counts</button>
+      <button className="quiet-button" type="button" disabled={busy || disabled} onClick={() => void reload()}>Reload item counts</button>
       {matching.length > shown.length ? <p className="muted">Showing the first 100 matches. Refine your search to find a specific item.</p> : null}
       {shown.length ? <ul aria-label="Saved local items">{shown.map(item => {
         const meta = detailsByProduct[item.id];

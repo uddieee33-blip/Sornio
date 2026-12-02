@@ -48,7 +48,17 @@ const state = {
   cashAdjustments: [],
   retailActivity: [],
   productDetails: {},
+  productTax: {},
   catalogImports: {},
+  gstConfig: {
+    enabled: true,
+    pricingMode: 'exclusive',
+    defaultRateBps: 0,
+    defaultCessBps: 0,
+    defaultCessFixedPaise: 0,
+    revision: 1,
+    updatedAt: '2026-12-01T00:00:00.000Z',
+  },
   shopProfile: {
     retailCategory: 'general',
     ownerPhone: '',
@@ -584,12 +594,38 @@ const handlers = {
   add_local_product: args => {
     const request = args.request;
     if (state.products.some(p => p.sku === request.sku)) throw fail('duplicate_sku');
+    if (request.tax && local.principal?.role !== 'owner') throw fail('forbidden');
     const product = {
       id: request.operationId, name: request.name, sku: (request.sku || '').toUpperCase(), unit: request.unit,
       unitPricePaise: request.unitPricePaise, stockMilli: request.openingStockMilli, revision: 1,
     };
     state.products.push(product);
-    state.pendingInventory = { operationId: request.operationId, productId: product.id, name: product.name };
+    if (request.category !== undefined || request.purchasePricePaise !== undefined) {
+      state.productDetails[product.id] = {
+        productId: product.id,
+        category: (request.category || '').trim(),
+        purchasePricePaise: request.purchasePricePaise ?? null,
+        updatedAt: new Date().toISOString(),
+      };
+    }
+    if (request.tax) {
+      state.productTax[product.id] = {
+        productId: product.id,
+        hsnSac: (request.tax.hsnSac || '').trim().toUpperCase(),
+        classification: request.tax.classification,
+        rateBps: request.tax.rateBps,
+        cessBps: request.tax.cessBps ?? 0,
+        cessFixedPaise: request.tax.cessFixedPaise ?? 0,
+        revision: 1,
+        updatedAt: new Date().toISOString(),
+      };
+    }
+    state.pendingInventory = {
+      operationId: request.operationId,
+      command: 'add_local_product',
+      request: structuredClone(request),
+      product: { ...product },
+    };
     return { ...product };
   },
   list_local_products: () => state.products.map(p => ({ ...p })),
@@ -640,6 +676,32 @@ const handlers = {
   // tolerates keeps non-GST flows working end to end.
   read_discount_approvers: () => state.staff.filter(p => p.role === 'owner' || p.role === 'manager').map(p => ({ id: p.id, username: p.username, displayName: p.displayName, role: p.role })),
   read_gst_document: () => null,
+  read_gst_config: () => {
+    if (!['owner', 'manager'].includes(local.principal?.role)) throw fail('forbidden');
+    return { ...state.gstConfig };
+  },
+  list_product_tax: () => {
+    if (!['owner', 'manager'].includes(local.principal?.role)) throw fail('forbidden');
+    return Object.values(state.productTax).map(row => ({ ...row }));
+  },
+  save_product_tax: args => {
+    if (local.principal?.role !== 'owner') throw fail('forbidden');
+    const request = args.r;
+    const prior = state.productTax[request.productId];
+    if ((prior?.revision ?? 0) !== request.expectedRevision) throw fail('revision_conflict');
+    const row = {
+      productId: request.productId,
+      hsnSac: (request.hsnSac || '').trim().toUpperCase(),
+      classification: request.classification,
+      rateBps: request.rateBps,
+      cessBps: request.cessBps ?? 0,
+      cessFixedPaise: request.cessFixedPaise ?? 0,
+      revision: request.expectedRevision + 1,
+      updatedAt: new Date().toISOString(),
+    };
+    state.productTax[request.productId] = row;
+    return { ...row };
+  },
   save_local_customer: args => {
     const request = args.r;
     const existing = state.customers.find(c => c.id === request.id);
@@ -831,6 +893,9 @@ const handlers = {
       throw error;
     }
     const r = args.r;
+    if ((r.items ?? []).some(item => item.tax) && local.principal?.role !== 'owner') {
+      throw fail('forbidden');
+    }
     const prior = (state.catalogImports ?? {})[r.operationId];
     const serialized = JSON.stringify(r);
     if (prior) {
@@ -852,6 +917,7 @@ const handlers = {
     const createdAt = new Date().toISOString();
     const products = [];
     const details = [];
+    const taxRows = [];
     for (const item of r.items) {
       const sku = (item.sku || '').trim().toUpperCase();
       const product = {
@@ -876,6 +942,20 @@ const handlers = {
         state.productDetails[product.id] = detail;
         details.push(detail);
       }
+      if (item.tax) {
+        const tax = {
+          productId: product.id,
+          hsnSac: (item.tax.hsnSac || '').trim().toUpperCase(),
+          classification: item.tax.classification,
+          rateBps: item.tax.rateBps,
+          cessBps: item.tax.cessBps ?? 0,
+          cessFixedPaise: item.tax.cessFixedPaise ?? 0,
+          revision: 1,
+          updatedAt: createdAt,
+        };
+        state.productTax[product.id] = tax;
+        taxRows.push(tax);
+      }
     }
     const receipt = {
       operationId: r.operationId,
@@ -883,6 +963,7 @@ const handlers = {
       products,
       details,
       createdAt,
+      ...(taxRows.length > 0 ? { tax: taxRows } : {}),
     };
     state.catalogImports[r.operationId] = { request: serialized, receipt };
     return receipt;

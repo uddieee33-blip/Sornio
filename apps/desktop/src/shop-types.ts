@@ -1,3 +1,5 @@
+import type { ProductTax, ProductTaxInput } from './finance-types';
+
 export type RetailCategory =
   | 'kirana_grocery'
   | 'pharmacy_chemist'
@@ -78,6 +80,8 @@ export type ImportCatalogItem = {
   purchasePricePaise: number | null;
   unitPricePaise: number;
   openingStockMilli: number;
+  /** Absent means inherit shop defaults; a present object is an explicit override. */
+  tax?: ProductTaxInput;
 };
 
 export type ImportCatalogRequest = {
@@ -89,6 +93,8 @@ export type ImportCatalogReceipt = {
   operationId: string;
   importedCount: number;
   createdAt: string;
+  /** Persisted tax rows from this atomic import; absent/empty for tax-free imports. */
+  tax?: ProductTax[];
 };
 
 export type BackupReminderFrequency = 'daily' | 'shift_close' | 'weekly' | 'manual';

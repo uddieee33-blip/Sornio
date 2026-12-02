@@ -389,9 +389,20 @@ export type GstConfig = {
   enabled: boolean; pricingMode: 'exclusive' | 'inclusive'; defaultRateBps: number;
   defaultCessBps: number; defaultCessFixedPaise: number; revision: number; updatedAt: string;
 };
+export type ProductTaxClassification = 'taxable' | 'exempt' | 'nil' | 'zero_rated' | 'non_gst';
+
 export type ProductTax = {
-  productId: string; hsnSac: string; classification: 'taxable' | 'exempt' | 'nil' | 'zero_rated' | 'non_gst';
+  productId: string; hsnSac: string; classification: ProductTaxClassification;
   rateBps: number; cessBps: number; cessFixedPaise: number; revision: number; updatedAt: string;
+};
+
+/** Product-specific tax supplied in one atomic AddProduct or import command. */
+export type ProductTaxInput = {
+  hsnSac: string;
+  classification: ProductTaxClassification;
+  rateBps: number;
+  cessBps: number;
+  cessFixedPaise: number;
 };
 export type GstReportLine = {
   documentId: string; kind: string; businessDate: string; sourceId: string | null; supply: string;

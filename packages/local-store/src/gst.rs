@@ -265,6 +265,30 @@ pub(crate) fn migrate(tx: &Transaction<'_>) -> Result<(), StoreError> {
     Ok(())
 }
 
+fn authorize_return_reader(
+    tx: &rusqlite::Connection,
+    session: &Option<Session>,
+    operation_id: &str,
+) -> Result<(), StoreError> {
+    if let Some(s) = session {
+        let principal = identity::verify(tx, s, Permission::Refund)?;
+        let actor: Option<String> = tx
+            .query_row(
+                "SELECT actor_id FROM local_retail_activity WHERE operation_id=?1",
+                [operation_id],
+                |r| r.get(0),
+            )
+            .optional()?
+            .flatten();
+        if actor.as_deref() != Some(principal.id.as_str())
+            && !principal.role.allows(Permission::Reports)
+        {
+            return Err(StoreError::Forbidden);
+        }
+    }
+    Ok(())
+}
+
 impl Store {
     pub(crate) fn read_gst_config(
         &self,
@@ -368,10 +392,14 @@ impl Store {
         Ok(rows)
     }
 
-    /// Sales documents are the cashier's own counter business (Sell); the
-    /// input-tax side is finance-only (FinanceRead). Unknown ids verify
-    /// against FinanceRead so the IPC cannot be used to probe which
-    /// documents exist.
+    /// Authorize a receipt read from the saved document that owns it.
+    ///
+    /// A GST snapshot is immutable receipt metadata. A cashier who can read
+    /// their saved sale can also learn that the sale has no GST snapshot
+    /// (historical receipt) without gaining FinanceRead over arbitrary GST or
+    /// supplier documents. Existing snapshots use the same receipt boundary,
+    /// and unknown identifiers still require FinanceRead so the IPC cannot be
+    /// used to probe which documents exist.
     pub(crate) fn read_gst_document(
         &self,
         session: &Option<Session>,
@@ -385,12 +413,37 @@ impl Store {
                 |r| r.get(0),
             )
             .optional()?;
-        let required = match kind.as_deref() {
-            Some("sale") | Some("sales_return") => Permission::Sell,
-            _ => Permission::FinanceRead,
-        };
-        if let Some(s) = session {
-            identity::verify(&tx, s, required)?;
+        if session.is_some() {
+            match kind.as_deref() {
+                Some("sale") => {
+                    crate::identity::invoice_reader(&tx, session, document_id)?;
+                }
+                Some("sales_return") => {
+                    authorize_return_reader(&tx, session, document_id)?;
+                }
+                Some(_) => {
+                    identity::verify(&tx, session.as_ref().unwrap(), Permission::FinanceRead)?;
+                }
+                None => {
+                    let invoice_exists: bool = tx.query_row(
+                        "SELECT EXISTS(SELECT 1 FROM local_invoices WHERE id=?1)",
+                        [document_id],
+                        |r| r.get(0),
+                    )?;
+                    let return_exists: bool = tx.query_row(
+                        "SELECT EXISTS(SELECT 1 FROM local_retail_returns WHERE id=?1)",
+                        [document_id],
+                        |r| r.get(0),
+                    )?;
+                    if invoice_exists {
+                        crate::identity::invoice_reader(&tx, session, document_id)?;
+                    } else if return_exists {
+                        authorize_return_reader(&tx, session, document_id)?;
+                    } else {
+                        identity::verify(&tx, session.as_ref().unwrap(), Permission::FinanceRead)?;
+                    }
+                }
+            }
         }
         let doc = load_document(&tx, document_id)?;
         tx.commit()?;

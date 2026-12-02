@@ -1254,3 +1254,255 @@ fn legacy_add_and_import_requests_deserialize_and_serialize_without_tax_fields()
     assert!(receipt.tax.is_empty());
     assert_eq!(serde_json::to_string(&receipt).unwrap(), receipt_json);
 }
+
+#[test]
+fn manual_tax_product_pending_recovery_replay_and_acknowledgement_survive_restart() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("shop.db");
+    let request = AddProduct {
+        operation_id: "restart-taxed".into(),
+        name: "Restart taxed item".into(),
+        sku: "RESTART-TAX".into(),
+        unit: "pcs".into(),
+        unit_price_paise: 12_500,
+        opening_stock_milli: 3_000,
+        category: Some("Staples".into()),
+        purchase_price_paise: Some(10_000),
+        tax: Some(crate::gst::ProductTaxInput {
+            hsn_sac: "1101".into(),
+            classification: "taxable".into(),
+            rate_bps: 500,
+            cess_bps: 0,
+            cess_fixed_paise: 0,
+        }),
+    };
+    {
+        let mut workspace = Workspace::new(Store::open(&path, KEY).unwrap());
+        workspace.setup(LOGIN).unwrap();
+        workspace.save_shop_profile(shop()).unwrap();
+        workspace.add_product(request.clone()).unwrap();
+        // Deliberately leave the recoverable inventory receipt pending.
+    }
+    let mut workspace = Workspace::new(Store::open(&path, KEY).unwrap());
+    workspace.unlock(LOGIN).unwrap();
+    let pending = workspace
+        .pending_inventory()
+        .unwrap()
+        .expect("tax-enabled item creation must remain recoverable");
+    assert_eq!(pending.command, "add_local_product");
+    assert_eq!(pending.request["tax"]["rateBps"], 500);
+    assert_eq!(pending.request["category"], "Staples");
+    assert_eq!(
+        workspace
+            .list_product_tax()
+            .unwrap()
+            .into_iter()
+            .find(|row| row.product_id == "restart-taxed")
+            .unwrap()
+            .rate_bps,
+        500
+    );
+    workspace.acknowledge_inventory("restart-taxed").unwrap();
+    assert!(workspace.pending_inventory().unwrap().is_none());
+    // Replay of the exact native request is idempotent after acknowledgement.
+    assert_eq!(workspace.add_product(request).unwrap().id, "restart-taxed");
+}
+
+#[test]
+fn historical_sale_and_return_gst_absence_follow_receipt_authorization() {
+    let (_dir, mut workspace) = open();
+    for username in ["cashier-one", "cashier-two"] {
+        workspace
+            .create_staff(
+                StaffDetails {
+                    username: username.into(),
+                    display_name: username.into(),
+                    role: Role::Cashier,
+                },
+                LOGIN,
+            )
+            .unwrap();
+    }
+    workspace
+        .create_staff(
+            StaffDetails {
+                username: "manager".into(),
+                display_name: "Manager".into(),
+                role: Role::Manager,
+            },
+            LOGIN,
+        )
+        .unwrap();
+
+    workspace.login("cashier-one", LOGIN).unwrap();
+    let revision = workspace
+        .list_products()
+        .unwrap()
+        .into_iter()
+        .find(|product| product.id == "atta")
+        .unwrap()
+        .revision;
+    workspace
+        .post_invoice(PostInvoice {
+            discounts: Vec::new(),
+            authorized_by: None,
+            expected_total_paise: None,
+            operation_id: "cashier-one-sale".into(),
+            lines: vec![BillLine {
+                product_id: "atta".into(),
+                expected_revision: revision,
+                quantity_milli: 1_000,
+            }],
+            tax_basis_points: 0,
+            tender: Tender::Cash,
+            customer_id: None,
+        })
+        .unwrap();
+    // The saved invoice has no GST snapshot. That is confirmed absence, not
+    // an unreadable or permission-denied document.
+    assert!(workspace
+        .read_gst_document("cashier-one-sale")
+        .unwrap()
+        .is_none());
+    // Unknown ids still cannot be probed with a Sell-only role.
+    assert_eq!(
+        workspace.read_gst_document("unknown-document"),
+        Err(StoreError::Forbidden)
+    );
+
+    workspace.login("cashier-two", LOGIN).unwrap();
+    let revision = workspace
+        .list_products()
+        .unwrap()
+        .into_iter()
+        .find(|product| product.id == "atta")
+        .unwrap()
+        .revision;
+    workspace
+        .post_invoice(PostInvoice {
+            discounts: Vec::new(),
+            authorized_by: None,
+            expected_total_paise: None,
+            operation_id: "cashier-two-sale".into(),
+            lines: vec![BillLine {
+                product_id: "atta".into(),
+                expected_revision: revision,
+                quantity_milli: 1_000,
+            }],
+            tax_basis_points: 0,
+            tender: Tender::Cash,
+            customer_id: None,
+        })
+        .unwrap();
+    // Another cashier's saved sale is not made readable through the GST path.
+    assert_eq!(
+        workspace.read_gst_document("cashier-one-sale"),
+        Err(StoreError::Forbidden)
+    );
+
+    workspace.login("manager", LOGIN).unwrap();
+    assert!(workspace
+        .read_gst_document("cashier-one-sale")
+        .unwrap()
+        .is_none());
+    let manager_id = workspace
+        .store_for_test()
+        .1
+        .as_ref()
+        .unwrap()
+        .actor_id
+        .clone();
+    // A saved return receipt belongs to the Refund/Reports boundary. Insert
+    // only the return identity rows needed to prove the GST-absence branch.
+    workspace
+        .store_for_test()
+        .test_exec(
+            "INSERT INTO local_retail_returns(id,invoice_id,subtotal,tax,total,reason)
+             VALUES('return-absence','cashier-one-sale',1000,0,1000,'Test return')",
+        )
+        .unwrap();
+    workspace
+        .store_for_test()
+        .test_exec(&format!(
+            "INSERT INTO local_retail_activity(operation_id,actor_id,day,kind,cash_delta,created_at)
+             VALUES('return-absence','{manager_id}','2026-12-02','return',0,'2026-12-02T00:00:00.000Z')"
+        ))
+        .unwrap();
+    assert!(workspace
+        .read_gst_document("return-absence")
+        .unwrap()
+        .is_none());
+    workspace.login("cashier-one", LOGIN).unwrap();
+    assert_eq!(
+        workspace.read_gst_document("return-absence"),
+        Err(StoreError::Forbidden)
+    );
+}
+
+#[test]
+fn saved_sale_gst_snapshots_use_receipt_not_arbitrary_document_authorization() {
+    let (_dir, mut workspace) = open();
+    enable_gst(&mut workspace, "exclusive");
+    workspace
+        .save_product_tax(SaveProductTax {
+            product_id: "atta".into(),
+            expected_revision: 0,
+            hsn_sac: "1101".into(),
+            classification: "taxable".into(),
+            rate_bps: 500,
+            cess_bps: 0,
+            cess_fixed_paise: 0,
+        })
+        .unwrap();
+    for username in ["cashier-one", "cashier-two"] {
+        workspace
+            .create_staff(
+                StaffDetails {
+                    username: username.into(),
+                    display_name: username.into(),
+                    role: Role::Cashier,
+                },
+                LOGIN,
+            )
+            .unwrap();
+    }
+    workspace.login("cashier-one", LOGIN).unwrap();
+    let revision = workspace
+        .list_products()
+        .unwrap()
+        .into_iter()
+        .find(|product| product.id == "atta")
+        .unwrap()
+        .revision;
+    workspace
+        .post_local_sale(GstSaleRequest {
+            operation_id: "cashier-gst-sale".into(),
+            lines: vec![BillLine {
+                product_id: "atta".into(),
+                expected_revision: revision,
+                quantity_milli: 1_000,
+            }],
+            tax_basis_points: 500,
+            tender: Tender::Cash,
+            customer_id: None,
+            place_of_supply: "03".into(),
+            counterparty_gstin: String::new(),
+            discounts: vec![],
+            authorized_by: None,
+        })
+        .unwrap();
+    assert!(workspace
+        .read_gst_document("cashier-gst-sale")
+        .unwrap()
+        .is_some());
+    workspace.login("cashier-two", LOGIN).unwrap();
+    assert_eq!(
+        workspace.read_gst_document("cashier-gst-sale"),
+        Err(StoreError::Forbidden)
+    );
+    workspace.login("manager", LOGIN).unwrap();
+    assert!(workspace
+        .read_gst_document("cashier-gst-sale")
+        .unwrap()
+        .is_some());
+}
