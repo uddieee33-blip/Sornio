@@ -28,6 +28,7 @@ fn seed(path: &std::path::Path) -> Store {
             unit: "pcs".into(),
             unit_price_paise: 10000,
             opening_stock_milli: 1000,
+            ..Default::default()
         })
         .unwrap();
     store

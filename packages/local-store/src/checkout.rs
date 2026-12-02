@@ -359,6 +359,7 @@ mod tests {
             unit: "kg".into(),
             unit_price_paise: 4250,
             opening_stock_milli: 10000,
+            ..Default::default()
         })
         .unwrap();
         s

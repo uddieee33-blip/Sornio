@@ -67,6 +67,7 @@ fn open() -> (tempfile::TempDir, Workspace) {
             unit: "pcs".into(),
             unit_price_paise: 45_000,
             opening_stock_milli: 20_000,
+            ..Default::default()
         })
         .unwrap();
     workspace.acknowledge_inventory("atta").unwrap();
@@ -78,6 +79,7 @@ fn open() -> (tempfile::TempDir, Workspace) {
             unit: "litre".into(),
             unit_price_paise: 5_600,
             opening_stock_milli: 50_000,
+            ..Default::default()
         })
         .unwrap();
     workspace.acknowledge_inventory("milk").unwrap();
@@ -1081,4 +1083,174 @@ fn product_tax_writes_require_settings_even_through_the_transaction_helper() {
         crate::gst::persist_product_tax(&tx, &session, request),
         Err(StoreError::Forbidden)
     );
+}
+
+#[test]
+fn manual_product_creation_persists_tax_atomically_and_never_bypasses_settings() {
+    use crate::gst::ProductTaxInput;
+    let (_dir, mut workspace) = open();
+    let request = AddProduct {
+        operation_id: "ghee".into(),
+        name: "Desi ghee 1L".into(),
+        sku: "GHEE1".into(),
+        unit: "pcs".into(),
+        unit_price_paise: 65_000,
+        opening_stock_milli: 12_000,
+        category: Some("Dairy".into()),
+        purchase_price_paise: Some(54_000),
+        tax: Some(ProductTaxInput {
+            hsn_sac: "0405".into(),
+            classification: "taxable".into(),
+            rate_bps: 1_200,
+            cess_bps: 0,
+            cess_fixed_paise: 0,
+        }),
+    };
+    let product = workspace.add_product(request.clone()).unwrap();
+    assert_eq!(product.revision, 1);
+    let tax = workspace
+        .list_product_tax()
+        .unwrap()
+        .into_iter()
+        .find(|row| row.product_id == "ghee")
+        .expect("manual creation must persist the supplied tax override");
+    assert_eq!(tax.revision, 1);
+    assert_eq!(tax.hsn_sac, "0405");
+    assert_eq!(tax.rate_bps, 1_200);
+    let details = workspace
+        .list_product_details()
+        .unwrap()
+        .into_iter()
+        .find(|row| row.product_id == "ghee")
+        .expect("manual creation must persist category and purchase price");
+    assert_eq!(details.category, "Dairy");
+    assert_eq!(details.purchase_price_paise, Some(54_000));
+    // Exact replay is idempotent and does not bump the tax revision.
+    assert_eq!(workspace.add_product(request).unwrap(), product);
+    assert_eq!(
+        workspace
+            .list_product_tax()
+            .unwrap()
+            .into_iter()
+            .find(|row| row.product_id == "ghee")
+            .unwrap()
+            .revision,
+        1
+    );
+
+    let mut conflicting = request_for_replay("ghee");
+    conflicting.tax.as_mut().unwrap().rate_bps = 500;
+    assert_eq!(
+        workspace.add_product(conflicting),
+        Err(StoreError::OperationConflict)
+    );
+
+    // Invalid tax rolls back the product, details, stock and tax together.
+    let before = workspace.list_products().unwrap().len();
+    let mut invalid = request_for_replay("bad-tax");
+    invalid.tax.as_mut().unwrap().rate_bps = 20_000;
+    assert_eq!(workspace.add_product(invalid), Err(StoreError::InvalidGst));
+    assert_eq!(workspace.list_products().unwrap().len(), before);
+    assert!(!workspace
+        .list_products()
+        .unwrap()
+        .iter()
+        .any(|row| row.id == "bad-tax"));
+    assert!(!workspace
+        .list_product_tax()
+        .unwrap()
+        .iter()
+        .any(|row| row.product_id == "bad-tax"));
+}
+
+fn request_for_replay(operation_id: &str) -> AddProduct {
+    AddProduct {
+        operation_id: operation_id.into(),
+        name: "Replay product".into(),
+        sku: operation_id.into(),
+        unit: "pcs".into(),
+        unit_price_paise: 1_000,
+        opening_stock_milli: 1_000,
+        category: Some("Staples".into()),
+        purchase_price_paise: Some(800),
+        tax: Some(crate::gst::ProductTaxInput {
+            hsn_sac: "1101".into(),
+            classification: "taxable".into(),
+            rate_bps: 500,
+            cess_bps: 0,
+            cess_fixed_paise: 0,
+        }),
+    }
+}
+
+#[test]
+fn manager_cannot_add_product_tax_without_the_settings_permission() {
+    let (_dir, mut workspace) = open();
+    workspace
+        .create_staff(
+            StaffDetails {
+                username: "manager".into(),
+                display_name: "Manager".into(),
+                role: Role::Manager,
+            },
+            LOGIN,
+        )
+        .unwrap();
+    workspace.login("manager", LOGIN).unwrap();
+    let request = AddProduct {
+        operation_id: "manager-tax".into(),
+        name: "Manager taxed item".into(),
+        sku: "MGR-TAX".into(),
+        unit: "pcs".into(),
+        unit_price_paise: 10_000,
+        opening_stock_milli: 1_000,
+        tax: Some(crate::gst::ProductTaxInput {
+            hsn_sac: "1101".into(),
+            classification: "taxable".into(),
+            rate_bps: 500,
+            cess_bps: 0,
+            cess_fixed_paise: 0,
+        }),
+        ..Default::default()
+    };
+    assert_eq!(
+        workspace.add_product(request.clone()),
+        Err(StoreError::Forbidden)
+    );
+    assert!(!workspace
+        .list_products()
+        .unwrap()
+        .iter()
+        .any(|row| row.id == "manager-tax"));
+    assert!(!workspace
+        .list_product_tax()
+        .unwrap()
+        .iter()
+        .any(|row| row.product_id == "manager-tax"));
+    // AddItem alone still works, preserving the manager's catalog duties.
+    let mut tax_free = request;
+    tax_free.tax = None;
+    assert!(workspace.add_product(tax_free).is_ok());
+}
+
+#[test]
+fn legacy_add_and_import_requests_deserialize_and_serialize_without_tax_fields() {
+    let add_json = r#"{"operationId":"rice","name":"Rice","sku":"RICE","unit":"kg","unitPricePaise":4250,"openingStockMilli":10000}"#;
+    let add: AddProduct = serde_json::from_str(add_json).unwrap();
+    assert!(add.tax.is_none());
+    assert!(add.category.is_none());
+    assert!(add.purchase_price_paise.is_none());
+    assert_eq!(serde_json::to_string(&add).unwrap(), add_json);
+
+    let import_json = r#"{"operationId":"batch-legacy","items":[{"itemId":"rice","name":"Rice","sku":"RICE","category":"","unit":"kg","purchasePricePaise":null,"unitPricePaise":4250,"openingStockMilli":10000}]}"#;
+    let import: crate::retail_operations::ImportCatalogRequest =
+        serde_json::from_str(import_json).unwrap();
+    assert!(import.items[0].tax.is_none());
+    let encoded = serde_json::to_string(&import).unwrap();
+    assert_eq!(encoded, import_json);
+    let receipt_json = r#"{"operationId":"batch-legacy","importedCount":0,"products":[],"details":[],"createdAt":"2026-01-01T00:00:00.000Z"}"#;
+    let receipt: crate::retail_operations::ImportCatalogReceipt =
+        serde_json::from_str(receipt_json).unwrap();
+    assert!(receipt.tax.is_empty());
+    assert_eq!(serde_json::to_string(&receipt).unwrap(), receipt_json);
 }

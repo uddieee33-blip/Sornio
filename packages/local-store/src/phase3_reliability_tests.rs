@@ -45,6 +45,7 @@ fn seed(path: &Path) -> Store {
         unit: "kg".into(),
         unit_price_paise: 10000,
         opening_stock_milli: 100000,
+        ..Default::default()
     })
     .unwrap();
     s
@@ -628,6 +629,7 @@ fn last_unit_inventory_race_never_oversells() {
         unit: "pcs".into(),
         unit_price_paise: 100000,
         opening_stock_milli: 1000,
+        ..Default::default()
     })
     .unwrap();
     let mut b = authenticated(&path);
@@ -685,6 +687,7 @@ fn three_cashiers_two_units_never_oversell() {
         unit: "pcs".into(),
         unit_price_paise: 100000,
         opening_stock_milli: 2000,
+        ..Default::default()
     })
     .unwrap();
     let mut b = authenticated(&path);
@@ -775,6 +778,7 @@ fn concurrent_credit_limit_never_exceeds_customer_cap() {
         unit: "kg".into(),
         unit_price_paise: 10000,
         opening_stock_milli: 100000,
+        ..Default::default()
     })
     .unwrap();
     a.acknowledge_inventory("flour").unwrap();

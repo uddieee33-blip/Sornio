@@ -82,6 +82,7 @@ fn backup_export_survives_a_process_restart_and_restores_the_purchasing_ledger()
             unit: "pcs".into(),
             unit_price_paise: 10000,
             opening_stock_milli: 1000,
+            ..Default::default()
         })
         .unwrap();
         // The id is supplied by the caller and must satisfy the store's own id
@@ -215,6 +216,7 @@ fn concurrent_cashiers_cannot_sell_the_same_stock_revision() {
         unit: "pcs".into(),
         unit_price_paise: 10000,
         opening_stock_milli: 1000,
+        ..Default::default()
     })
     .unwrap();
     w.acknowledge_inventory("one-item").unwrap();
@@ -292,6 +294,7 @@ fn requested_synthetic_dataset_reconciles_after_restart_and_backup_restore() {
             unit: "pcs".into(),
             unit_price_paise: 10000,
             opening_stock_milli: 100000,
+            ..Default::default()
         })
         .unwrap();
         w.acknowledge_inventory(&id).unwrap();

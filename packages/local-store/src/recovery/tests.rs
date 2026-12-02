@@ -351,6 +351,7 @@ fn seeded(path: &Path) -> Store {
         unit: "kg".into(),
         unit_price_paise: 4250,
         opening_stock_milli: 10000,
+        ..Default::default()
     })
     .unwrap();
     w.into_recovery_store()

@@ -80,6 +80,7 @@ fn owner(path: &Path) -> Workspace {
         unit: "kg".into(),
         unit_price_paise: 100,
         opening_stock_milli: 1000,
+        ..Default::default()
     })
     .unwrap();
     w.acknowledge_inventory("rice").unwrap();

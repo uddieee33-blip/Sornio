@@ -485,6 +485,7 @@ mod tests {
                 unit: "kg".into(),
                 unit_price_paise: 80000,
                 opening_stock_milli: 10000,
+                ..Default::default()
             })
             .unwrap();
         workspace.into_recovery_store()

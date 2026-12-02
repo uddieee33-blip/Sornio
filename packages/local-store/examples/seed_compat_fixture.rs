@@ -68,6 +68,7 @@ fn main() {
             unit: "kg".into(),
             unit_price_paise: 10000,
             opening_stock_milli: 10000,
+            ..Default::default()
         })
         .expect("the fixture needs a product and stock");
     // Closing the connection checkpoints the write-ahead log, so the single file on disk holds

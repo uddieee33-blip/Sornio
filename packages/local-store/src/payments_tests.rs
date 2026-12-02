@@ -244,6 +244,7 @@ fn concurrent_successful_invoices_receive_distinct_durable_numbers() {
         unit: "pcs".into(),
         unit_price_paise: 10000,
         opening_stock_milli: 1000,
+        ..Default::default()
     })
     .unwrap();
     let mut b = authenticated(&path);
@@ -396,6 +397,7 @@ fn seed(path: &std::path::Path) -> Store {
         unit: "kg".into(),
         unit_price_paise: 10000,
         opening_stock_milli: 100000,
+        ..Default::default()
     })
     .unwrap();
     s

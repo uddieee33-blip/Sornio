@@ -12,6 +12,7 @@ fn seeded() -> Workspace {
         unit: "pcs".into(),
         unit_price_paise: 10000,
         opening_stock_milli: 10000,
+        ..Default::default()
     })
     .unwrap();
     w.save_restaurant_menu(Menu {

@@ -4,6 +4,7 @@
 use crate::{
     billing::valid_id,
     catalog::{AddProduct, Product, MAX_VALUE},
+    gst::{self, ProductTax, ProductTaxInput},
     identity::{self, Permission},
     Store, StoreError,
 };
@@ -108,6 +109,10 @@ pub struct ImportCatalogItem {
     pub purchase_price_paise: Option<i64>,
     pub unit_price_paise: i64,
     pub opening_stock_milli: i64,
+    /// Missing means the product inherits the shop GST defaults. A present
+    /// value, including one with a zero rate, is a product-specific override.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tax: Option<ProductTaxInput>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -125,6 +130,10 @@ pub struct ImportCatalogReceipt {
     pub products: Vec<Product>,
     pub details: Vec<ProductDetails>,
     pub created_at: String,
+    /// Authoritative tax rows persisted by this import, in item order.
+    /// Empty for historical and tax-free imports.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tax: Vec<ProductTax>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
@@ -576,6 +585,9 @@ impl Store {
             {
                 return Err(StoreError::InvalidCatalogImport);
             }
+            if let Some(tax) = &item.tax {
+                tax.validate()?;
+            }
             let normalized_sku = item.sku.trim().to_ascii_uppercase();
             if !normalized_sku.is_empty() && !seen_skus.insert(normalized_sku) {
                 return Err(StoreError::DuplicateSku);
@@ -588,6 +600,12 @@ impl Store {
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         if let Some(session) = &self.1 {
             identity::verify(&tx, session, Permission::AddItem)?;
+            // A general catalog import is AddItem. Supplying product-tax
+            // configuration is also a Settings operation, checked natively so
+            // a manager cannot smuggle tax fields through the import IPC.
+            if request.items.iter().any(|item| item.tax.is_some()) {
+                identity::verify(&tx, session, Permission::Settings)?;
+            }
         }
         let previous: Option<(String, String)> = tx
             .query_row(
@@ -631,6 +649,7 @@ impl Store {
 
         let mut products = Vec::with_capacity(request.items.len());
         let mut details = Vec::with_capacity(request.items.len());
+        let mut taxes = Vec::new();
 
         for item in &request.items {
             if tx.query_row(
@@ -667,6 +686,9 @@ impl Store {
                 unit: product.unit.clone(),
                 unit_price_paise: product.unit_price_paise,
                 opening_stock_milli: product.stock_milli,
+                category: None,
+                purchase_price_paise: None,
+                tax: None,
             };
             crate::inventory_recovery::one(
                 &tx,
@@ -730,6 +752,13 @@ impl Store {
                     updated_at: created_at.clone(),
                 });
             }
+            if let Some(tax) = &item.tax {
+                taxes.push(gst::persist_product_tax(
+                    &tx,
+                    &self.1,
+                    tax.for_product(product.id.clone(), 0),
+                )?);
+            }
             products.push(product);
         }
 
@@ -739,6 +768,7 @@ impl Store {
             products,
             details,
             created_at: created_at.clone(),
+            tax: taxes,
         };
         // Opening stock is valued at the imported purchase price. A row without
         // one is recorded as unknown-cost stock, never as zero-cost stock.
@@ -1023,6 +1053,7 @@ mod tests {
                     purchase_price_paise: Some(2250),
                     unit_price_paise: 2800,
                     opening_stock_milli: 48_000,
+                    tax: None,
                 },
                 ImportCatalogItem {
                     item_id: "prod-rice".into(),
@@ -1033,6 +1064,7 @@ mod tests {
                     purchase_price_paise: Some(9200),
                     unit_price_paise: 11_500,
                     opening_stock_milli: 75_500,
+                    tax: None,
                 },
             ],
         };
@@ -1057,6 +1089,7 @@ mod tests {
                     purchase_price_paise: Some(6600),
                     unit_price_paise: 7200,
                     opening_stock_milli: 30_000,
+                    tax: None,
                 },
                 ImportCatalogItem {
                     item_id: "prod-dup".into(),
@@ -1067,6 +1100,7 @@ mod tests {
                     purchase_price_paise: None,
                     unit_price_paise: 2800,
                     opening_stock_milli: 10_000,
+                    tax: None,
                 },
             ],
         });
@@ -1132,6 +1166,7 @@ mod tests {
                 purchase_price_paise: Some(23_000),
                 unit_price_paise: 25_000,
                 opening_stock_milli: 20_000,
+                tax: None,
             }],
         })
         .unwrap();
@@ -1257,5 +1292,166 @@ mod tests {
             )
             .unwrap();
         assert_eq!(journal_sum, 0);
+    }
+
+    fn import_item(id: &str, sku: &str) -> ImportCatalogItem {
+        ImportCatalogItem {
+            item_id: id.into(),
+            name: format!("Item {id}"),
+            sku: sku.into(),
+            category: "Staples".into(),
+            unit: "pcs".into(),
+            purchase_price_paise: Some(800),
+            unit_price_paise: 1_000,
+            opening_stock_milli: 2_000,
+            tax: None,
+        }
+    }
+
+    fn tax_input(rate_bps: i64) -> ProductTaxInput {
+        ProductTaxInput {
+            hsn_sac: "1101".into(),
+            classification: "taxable".into(),
+            rate_bps,
+            cess_bps: 0,
+            cess_fixed_paise: 0,
+        }
+    }
+
+    fn table_count(w: &Workspace, table: &str) -> i64 {
+        w.store_for_test()
+            .0
+            .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |r| r.get(0))
+            .unwrap()
+    }
+
+    #[test]
+    fn catalog_import_persists_tax_atomically_and_requires_settings_for_manager() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("catalog-tax.db");
+        let mut w = new_workspace(&path);
+
+        let mut zero = import_item("tax-zero", "TAX-ZERO");
+        zero.tax = Some(tax_input(0));
+        let mut five = import_item("tax-five", "TAX-FIVE");
+        five.tax = Some(tax_input(500));
+        let request = ImportCatalogRequest {
+            operation_id: "tax-batch-1".into(),
+            items: vec![zero, five],
+        };
+        let receipt = w.import_products(request.clone()).unwrap();
+        assert_eq!(receipt.imported_count, 2);
+        assert_eq!(receipt.tax.len(), 2);
+        assert_eq!(receipt.tax[0].product_id, "tax-zero");
+        assert_eq!(receipt.tax[0].rate_bps, 0, "explicit zero is an override");
+        assert_eq!(receipt.tax[0].revision, 1);
+        assert_eq!(receipt.tax[1].product_id, "tax-five");
+        assert_eq!(receipt.tax[1].rate_bps, 500);
+        let stored = w.list_product_tax().unwrap();
+        assert_eq!(stored.len(), 2);
+        assert!(stored.iter().any(|row| row.product_id == "tax-zero"));
+        // Exact retry returns the stored receipt and does not bump revisions.
+        assert_eq!(w.import_products(request).unwrap(), receipt);
+        assert_eq!(
+            w.list_product_tax()
+                .unwrap()
+                .iter()
+                .find(|row| row.product_id == "tax-five")
+                .unwrap()
+                .revision,
+            1
+        );
+        let mut conflict = ImportCatalogRequest {
+            operation_id: "tax-batch-1".into(),
+            items: vec![import_item("tax-zero", "TAX-ZERO")],
+        };
+        conflict.items[0].tax = Some(tax_input(1_800));
+        assert_eq!(
+            w.import_products(conflict),
+            Err(StoreError::OperationConflict)
+        );
+
+        // A later failure rolls back an earlier row's product and tax writes.
+        let mut valid = import_item("tax-valid-before-failure", "TAX-OK");
+        valid.tax = Some(tax_input(500));
+        let mut duplicate = import_item("tax-duplicate", "TAX-FIVE");
+        duplicate.tax = Some(tax_input(1_200));
+        let failed = w.import_products(ImportCatalogRequest {
+            operation_id: "tax-batch-rollback".into(),
+            items: vec![valid, duplicate],
+        });
+        assert_eq!(failed, Err(StoreError::DuplicateSku));
+        assert!(!w
+            .list_products()
+            .unwrap()
+            .iter()
+            .any(|row| row.id == "tax-valid-before-failure"));
+        assert!(!w
+            .list_product_tax()
+            .unwrap()
+            .iter()
+            .any(|row| row.product_id == "tax-valid-before-failure"));
+
+        // Managers have AddItem and FinanceRead, but tax writes need Settings.
+        w.create_staff(
+            StaffDetails {
+                username: "manager".into(),
+                display_name: "Manager".into(),
+                role: Role::Manager,
+            },
+            PASSWORD,
+        )
+        .unwrap();
+        w.login("manager", PASSWORD).unwrap();
+        let before_products = table_count(&w, "local_products");
+        let mut manager_item = import_item("manager-tax", "MANAGER-TAX");
+        manager_item.tax = Some(tax_input(500));
+        assert_eq!(
+            w.import_products(ImportCatalogRequest {
+                operation_id: "manager-tax-batch".into(),
+                items: vec![manager_item],
+            }),
+            Err(StoreError::Forbidden)
+        );
+        assert_eq!(table_count(&w, "local_products"), before_products);
+        assert_eq!(table_count(&w, "local_product_tax"), 2);
+        assert_eq!(table_count(&w, "local_catalog_imports"), 1);
+        let mut manager_tax_free = import_item("manager-tax-free", "MANAGER-FREE");
+        manager_tax_free.tax = None;
+        assert!(w
+            .import_products(ImportCatalogRequest {
+                operation_id: "manager-tax-free-batch".into(),
+                items: vec![manager_tax_free],
+            })
+            .is_ok());
+    }
+
+    #[test]
+    fn invalid_import_tax_rejects_the_whole_batch_without_any_persistence() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("catalog-tax-invalid.db");
+        let mut w = new_workspace(&path);
+        let mut valid = import_item("valid-row", "VALID-ROW");
+        valid.tax = Some(tax_input(500));
+        let mut invalid = import_item("invalid-row", "INVALID-ROW");
+        invalid.tax = Some(tax_input(20_000));
+        assert_eq!(
+            w.import_products(ImportCatalogRequest {
+                operation_id: "invalid-tax-batch".into(),
+                items: vec![valid, invalid],
+            }),
+            Err(StoreError::InvalidGst)
+        );
+        for table in [
+            "local_products",
+            "local_product_details",
+            "local_product_tax",
+            "local_inventory_events",
+            "local_inventory_actors",
+            "local_inventory_outbox",
+            "local_catalog_imports",
+        ] {
+            assert_eq!(table_count(&w, table), 0, "{table} must stay empty");
+        }
     }
 }

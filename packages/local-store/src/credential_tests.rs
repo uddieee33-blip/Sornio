@@ -134,6 +134,7 @@ fn password_change_revokes_other_sessions_survives_lost_reply_and_preserves_data
         unit: "kg".into(),
         unit_price_paise: 100,
         opening_stock_milli: 10000,
+        ..Default::default()
     })
     .unwrap();
     a.acknowledge_inventory("rice").unwrap();

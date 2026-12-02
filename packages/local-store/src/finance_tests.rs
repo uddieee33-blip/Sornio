@@ -30,6 +30,7 @@ fn item() -> AddProduct {
         unit: "kg".into(),
         unit_price_paise: 4250,
         opening_stock_milli: 10_000,
+        ..Default::default()
     }
 }
 

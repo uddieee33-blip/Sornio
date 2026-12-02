@@ -32,6 +32,7 @@ fn seeded_at(path: &std::path::Path) -> Workspace {
         unit: "kg".into(),
         unit_price_paise: 10000,
         opening_stock_milli: 100_000,
+        ..Default::default()
     })
     .unwrap();
     w.save_supplier(crate::purchasing::SaveSupplier {

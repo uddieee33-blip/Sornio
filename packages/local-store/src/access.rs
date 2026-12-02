@@ -1233,6 +1233,9 @@ impl Workspace {
         request: crate::retail_operations::ImportCatalogRequest,
     ) -> Result<crate::retail_operations::ImportCatalogReceipt, StoreError> {
         self.require(Permission::AddItem)?;
+        if request.items.iter().any(|item| item.tax.is_some()) {
+            self.require(Permission::Settings)?;
+        }
         self.store.import_products(request)
     }
 
@@ -1499,6 +1502,9 @@ impl Workspace {
 
     pub fn add_product(&mut self, request: AddProduct) -> Result<Product, StoreError> {
         self.require(Permission::AddItem)?;
+        if request.tax.is_some() {
+            self.require(Permission::Settings)?;
+        }
         self.store.add_product(request)
     }
 

@@ -88,6 +88,7 @@ fn seed_v23_workspace(path: &Path) {
         unit: "pcs".into(),
         unit_price_paise: 18_500,
         opening_stock_milli: 20_000,
+        ..Default::default()
     })
     .unwrap();
     w.acknowledge_inventory("prod-tube").unwrap();
@@ -315,6 +316,7 @@ fn damaged_truncated_and_incompatible_backups_never_replace_live_workspace() {
         unit: "pcs".into(),
         unit_price_paise: 750_000,
         opening_stock_milli: 4_000,
+        ..Default::default()
     })
     .unwrap();
     w.acknowledge_inventory("keep-bike").unwrap();
@@ -394,6 +396,7 @@ fn restart_during_checkout_and_supplier_payment_prevents_duplicates() {
             unit: "pcs".into(),
             unit_price_paise: 45_000,
             opening_stock_milli: 10_000,
+            ..Default::default()
         })
         .unwrap();
         w.acknowledge_inventory("tyre-1").unwrap();
@@ -478,6 +481,7 @@ fn synthetic_bicycle_retail_pilot_reconciles_end_to_end() {
             unit: "pcs".into(),
             unit_price_paise: 650_000, // Rs 6,500.00
             opening_stock_milli: 5_000,
+            ..Default::default()
         },
         AddProduct {
             operation_id: "tyre-26".into(),
@@ -486,6 +490,7 @@ fn synthetic_bicycle_retail_pilot_reconciles_end_to_end() {
             unit: "pcs".into(),
             unit_price_paise: 38_000, // Rs 380.00
             opening_stock_milli: 30_000,
+            ..Default::default()
         },
         AddProduct {
             operation_id: "tube-26".into(),
@@ -494,6 +499,7 @@ fn synthetic_bicycle_retail_pilot_reconciles_end_to_end() {
             unit: "pcs".into(),
             unit_price_paise: 14_000, // Rs 140.00
             opening_stock_milli: 40_000,
+            ..Default::default()
         },
         AddProduct {
             operation_id: "brake-wire".into(),
@@ -502,6 +508,7 @@ fn synthetic_bicycle_retail_pilot_reconciles_end_to_end() {
             unit: "metre".into(),
             unit_price_paise: 4_500, // Rs 45.00/m
             opening_stock_milli: 50_000,
+            ..Default::default()
         },
     ] {
         let id = p.operation_id.clone();
@@ -895,6 +902,7 @@ fn controlled_interruption_across_split_retail_backup_and_rbac_preserves_invaria
             unit: "pcs".into(),
             unit_price_paise: 250_000,
             opening_stock_milli: 6_000,
+            ..Default::default()
         })
         .unwrap();
         w.acknowledge_inventory("tricycle-kids").unwrap();
@@ -1039,6 +1047,7 @@ fn backup_during_active_shift_and_post_recovery_reconciliation_preserves_all_inv
         unit: "pcs".into(),
         unit_price_paise: 185_050,
         opening_stock_milli: 10_000,
+        ..Default::default()
     })
     .unwrap();
     w.acknowledge_inventory("walker-8w").unwrap();
@@ -1252,6 +1261,7 @@ fn phase23_ten_thousand_products_and_fifty_thousand_invoices_benchmark() {
             unit: "pcs".into(),
             unit_price_paise: 10_000,
             opening_stock_milli: 100_000,
+            ..Default::default()
         })
         .unwrap();
         w.acknowledge_inventory(&id).unwrap();

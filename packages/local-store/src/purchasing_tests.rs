@@ -91,6 +91,7 @@ fn store(path: &std::path::Path) -> Store {
         unit: "kg".into(),
         unit_price_paise: 10000,
         opening_stock_milli: 100_000,
+        ..Default::default()
     })
     .unwrap();
     s
@@ -961,6 +962,7 @@ fn migration_to_v23_preserves_existing_data_and_enables_purchasing() {
             unit: "pcs".into(),
             unit_price_paise: 100,
             opening_stock_milli: 1_000,
+            ..Default::default()
         })
         .unwrap();
         // Simulate a genuine v22 database (current Phase 20 head): every phase-13..22
@@ -1003,6 +1005,7 @@ fn native_roles_gate_every_purchasing_capability() {
         unit: "kg".into(),
         unit_price_paise: 1_000,
         opening_stock_milli: 10_000,
+        ..Default::default()
     })
     .unwrap();
     for (username, role) in [
