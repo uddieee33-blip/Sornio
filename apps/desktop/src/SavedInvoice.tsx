@@ -10,6 +10,8 @@ import punjabi from './locales/pa.json';
 import { originalCreditDue } from './payment-allocation';
 import type { LocalPrinterInfo, WorkstationSettings } from './workstation-types';
 import type { ShopProfile } from './shop-types';
+import { matchingSaleSnapshot, ReceiptGstSummary } from './receipt-gst';
+import type { ReceiptGstDocument } from './receipt-gst';
 
 export type ReceiptPayment = { id: string; method: string; amountPaise: number; reference: string };
 
@@ -38,6 +40,9 @@ export function SavedInvoice({ invoice, payments, username, workstationSettings,
   const paper = useRef<HTMLElement>(null), heading = useRef<HTMLHeadingElement>(null), printing = useRef(false);
   const [layout, setLayout] = useState<ReceiptLayout>(workstationSettings?.receiptLayout ?? '80mm');
   const [language, setLanguage] = useState<'en' | 'pa'>(workstationSettings?.receiptLanguage ?? 'en');
+  const [gstState, setGstState] = useState<{ invoiceId: string; loading: boolean; document: ReceiptGstDocument | null }>({ invoiceId: invoice.id, loading: true, document: null });
+  const gstLoading = gstState.invoiceId !== invoice.id || gstState.loading;
+  const gstDocument = !gstLoading && matchingSaleSnapshot(invoice, gstState.document) ? gstState.document : null;
   const [previewOpen, setPreviewOpen] = useState(false);
   const [printCount, setPrintCount] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -58,14 +63,26 @@ export function SavedInvoice({ invoice, payments, username, workstationSettings,
     const source = paper.current;
     return () => clearPrintReceipt(source);
   }, [invoice.id]);
+  useEffect(() => {
+    let active = true;
+    setGstState({ invoiceId: invoice.id, loading: true, document: null });
+    void invoke<ReceiptGstDocument | null>('read_gst_document', { documentId: invoice.id })
+      .then(document => { if (active) setGstState({ invoiceId: invoice.id, loading: false, document }); })
+      .catch(() => { if (active) setGstState({ invoiceId: invoice.id, loading: false, document: null }); });
+    return () => { active = false; };
+  }, [invoice.id]);
   async function print() {
     const source = paper.current;
-    if (!source || printing.current || creditDue === null || (invoice.tender === 'retail' && !username)) return;
+    if (!source || printing.current || gstLoading || creditDue === null || (invoice.tender === 'retail' && !username)) return;
     printing.current = true; setBusy(true);
     try {
       await printReceipt(source, layout, async () => {
         const saved = await invoke<Invoice>('read_local_invoice', { invoiceId: invoice.id });
         if (snapshot(saved) !== snapshot(invoice)) throw new Error('Reopen the current saved receipt before printing');
+        if (gstDocument) {
+          const savedGst = await invoke<ReceiptGstDocument | null>('read_gst_document', { documentId: invoice.id });
+          if (JSON.stringify(savedGst) !== JSON.stringify(gstDocument)) throw new Error('Reopen the current saved receipt before printing');
+        }
         if (invoice.tender === 'retail' && payments?.length && username) {
           const retail = await invoke<RetailView>('read_local_retail', { day: indianDay(), username, invoiceId: invoice.id });
           if (!retail.payments.every(part => !part.externallyVerified) || paymentSnapshot(retail.payments) !== paymentSnapshot(payments)) {
@@ -97,7 +114,7 @@ export function SavedInvoice({ invoice, payments, username, workstationSettings,
     <div className="receipt-controls">
       <label>Receipt language / ਰਸੀਦ ਦੀ ਭਾਸ਼ਾ <select aria-label="Receipt language / ਰਸੀਦ ਦੀ ਭਾਸ਼ਾ" disabled={busy} value={language} onChange={e => { clearPrintReceipt(paper.current); setLanguage(e.target.value as 'en' | 'pa'); }}><option value="en">English</option><option value="pa">ਪੰਜਾਬੀ</option></select></label>
       <label>{translate('Paper layout')} <select aria-label="Paper layout" disabled={busy} value={layout} onChange={e => { clearPrintReceipt(paper.current); setLayout(e.target.value as ReceiptLayout); }}><option value="a4">A4</option><option value="58mm">58 mm</option><option value="80mm">80 mm</option></select></label>
-      <button type="button" disabled={busy || creditDue === null || (invoice.tender === 'retail' && !username)} onClick={() => void print()}>
+      <button type="button" disabled={busy || gstLoading || creditDue === null || (invoice.tender === 'retail' && !username)} onClick={() => void print()}>
         {busy ? translate('Opening print…') : translate('Print saved receipt')}
       </button>
       <button type="button" className="quiet-button" disabled={busy} onClick={() => setPreviewOpen(open => !open)}>
@@ -117,9 +134,9 @@ export function SavedInvoice({ invoice, payments, username, workstationSettings,
             <p>{[shopProfile.addressLine, shopProfile.city, shopProfile.stateName, shopProfile.postalCode].filter(Boolean).join(', ')}</p>
           ) : null}
           {shopProfile.ownerPhone ? <p>{translate('Phone:')} {shopProfile.ownerPhone}</p> : null}
-          {shopProfile.gstRegistered && shopProfile.gstin ? <p>{translate('GSTIN:')} {shopProfile.gstin}</p> : null}
         </>
       ) : null}
+      {gstDocument?.shopGstin ? <p>{translate('GSTIN:')} {gstDocument.shopGstin}</p> : null}
       <p>{translate('Sale number:')} {invoice.invoiceNumber ?? translate('Legacy record — use saved invoice ID')}</p>
       <label htmlFor="saved-invoice-id">{translate('Saved invoice ID')}</label><input id="saved-invoice-id" readOnly value={invoice.id}/>
       <p><time dateTime={invoice.createdAt}>{new Date(invoice.createdAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} IST</time></p>
@@ -134,10 +151,10 @@ export function SavedInvoice({ invoice, payments, username, workstationSettings,
           <p>{translate('Retail payment recorded. UPI/card amounts remain unverified; review Payments & closing for pending status.')}</p>
         </>}
       <ul aria-label="Saved invoice items">{invoice.lines.map((line, index) => <li key={`${line.productId}-${index}`}>
-        <span>{line.name} · {quantity(line.quantityMilli)} {line.unit} × {money(line.unitPricePaise)}</span><strong>{money(line.totalPaise)}</strong>
+        <span>{line.name} · {quantity(line.quantityMilli)} {line.unit} × {money(line.unitPricePaise)}{gstDocument?.lines[index]?.hsnSac ? <> · HSN/SAC: {gstDocument.lines[index].hsnSac}</> : null}{gstDocument?.lines[index]?.discountPaise ? <> · {translate('Discount:')} {money(gstDocument.lines[index].discountPaise)}</> : null}</span><strong>{money(line.totalPaise)}</strong>
       </li>)}</ul>
-      <p>{translate('Discounts: not recorded in this invoice.')}</p>
-      <p>{translate('Subtotal:')} {money(invoice.subtotalPaise)} {translate('· Tax:')} {money(invoice.taxPaise)} ({invoice.taxBasisPoints / 100}%)</p>
+      {gstLoading ? <p>{translate('Loading saved GST details…')}</p> : <ReceiptGstSummary document={gstDocument} translate={translate}/>}
+      <p>{translate('Subtotal:')} {money(invoice.subtotalPaise)} {translate('· Tax:')} {money(invoice.taxPaise)}{gstDocument ? null : ` (${invoice.taxBasisPoints / 100}%)`}</p>
       <p className="checkout-total">{translate('Saved total:')} {money(invoice.totalPaise)}</p>
       {creditDue === null ? <p role="alert">{translate('Payment breakdown unavailable. Reopen this receipt before printing.')}</p> : <p className="receipt-amount-due"><strong>{translate('Amount due at sale:')} {money(creditDue)}</strong></p>}
       <p>{translate('Original sale record. Later collections, returns and refunds appear in the customer and payment records.')}</p>

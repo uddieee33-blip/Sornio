@@ -98,5 +98,11 @@
   "GST components enabled": "ਜੀਐਸਟੀ ਦੇ ਹਿੱਸੇ ਚਾਲੂ ਹਨ",
   "GST components disabled": "ਜੀਐਸਟੀ ਦੇ ਹਿੱਸੇ ਬੰਦ ਹਨ",
   "Edit GST settings": "ਜੀਐਸਟੀ ਸੈਟਿੰਗਾਂ ਸੋਧੋ",
-  "Cancel": "ਰੱਦ ਕਰੋ"
+  "Cancel": "ਰੱਦ ਕਰੋ",
+  "GST and discount details unavailable for this receipt.": "ਇਸ ਰਸੀਦ ਲਈ ਜੀਐਸਟੀ ਅਤੇ ਛੂਟ ਦੇ ਵੇਰਵੇ ਉਪਲਬਧ ਨਹੀਂ ਹਨ।",
+  "Detailed GST components were not recorded for this receipt.": "ਇਸ ਰਸੀਦ ਲਈ ਜੀਐਸਟੀ ਦੇ ਵਿਸਥਾਰਤ ਹਿੱਸੇ ਦਰਜ ਨਹੀਂ ਕੀਤੇ ਗਏ ਸਨ।",
+  "Loading saved GST details…": "ਸੁਰੱਖਿਅਤ ਜੀਐਸਟੀ ਵੇਰਵੇ ਲੋਡ ਹੋ ਰਹੇ ਹਨ…",
+  "Taxable value:": "ਟੈਕਸਯੋਗ ਮੁੱਲ:",
+  "Discount:": "ਛੂਟ:",
+  "Cess:": "ਸੈੱਸ:"
 }

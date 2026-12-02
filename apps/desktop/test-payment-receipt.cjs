@@ -36,3 +36,25 @@ test('missing payment breakdown blocks printing rather than showing zero debt', 
   assert.match(html, /Payment breakdown unavailable/);
   assert.doesNotMatch(html, /Amount due at sale: ₹0/);
 });
+
+const { matchingSaleSnapshot, ReceiptGstSummary } = require('./src/receipt-gst.tsx');
+const gst = { documentId: invoice.id, kind: 'sale', componentsKnown: true, shopGstin: '03ABCDE1234F1Z5',
+  taxablePaise: 90000, cgstPaise: 4500, sgstPaise: 4500, igstPaise: 0, cessPaise: 1000, discountPaise: 10000,
+  lines: [{ productId: 'p1', quantityMilli: 1000, hsnSac: '1234', discountPaise: 10000 }] };
+test('GST snapshot must belong to this sale and match its recorded lines', () => {
+  assert.equal(matchingSaleSnapshot(invoice, gst), true);
+  for (const invalid of [{ ...gst, documentId: 'other' }, { ...gst, kind: 'purchase' },
+    { ...gst, lines: [] }, { ...gst, lines: [{ ...gst.lines[0], quantityMilli: 2000 }] }]) {
+    assert.equal(matchingSaleSnapshot(invoice, invalid), false);
+  }
+});
+test('receipt summary displays stored GST and discounts, never invents historical components', () => {
+  const summary = document => renderToStaticMarkup(React.createElement(ReceiptGstSummary, { document, translate: s => s }));
+  assert.match(summary(gst), /Discount: ₹100\.00/);
+  assert.match(summary(gst), /CGST: ₹45\.00/);
+  assert.match(summary(gst), /Cess: ₹10\.00/);
+  assert.match(summary(null), /details unavailable/);
+  assert.doesNotMatch(summary(null), /₹0\.00/);
+  assert.match(summary({ ...gst, componentsKnown: false }), /components were not recorded/);
+  assert.doesNotMatch(summary({ ...gst, componentsKnown: false }), /CGST:/);
+});
