@@ -1102,6 +1102,22 @@ impl Workspace {
         self.require(Permission::Sell)?;
         self.store.prepare_held_checkout(r)
     }
+    pub fn quote_invoice(
+        &self,
+        request: &crate::billing::PostInvoice,
+    ) -> Result<crate::billing::InvoiceTotals, StoreError> {
+        self.require(Permission::Sell)?;
+        let tx = self.store.0.unchecked_transaction()?;
+        identity::verify(
+            &tx,
+            self.store.1.as_ref().ok_or(StoreError::Locked)?,
+            Permission::Sell,
+        )?;
+        let quote = crate::billing::quote_invoice(&tx, request)?;
+        tx.commit()?;
+        Ok(quote)
+    }
+
     pub fn prepare_checkout(
         &mut self,
         request: crate::billing::PostInvoice,

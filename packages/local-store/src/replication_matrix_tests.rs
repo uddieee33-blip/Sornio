@@ -68,6 +68,7 @@ fn rice_line(store: &Store, quantity_milli: i64) -> BillLine {
 
 fn cash_invoice(store: &Store, id: &str) -> PostInvoice {
     PostInvoice {
+        expected_total_paise: None,
         operation_id: id.into(),
         lines: vec![rice_line(store, 1000)],
         tax_basis_points: 0,
@@ -78,6 +79,7 @@ fn cash_invoice(store: &Store, id: &str) -> PostInvoice {
 
 fn credit_invoice(store: &Store, id: &str) -> PostInvoice {
     PostInvoice {
+        expected_total_paise: None,
         operation_id: id.into(),
         lines: vec![rice_line(store, 1000)],
         tax_basis_points: 0,
@@ -91,6 +93,7 @@ fn retail_sale(store: &Store, id: &str, customer: Option<&str>, parts: &[(&str, 
         operation_id: id.into(),
         action: Action::Sale {
             invoice: PostInvoice {
+                expected_total_paise: None,
                 operation_id: id.into(),
                 lines: vec![rice_line(store, 1000)],
                 tax_basis_points: 0,

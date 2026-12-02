@@ -9,6 +9,7 @@ export type NativeInvoiceRequest = {
   taxBasisPoints: number;
   tender: 'cash' | 'credit';
   customerId?: string | null;
+  expectedTotalPaise?: number | null;
 };
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -30,10 +31,11 @@ function integer(value: unknown, min: number, max: number): value is number {
  */
 export function validateNativeInvoiceRequest(value: unknown): asserts value is NativeInvoiceRequest {
   if (!record(value)
-    || Object.keys(value).some(key => !['operationId', 'lines', 'taxBasisPoints', 'tender', 'customerId'].includes(key))
+    || Object.keys(value).some(key => !['operationId', 'lines', 'taxBasisPoints', 'tender', 'customerId', 'expectedTotalPaise'].includes(key))
     || !validId(value.operationId)
     || !Array.isArray(value.lines) || value.lines.length < 1 || value.lines.length > 100
     || !integer(value.taxBasisPoints, 0, 10000)
+    || (value.expectedTotalPaise != null && !integer(value.expectedTotalPaise, 1, NATIVE_INVOICE_MAX))
     || (value.tender !== 'cash' && value.tender !== 'credit')
     || (value.customerId !== undefined && value.customerId !== null && !validId(value.customerId))
     || (value.tender === 'credit' && !validId(value.customerId))) {

@@ -40,6 +40,15 @@ import {
   reportStatusLabel,
 } from './finance-types';
 
+type GstConfig = {
+  enabled: boolean;
+  pricingMode: 'inclusive' | 'exclusive';
+  defaultRateBps: number;
+  defaultCessBps: number;
+  defaultCessFixedPaise: number;
+  revision: number;
+};
+
 type Tab = 'overview' | 'profit' | 'expenses' | 'cashbook' | 'inventory' | 'parties' | 'reconciliation' | 'gst' | 'export';
 type Grain = 'day' | 'week' | 'month';
 type Pending =
@@ -72,8 +81,8 @@ const CASHBOOK_ROWS_SHOWN = 200;
  * time and every posting is an append-only native operation with its own
  * operation id, so a retry can never create a second entry.
  */
-export function FinancePanel({ session, disabled, onLocked, onBusyChange, onDirtyChange }: {
-  session: LocalSession; disabled: boolean; onLocked: () => void; onBusyChange: (busy: boolean) => void; onDirtyChange: (dirty: boolean) => void;
+export function FinancePanel({ session, disabled, onLocked, onBusyChange, onDirtyChange, onGstChanged }: {
+  session: LocalSession; disabled: boolean; onLocked: () => void; onBusyChange: (busy: boolean) => void; onDirtyChange: (dirty: boolean) => void; onGstChanged: () => void;
 }) {
   const owner = session.principal.role === 'owner';
   const manager = owner || session.principal.role === 'manager';
@@ -105,6 +114,8 @@ export function FinancePanel({ session, disabled, onLocked, onBusyChange, onDirt
   const [credit, setCredit] = useState<PartyBalance[]>([]);
   const [reconciliation, setReconciliation] = useState<Reconciliation | null>(null);
   const [gst, setGst] = useState<GstReport | null>(null);
+  const [gstConfig, setGstConfig] = useState<GstConfig | null>(null);
+  const [editingGstConfig, setEditingGstConfig] = useState<GstConfig | null>(null);
   const [exported, setExported] = useState<SavedFinanceExport | null>(null);
   const [pending, setPending] = useState<Pending | null>(null);
   const [expenseDate, setExpenseDate] = useState(today);
@@ -133,10 +144,10 @@ export function FinancePanel({ session, disabled, onLocked, onBusyChange, onDirt
 
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   useEffect(() => {
-    onDirtyChange(pending !== null || expenseAmount !== '' || expenseDescription !== '' || expenseReference !== ''
+    onDirtyChange(editingGstConfig !== null || pending !== null || expenseAmount !== '' || expenseDescription !== '' || expenseReference !== ''
       || expenseAttachment !== '' || expenseAttachmentNote !== '' || reversalReason !== '' || movementAmount !== ''
       || movementReason !== '' || movementReference !== '' || costQuantity !== '' || costUnit !== '' || costReason !== '');
-  }, [pending, expenseAmount, expenseDescription, expenseReference, expenseAttachment, expenseAttachmentNote, reversalReason, movementAmount, movementReason, movementReference, costQuantity, costUnit, costReason, onDirtyChange]);
+  }, [editingGstConfig, pending, expenseAmount, expenseDescription, expenseReference, expenseAttachment, expenseAttachmentNote, reversalReason, movementAmount, movementReason, movementReference, costQuantity, costUnit, costReason, onDirtyChange]);
 
   const fail = useCallback((error: unknown, fallback: string) => {
     if (!mounted.current) return;
@@ -179,7 +190,13 @@ export function FinancePanel({ session, disabled, onLocked, onBusyChange, onDirt
       if (keep()) { setPayables(suppliers); setCredit(customers); }
     }
     if (tab === 'reconciliation') { const data = await invoke<Reconciliation>('read_finance_reconciliation', { from, to }); if (keep()) setReconciliation(data); }
-    if (tab === 'gst') { const data = await invoke<GstReport>('read_gst_report', { from, to }); if (keep()) setGst(data); }
+    if (tab === 'gst') {
+      const [data, config] = await Promise.all([
+        invoke<GstReport>('read_gst_report', { from, to }),
+        invoke<GstConfig>('read_gst_config'),
+      ]);
+      if (keep()) { setGst(data); setGstConfig(config); }
+    }
     if (keep()) { setFailed(false); setRefused(false); setMessage(`${TAB_LABELS[tab]} loaded for ${from} to ${to}.`); }
   }, [tab, from, to, grain]);
 
@@ -201,6 +218,22 @@ export function FinancePanel({ session, disabled, onLocked, onBusyChange, onDirt
     version.current += 1; working.current = true; setBusy(true); onBusyChange(true);
     try { await task(); } catch (error: unknown) { fail(error, 'The result is uncertain. Retry the same operation.'); }
     finally { working.current = false; if (mounted.current) { setBusy(false); onBusyChange(false); } }
+  }
+
+  async function saveGstSettings() {
+    if (!editingGstConfig || !owner) return;
+    const { enabled, pricingMode, revision, defaultRateBps, defaultCessBps, defaultCessFixedPaise } = editingGstConfig;
+    await run(async () => {
+      const saved = await invoke<GstConfig>('save_gst_config', { r: {
+        enabled, pricingMode, expectedRevision: revision, defaultRateBps, defaultCessBps, defaultCessFixedPaise,
+      } });
+      if (!mounted.current) return;
+      setGstConfig(saved);
+      setEditingGstConfig(null);
+      setFailed(false);
+      setMessage(translate('GST settings saved.'));
+      onGstChanged();
+    });
   }
 
   async function confirm(item: Pending) {
@@ -555,6 +588,27 @@ export function FinancePanel({ session, disabled, onLocked, onBusyChange, onDirt
       </tbody></table>
       <ul aria-label="Report notes">{reconciliation.notes.map((note, index) => <li key={index}>{note}</li>)}</ul>
     </div> : null}
+
+    {tab === 'gst' && owner && gstConfig ? <fieldset disabled={disabled || busy || pending !== null}>
+      <legend>{translate('GST checkout settings')}</legend>
+      {editingGstConfig ? <>
+        <p>{translate('Complete the shop GSTIN in onboarding before enabling GST.')}</p>
+        <label><input type="checkbox" checked={editingGstConfig.enabled}
+          onChange={event => setEditingGstConfig({ ...editingGstConfig, enabled: event.target.checked })}/>
+          {translate('Record GST components at checkout')}</label>
+        <label htmlFor="gst-price-mode">{translate('Catalogue prices')}</label>
+        <select id="gst-price-mode" value={editingGstConfig.pricingMode}
+          onChange={event => setEditingGstConfig({ ...editingGstConfig, pricingMode: event.target.value === 'inclusive' ? 'inclusive' : 'exclusive' })}>
+          <option value="exclusive">{translate('Exclude GST')}</option>
+          <option value="inclusive">{translate('Include GST')}</option>
+        </select>
+        <button type="button" onClick={() => void saveGstSettings()}>{translate('Save GST settings')}</button>
+        <button type="button" className="quiet-button" onClick={() => setEditingGstConfig(null)}>{translate('Cancel')}</button>
+      </> : <>
+        <p>{translate(gstConfig.enabled ? 'GST components enabled' : 'GST components disabled')}</p>
+        <button type="button" onClick={() => setEditingGstConfig(gstConfig)}>{translate('Edit GST settings')}</button>
+      </>}
+    </fieldset> : null}
 
     {tab === 'gst' && gst ? <div>
       <h3>{gst.from} {translate("to")} {gst.to}</h3>

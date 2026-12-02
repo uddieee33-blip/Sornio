@@ -1155,6 +1155,7 @@ mod tests {
             operation_id: "op-sale-1".into(),
             action: Action::Sale {
                 invoice: PostInvoice {
+                    expected_total_paise: None,
                     operation_id: "op-sale-1".into(),
                     lines: vec![BillLine {
                         product_id: "prod-atta".into(),

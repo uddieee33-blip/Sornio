@@ -259,6 +259,9 @@ fn dispatch(w: &mut Workspace, c: Call) -> Result<Value, StoreError> {
             Value::Null
         }
         "read_cashier_state" => serde_json::to_value(w.cashier_state()?)?,
+        "quote_local_invoice" => {
+            serde_json::to_value(w.quote_invoice(&argument::<PostInvoice>(a, "request")?)?)?
+        }
         "prepare_local_checkout" => {
             w.prepare_checkout(argument::<PostInvoice>(a, "request")?)?;
             Value::Null

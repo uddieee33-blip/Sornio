@@ -95,6 +95,7 @@ fn cases() -> Vec<Case> {
         ALL
     );
     c!("read_cashier_state", json!({}), ALL);
+    c!("quote_local_invoice", json!({"request":invoice}), ALL);
     c!("prepare_local_checkout", json!({"request":invoice}), ALL);
     c!("post_local_invoice", json!({"request":invoice}), ALL);
     c!(

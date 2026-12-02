@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { invoke } from './native';
+import punjabi from './locales/pa.json';
 import { calculateNativeInvoice, validateNativeInvoiceRequest } from '../../../packages/business-domain/src/native-invoice';
 import { indianDay } from './retail-types';
 import type { CheckoutRequest, RetailRequest, RetailReceipt, RetailView } from './retail-types';
@@ -18,6 +19,9 @@ import { cashierNavigationKey, deliberateCheckoutConfirm } from './desktop-short
 import { heldDraftInput } from './held-bills';
 import type { HeldBill, HeldMutation, HeldPrepare, ResumedBill } from './held-bills';
 import type { ShopProfile } from './shop-types';
+
+type InvoicePreview = ReturnType<typeof calculateNativeInvoice>;
+const translate = (label: keyof typeof punjabi) => navigator.language.toLowerCase().startsWith('pa') ? punjabi[label] : label;
 
 type CartLine = { productId: string; typedQuantity: string };
 type FocusTarget =
@@ -67,6 +71,8 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
   const [balances, setBalances] = useState(emptyBalances);
   const defaultTaxStr = formatBasisPointsInput(shopProfile?.defaultTaxBps ?? 0);
   const [cart, setCart] = useState<CartLine[]>([]);
+  const [gstEnabled, setGstEnabled] = useState(false);
+  const [clearCartPrompt, setClearCartPrompt] = useState(false);
   const [search, setSearch] = useState('');
   const [taxDraft, setTaxDraft] = useState<{ baseDefault: string; value: string } | null>(null);
   const tax =
@@ -150,7 +156,7 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
     setHeldActive(null); setHeldNote(''); setHeldWarnings([]);
   }, []);
   const emptyBill = useCallback(() => {
-    setCart([]); setTax(defaultTaxStr); setTender('cash'); setCustomer(''); setSearch('');
+    setClearCartPrompt(false); setCart([]); setTax(defaultTaxStr); setTender('cash'); setCustomer(''); setSearch('');
     setPaymentAmounts({ cash: '', upi: '', card: '', credit: '' }); setPaymentReferences({ upi: '', card: '' });
     setCreditCustomer(null); clearHeldContext();
   }, [clearHeldContext, defaultTaxStr, setTax]);
@@ -167,7 +173,7 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
   }, [setTax]);
 
   const apply = useCallback((state: CashierState) => {
-    setReportsAllowed(state.reportsAllowed); setProducts(state.products); setBalances(state.balances); setReady(true); setReview(false);
+    setReportsAllowed(state.reportsAllowed); setGstEnabled(Boolean(state.gstEnabled)); setProducts(state.products); setBalances(state.balances); setReady(true); setReview(false);
     if (state.checkout) {
       clearHeldContext();
       const { request, invoice: saved, retailRequest } = state.checkout;
@@ -370,7 +376,7 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
       try {
         const state = await invoke<CashierState>('read_cashier_state');
         if (!mounted.current) return;
-        setReportsAllowed(state.reportsAllowed); setProducts(state.products); setBalances(state.balances); setReady(true);
+        setReportsAllowed(state.reportsAllowed); setGstEnabled(Boolean(state.gstEnabled)); setProducts(state.products); setBalances(state.balances); setReady(true);
         setMessage('Sale saved on this PC. Stock and balances are up to date.');
       } catch (error: unknown) {
         if (!mounted.current) return;
@@ -417,6 +423,32 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
   const productMap = useMemo(() => new Map(products.map(product => [product.id, product])), [products]);
   const skuIndex = useMemo(() => buildSkuIndex(products), [products]);
   const taxBasisPoints = parseFixedDecimal(tax, 2);
+  const nativeQuoteRequest = useMemo(() => {
+    if (!gstEnabled || !cart.length || taxBasisPoints === null) return null;
+    const lines = [];
+    for (const line of cart) {
+      const product = productMap.get(line.productId);
+      const quantityMilli = parseFixedDecimal(line.typedQuantity, 3);
+      if (!product || quantityMilli === null || quantityMilli <= 0 || quantityMilli > product.stockMilli) return null;
+      lines.push({ productId: product.id, expectedRevision: product.revision, quantityMilli });
+    }
+    return { operationId: 'counter-quote', tender: 'cash', taxBasisPoints, lines } satisfies CheckoutRequest;
+  }, [cart, gstEnabled, productMap, taxBasisPoints]);
+  const [nativeQuote, setNativeQuote] = useState<{
+    request: CheckoutRequest;
+    preview: InvoicePreview | null;
+  } | null>(null);
+  useEffect(() => {
+    if (!nativeQuoteRequest || !ready || pending || disabled) return;
+    let canceled = false;
+    const timer = window.setTimeout(() => {
+      void invoke<InvoicePreview>('quote_local_invoice', { request: nativeQuoteRequest }).then(
+        preview => { if (!canceled) setNativeQuote({ request: nativeQuoteRequest, preview }); },
+        () => { if (!canceled) setNativeQuote({ request: nativeQuoteRequest, preview: null }); },
+      );
+    }, 120);
+    return () => { canceled = true; window.clearTimeout(timer); };
+  }, [nativeQuoteRequest, ready, pending, disabled]);
   const { preview, problem, problemFieldId } = useMemo(() => {
     if (!cart.length) return { preview: null as ReturnType<typeof calculateNativeInvoice> | null, problem: '', problemFieldId: '' };
     let fieldId = '';
@@ -435,7 +467,13 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
         fieldId = 'sale-tax';
         throw new Error('Enter a tax percentage with up to 2 decimals.');
       }
-      const computed = calculateNativeInvoice(lines, taxBasisPoints);
+      if (gstEnabled && nativeQuote?.request !== nativeQuoteRequest) {
+        return { preview: null, problem: translate('Calculating GST totals…'), problemFieldId: '' };
+      }
+      const computed = gstEnabled ? nativeQuote?.preview : calculateNativeInvoice(lines, taxBasisPoints);
+      if (!computed) {
+        return { preview: null, problem: translate('Refresh checkout and verify the GST setup and prices.'), problemFieldId: '' };
+      }
       let nextProblem = '';
       const allocation = allocationPreview(computed.totalPaise, paymentAmounts);
       if (tender === 'retail' && (allocation.invalidMethod || allocation.remainingPaise !== 0)) {
@@ -466,7 +504,7 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
       }
       return { preview: null, problem: detail || 'Check the sale quantities and tax.', problemFieldId: fieldId };
     }
-  }, [cart, productMap, taxBasisPoints, tender, paymentAmounts, customer, creditCustomer]);
+  }, [cart, productMap, taxBasisPoints, tender, paymentAmounts, customer, creditCustomer, gstEnabled, nativeQuote, nativeQuoteRequest]);
   const allocation = allocationPreview(preview?.totalPaise ?? 0, paymentAmounts);
   const needsCreditCustomer = tender === 'credit' || (tender === 'retail' && allocation.creditPaise > 0);
   const blocked = disabled || busy || !ready || pending !== null || historyOpen || heldPending !== null;
@@ -599,7 +637,7 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
     if (blocked || !preview || problem || taxBasisPoints === null) return;
     const creditSplitPaise = parseFixedDecimal(paymentAmounts.credit || '0', 2) ?? 0;
     const request: CheckoutRequest = {
-      operationId: crypto.randomUUID(), taxBasisPoints, tender, customerId: tender === 'credit' ? customer : tender === 'retail' && creditSplitPaise > 0 ? customer : null,
+      operationId: crypto.randomUUID(), taxBasisPoints, expectedTotalPaise: preview.totalPaise, tender, customerId: tender === 'credit' ? customer : tender === 'retail' && creditSplitPaise > 0 ? customer : null,
       lines: cart.map(line => ({ productId: line.productId, expectedRevision: productMap.get(line.productId)!.revision, quantityMilli: parseFixedDecimal(line.typedQuantity, 3)! })),
     };
     try { validateNativeInvoiceRequest(request.tender === 'retail' ? { ...request, tender: 'cash' } : request); } catch { setFailed(true); setMessage('Check the sale items and customer reference.'); return; }
@@ -689,8 +727,27 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
         </li>)}</ul>
         {matching.length > 50 ? <p className="muted">Showing the first 50 matches. Refine the search.</p> : null}
         {matching.length === 0 ? <p className="muted">No matching sale items.</p> : null}
+        {cart.length > 0 && !heldActive ? (
+          <div className="checkout-cart-actions">
+            {clearCartPrompt ? <>
+              <span role="status">{translate('Remove all items from this sale?')}</span>
+              <button type="button" onClick={() => {
+                emptyBill();
+                pendingFocus.current = { kind: 'search', select: false };
+              }}>{translate('Clear items')}</button>
+              <button type="button" className="quiet-button" onClick={() => setClearCartPrompt(false)}>{translate('Keep items')}</button>
+            </> : <button type="button" className="quiet-button" onClick={() => setClearCartPrompt(true)}>{translate('Clear cart')}</button>}
+          </div>
+        ) : null}
         <ul className="checkout-cart" aria-label="Current sale items">{cart.map((line, index) => {
           const product = productMap.get(line.productId);
+          const currentQuantity = parseFixedDecimal(line.typedQuantity, 3);
+          const changeQuantity = (delta: number) => {
+            if (!product || currentQuantity === null) return;
+            const adjusted = currentQuantity + delta;
+            if (adjusted < 1 || adjusted > product.stockMilli) return;
+            setCart(lines => lines.map((entry, i) => i === index ? { ...entry, typedQuantity: quantity(adjusted) } : entry));
+          };
           return <li key={line.productId}><strong>{product?.name ?? line.productId}</strong><div className="checkout-quantity">
             <div><label htmlFor={`sale-quantity-${index}`}>Quantity for {product?.name ?? line.productId} ({product?.unit ?? 'units'})</label>
               <input onFocus={event => { quantityBeforeFocusRef.current = { productId: line.productId, value: line.typedQuantity }; event.currentTarget.select(); }} onKeyDown={event => {
@@ -787,6 +844,11 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
                 if (event.key === 'Enter') { event.preventDefault(); searchInput.current?.focus(); }
               }} id={`sale-quantity-${index}`} inputMode="decimal" maxLength={24} value={line.typedQuantity} onChange={event => setCart(lines => lines.map((entry, i) => i === index ? { ...entry, typedQuantity: event.target.value } : entry))}/>
               <small>Up to 3 decimals · {product ? `${quantity(product.stockMilli)} ${product.unit} available · ${money(product.unitPricePaise)} / ${product.unit}` : 'Reload items'}</small></div>
+            {product?.unit === 'pcs' && currentQuantity !== null ? <div className="checkout-quantity-steps">
+              <button type="button" className="quiet-button" disabled={currentQuantity <= 1000} aria-label={`${translate('Decrease quantity')} · ${product.name}`} onClick={() => changeQuantity(-1000)}>−</button>
+              <button type="button" className="quiet-button" disabled={currentQuantity + 1000 > product.stockMilli} aria-label={`${translate('Increase quantity')} · ${product.name}`} onClick={() => changeQuantity(1000)}>+</button>
+            </div> : null}
+            {preview ? <span className="checkout-line-total">{translate('Line subtotal')} {money(preview.lineTotalsPaise[index])}</span> : null}
             <button type="button" className="quiet-button" aria-label={`Remove ${product?.name ?? line.productId} from sale`} onClick={() => { pendingFocus.current = { kind: 'search', select: false }; setCart(lines => lines.filter(entry => entry.productId !== line.productId)); }}>Remove</button>
           </div></li>;
         })}</ul>
@@ -814,7 +876,7 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
         </fieldset> : null}
       </fieldset>
       {!pending && cart.length ? <><p className="muted">{problem || 'Preview only. The native store checks prices, stock and totals before saving.'}</p>
-        {preview ? <p className="checkout-total">Subtotal: {money(preview.subtotalPaise)} · Tax: {money(preview.taxPaise)}<br/><output aria-live="polite">Total: {money(preview.totalPaise)}</output></p> : null}
+        {preview ? <p className="checkout-total">Subtotal: {money(preview.subtotalPaise)} · {gstEnabled ? translate('GST') : 'Tax'} {money(preview.taxPaise)}<br/><output aria-live="polite">Total: {money(preview.totalPaise)}</output></p> : null}
         {review && preview ? <div role="group" aria-label="Confirm sale">
           <div className="checkout-review-summary">
             <ul aria-label="Review sale items">{cart.map((line, index) => {

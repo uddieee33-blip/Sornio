@@ -130,6 +130,7 @@ fn refund_and_repayment_race_conserves_cash_debt_and_damaged_stock() {
     })
     .unwrap();
     a.post_invoice(PostInvoice {
+        expected_total_paise: None,
         operation_id: "race-credit".into(),
         lines: vec![BillLine {
             product_id: "rice".into(),
@@ -245,6 +246,7 @@ fn concurrent_successful_invoices_receive_distinct_durable_numbers() {
     .unwrap();
     let mut b = authenticated(&path);
     let invoice = |id: &str, product: &str| PostInvoice {
+        expected_total_paise: None,
         operation_id: id.into(),
         lines: vec![BillLine {
             product_id: product.into(),
@@ -411,6 +413,7 @@ fn sale_req(s: &Store, id: &str, parts: &[(&str, i64)]) -> Request {
         id,
         Action::Sale {
             invoice: PostInvoice {
+                expected_total_paise: None,
                 operation_id: id.into(),
                 lines: vec![BillLine {
                     product_id: "rice".into(),
@@ -722,6 +725,7 @@ fn every_return_write_and_audit_failure_roll_back_stock_journals_and_retry() {
             let path = d.path().join("s.db");
             let mut s = seed(&path);
             s.post_invoice(PostInvoice {
+                expected_total_paise: None,
                 operation_id: "cash-sale".into(),
                 lines: vec![BillLine {
                     product_id: "rice".into(),
@@ -771,6 +775,7 @@ fn cash_and_credit_customer_returns_keep_existing_ledger_totals_consistent() {
     })
     .unwrap();
     s.post_invoice(PostInvoice {
+        expected_total_paise: None,
         operation_id: "credit".into(),
         lines: vec![BillLine {
             product_id: "rice".into(),
@@ -1175,6 +1180,7 @@ fn v8_migration_preserves_financial_rows_and_seeds_legacy_cash_activity() {
     let path = d.path().join("s.db");
     let mut s = seed(&path);
     s.post_invoice(PostInvoice {
+        expected_total_paise: None,
         operation_id: "old-cash".into(),
         lines: vec![BillLine {
             product_id: "rice".into(),
@@ -1197,6 +1203,7 @@ fn v8_migration_preserves_financial_rows_and_seeds_legacy_cash_activity() {
     })
     .unwrap();
     s.post_invoice(PostInvoice {
+        expected_total_paise: None,
         operation_id: "old-credit".into(),
         lines: vec![BillLine {
             product_id: "rice".into(),
@@ -1589,6 +1596,7 @@ fn split_sale_req(s: &Store, id: &str, customer: Option<&str>, parts: &[(&str, i
         id,
         Action::Sale {
             invoice: PostInvoice {
+                expected_total_paise: None,
                 operation_id: id.into(),
                 lines: vec![BillLine {
                     product_id: "rice".into(),
@@ -2369,6 +2377,7 @@ fn direct_invoice_posting_is_also_exactly_once() {
     // the borrow checker is not asked to prove something subtle about captures.
     let revision = s.list_products().unwrap()[0].revision;
     let request = PostInvoice {
+        expected_total_paise: None,
         operation_id: "held-direct".into(),
         lines: vec![BillLine {
             product_id: "rice".into(),
@@ -2397,6 +2406,7 @@ fn invoice_replay_never_double_books_money_or_stock() {
     let d = tempfile::tempdir().unwrap();
     let mut s = seed(&d.path().join("s.db"));
     let request = PostInvoice {
+        expected_total_paise: None,
         operation_id: "once-only".into(),
         lines: vec![BillLine {
             product_id: "rice".into(),

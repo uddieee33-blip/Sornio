@@ -79,6 +79,7 @@ fn main() {
             "pending_local_inventory",
             "acknowledge_local_inventory",
             "read_cashier_state",
+            "quote_local_invoice",
             "prepare_local_checkout",
             "clear_local_checkout",
             "post_local_invoice",

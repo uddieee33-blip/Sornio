@@ -446,6 +446,14 @@ async fn read_cashier_state(
     with_scoped_workspace(state, scope, |w| w.cashier_state()).await
 }
 #[tauri::command]
+async fn quote_local_invoice(
+    request: sornio_local_store::billing::PostInvoice,
+    scope: Scope,
+    state: tauri::State<'_, LocalState>,
+) -> Result<sornio_local_store::billing::InvoiceTotals, CommandError> {
+    with_scoped_workspace(state, scope, move |w| w.quote_invoice(&request)).await
+}
+#[tauri::command]
 async fn prepare_local_checkout(
     request: sornio_local_store::billing::PostInvoice,
     scope: Scope,
@@ -2025,6 +2033,7 @@ fn main() {
             pending_local_inventory,
             acknowledge_local_inventory,
             read_cashier_state,
+            quote_local_invoice,
             prepare_local_checkout,
             clear_local_checkout,
             post_local_invoice,

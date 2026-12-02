@@ -118,3 +118,7 @@
 @media(max-width:720px){.onboarding-grid{grid-template-columns:1fr}}
 
 .finance-panel{margin-top:24px}.finance-panel>p[role]{font-size:12px;line-height:1.7;overflow-wrap:anywhere}.finance-panel table{width:100%;border-collapse:collapse;table-layout:fixed;margin-top:.5rem}.finance-panel caption{text-align:left;font-size:11px;color:var(--muted);padding:.4rem 0}.finance-panel th,.finance-panel td{padding:.6rem;border-bottom:1px solid currentColor;text-align:left;overflow-wrap:anywhere;font-size:12px}.finance-panel ul{list-style:none;padding:0}.finance-panel li{padding:.4rem 0;font-size:12px;overflow-wrap:anywhere}.finance-tabs{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0}.finance-tabs button{min-height:44px}.finance-tabs button.selected{background:var(--accent);color:var(--panel)}
+
+.checkout-quantity-steps,.checkout-cart-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.checkout-quantity-steps button{min-width:40px;min-height:40px}
+.checkout-line-total{font-variant-numeric:tabular-nums}

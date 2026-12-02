@@ -121,6 +121,7 @@ fn held_checkout_and_completion_are_atomic_and_retry_safe() {
         })
         .unwrap();
     let invoice = PostInvoice {
+        expected_total_paise: None,
         operation_id: "held-sale".into(),
         lines: vec![billing::BillLine {
             product_id: "rice".into(),

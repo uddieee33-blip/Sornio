@@ -27,6 +27,7 @@ fn open(path: &Path) -> Workspace {
 
 fn sale(id: String, product: String, revision: i64) -> PostInvoice {
     PostInvoice {
+        expected_total_paise: None,
         operation_id: id,
         lines: vec![BillLine {
             product_id: product,

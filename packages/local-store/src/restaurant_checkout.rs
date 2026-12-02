@@ -184,6 +184,7 @@ impl Store {
             operation_id: r.operation_id.clone(),
             action: payments::Action::Sale {
                 invoice: PostInvoice {
+                    expected_total_paise: None,
                     operation_id: r.operation_id.clone(),
                     lines,
                     tax_basis_points: r.tax_basis_points,

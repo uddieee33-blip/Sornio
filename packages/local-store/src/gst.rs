@@ -255,6 +255,17 @@ impl Store {
             return Err(StoreError::RevisionConflict);
         }
         validate_config(&input)?;
+        if input.enabled {
+            let (registered, gstin): (bool, String) = tx.query_row(
+                "SELECT gst_registered, gstin FROM local_shop_profile WHERE singleton=1",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )?;
+            let checked = check_gstin(&gstin);
+            if !registered || !checked.valid || checked.state_code != shop_state(&tx)? {
+                return Err(StoreError::InvalidGstin);
+            }
+        }
         let next = current
             .revision
             .checked_add(1)
@@ -404,6 +415,10 @@ impl Store {
     pub(crate) fn gstin_check(&self, gstin: &str) -> Result<GstinCheck, StoreError> {
         Ok(check_gstin(gstin))
     }
+}
+
+pub(crate) fn is_enabled(tx: &Transaction<'_>) -> Result<bool, StoreError> {
+    Ok(load_config(tx)?.enabled)
 }
 
 fn load_config(tx: &Transaction<'_>) -> Result<GstConfig, StoreError> {
@@ -621,6 +636,7 @@ pub(crate) struct ComputedSale {
     pub(crate) subtotal_paise: i64,
     pub(crate) tax_paise: i64,
     pub(crate) line_totals: Vec<i64>,
+    discount_allocations: Vec<i64>,
     supply: String,
     place_of_supply: String,
     shop_state: String,
@@ -736,7 +752,13 @@ pub(crate) fn commit_sale(
         details,
     )?;
     if let Some(request) = details {
-        persist_discounts(tx, operation_id, actor, &request.discounts, computed)?;
+        persist_discounts(
+            tx,
+            operation_id,
+            actor,
+            &request.discounts,
+            &computed.discount_allocations,
+        )?;
     }
     post_output_journal(tx, operation_id, computed, false)?;
     post_discount_journal(tx, operation_id, computed, false)
@@ -792,9 +814,10 @@ fn compute_sale(
         shelves.push(shelf);
     }
     let mut line_discounts = vec![0i64; lines.len()];
-    for discount in discounts {
-        apply_discount(&mut line_discounts, &shelves, discount)?;
-    }
+    let discount_allocations = discounts
+        .iter()
+        .map(|discount| apply_discount(&mut line_discounts, &shelves, discount))
+        .collect::<Result<Vec<_>, _>>()?;
     let mut computed_lines = Vec::with_capacity(lines.len());
     let mut subtotal = 0i64;
     let mut tax = 0i64;
@@ -865,6 +888,7 @@ fn compute_sale(
         subtotal_paise: subtotal,
         tax_paise: tax,
         line_totals,
+        discount_allocations,
         supply,
         place_of_supply: pos,
         shop_state: shop,
@@ -883,7 +907,7 @@ fn apply_discount(
     line_discounts: &mut [i64],
     shelves: &[i64],
     discount: &DiscountInput,
-) -> Result<(), StoreError> {
+) -> Result<i64, StoreError> {
     match discount.kind.as_str() {
         "item_fixed" | "item_percent" => {
             let index = discount.line_index.ok_or(StoreError::InvalidDiscount)?;
@@ -898,6 +922,7 @@ fn apply_discount(
                 return Err(StoreError::InvalidDiscount);
             }
             line_discounts[index as usize] = next;
+            Ok(amount)
         }
         "invoice_fixed" | "invoice_percent" => {
             let remaining: Vec<i64> = shelves
@@ -905,16 +930,20 @@ fn apply_discount(
                 .zip(line_discounts.iter())
                 .map(|(shelf, used)| shelf - used)
                 .collect();
-            let base: i64 = remaining.iter().sum();
+            let base = remaining
+                .iter()
+                .copied()
+                .try_fold(0i64, i64::checked_add)
+                .ok_or(StoreError::InvalidDiscount)?;
             let amount = discount_amount(base, discount)?;
             let shares = allocate(amount, &remaining)?;
             for (slot, share) in line_discounts.iter_mut().zip(shares) {
                 *slot = slot.checked_add(share).ok_or(StoreError::InvalidDiscount)?;
             }
+            Ok(amount)
         }
-        _ => return Err(StoreError::InvalidDiscount),
+        _ => Err(StoreError::InvalidDiscount),
     }
-    Ok(())
 }
 
 fn discount_amount(base: i64, discount: &DiscountInput) -> Result<i64, StoreError> {
@@ -1141,21 +1170,10 @@ fn persist_discounts(
     document_id: &str,
     actor: Option<&str>,
     discounts: &[DiscountInput],
-    computed: &ComputedSale,
+    allocations: &[i64],
 ) -> Result<(), StoreError> {
     let created = now(tx)?;
-    for discount in discounts {
-        let allocated = match discount.kind.as_str() {
-            "item_fixed" | "item_percent" => {
-                let index = discount.line_index.ok_or(StoreError::InvalidDiscount)? as usize;
-                computed
-                    .lines
-                    .get(index)
-                    .map(|l| l.discount_paise)
-                    .unwrap_or(0)
-            }
-            _ => computed.lines.iter().map(|l| l.discount_paise).sum(),
-        };
+    for (discount, &allocated) in discounts.iter().zip(allocations) {
         let requested = discount.amount_paise.unwrap_or(allocated);
         tx.execute(
             "INSERT INTO local_discount_events(
@@ -1329,10 +1347,11 @@ fn record_supplier_tax_in_tx(
 ) -> Result<GstDocument, StoreError> {
     validate_supplier_tax(input)?;
     let raw = serde_json::to_string(input)?;
+    let document_id = format!("purchase:{}", input.invoice_id);
     let previous: Option<String> = tx
         .query_row(
             "SELECT request FROM local_gst_ops WHERE operation_id=?1 AND kind='purchase'",
-            [&input.invoice_id],
+            [&document_id],
             |r| r.get(0),
         )
         .optional()?;
@@ -1340,7 +1359,7 @@ fn record_supplier_tax_in_tx(
         if previous != raw {
             return Err(StoreError::OperationConflict);
         }
-        return load_document(tx, &input.invoice_id)?.ok_or(StoreError::GstStorage);
+        return load_document(tx, &document_id)?.ok_or(StoreError::GstStorage);
     }
     // Supplier invoices are immutable and have no mutable revision column.
     if input.expected_revision != 1 {
@@ -1428,14 +1447,14 @@ fn record_supplier_tax_in_tx(
     )?;
     // The existing payables row already includes this gross. Input tax is a
     // memorandum split, not a second liability.
-    post_input_memo(tx, &input.invoice_id, input, itc)?;
+    post_input_memo(tx, &document_id, input, itc)?;
     tx.execute(
         "INSERT INTO local_gst_ops(operation_id,kind,request,payload,actor_id,business_date)
          VALUES(?1,'purchase',?2,?3,?4,?5)",
-        params![input.invoice_id, raw, input.reason, actor, date,],
+        params![document_id, raw, input.reason, actor, date,],
     )?;
     let document = GstDocument {
-        document_id: input.invoice_id.clone(),
+        document_id,
         kind: "purchase".into(),
         source_id: Some(input.invoice_id.clone()),
         business_date: date,
@@ -1478,7 +1497,7 @@ fn persist_supplier_document(
             gross_paise,itc_eligibility,reconciliation_status,rate_snapshot,created_at)
          VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,1,1,?10,?11,?12,?13,?14,?15,?16,?17,?18,0,?19,?20,?21,'{}',?22)",
         params![
-            format!("purchase:{}", document.document_id),
+            document.document_id,
             "purchase",
             document.source_id,
             document.business_date,
@@ -1685,6 +1704,7 @@ impl Store {
         request: GstSaleRequest,
     ) -> Result<crate::billing::Invoice, StoreError> {
         let invoice_request = crate::billing::PostInvoice {
+            expected_total_paise: None,
             operation_id: request.operation_id.clone(),
             lines: request.lines.clone(),
             tax_basis_points: request.tax_basis_points,
@@ -1721,7 +1741,7 @@ impl Store {
                     COALESCE(l.taxable_paise,d.taxable_paise),COALESCE(l.cgst_paise,d.cgst_paise),
                     COALESCE(l.sgst_paise,d.sgst_paise),COALESCE(l.igst_paise,d.igst_paise),
                     COALESCE(l.cess_paise,d.cess_paise),COALESCE(l.discount_paise,d.discount_paise),
-                    COALESCE(l.taxable_paise,0)+COALESCE(l.cgst_paise,0)+COALESCE(l.sgst_paise,0)+COALESCE(l.igst_paise,0)+COALESCE(l.cess_paise,0)
+                    COALESCE(l.taxable_paise+l.cgst_paise+l.sgst_paise+l.igst_paise+l.cess_paise+l.exempt_paise+l.nil_paise+l.zero_rated_paise+l.non_gst_paise,d.gross_paise)
              FROM local_gst_documents d
              LEFT JOIN local_gst_lines l ON l.document_id = d.document_id
              WHERE d.business_date >= ?1 AND d.business_date <= ?2
@@ -1756,7 +1776,7 @@ impl Store {
             "SELECT COUNT(*) FROM local_invoices i
              WHERE date(json_extract(i.payload,'$.createdAt'), '+330 minutes') >= ?1
                AND date(json_extract(i.payload,'$.createdAt'), '+330 minutes') <= ?2
-               AND NOT EXISTS(SELECT 1 FROM local_gst_documents d WHERE d.document_id = i.id)",
+               AND NOT EXISTS(SELECT 1 FROM local_gst_documents d WHERE d.document_id = i.id AND d.components_known = 1)",
             params![from, to],
             |r| r.get(0),
         )?;
@@ -1827,7 +1847,7 @@ pub(crate) fn gst_export_rows(
                 COALESCE(l.taxable_paise,d.taxable_paise),COALESCE(l.cgst_paise,d.cgst_paise),
                 COALESCE(l.sgst_paise,d.sgst_paise),COALESCE(l.igst_paise,d.igst_paise),
                 COALESCE(l.cess_paise,d.cess_paise),COALESCE(l.discount_paise,d.discount_paise),
-                COALESCE(l.taxable_paise,d.taxable_paise)+COALESCE(l.cgst_paise,d.cgst_paise)+COALESCE(l.sgst_paise,d.sgst_paise)+COALESCE(l.igst_paise,d.igst_paise)+COALESCE(l.cess_paise,d.cess_paise),
+                COALESCE(l.taxable_paise+l.cgst_paise+l.sgst_paise+l.igst_paise+l.cess_paise+l.exempt_paise+l.nil_paise+l.zero_rated_paise+l.non_gst_paise,d.gross_paise),
                 d.itc_eligibility,d.components_known
          FROM local_gst_documents d
          LEFT JOIN local_gst_lines l ON l.document_id = d.document_id
@@ -1865,7 +1885,7 @@ pub(crate) fn gst_export_rows(
         "SELECT COUNT(*) FROM local_invoices i
          WHERE date(json_extract(i.payload,'$.createdAt'), '+330 minutes') >= ?1
            AND date(json_extract(i.payload,'$.createdAt'), '+330 minutes') <= ?2
-           AND NOT EXISTS(SELECT 1 FROM local_gst_documents d WHERE d.document_id = i.id)",
+           AND NOT EXISTS(SELECT 1 FROM local_gst_documents d WHERE d.document_id = i.id AND d.components_known = 1)",
         params![from, to],
         |r| r.get(0),
     )?;
@@ -2004,6 +2024,7 @@ pub(crate) fn quote_return(
         subtotal_paise: subtotal,
         tax_paise: tax,
         line_totals: Vec::new(),
+        discount_allocations: Vec::new(),
         supply: original.supply,
         place_of_supply: original.place_of_supply,
         shop_state: original.shop_state,

@@ -150,6 +150,7 @@ fn password_change_revokes_other_sessions_survives_lost_reply_and_preserves_data
     b.login("cashier", OLD).unwrap();
     a.login("cashier", OLD).unwrap();
     a.prepare_checkout(crate::billing::PostInvoice {
+        expected_total_paise: None,
         operation_id: "pending-sale".into(),
         lines: vec![crate::billing::BillLine {
             product_id: "rice".into(),

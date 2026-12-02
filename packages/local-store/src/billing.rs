@@ -30,6 +30,8 @@ pub struct PostInvoice {
     pub tax_basis_points: i64,
     pub tender: Tender,
     pub customer_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected_total_paise: Option<i64>,
 }
 impl PostInvoice {
     /// Keep the IPC contract aligned with business-domain's shared validation fixtures.
@@ -38,6 +40,9 @@ impl PostInvoice {
             || self.lines.is_empty()
             || self.lines.len() > 100
             || !(0..=10000).contains(&self.tax_basis_points)
+            || self
+                .expected_total_paise
+                .is_some_and(|value| !(1..=MAX_VALUE).contains(&value))
             || self.customer_id.as_ref().is_some_and(|s| !valid_id(s))
             || (self.tender == Tender::Credit && self.customer_id.is_none())
         {
@@ -146,6 +151,86 @@ pub(crate) fn migrate(tx: &rusqlite::Transaction<'_>) -> Result<(), StoreError> 
     }
     Ok(())
 }
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InvoiceTotals {
+    pub subtotal_paise: i64,
+    pub tax_paise: i64,
+    pub total_paise: i64,
+    pub line_totals_paise: Vec<i64>,
+}
+
+fn priced_lines(
+    tx: &rusqlite::Transaction<'_>,
+    inputs: &[BillLine],
+) -> Result<(Vec<PostedLine>, i64), StoreError> {
+    let mut lines = Vec::with_capacity(inputs.len());
+    let mut subtotal = 0i64;
+    for line in inputs {
+        let (name, unit, price, revision): (String, String, i64, i64) = tx
+            .query_row(
+                "SELECT name,unit,unit_price_paise,revision FROM local_products WHERE id=?1",
+                [&line.product_id],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+            )
+            .optional()?
+            .ok_or(StoreError::ProductMissing)?;
+        if revision != line.expected_revision {
+            return Err(StoreError::StockConflict);
+        }
+        let total = line_total(line.quantity_milli, price)?;
+        subtotal = amount(subtotal as i128 + total as i128)?;
+        lines.push(PostedLine {
+            product_id: line.product_id.clone(),
+            name,
+            unit,
+            quantity_milli: line.quantity_milli,
+            unit_price_paise: price,
+            total_paise: total,
+        });
+    }
+    if subtotal == 0 {
+        return Err(StoreError::InvalidInvoice);
+    }
+    Ok((lines, subtotal))
+}
+
+fn invoice_totals(
+    subtotal: i64,
+    tax_basis_points: i64,
+    lines: &[PostedLine],
+    gst: Option<&crate::gst::ComputedSale>,
+) -> Result<InvoiceTotals, StoreError> {
+    let (subtotal, tax, line_totals) = match gst {
+        Some(snapshot) => (
+            snapshot.subtotal_paise,
+            snapshot.tax_paise,
+            snapshot.line_totals.clone(),
+        ),
+        None => (
+            subtotal,
+            tax_total(subtotal, tax_basis_points)?,
+            lines.iter().map(|line| line.total_paise).collect(),
+        ),
+    };
+    Ok(InvoiceTotals {
+        subtotal_paise: subtotal,
+        tax_paise: tax,
+        total_paise: amount(subtotal as i128 + tax as i128)?,
+        line_totals_paise: line_totals,
+    })
+}
+
+pub(crate) fn quote_invoice(
+    tx: &rusqlite::Transaction<'_>,
+    request: &PostInvoice,
+) -> Result<InvoiceTotals, StoreError> {
+    request.validate()?;
+    let (lines, subtotal) = priced_lines(tx, &request.lines)?;
+    let gst = crate::gst::sale_snapshot(tx, request.tax_basis_points, &lines, None)?;
+    invoice_totals(subtotal, request.tax_basis_points, &lines, gst.as_ref())
+}
+
 pub(crate) fn post_into(
     tx: &rusqlite::Transaction<'_>,
     session: &Option<crate::identity::Session>,
@@ -218,52 +303,39 @@ pub(crate) fn post_into(
         }
     }
     let mut quantities: BTreeMap<String, (i64, i64)> = BTreeMap::new();
-    let mut lines = Vec::new();
-    let mut subtotal = 0i64;
-    for l in &request.lines {
-        let (name, unit, price, revision): (String, String, i64, i64) = tx
-            .query_row(
-                "SELECT name,unit,unit_price_paise,revision FROM local_products WHERE id=?1",
-                [&l.product_id],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
-            )
-            .optional()?
-            .ok_or(StoreError::ProductMissing)?;
-        if revision != l.expected_revision {
-            return Err(StoreError::StockConflict);
-        }
-        let q = quantities
-            .entry(l.product_id.clone())
-            .or_insert((0, revision));
-        q.0 =
-            q.0.checked_add(l.quantity_milli)
-                .ok_or(StoreError::InvalidInvoice)?;
-        let total = line_total(l.quantity_milli, price)?;
-        subtotal = amount(subtotal as i128 + total as i128)?;
-        lines.push(PostedLine {
-            product_id: l.product_id.clone(),
-            name,
-            unit,
-            quantity_milli: l.quantity_milli,
-            unit_price_paise: price,
-            total_paise: total,
-        });
+    for line in &request.lines {
+        let entry = quantities
+            .entry(line.product_id.clone())
+            .or_insert((0, line.expected_revision));
+        entry.0 = entry
+            .0
+            .checked_add(line.quantity_milli)
+            .ok_or(StoreError::InvalidInvoice)?;
     }
-    if subtotal == 0 {
-        return Err(StoreError::InvalidInvoice);
-    }
+    let (mut lines, subtotal) = priced_lines(tx, &request.lines)?;
     let gst_snapshot =
         crate::gst::sale_snapshot(tx, request.tax_basis_points, &lines, gst_details)?;
-    let (subtotal, tax) = match &gst_snapshot {
-        None => (subtotal, tax_total(subtotal, request.tax_basis_points)?),
-        Some(snapshot) => {
-            for (line, total) in lines.iter_mut().zip(&snapshot.line_totals) {
-                line.total_paise = *total;
-            }
-            (snapshot.subtotal_paise, snapshot.tax_paise)
-        }
-    };
-    let total = amount(subtotal as i128 + tax as i128)?;
+    let totals = invoice_totals(
+        subtotal,
+        request.tax_basis_points,
+        &lines,
+        gst_snapshot.as_ref(),
+    )?;
+    let InvoiceTotals {
+        subtotal_paise: subtotal,
+        tax_paise: tax,
+        total_paise: total,
+        line_totals_paise,
+    } = totals;
+    if request
+        .expected_total_paise
+        .is_some_and(|expected| expected != total)
+    {
+        return Err(StoreError::StockConflict);
+    }
+    for (line, total) in lines.iter_mut().zip(line_totals_paise) {
+        line.total_paise = total;
+    }
     if let Some(parts) = retail {
         crate::payments::validate_allocation(parts, total, request.customer_id.as_deref(), true)?;
     }
@@ -506,6 +578,7 @@ mod tests {
     }
     fn bill() -> PostInvoice {
         PostInvoice {
+            expected_total_paise: None,
             operation_id: "bill-1".into(),
             lines: vec![BillLine {
                 product_id: "rice".into(),

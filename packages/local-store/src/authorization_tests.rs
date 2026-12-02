@@ -39,6 +39,7 @@ fn correction() -> AdjustStock {
 }
 fn bill() -> PostInvoice {
     PostInvoice {
+        expected_total_paise: None,
         operation_id: "sale".into(),
         lines: vec![BillLine {
             product_id: "rice".into(),

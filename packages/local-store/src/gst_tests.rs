@@ -118,6 +118,7 @@ fn exclusive_intra_state_sale_splits_cgst_and_sgst_without_rewriting_a_prior_inv
     let (_dir, mut workspace) = open();
     let historical = workspace
         .post_invoice(PostInvoice {
+            expected_total_paise: None,
             operation_id: "before-gst".into(),
             lines: vec![BillLine {
                 product_id: "atta".into(),
@@ -364,6 +365,7 @@ fn gst_report_marks_pre_enablement_invoices_unknown_and_does_not_claim_itc() {
     let (_dir, mut workspace) = open();
     workspace
         .post_invoice(PostInvoice {
+            expected_total_paise: None,
             operation_id: "old-sale".into(),
             lines: vec![BillLine {
                 product_id: "milk".into(),
@@ -478,26 +480,38 @@ fn ordinary_mixed_rate_sale_refunds_each_original_line_and_retains_all_component
             })
             .unwrap();
     }
-    let invoice = workspace
-        .post_invoice(PostInvoice {
-            operation_id: "normal-gst".into(),
-            lines: vec![
-                BillLine {
-                    product_id: "atta".into(),
-                    expected_revision: 1,
-                    quantity_milli: 1_000,
-                },
-                BillLine {
-                    product_id: "milk".into(),
-                    expected_revision: 1,
-                    quantity_milli: 1_000,
-                },
-            ],
-            tax_basis_points: 500,
-            tender: Tender::Cash,
-            customer_id: None,
-        })
-        .unwrap();
+    let mut request = PostInvoice {
+        expected_total_paise: None,
+        operation_id: "normal-gst".into(),
+        lines: vec![
+            BillLine {
+                product_id: "atta".into(),
+                expected_revision: 1,
+                quantity_milli: 1_000,
+            },
+            BillLine {
+                product_id: "milk".into(),
+                expected_revision: 1,
+                quantity_milli: 1_000,
+            },
+        ],
+        tax_basis_points: 500,
+        tender: Tender::Cash,
+        customer_id: None,
+    };
+    let quote = workspace.quote_invoice(&request).unwrap();
+    assert_eq!(quote.total_paise, 50_600);
+    request.expected_total_paise = Some(quote.total_paise + 1);
+    assert!(matches!(
+        workspace.post_invoice(request.clone()),
+        Err(StoreError::StockConflict)
+    ));
+    assert!(matches!(
+        workspace.read_invoice(&request.operation_id),
+        Err(StoreError::InvoiceMissing)
+    ));
+    request.expected_total_paise = Some(quote.total_paise);
+    let invoice = workspace.post_invoice(request).unwrap();
     let original = workspace.read_gst_document(&invoice.id).unwrap().unwrap();
     assert_eq!(invoice.total_paise, 50_600);
     assert_eq!(invoice.tax_paise, 6_864);

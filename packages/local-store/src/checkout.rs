@@ -25,6 +25,7 @@ pub struct LedgerBalances {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CashierState {
+    pub gst_enabled: bool,
     pub products: Vec<Product>,
     pub checkout: Option<PreparedCheckout>,
     pub balances: LedgerBalances,
@@ -281,8 +282,10 @@ impl Store {
             .checked_sub(crate::payments::pending_digital(&tx)?)
             .ok_or(StoreError::InvalidPayment)?;
         let active_held_bill = crate::held_bills::active(&tx, &self.1)?;
+        let gst_enabled = crate::gst::is_enabled(&tx)?;
         tx.commit()?;
         Ok(CashierState {
+            gst_enabled,
             active_held_bill,
             products,
             checkout,
@@ -314,6 +317,7 @@ mod tests {
     const KEY: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
     fn request() -> PostInvoice {
         PostInvoice {
+            expected_total_paise: None,
             operation_id: "checkout-1".into(),
             lines: vec![BillLine {
                 product_id: "rice".into(),

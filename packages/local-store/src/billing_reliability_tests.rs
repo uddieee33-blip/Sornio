@@ -78,6 +78,7 @@ fn bill(store: &Store, id: &str) -> PostInvoice {
         .find(|p| p.id == "rice")
         .unwrap();
     PostInvoice {
+        expected_total_paise: None,
         operation_id: id.into(),
         lines: vec![BillLine {
             product_id: "rice".into(),

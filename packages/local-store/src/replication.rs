@@ -492,6 +492,7 @@ mod tests {
 
     fn cash_sale(id: &str) -> PostInvoice {
         PostInvoice {
+            expected_total_paise: None,
             operation_id: id.into(),
             lines: vec![BillLine {
                 product_id: "rice".into(),
