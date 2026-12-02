@@ -57,3 +57,55 @@ Exact-head CI could not be started: `gh workflow run` for browser, Windows, macO
 Earlier-head evidence only: Windows run 46947783186 / job 143700704814 reported E0382 and E0502 in GST tests (the failures addressed above); its purchasing audit also reported that no installed workspace was left at its expected path. Browser run 46947783232 failed the formatting gate. macOS run 46947783058 failed native debug tests. These results are not results for this follow-up and their fixes need a fresh run. The earlier CI and Android runs 46947783120 and 46947783427 succeeded at `a767a5248231e5feede7dfc11269f9670c71eef3` only.
 
 PRs #213 and #214 still point to `a767a5248231e5feede7dfc11269f9670c71eef3`. This session may push only its assigned branch and cannot fast-forward their different head branch. A maintainer must verify the remote heads and non-force fast-forward the shared #213/#214 branch to the latest `arena/e0df4e7f-sornio` head before using #214 to verify that exact SHA and checkout tree. Until native compilation and acceptance execute, inventory GST integration, snapshot-based receipts and supplier-return reconciliation remain uncompleted, and Windows installed-app, physical device, signing and linguistic acceptance remain required.
+
+## GST continuation: receipt integrity, item GST editor and product-tax coverage (2026-12-02)
+
+### Preservation and SHAs
+
+The workspace was re-materialised before this session. The branch was inspected, not reset: `arena/78bcfbe7-sornio` was already at the published candidate `1160b1aa8f11c24d3b2aad16c4898c0f18a29c0f`, a strict descendant of both `1cc5c798d1eada9a16463213b0776c01e99d36f9` (main) and `a767a5248231e5feede7dfc11269f9670c71eef3` (the #213/#214 head). All remote heads, PR refs `refs/pull/213/head`, `refs/pull/214/head` and 805 unreachable objects were searched for the previously described uncommitted work. **No copy of a tax-aware CSV import or an item GST editor existed in any ref, dangling object or stash, and none was recreated as "recovered" work.** `git diff --check` was clean before the checkpoint.
+
+| Item | SHA |
+| --- | --- |
+| Published checkpoint on arrival | `1160b1aa8f11c24d3b2aad16c4898c0f18a29c0f` |
+| Review/repair commit | `7aaa47191bfefa9dc61715ce733da7b3cbc6daa5` |
+| Main base | `1cc5c798d1eada9a16463213b0776c01e99d36f9` |
+| Shared #213/#214 head | `a767a5248231e5feede7dfc11269f9670c71eef3` |
+| Verified merge-base with the shared head | `a767a5248231e5feede7dfc11269f9670c71eef3` |
+| Ahead / behind the shared head | 6 ahead, 0 behind (fast-forwardable, **not pushed**) |
+
+Changed files in `7aaa4719`: `apps/desktop/src/receipt-gst.tsx`, `apps/desktop/src/SavedInvoice.tsx`, `apps/desktop/src/InventoryPanel.tsx`, `apps/desktop/src/main.tsx`, `apps/desktop/src/finance-types.ts`, `apps/desktop/src/locales/pa.json`, `apps/desktop/test-payment-receipt.cjs`, `packages/local-store/src/gst_tests.rs`. No generated artifact, secret or dependency directory was staged.
+
+### Receipt integrity repair
+
+`SavedInvoice.tsx` previously read the saved GST document with a single `catch` that produced `null`, so a storage failure or permission refusal rendered identically to a historical receipt with no GST, and printing proceeded. It now classifies the actual outcome: `absent` (confirmed null), `unreadable` (read failed), `inconsistent` (snapshot present but not this sale) and `valid`. A sale snapshot must match the invoice identity and line identities, its stored `gross_paise` must still equal the invoice total, and its components must still sum to that gross; the native tables are append-only, so a mismatch is evidence of tampering or corruption rather than history. Printing is disabled for `unreadable`/`inconsistent`, the snapshot is re-read and re-classified immediately before printing, and a blocked print reports its own recovery step instead of the generic printer message. Confirmed absence still prints the legacy receipt, and no historical tax is reconstructed from the current catalogue. The receipt also stopped falling back to the current shop profile for GSTIN, which had leaked today's registration onto old receipts.
+
+### Item GST editor
+
+`save_product_tax`/`list_product_tax` existed natively with no caller anywhere in the renderer — the reported "product GST management" had no UI. `InventoryPanel.tsx` now provides it: persisted rows are loaded, the shop pricing mode and default rate are displayed, an item with no row is labelled as inheriting the default, an explicit zero is distinct from inheritance, the expected revision is sent, a revision conflict reloads the authoritative row and asks for re-review, and a refused save stays on screen. Reads use `FinanceRead`; saves use the native `Settings` permission. Manager does **not** hold `Settings`, so the editor is rendered only for the owner (`canManageGst`) rather than shown as a dead form, and no permission was widened to display it. Unauthorized direct IPC remains refused by the existing capability matrix.
+
+### Remaining gate classification
+
+| Gate | Result | Evidence |
+| --- | --- | --- |
+| Existing work published | PASS | `1160b1a` verified on the remote assigned branch before this session; `7aaa4719` pushed after review |
+| Item GST management (persisted load, switch/stale guard, zero vs inherited, revision, conflicts, restart) | PASS (source), BLOCKED (native run) | New editor; `tsc --noEmit` and the production bundle succeed; no native execution |
+| Tax-enabled product creation is atomic with tax | FAIL | `AddProduct`/`add_local_product` and `save_product_tax` are separate native operations; no single atomic tax-enabled creation exists, so product, stock, metadata, tax and audit cannot commit as one unit |
+| Tax-aware CSV import | FAIL | `ImportCatalogItem` has no tax fields and `csv-import.ts` parses none. 5-column and 7-column formats still import atomically (20 import checks, desktop CSV tests) — the tax columns simply do not exist and were not invented |
+| Checkout tax integration | PASS (source), BLOCKED (native run) | Native GST quote/post with expected-total validation and revision-checked lines; overrides, defaults, mixed rates, inclusive/exclusive, fractional quantity, discounts and cess are covered by native tests that **were not executed** |
+| Receipt authorization and print-time verification | PASS (source + node) | Kind-based native permission with unknown-ID probing guarded; new classification and 7 receipt tests pass |
+| Sales-return / reprint presentation | PASS (source), BLOCKED (native run) | Persisted reversal documents are read, not recomputed; layouts and both languages exercised only at render level |
+| Supplier-return accounting | PASS (source), BLOCKED (native run) | Proportional input-tax reversal, cumulative accumulation across two partial returns and a no-snapshot case are asserted in `gst_tests.rs`; not executed, and input GST remains `unverified`, never confirmed ITC |
+| Native command contract | PASS | 41 desktop contract checks, including registration, manifest, capability and Punjabi phrase coverage for the new receipt text |
+| Native financial execution | BLOCKED | No Rust toolchain in this environment |
+
+### Executed verification
+
+`npm run verify` (the full root chain) exited 0 with no failing step: 214 local-schema checks, 41 desktop-contract checks, 43 Windows release-identity checks, 12 native-money checks (4820 random invoices), 20 import checks, 9 inventory groups, 116 replication checks, 63 mobile-contract checks, plus the theme, motion, security, auth, render, recovery, database, reliability, workspace, copy and business-domain chains. Desktop: `tsc --noEmit` clean, `vite build` succeeded, and 34 Node tests passed (`test-payment-allocation.mjs`, `test-payment-receipt.cjs`, `test-scan.mjs`, `test-csv-import.mjs`), up from 32 with two new receipt tests.
+
+The bundle reports one 584.19 kB chunk (163.64 kB gzip) above Vite's 500 kB advisory. It is a single entry chunk for a local-only renderer; no code-splitting change was made, because the warning reflects a size heuristic rather than a measured behaviour defect and any split would alter loading for no functional gain. Recorded, not "fixed".
+
+### Limitations and required Windows acceptance
+
+Two regression tests for product-tax revision conflicts and validation refusals were added to `gst_tests.rs`; like every other native assertion here they are **source-only**. Rust and Cargo remain unavailable, `cargo fmt --check` could not be run, and no native, debug, release, SQLCipher, RBAC or GST reconciliation result is claimed for this head. Native financial correctness is unverified until genuine native execution occurs.
+
+This branch is 6 commits ahead of the shared branch `arena/ec3c2d64-sornio` and 0 behind, with merge-base `a767a5248231e5feede7dfc11269f9670c71eef3`. Arena restricts this session to its assigned branch, so it was not moved and no PR was created or merged. A maintainer may fast-forward it non-forced to this head. Still outstanding: exact-head CI on Windows/macOS/browser, installed-upgrade and offline installation, SQLCipher and vault behaviour, physical printer and scanner acceptance, 58 mm/80 mm/A4 paper reality, Punjabi linguistic review, and Authenticode signing. Tax-aware CSV import and a single-transaction tax-enabled product creation remain unimplemented rather than unverified.
