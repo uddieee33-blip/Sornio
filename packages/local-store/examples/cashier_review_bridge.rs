@@ -7,6 +7,7 @@ use sornio_local_store::{
     billing::PostInvoice,
     catalog::{AddProduct, AdjustStock},
     customers::{CreditRequest, LinkCredit, SaveCustomer},
+    finance::{PostCashMovement, PostExpense, PostOpeningCost, ReverseExpense},
     identity::{OwnerSetup, Scope, StaffChange, StaffDetails},
     Draft, Store, StoreError,
 };
@@ -482,6 +483,79 @@ fn dispatch(w: &mut Workspace, c: Call) -> Result<Value, StoreError> {
             w.require(sornio_local_store::identity::Permission::Settings)?;
             Value::Null
         }
+        "read_finance_overview" => serde_json::to_value(w.finance_overview(
+            &argument::<String>(a, "from")?,
+            &argument::<String>(a, "to")?,
+        )?)?,
+        "read_finance_profit" => serde_json::to_value(w.finance_profit(
+            &argument::<String>(a, "from")?,
+            &argument::<String>(a, "to")?,
+        )?)?,
+        "read_finance_series" => serde_json::to_value(w.finance_series(
+            &argument::<String>(a, "from")?,
+            &argument::<String>(a, "to")?,
+            &argument::<String>(a, "grain")?,
+        )?)?,
+        "read_finance_expense_breakdown" => serde_json::to_value(w.finance_expense_breakdown(
+            &argument::<String>(a, "from")?,
+            &argument::<String>(a, "to")?,
+        )?)?,
+        "read_finance_cashbook" => serde_json::to_value(w.finance_cashbook(
+            &argument::<String>(a, "from")?,
+            &argument::<String>(a, "to")?,
+        )?)?,
+        "read_finance_inventory_valuation" => serde_json::to_value(
+            w.finance_inventory_valuation(&argument::<String>(a, "through")?)?,
+        )?,
+        "read_finance_inventory_history" => serde_json::to_value(w.finance_inventory_history(
+            &argument::<String>(a, "productId")?,
+            &argument::<String>(a, "from")?,
+            &argument::<String>(a, "to")?,
+        )?)?,
+        "read_finance_supplier_payables" => serde_json::to_value(
+            w.finance_supplier_payables(&argument::<String>(a, "through")?)?,
+        )?,
+        "read_finance_customer_credit" => serde_json::to_value(
+            w.finance_customer_credit(&argument::<String>(a, "through")?)?,
+        )?,
+        "read_finance_reconciliation" => serde_json::to_value(w.finance_reconciliation(
+            &argument::<String>(a, "from")?,
+            &argument::<String>(a, "to")?,
+        )?)?,
+        "read_finance_expense_approvers" => serde_json::to_value(w.finance_expense_approvers()?)?,
+        "list_finance_expenses" => serde_json::to_value(w.list_expenses(
+            &argument::<String>(a, "from")?,
+            &argument::<String>(a, "to")?,
+        )?)?,
+        "list_finance_cash_movements" => serde_json::to_value(w.list_cash_movements(
+            &argument::<String>(a, "from")?,
+            &argument::<String>(a, "to")?,
+        )?)?,
+        "post_finance_expense" => {
+            serde_json::to_value(w.post_expense(argument::<PostExpense>(a, "r")?)?)?
+        }
+        "reverse_finance_expense" => {
+            serde_json::to_value(w.reverse_expense(argument::<ReverseExpense>(a, "r")?)?)?
+        }
+        "post_finance_cash_movement" => {
+            serde_json::to_value(w.post_cash_movement(argument::<PostCashMovement>(a, "r")?)?)?
+        }
+        "post_finance_opening_cost" => {
+            serde_json::to_value(w.post_opening_cost(argument::<PostOpeningCost>(a, "r")?)?)?
+        }
+        "export_finance_report" => {
+            let e = w.finance_export(
+                &argument::<String>(a, "report")?,
+                &argument::<String>(a, "from")?,
+                &argument::<String>(a, "to")?,
+            )?;
+            json!({
+                "fileName": e.file_name,
+                "path": "synthetic-finance-export.csv",
+                "rowCount": e.row_count,
+                "csv": e.csv
+            })
+        }
         _ => return Err(StoreError::InvalidInvoice),
     })
 }
@@ -596,6 +670,18 @@ fn main() {
                     StoreError::InvalidPayable => "invalid_payable",
                     StoreError::InvalidReturn => "invalid_return",
                     StoreError::OperationConflict => "operation_conflict",
+                    StoreError::NewerSchema => "newer_schema",
+                    StoreError::MigrationBackupFailed => "migration_backup_failed",
+                    StoreError::InvalidExpense => "invalid_expense",
+                    StoreError::ExpenseMissing => "expense_missing",
+                    StoreError::ExpenseReversed => "expense_reversed",
+                    StoreError::DuplicateExpense => "duplicate_expense",
+                    StoreError::InvalidCashMovement => "invalid_cash_movement",
+                    StoreError::OpeningBalanceExists => "opening_balance_exists",
+                    StoreError::InvalidCosting => "invalid_costing",
+                    StoreError::NoUnknownStock => "no_unknown_stock",
+                    StoreError::FinancePosting => "finance_posting",
+                    StoreError::InvalidReport => "invalid_report",
                     _ => "workspace_error",
                 };
                 json!({"ok":false,"error":{"code":code,"message":error.to_string()}})

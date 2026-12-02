@@ -498,6 +498,110 @@ fn cases() -> Vec<Case> {
         SETTINGS
     );
     c!("choose_backup_destination", json!({}), SETTINGS);
+    c!(
+        "read_finance_overview",
+        json!({"from":"2026-01-01","to":"2026-01-31"}),
+        REPORTS
+    );
+    c!(
+        "read_finance_profit",
+        json!({"from":"2026-01-01","to":"2026-01-31"}),
+        REPORTS
+    );
+    c!(
+        "read_finance_series",
+        json!({"from":"2026-01-01","to":"2026-01-31","grain":"day"}),
+        REPORTS
+    );
+    c!(
+        "read_finance_expense_breakdown",
+        json!({"from":"2026-01-01","to":"2026-01-31"}),
+        REPORTS
+    );
+    c!(
+        "read_finance_cashbook",
+        json!({"from":"2026-01-01","to":"2026-01-31"}),
+        REPORTS
+    );
+    c!(
+        "read_finance_inventory_valuation",
+        json!({"through":"2026-01-31"}),
+        REPORTS
+    );
+    c!(
+        "read_finance_inventory_history",
+        json!({"productId":"rice","from":"2026-01-01","to":"2026-01-31"}),
+        REPORTS
+    );
+    c!(
+        "read_finance_supplier_payables",
+        json!({"through":"2026-01-31"}),
+        REPORTS
+    );
+    c!(
+        "read_finance_customer_credit",
+        json!({"through":"2026-01-31"}),
+        REPORTS
+    );
+    c!(
+        "read_finance_reconciliation",
+        json!({"from":"2026-01-01","to":"2026-01-31"}),
+        REPORTS
+    );
+    c!("read_finance_expense_approvers", json!({}), REPORTS);
+    c!(
+        "list_finance_expenses",
+        json!({"from":"2026-01-01","to":"2026-01-31"}),
+        REPORTS
+    );
+    c!(
+        "list_finance_cash_movements",
+        json!({"from":"2026-01-01","to":"2026-01-31"}),
+        REPORTS
+    );
+    c!(
+        "post_finance_expense",
+        json!({"r":{"operationId":"exp-1","expenseDate":"2026-01-15","category":"electricity","amountPaise":3000,"description":"Power bill","paymentMethod":"cash","reference":null,"attachmentReference":null,"attachmentNote":null,"authorizedBy":null}}),
+        OWNER
+    );
+    c!(
+        "post_finance_expense",
+        json!({"r":{"operationId":"exp-2","expenseDate":"2026-01-15","category":"electricity","amountPaise":3000,"description":"Power bill","paymentMethod":"cash","reference":null,"attachmentReference":null,"attachmentNote":null,"authorizedBy":"approver"}}),
+        REPORTS
+    );
+    c!(
+        "reverse_finance_expense",
+        json!({"r":{"operationId":"rev-1","expenseId":"exp-1","reason":"Posted twice"}}),
+        OWNER
+    );
+    for kind in [
+        "bank_deposit",
+        "other_cash_in",
+        "other_cash_out",
+        "opening_balance",
+        "owner_contribution",
+        "owner_withdrawal",
+    ] {
+        let owner_only = matches!(
+            kind,
+            "opening_balance" | "owner_contribution" | "owner_withdrawal"
+        );
+        c!(
+            "post_finance_cash_movement",
+            json!({"r":{"operationId":"move-1","movementDate":"2026-01-15","kind":kind,"amountPaise":1000,"reason":"Audit","reference":null}}),
+            if owner_only { OWNER } else { REPORTS }
+        );
+    }
+    c!(
+        "post_finance_opening_cost",
+        json!({"r":{"operationId":"cost-1","productId":"rice","quantityMilli":1000,"unitCostPaise":2500,"effectiveDate":"2026-01-15","reason":"Opening invoice"}}),
+        OWNER
+    );
+    c!(
+        "export_finance_report",
+        json!({"report":"profit","from":"2026-01-01","to":"2026-01-31"}),
+        REPORTS
+    );
 
     out
 }
@@ -621,7 +725,8 @@ fn capability_is_local_only_and_no_generic_database_or_reset_command_exists() {
             "local-customers",
             "local-retail",
             "local-recovery",
-            "local-purchasing"
+            "local-purchasing",
+            "local-finance"
         ])
     );
     let d = tempfile::tempdir().unwrap();
@@ -1011,4 +1116,93 @@ fn public_bootstrap_cannot_replace_an_existing_owner_or_accept_wrong_credentials
     w.login("owner", PASSWORD).unwrap();
     assert_eq!(w.local_session().unwrap().scope, scope);
     assert_eq!(w.list_staff().unwrap().len(), 1);
+}
+
+#[test]
+fn authorised_finance_operations_and_manager_separation_of_duties_hold() {
+    let d = tempfile::tempdir().unwrap();
+    let path = d.path().join("s.db");
+    let mut w = owner(&path);
+    let session = w.local_session().unwrap();
+    let scope = session.scope.clone();
+    let owner_id = session.principal.id.clone();
+    call(
+        &mut w,
+        Call {
+            command: "add_local_product".into(),
+            args: json!({"scope":scope,"request":{"operationId":"rice","name":"Rice","sku":"RICE","unit":"kg","unitPricePaise":4000,"openingStockMilli":2000}}),
+        },
+    )
+    .unwrap();
+    call(
+        &mut w,
+        Call {
+            command: "acknowledge_local_inventory".into(),
+            args: json!({"scope":scope,"operationId":"rice"}),
+        },
+    )
+    .unwrap();
+    call(
+        &mut w,
+        Call {
+            command: "post_finance_opening_cost".into(),
+            args: json!({"scope":scope,"r":{"operationId":"cost-1","productId":"rice","quantityMilli":2000,"unitCostPaise":2500,"effectiveDate":"2026-01-15","reason":"Opening invoice"}}),
+        },
+    )
+    .unwrap();
+    let manager = w
+        .create_staff(
+            StaffDetails {
+                username: "manager".into(),
+                display_name: "Manager".into(),
+                role: Role::Manager,
+            },
+            PASSWORD,
+        )
+        .unwrap();
+    w.login("manager", PASSWORD).unwrap();
+    assert!(matches!(
+        call(
+            &mut w,
+            Call {
+                command: "post_finance_expense".into(),
+                args: json!({"scope":scope,"r":{"operationId":"exp-self","expenseDate":"2026-01-15","category":"electricity","amountPaise":3000,"description":"Self-approved","paymentMethod":"cash","reference":null,"attachmentReference":null,"attachmentNote":null,"authorizedBy":manager.id}}),
+            },
+        ),
+        Err(StoreError::Forbidden)
+    ));
+    call(
+        &mut w,
+        Call {
+            command: "post_finance_expense".into(),
+            args: json!({"scope":scope,"r":{"operationId":"exp-ok","expenseDate":"2026-01-15","category":"electricity","amountPaise":3000,"description":"Owner-approved","paymentMethod":"cash","reference":null,"attachmentReference":null,"attachmentNote":null,"authorizedBy":owner_id}}),
+        },
+    )
+    .unwrap();
+    call(
+        &mut w,
+        Call {
+            command: "post_finance_cash_movement".into(),
+            args: json!({"scope":scope,"r":{"operationId":"dep-1","movementDate":"2026-01-15","kind":"bank_deposit","amountPaise":1000,"reason":"Bank drop","reference":null}}),
+        },
+    )
+    .unwrap();
+    let reconciliation = call(
+        &mut w,
+        Call {
+            command: "read_finance_reconciliation".into(),
+            args: json!({"scope":scope,"from":"2026-01-01","to":"2026-01-31"}),
+        },
+    )
+    .unwrap();
+    assert_eq!(reconciliation["status"], "reconciled");
+    w.login("owner", PASSWORD).unwrap();
+    call(
+        &mut w,
+        Call {
+            command: "reverse_finance_expense".into(),
+            args: json!({"scope":scope,"r":{"operationId":"rev-ok","expenseId":"exp-ok","reason":"Correcting duplicate"}}),
+        },
+    )
+    .unwrap();
 }
