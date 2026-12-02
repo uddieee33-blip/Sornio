@@ -658,9 +658,26 @@ fn cashbook_opens_closes_and_totals_the_same_cash_as_the_drawer() {
         .filter(|r| r.book == "cash")
         .collect();
     assert_eq!(cash_rows.len(), 2);
-    // Running balances are part of the cashbook, not recomputed by the UI.
-    assert_eq!(cash_rows[0].balance_paise, "100000");
-    assert_eq!(cash_rows[1].balance_paise, "80000");
+    // Both rows can share a millisecond; the tie-break is the operation id, so
+    // read each leg by its operation instead of by row position.
+    let opening = cash_rows
+        .iter()
+        .find(|r| r.operation_id == "open-1")
+        .expect("the opening balance is a cash leg");
+    let expense = cash_rows
+        .iter()
+        .find(|r| r.operation_id == "elec-1")
+        .expect("the cash expense is a cash leg");
+    assert_eq!(opening.amount_paise, 100_000);
+    assert_eq!(expense.amount_paise, -20_000);
+    // Running balances are part of the cashbook, not recomputed by the UI. The
+    // closing balance is the opening balance plus every leg, whatever order
+    // two same-millisecond rows happened to land in.
+    assert_eq!(
+        cash_rows.iter().map(|r| r.amount_paise).sum::<i64>(),
+        80_000
+    );
+    assert_eq!(book.closing.get("cash").map(String::as_str), Some("80000"));
     // The drawer's day activity agrees with the cash legs of the same day.
     let reconciliation = w.finance_reconciliation(&day, &day).unwrap();
     assert_eq!(reconciliation.cash_legs_net_paise, "80000");
@@ -839,9 +856,13 @@ fn inventory_history_is_ordered_and_scoped_to_the_product() {
     w.post_invoice(sale(&w, "sale-1", 1_000)).unwrap();
     let day = current_day(&w);
     let history = w.finance_inventory_history("rice", &day, &day).unwrap();
-    assert_eq!(history.len(), 1);
-    assert_eq!(history[0].kind, "sale");
-    assert_eq!(history[0].quantity_milli, -1_000);
+    // Creating the product records the opening balance, so the sale is the
+    // last event rather than the only one.
+    let sale = history.last().expect("the sale is on the history");
+    assert_eq!(sale.kind, "sale");
+    assert_eq!(sale.quantity_milli, -1_000);
+    assert!(sale.cogs_paise > 0);
+    assert!(history.iter().any(|e| e.kind == "opening_balance"));
     assert!(w
         .finance_inventory_history("not-a-product", &day, &day)
         .unwrap()
@@ -886,9 +907,11 @@ fn buying_and_selling_at_a_higher_price_keeps_the_subledger_exact() {
     let directory = tempfile::tempdir().unwrap();
     let mut w = workspace(&directory.path().join("s.db"));
     // Two purchases at different costs exercise the weighted average, and a
-    // sale that crosses the whole lot exercises the rounding path.
+    // sale that crosses the whole lot exercises the rounding path. The product
+    // starts with 4,000 units: 3,000 are valued by the first bill and the last
+    // 1,000 by the second, because opening cost never revalues known stock.
     let mut rice = item();
-    rice.opening_stock_milli = 3_000;
+    rice.opening_stock_milli = 4_000;
     w.add_product(rice).unwrap();
     w.post_opening_cost(PostOpeningCost {
         operation_id: "cost-1".into(),
@@ -981,6 +1004,10 @@ fn a_raw_connection_cannot_rewrite_finance_history() {
         .query_row("SELECT COUNT(*) FROM local_finance_journal", [], |r| r.get(0))
         .unwrap();
     assert!(journal > 0, "the fixture should have posted a journal");
+    let costed: i64 = raw
+        .query_row("SELECT COUNT(*) FROM local_inventory_cost", [], |r| r.get(0))
+        .unwrap();
+    assert!(costed > 0, "the fixture should carry costing state");
     for statement in [
         "UPDATE local_finance_ops SET payload = '{}'",
         "DELETE FROM local_finance_ops",
