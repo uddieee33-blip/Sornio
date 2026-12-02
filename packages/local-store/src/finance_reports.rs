@@ -780,7 +780,11 @@ fn cashbook_rows(db: &Connection, from: &str, to: &str) -> Result<Cashbook, Stor
                 actor_id,
                 note,
                 amount_paise: amount,
-                direction: if amount >= 0 { "in".into() } else { "out".into() },
+                direction: if amount >= 0 {
+                    "in".into()
+                } else {
+                    "out".into()
+                },
                 balance_paise: balance.to_string(),
             });
         }
@@ -1264,12 +1268,8 @@ impl Store {
                 unknown_milli = add(unknown_milli, state.unknown_milli as i128)?;
                 let average = if state.known_milli > 0 {
                     Some(
-                        costing::allocate(
-                            state.value_paise,
-                            1000,
-                            state.known_milli as i128,
-                        )?
-                        .to_string(),
+                        costing::allocate(state.value_paise, 1000, state.known_milli as i128)?
+                            .to_string(),
                     )
                 } else {
                     None
@@ -1666,7 +1666,10 @@ impl Store {
         let pos = position(&tx, to, &book)?;
         let (reconciled, mut alerts) = quick_checks(&tx, from, to, &book)?;
         if book.truncated {
-            alerts.push("The cashbook for this period was truncated. Narrow the dates to see every row.".into());
+            alerts.push(
+                "The cashbook for this period was truncated. Narrow the dates to see every row."
+                    .into(),
+            );
         }
         if profit.status == "incomplete" {
             alerts.push("Profit is incomplete: some cost of goods sold is unknown or a journal does not balance.".into());
@@ -1866,7 +1869,11 @@ impl Store {
                 let r = self.finance_reconciliation(from, to)?;
                 csv.push_str("from,to,check,amount_paise,status\r\n");
                 let checks = [
-                    ("cash_legs_net", r.cash_legs_net_paise.clone(), r.cash_status.clone()),
+                    (
+                        "cash_legs_net",
+                        r.cash_legs_net_paise.clone(),
+                        r.cash_status.clone(),
+                    ),
                     (
                         "drawer_activity_net",
                         r.drawer_activity_net_paise.clone(),
@@ -1882,7 +1889,11 @@ impl Store {
                         r.supplier_cash_outside_drawer_paise.clone(),
                         r.cash_status.clone(),
                     ),
-                    ("cash_difference", r.cash_difference_paise.clone(), r.cash_status.clone()),
+                    (
+                        "cash_difference",
+                        r.cash_difference_paise.clone(),
+                        r.cash_status.clone(),
+                    ),
                     (
                         "inventory_subledger",
                         r.inventory_subledger_paise.clone(),
@@ -1950,7 +1961,11 @@ impl Store {
                     ),
                     ("gst_output", r.gst_output_paise.clone(), "actual".into()),
                     ("gst_returns", r.gst_returns_paise.clone(), "actual".into()),
-                    ("gst_net_payable", r.gst_net_payable_paise.clone(), "actual".into()),
+                    (
+                        "gst_net_payable",
+                        r.gst_net_payable_paise.clone(),
+                        "actual".into(),
+                    ),
                     (
                         "unknown_cost_on_hand_milli",
                         r.unknown_cost_on_hand_milli.clone(),
