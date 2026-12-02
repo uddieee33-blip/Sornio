@@ -1195,7 +1195,7 @@ fn authorised_finance_operations_and_manager_separation_of_duties_hold() {
         },
     )
     .unwrap();
-    assert_eq!(reconciliation["ok"], true);
+    assert_eq!(reconciliation["unbalancedOperations"], 0);
     assert_eq!(reconciliation["status"], "actual");
     assert_eq!(reconciliation["cashStatus"], "reconciled");
     w.login("owner", PASSWORD).unwrap();
