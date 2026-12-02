@@ -416,12 +416,30 @@ pub(crate) fn invoice_variance(
     if value_paise == 0 {
         return Ok(());
     }
-    let state = state_or_reconstruct(db, product_id, 0)?;
+    // Reconstruct against the authoritative stock: a variance never moves a
+    // quantity, so inventing an on-hand of zero here would publish a state row
+    // that disagrees with the product and fail the next stock movement.
+    let on_hand: i64 = db.query_row(
+        "SELECT stock_milli FROM local_products WHERE id = ?1",
+        [product_id],
+        |r| r.get(0),
+    )?;
+    let state = state_or_reconstruct(db, product_id, on_hand)?;
+    if state.on_hand_milli != on_hand {
+        return Err(StoreError::InvalidCosting);
+    }
     let applied = if state.value_paise + value_paise as i128 < 0 {
         -(state.value_paise as i64)
     } else {
         value_paise
     };
+    if applied == 0 {
+        // The subledger carries nothing for this product, so the whole
+        // difference is a purchase variance. The event ledger refuses an
+        // all-zero row, and there is no carrying value to move.
+        legs.purchase_variance += value_paise as i128;
+        return Ok(());
+    }
     let next = CostState {
         value_paise: state.value_paise + applied as i128,
         ..state
