@@ -3,9 +3,10 @@ import type { ChangeEvent, FormEvent } from 'react';
 import { invoke } from './native';
 import { parseFixedDecimal } from '../../../packages/business-domain/src/fixed-decimal';
 import { errorCode, errorMessage } from './access';
-import { money, quantity } from './billing-types';
+import { formatPaiseInput, money, quantity } from './billing-types';
 import type { Product } from './billing-types';
 import { parseProductCatalogCsv } from './csv-import';
+import type { GstConfig, ProductTax } from './finance-types';
 import type {
   ImportCatalogReceipt,
   ImportCatalogRequest,
@@ -16,7 +17,32 @@ import type {
 type AddProduct = { operationId: string; name: string; sku: string; unit: string; unitPricePaise: number; openingStockMilli: number };
 type AdjustStock = { operationId: string; productId: string; expectedRevision: number; deltaMilli: number; reason: string };
 type Pending = { command: 'add_local_product'; request: AddProduct } | { command: 'adjust_local_stock'; request: AdjustStock };
+type TaxDraft = {
+  productId: string; hsnSac: string; classification: ProductTax['classification'];
+  ratePercent: string; cessPercent: string; cessFixedRupees: string; revision: number;
+};
+type TaxSave = {
+  productId: string; expectedRevision: number; hsnSac: string;
+  classification: ProductTax['classification']; rateBps: number; cessBps: number; cessFixedPaise: number;
+};
+const taxClassifications: [ProductTax['classification'], string][] = [
+  ['taxable', 'Taxable'], ['exempt', 'Exempt'], ['nil', 'Nil rated'],
+  ['zero_rated', 'Zero rated'], ['non_gst', 'Outside GST'],
+];
 const empty = { name: '', sku: '', category: '', unit: 'pcs', costPrice: '', price: '', quantity: '' };
+
+/** Percentages are basis points in the database; '' means an explicit zero. */
+function draftFromRow(productId: string, row: ProductTax | undefined): TaxDraft {
+  return {
+    productId,
+    hsnSac: row?.hsnSac ?? '',
+    classification: row?.classification ?? 'taxable',
+    ratePercent: row ? String(row.rateBps / 100) : '',
+    cessPercent: row ? String(row.cessBps / 100) : '',
+    cessFixedRupees: row ? formatPaiseInput(row.cessFixedPaise) : '',
+    revision: row?.revision ?? 0,
+  };
+}
 
 const SAMPLE_INDIAN_RETAIL_CSV = [
   'name,sku,category,unit,purchase_price_rupees,price_rupees,opening_stock',
@@ -26,8 +52,8 @@ const SAMPLE_INDIAN_RETAIL_CSV = [
   'Amul Taaza Toned Milk 1L,8901262150118,Dairy,litre,66.00,72.00,30',
 ].join('\n');
 
-export function InventoryPanel({ canAdd, canCorrect, disabled, onLocked, onDirtyChange, onBusyChange, refreshToken, onSaved }: {
-  canAdd: boolean; canCorrect: boolean; refreshToken: number; onSaved: () => void; disabled: boolean; onLocked: () => void; onDirtyChange: (dirty: boolean) => void; onBusyChange: (busy: boolean) => void;
+export function InventoryPanel({ canAdd, canCorrect, canManageGst, disabled, onLocked, onDirtyChange, onBusyChange, refreshToken, onSaved }: {
+  canAdd: boolean; canCorrect: boolean; canManageGst: boolean; refreshToken: number; onSaved: () => void; disabled: boolean; onLocked: () => void; onDirtyChange: (dirty: boolean) => void; onBusyChange: (busy: boolean) => void;
 }) {
   const [products, setProducts] = useState<Product[]>([]);
   const [detailsByProduct, setDetailsByProduct] = useState<Record<string, ProductDetails>>({});
@@ -38,6 +64,13 @@ export function InventoryPanel({ canAdd, canCorrect, disabled, onLocked, onDirty
   const [search, setSearch] = useState('');
   const [csvText, setCsvText] = useState('');
   const [csvStatus, setCsvStatus] = useState('');
+  const [taxRows, setTaxRows] = useState<ProductTax[] | null>(null);
+  const [gstConfig, setGstConfig] = useState<GstConfig | null>(null);
+  const [taxSelection, setTaxSelection] = useState('');
+  const [taxForm, setTaxForm] = useState<TaxDraft | null>(null);
+  const [taxMessage, setTaxMessage] = useState('');
+  const [taxFailed, setTaxFailed] = useState(false);
+  const taxSaving = useRef(false);
   const [ready, setReady] = useState(false);
   const [openedToken, setOpenedToken] = useState(-1);
   const [busy, setBusy] = useState(false);
@@ -93,6 +126,86 @@ export function InventoryPanel({ canAdd, canCorrect, disabled, onLocked, onDirty
     });
     return () => { active = false; current.current = false; };
   }, [onLocked, refreshToken]);
+
+  // Tax configuration is read with the finance read boundary and saved under
+  // Settings. A refusal leaves both null, which simply hides the editor; no
+  // extra permission is requested just to display it.
+  const taxGeneration = useRef(0);
+  useEffect(() => {
+    let active = true;
+    const read = ++taxGeneration.current;
+    void Promise.all([
+      invoke<ProductTax[]>('list_product_tax').catch(() => null),
+      invoke<GstConfig>('read_gst_config').catch(() => null),
+    ]).then(([rows, config]) => {
+      if (!active || read !== taxGeneration.current) return;
+      setTaxRows(rows);
+      setGstConfig(config);
+    });
+    return () => { active = false; };
+  }, [refreshToken]);
+
+  const taxByProduct = useMemo(() => {
+    const map: Record<string, ProductTax> = {};
+    for (const row of taxRows ?? []) map[row.productId] = row;
+    return map;
+  }, [taxRows]);
+
+  // Re-derive the editor from persisted state whenever the chosen item changes.
+  // A late response for a previous item therefore cannot populate this one.
+  useEffect(() => {
+    setTaxForm(taxSelection ? draftFromRow(taxSelection, taxByProduct[taxSelection]) : null);
+  }, [taxByProduct, taxSelection]);
+
+  async function saveTax(event: FormEvent) {
+    event.preventDefault();
+    if (!taxForm || !canManageGst || taxSaving.current || disabled) return;
+    const rate = parseFixedDecimal(taxForm.ratePercent, 2, true);
+    const cess = parseFixedDecimal(taxForm.cessPercent, 2, true);
+    const fixed = parseFixedDecimal(taxForm.cessFixedRupees, 2, true);
+    if (rate === null || cess === null || fixed === null || rate < 0 || cess < 0 || fixed < 0) {
+      setTaxFailed(true);
+      setTaxMessage('Enter percentages to 2 decimals and the fixed cess in rupees. Use 0 for an explicit zero.');
+      return;
+    }
+    const request: TaxSave = {
+      productId: taxForm.productId,
+      expectedRevision: taxForm.revision,
+      hsnSac: taxForm.hsnSac.trim(),
+      classification: taxForm.classification,
+      rateBps: rate,
+      cessBps: cess,
+      cessFixedPaise: fixed,
+    };
+    taxSaving.current = true; setBusy(true); onBusyChange(true); setTaxFailed(false); setTaxMessage('Saving GST details to this PC…');
+    try {
+      const saved = await invoke<ProductTax>('save_product_tax', { r: request });
+      if (!current.current) return;
+      setTaxRows(rows => [...(rows ?? []).filter(row => row.productId !== saved.productId), saved]);
+      setTaxFailed(false);
+      setTaxMessage(`GST details saved for this item (revision ${saved.revision}).`);
+      onSaved();
+    } catch (error: unknown) {
+      if (!current.current) return;
+      if (errorCode(error) === 'locked') { onLocked(); return; }
+      const code = errorCode(error);
+      // A revision conflict is recoverable: reload the authoritative row and make
+      // the operator review the values that actually won before saving again.
+      if (code === 'revision_conflict') {
+        setTaxFailed(true);
+        setTaxMessage('Another change saved GST details for this item first. The latest saved values were reloaded — review them and save again.');
+        void invoke<ProductTax[]>('list_product_tax').then(rows => { if (current.current) setTaxRows(rows); }).catch(() => {});
+        return;
+      }
+      setTaxFailed(true);
+      setTaxMessage(code === 'forbidden'
+        ? 'This sign-in cannot change GST details. Ask the owner or a manager to sign in.'
+        : errorMessage(error, 'GST details were not saved. Check HSN/SAC and rates, then retry.'));
+    } finally {
+      taxSaving.current = false;
+      if (current.current) { setBusy(false); onBusyChange(false); }
+    }
+  }
 
   async function reload() {
     if (submitting.current) return;
@@ -339,6 +452,29 @@ export function InventoryPanel({ canAdd, canCorrect, disabled, onLocked, onDirty
         <label htmlFor="stock-reason">Reason for stock change</label><input id="stock-reason" maxLength={200} required value={reason} onChange={e => setReason(e.target.value)}/>
         <button type="submit">Save stock change</button>
       </fieldset></form> : null}
+      {canManageGst && taxRows && gstConfig ? <form onSubmit={saveTax} aria-label="Item GST settings"><fieldset disabled={blocked || pending !== null || products.length === 0}>
+        <legend>Item GST details</legend>
+        <p className="muted">Shop pricing is {gstConfig.pricingMode === 'inclusive' ? 'tax-inclusive' : 'tax-exclusive'}. Default rate {gstConfig.defaultRateBps / 100}%{gstConfig.enabled ? '' : ' · GST components are switched off, so saved details are not posted to sales'}. An item with no saved details uses the shop default.</p>
+        <label htmlFor="tax-item">Item to configure</label>
+        <select id="tax-item" value={taxSelection} onChange={e => setTaxSelection(e.target.value)}><option value="">Choose an item</option>{selectableProducts.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select>
+        {taxForm ? <>
+          <p className="muted" aria-live="polite">{taxByProduct[taxForm.productId]
+            ? `Saved revision ${taxForm.revision} · ${taxClassifications.find(([id]) => id === taxByProduct[taxForm.productId].classification)?.[1] ?? taxByProduct[taxForm.productId].classification}`
+            : 'No saved tax details for this item yet — it currently uses the shop default.'}</p>
+          <label htmlFor="tax-hsn">HSN / SAC (4, 6 or 8 digits, optional)</label>
+          <input id="tax-hsn" inputMode="numeric" maxLength={8} placeholder="e.g. 1006" value={taxForm.hsnSac} onChange={e => setTaxForm({ ...taxForm, hsnSac: e.target.value })}/>
+          <label htmlFor="tax-classification">Tax treatment</label>
+          <select id="tax-classification" value={taxForm.classification} onChange={e => setTaxForm({ ...taxForm, classification: e.target.value as ProductTax['classification'] })}>{taxClassifications.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select>
+          <label htmlFor="tax-rate">GST rate (%)</label>
+          <input id="tax-rate" inputMode="decimal" maxLength={8} placeholder="0 = explicit zero" value={taxForm.ratePercent} onChange={e => setTaxForm({ ...taxForm, ratePercent: e.target.value })}/>
+          <label htmlFor="tax-cess">Cess (%)</label>
+          <input id="tax-cess" inputMode="decimal" maxLength={8} placeholder="0 = no cess" value={taxForm.cessPercent} onChange={e => setTaxForm({ ...taxForm, cessPercent: e.target.value })}/>
+          <label htmlFor="tax-cess-fixed">Fixed cess per unit (₹)</label>
+          <input id="tax-cess-fixed" inputMode="decimal" maxLength={24} placeholder="0.00" value={taxForm.cessFixedRupees} onChange={e => setTaxForm({ ...taxForm, cessFixedRupees: e.target.value })}/>
+          <button type="submit" disabled={busy}>Save GST details</button>
+          <p role={taxFailed ? 'alert' : 'status'} aria-live="polite">{taxMessage}</p>
+        </> : null}
+      </fieldset></form> : null}
     </div>
     {canAdd ? <details className="csv-import-details">
       <summary>Bulk CSV product import (for shop setup)</summary>
@@ -385,7 +521,7 @@ export function InventoryPanel({ canAdd, canCorrect, disabled, onLocked, onDirty
       {matching.length > shown.length ? <p className="muted">Showing the first 100 matches. Refine your search to find a specific item.</p> : null}
       {shown.length ? <ul aria-label="Saved local items">{shown.map(item => {
         const meta = detailsByProduct[item.id];
-        return <li key={item.id}><div><strong>{item.name}</strong><span>{item.sku || 'No item code'}{meta?.category ? ` · ${meta.category}` : ''} · {money(item.unitPricePaise)} / {item.unit}{meta?.purchasePricePaise !== null && meta?.purchasePricePaise !== undefined ? ` (Cost ${money(meta.purchasePricePaise)})` : ''}</span></div><div><strong>{quantity(item.stockMilli)} {item.unit}</strong><span>Item revision {item.revision}</span></div></li>;
+        return <li key={item.id}><div><strong>{item.name}</strong><span>{item.sku || 'No item code'}{meta?.category ? ` · ${meta.category}` : ''} · {money(item.unitPricePaise)} / {item.unit}{taxByProduct[item.id] ? ` · GST ${taxByProduct[item.id].rateBps / 100}%${taxByProduct[item.id].hsnSac ? ` (HSN ${taxByProduct[item.id].hsnSac})` : ''}` : ''}{meta?.purchasePricePaise !== null && meta?.purchasePricePaise !== undefined ? ` (Cost ${money(meta.purchasePricePaise)})` : ''}</span></div><div><strong>{quantity(item.stockMilli)} {item.unit}</strong><span>Item revision {item.revision}</span></div></li>;
       })}</ul> : <p className="muted">{products.length ? 'No matching items.' : 'Your saved items will appear here.'}</p>}
     </div>
   </section>;

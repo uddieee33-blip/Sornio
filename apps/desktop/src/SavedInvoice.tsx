@@ -10,8 +10,8 @@ import punjabi from './locales/pa.json';
 import { originalCreditDue } from './payment-allocation';
 import type { LocalPrinterInfo, WorkstationSettings } from './workstation-types';
 import type { ShopProfile } from './shop-types';
-import { matchingSaleSnapshot, ReceiptGstSummary } from './receipt-gst';
-import type { ReceiptGstDocument } from './receipt-gst';
+import { classifyReceiptGst, PrintBlocked, ReceiptGstSummary, receiptGstBlocked } from './receipt-gst';
+import type { ReceiptGstDocument, ReceiptGstState } from './receipt-gst';
 
 export type ReceiptPayment = { id: string; method: string; amountPaise: number; reference: string };
 
@@ -40,9 +40,11 @@ export function SavedInvoice({ invoice, payments, username, workstationSettings,
   const paper = useRef<HTMLElement>(null), heading = useRef<HTMLHeadingElement>(null), printing = useRef(false);
   const [layout, setLayout] = useState<ReceiptLayout>(workstationSettings?.receiptLayout ?? '80mm');
   const [language, setLanguage] = useState<'en' | 'pa'>(workstationSettings?.receiptLanguage ?? 'en');
-  const [gstState, setGstState] = useState<{ invoiceId: string; loading: boolean; document: ReceiptGstDocument | null }>({ invoiceId: invoice.id, loading: true, document: null });
-  const gstLoading = gstState.invoiceId !== invoice.id || gstState.loading;
-  const gstDocument = !gstLoading && matchingSaleSnapshot(invoice, gstState.document) ? gstState.document : null;
+  const [gst, setGst] = useState<{ invoiceId: string; state: ReceiptGstState }>({ invoiceId: invoice.id, state: { status: 'loading' } });
+  const gstState: ReceiptGstState = gst.invoiceId === invoice.id ? gst.state : { status: 'loading' };
+  const gstLoading = gstState.status === 'loading';
+  const gstUnverified = receiptGstBlocked(gstState);
+  const gstDocument = gstState.status === 'valid' ? gstState.document : null;
   const [previewOpen, setPreviewOpen] = useState(false);
   const [printCount, setPrintCount] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -65,23 +67,34 @@ export function SavedInvoice({ invoice, payments, username, workstationSettings,
   }, [invoice.id]);
   useEffect(() => {
     let active = true;
-    setGstState({ invoiceId: invoice.id, loading: true, document: null });
+    setGst({ invoiceId: invoice.id, state: { status: 'loading' } });
     void invoke<ReceiptGstDocument | null>('read_gst_document', { documentId: invoice.id })
-      .then(document => { if (active) setGstState({ invoiceId: invoice.id, loading: false, document }); })
-      .catch(() => { if (active) setGstState({ invoiceId: invoice.id, loading: false, document: null }); });
+      .then(document => { if (active) setGst({ invoiceId: invoice.id, state: classifyReceiptGst(invoice, document) }); })
+      .catch(() => { if (active) setGst({ invoiceId: invoice.id, state: { status: 'unreadable' } }); });
     return () => { active = false; };
-  }, [invoice.id]);
+  }, [invoice]);
   async function print() {
     const source = paper.current;
-    if (!source || printing.current || gstLoading || creditDue === null || (invoice.tender === 'retail' && !username)) return;
+    if (!source || printing.current || gstLoading || gstUnverified || creditDue === null || (invoice.tender === 'retail' && !username)) return;
     printing.current = true; setBusy(true);
     try {
       await printReceipt(source, layout, async () => {
         const saved = await invoke<Invoice>('read_local_invoice', { invoiceId: invoice.id });
-        if (snapshot(saved) !== snapshot(invoice)) throw new Error('Reopen the current saved receipt before printing');
-        if (gstDocument) {
-          const savedGst = await invoke<ReceiptGstDocument | null>('read_gst_document', { documentId: invoice.id });
-          if (JSON.stringify(savedGst) !== JSON.stringify(gstDocument)) throw new Error('Reopen the current saved receipt before printing');
+        if (snapshot(saved) !== snapshot(invoice)) throw new PrintBlocked('Reopen the current saved receipt before printing');
+        // Re-verify the saved GST snapshot at print time. A read failure blocks the
+        // print instead of being rendered as if this receipt had no GST details.
+        let rechecked: ReceiptGstState;
+        try {
+          rechecked = classifyReceiptGst(invoice, await invoke<ReceiptGstDocument | null>('read_gst_document', { documentId: invoice.id }));
+        } catch {
+          throw new PrintBlocked('Saved GST details could not be read. Check access, then reopen this receipt before printing.');
+        }
+        if (rechecked.status === 'unreadable' || rechecked.status === 'inconsistent') {
+          throw new PrintBlocked('Saved GST details do not match this sale. Do not print this copy — reopen the saved receipt.');
+        }
+        if (rechecked.status !== gstState.status
+          || (rechecked.status === 'valid' && JSON.stringify(rechecked.document) !== JSON.stringify(gstDocument))) {
+          throw new PrintBlocked('The saved GST details changed. Reopen the saved receipt before printing.');
         }
         if (invoice.tender === 'retail' && payments?.length && username) {
           const retail = await invoke<RetailView>('read_local_retail', { day: indianDay(), username, invoiceId: invoice.id });
@@ -94,8 +107,9 @@ export function SavedInvoice({ invoice, payments, username, workstationSettings,
         setPrintCount(count => count + 1);
         setNotice('Check the printer or PDF output. If printing failed or was cancelled, print this same receipt again.');
       }
-    } catch {
-      if (source.isConnected) setNotice('Printing could not open. Reopen the saved receipt, check access and your printer, then retry.');
+    } catch (error: unknown) {
+      if (source.isConnected) setNotice(error instanceof PrintBlocked ? error.message
+        : 'Printing could not open. Reopen the saved receipt, check access and your printer, then retry.');
     } finally {
       printing.current = false;
       if (source.isConnected) {
@@ -114,7 +128,7 @@ export function SavedInvoice({ invoice, payments, username, workstationSettings,
     <div className="receipt-controls">
       <label>Receipt language / ਰਸੀਦ ਦੀ ਭਾਸ਼ਾ <select aria-label="Receipt language / ਰਸੀਦ ਦੀ ਭਾਸ਼ਾ" disabled={busy} value={language} onChange={e => { clearPrintReceipt(paper.current); setLanguage(e.target.value as 'en' | 'pa'); }}><option value="en">English</option><option value="pa">ਪੰਜਾਬੀ</option></select></label>
       <label>{translate('Paper layout')} <select aria-label="Paper layout" disabled={busy} value={layout} onChange={e => { clearPrintReceipt(paper.current); setLayout(e.target.value as ReceiptLayout); }}><option value="a4">A4</option><option value="58mm">58 mm</option><option value="80mm">80 mm</option></select></label>
-      <button type="button" disabled={busy || gstLoading || creditDue === null || (invoice.tender === 'retail' && !username)} onClick={() => void print()}>
+      <button type="button" disabled={busy || gstLoading || gstUnverified || creditDue === null || (invoice.tender === 'retail' && !username)} onClick={() => void print()}>
         {busy ? translate('Opening print…') : translate('Print saved receipt')}
       </button>
       <button type="button" className="quiet-button" disabled={busy} onClick={() => setPreviewOpen(open => !open)}>
@@ -153,7 +167,10 @@ export function SavedInvoice({ invoice, payments, username, workstationSettings,
       <ul aria-label="Saved invoice items">{invoice.lines.map((line, index) => <li key={`${line.productId}-${index}`}>
         <span>{line.name} · {quantity(line.quantityMilli)} {line.unit} × {money(line.unitPricePaise)}{gstDocument?.lines[index]?.hsnSac ? <> · HSN/SAC: {gstDocument.lines[index].hsnSac}</> : null}{gstDocument?.lines[index]?.discountPaise ? <> · {translate('Discount:')} {money(gstDocument.lines[index].discountPaise)}</> : null}</span><strong>{money(line.totalPaise)}</strong>
       </li>)}</ul>
-      {gstLoading ? <p>{translate('Loading saved GST details…')}</p> : <ReceiptGstSummary document={gstDocument} translate={translate}/>}
+      {gstLoading ? <p>{translate('Loading saved GST details…')}</p>
+        : gstState.status === 'unreadable' ? <p role="alert">{translate('Saved GST details could not be read. Check access, then reopen this receipt before printing.')}</p>
+        : gstState.status === 'inconsistent' ? <p role="alert">{translate('Saved GST details do not match this sale. Do not print this copy — reopen the saved receipt.')}</p>
+        : <ReceiptGstSummary document={gstDocument} translate={translate}/>}
       <p>{translate('Subtotal:')} {money(invoice.subtotalPaise)} {translate('· Tax:')} {money(invoice.taxPaise)}{gstDocument ? null : ` (${invoice.taxBasisPoints / 100}%)`}</p>
       <p className="checkout-total">{translate('Saved total:')} {money(invoice.totalPaise)}</p>
       {creditDue === null ? <p role="alert">{translate('Payment breakdown unavailable. Reopen this receipt before printing.')}</p> : <p className="receipt-amount-due"><strong>{translate('Amount due at sale:')} {money(creditDue)}</strong></p>}

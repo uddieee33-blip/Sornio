@@ -389,6 +389,10 @@ export type GstConfig = {
   enabled: boolean; pricingMode: 'exclusive' | 'inclusive'; defaultRateBps: number;
   defaultCessBps: number; defaultCessFixedPaise: number; revision: number; updatedAt: string;
 };
+export type ProductTax = {
+  productId: string; hsnSac: string; classification: 'taxable' | 'exempt' | 'nil' | 'zero_rated' | 'non_gst';
+  rateBps: number; cessBps: number; cessFixedPaise: number; revision: number; updatedAt: string;
+};
 export type GstReportLine = {
   documentId: string; kind: string; businessDate: string; sourceId: string | null; supply: string;
   hsnSac: string; classification: string; rateBps: number; taxablePaise: number; cgstPaise: number;

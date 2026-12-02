@@ -99,10 +99,13 @@
   "GST components disabled": "ਜੀਐਸਟੀ ਦੇ ਹਿੱਸੇ ਬੰਦ ਹਨ",
   "Edit GST settings": "ਜੀਐਸਟੀ ਸੈਟਿੰਗਾਂ ਸੋਧੋ",
   "Cancel": "ਰੱਦ ਕਰੋ",
-  "GST and discount details unavailable for this receipt.": "ਇਸ ਰਸੀਦ ਲਈ ਜੀਐਸਟੀ ਅਤੇ ਛੂਟ ਦੇ ਵੇਰਵੇ ਉਪਲਬਧ ਨਹੀਂ ਹਨ।",
   "Detailed GST components were not recorded for this receipt.": "ਇਸ ਰਸੀਦ ਲਈ ਜੀਐਸਟੀ ਦੇ ਵਿਸਥਾਰਤ ਹਿੱਸੇ ਦਰਜ ਨਹੀਂ ਕੀਤੇ ਗਏ ਸਨ।",
   "Loading saved GST details…": "ਸੁਰੱਖਿਅਤ ਜੀਐਸਟੀ ਵੇਰਵੇ ਲੋਡ ਹੋ ਰਹੇ ਹਨ…",
   "Taxable value:": "ਟੈਕਸਯੋਗ ਮੁੱਲ:",
   "Discount:": "ਛੂਟ:",
-  "Cess:": "ਸੈੱਸ:"
+  "Cess:": "ਸੈੱਸ:",
+  "No GST details were saved with this sale (historical receipt).": "ਇਸ ਵਿਕਰੀ ਨਾਲ ਕੋਈ ਜੀਐਸਟੀ ਵੇਰਵਾ ਸੁਰੱਖਿਅਤ ਨਹੀਂ ਕੀਤਾ ਗਿਆ (ਪੁਰਾਣੀ ਰਸੀਦ)।",
+  "Saved GST details could not be read. Check access, then reopen this receipt before printing.": "ਸੁਰੱਖਿਅਤ ਜੀਐਸਟੀ ਵੇਰਵੇ ਪੜ੍ਹੇ ਨਹੀਂ ਜਾ ਸਕੇ। ਪਹੁੰਚ ਜਾਂਚੋ, ਫਿਰ ਛਾਪਣ ਤੋਂ ਪਹਿਲਾਂ ਇਹ ਰਸੀਦ ਦੁਬਾਰਾ ਖੋਲ੍ਹੋ।",
+  "Saved GST details do not match this sale. Do not print this copy — reopen the saved receipt.": "ਸੁਰੱਖਿਅਤ ਜੀਐਸਟੀ ਵੇਰਵੇ ਇਸ ਵਿਕਰੀ ਨਾਲ ਮੇਲ ਨਹੀਂ ਖਾਂਦੇ। ਇਹ ਕਾਪੀ ਨਾ ਛਾਪੋ — ਸੁਰੱਖਿਅਤ ਰਸੀਦ ਦੁਬਾਰਾ ਖੋਲ੍ਹੋ।",
+  "The saved GST details changed. Reopen the saved receipt before printing.": "ਸੁਰੱਖਿਅਤ ਜੀਐਸਟੀ ਵੇਰਵੇ ਬਦਲ ਗਏ ਹਨ। ਛਾਪਣ ਤੋਂ ਪਹਿਲਾਂ ਸੁਰੱਖਿਅਤ ਰਸੀਦ ਦੁਬਾਰਾ ਖੋਲ੍ਹੋ।"
 }

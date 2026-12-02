@@ -37,9 +37,10 @@ test('missing payment breakdown blocks printing rather than showing zero debt', 
   assert.doesNotMatch(html, /Amount due at sale: ₹0/);
 });
 
-const { matchingSaleSnapshot, ReceiptGstSummary } = require('./src/receipt-gst.tsx');
+const { classifyReceiptGst, matchingSaleSnapshot, receiptGstBlocked, ReceiptGstSummary } = require('./src/receipt-gst.tsx');
 const gst = { documentId: invoice.id, kind: 'sale', componentsKnown: true, shopGstin: '03ABCDE1234F1Z5',
   taxablePaise: 90000, cgstPaise: 4500, sgstPaise: 4500, igstPaise: 0, cessPaise: 1000, discountPaise: 10000,
+  exemptPaise: 0, nilPaise: 0, zeroRatedPaise: 0, nonGstPaise: 0, grossPaise: 100000,
   lines: [{ productId: 'p1', quantityMilli: 1000, hsnSac: '1234', discountPaise: 10000 }] };
 test('GST snapshot must belong to this sale and match its recorded lines', () => {
   assert.equal(matchingSaleSnapshot(invoice, gst), true);
@@ -53,8 +54,32 @@ test('receipt summary displays stored GST and discounts, never invents historica
   assert.match(summary(gst), /Discount: ₹100\.00/);
   assert.match(summary(gst), /CGST: ₹45\.00/);
   assert.match(summary(gst), /Cess: ₹10\.00/);
-  assert.match(summary(null), /details unavailable/);
+  assert.match(summary(null), /No GST details were saved with this sale/);
   assert.doesNotMatch(summary(null), /₹0\.00/);
   assert.match(summary({ ...gst, componentsKnown: false }), /components were not recorded/);
   assert.doesNotMatch(summary({ ...gst, componentsKnown: false }), /CGST:/);
+});
+
+test('a failed read is never reported as historical absence', () => {
+  // Only a confirmed null document means the sale carried no GST snapshot.
+  assert.equal(classifyReceiptGst(invoice, null).status, 'absent');
+  assert.equal(receiptGstBlocked({ status: 'absent' }), false);
+  assert.equal(receiptGstBlocked({ status: 'loading' }), false);
+  // Storage failure and permission refusal keep their own blocking state.
+  assert.equal(receiptGstBlocked({ status: 'unreadable' }), true);
+  assert.equal(receiptGstBlocked({ status: 'inconsistent' }), true);
+});
+test('only a matching, internally consistent snapshot may be printed', () => {
+  assert.equal(classifyReceiptGst(invoice, gst).status, 'valid');
+  const inconsistent = [
+    { ...gst, grossPaise: invoice.totalPaise + 1 },
+    { ...gst, grossPaise: 99999 },
+    { ...gst, documentId: 'other-sale' },
+    { ...gst, kind: 'sales_return' },
+    { ...gst, lines: [] },
+    { ...gst, lines: [{ ...gst.lines[0], quantityMilli: 2000 }] },
+    { ...gst, cgstPaise: 4600 },
+  ];
+  for (const document of inconsistent) assert.equal(classifyReceiptGst(invoice, document).status, 'inconsistent', JSON.stringify(document));
+  assert.equal(classifyReceiptGst(invoice, { ...gst, componentsKnown: false }).status, 'valid');
 });

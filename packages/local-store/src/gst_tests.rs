@@ -873,3 +873,104 @@ fn purchase_return_without_a_supplier_tax_snapshot_reverses_goods_value_only() {
         -3_000
     );
 }
+
+#[test]
+fn product_tax_bumps_its_revision_and_refuses_a_stale_save() {
+    let (_dir, mut workspace) = open();
+    enable_gst(&mut workspace, "exclusive");
+    let request = |revision: i64, rate: i64| SaveProductTax {
+        product_id: "atta".into(),
+        expected_revision: revision,
+        hsn_sac: "1101".into(),
+        classification: "taxable".into(),
+        rate_bps: rate,
+        cess_bps: 0,
+        cess_fixed_paise: 0,
+    };
+    assert_eq!(workspace.save_product_tax(request(0, 500)).unwrap().revision, 1);
+    assert_eq!(
+        workspace.save_product_tax(request(1, 1_800)).unwrap().revision,
+        2
+    );
+    // A caller still holding revision 1 must not silently overwrite revision 2.
+    assert_eq!(
+        workspace.save_product_tax(request(1, 0)),
+        Err(StoreError::RevisionConflict)
+    );
+    let rows = workspace.list_product_tax().unwrap();
+    let row = rows
+        .iter()
+        .find(|r| r.product_id == "atta")
+        .expect("saved row");
+    assert_eq!(row.revision, 2);
+    assert_eq!(row.rate_bps, 1_800);
+    // A product without a row is created from revision 0 only; an optimistic
+    // revision is refused rather than treated as an overwrite.
+    assert_eq!(
+        workspace.save_product_tax(SaveProductTax {
+            product_id: "milk".into(),
+            expected_revision: 5,
+            ..request(0, 500)
+        }),
+        Err(StoreError::RevisionConflict)
+    );
+    assert!(!workspace
+        .list_product_tax()
+        .unwrap()
+        .iter()
+        .any(|r| r.product_id == "milk"));
+}
+
+#[test]
+fn product_tax_validation_refuses_bad_hsn_rates_and_unknown_products() {
+    let (_dir, mut workspace) = open();
+    enable_gst(&mut workspace, "exclusive");
+    let base = SaveProductTax {
+        product_id: "atta".into(),
+        expected_revision: 0,
+        hsn_sac: "1101".into(),
+        classification: "taxable".into(),
+        rate_bps: 500,
+        cess_bps: 0,
+        cess_fixed_paise: 0,
+    };
+    let refused = [
+        SaveProductTax {
+            hsn_sac: "11A1".into(),
+            ..base.clone()
+        },
+        SaveProductTax {
+            hsn_sac: "123".into(),
+            ..base.clone()
+        },
+        SaveProductTax {
+            rate_bps: 10_001,
+            ..base.clone()
+        },
+        SaveProductTax {
+            cess_bps: -1,
+            ..base.clone()
+        },
+        SaveProductTax {
+            cess_fixed_paise: -1,
+            ..base.clone()
+        },
+        SaveProductTax {
+            classification: "guess".into(),
+            ..base.clone()
+        },
+        SaveProductTax {
+            product_id: "absent".into(),
+            ..base.clone()
+        },
+    ];
+    for request in refused {
+        assert_eq!(
+            workspace.save_product_tax(request.clone()),
+            Err(StoreError::InvalidGst),
+            "{request:?}"
+        );
+    }
+    // Nothing was persisted by any refused request.
+    assert!(workspace.list_product_tax().unwrap().is_empty());
+}
