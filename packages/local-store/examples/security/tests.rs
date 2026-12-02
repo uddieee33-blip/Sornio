@@ -550,6 +550,8 @@ fn cases() -> Vec<Case> {
         REPORTS
     );
     c!("read_finance_expense_approvers", json!({}), REPORTS);
+    // Sell permission permits the list; locked and wrong-scope denials still apply.
+    c!("read_discount_approvers", json!({}), SELL);
     c!(
         "list_finance_expenses",
         json!({"from":"2026-01-01","to":"2026-01-31"}),

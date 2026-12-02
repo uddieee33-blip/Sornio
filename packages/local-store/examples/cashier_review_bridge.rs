@@ -526,6 +526,7 @@ fn dispatch(w: &mut Workspace, c: Call) -> Result<Value, StoreError> {
             &argument::<String>(a, "to")?,
         )?)?,
         "read_finance_expense_approvers" => serde_json::to_value(w.finance_expense_approvers()?)?,
+        "read_discount_approvers" => serde_json::to_value(w.discount_approvers()?)?,
         "list_finance_expenses" => serde_json::to_value(w.list_expenses(
             &argument::<String>(a, "from")?,
             &argument::<String>(a, "to")?,
