@@ -89,7 +89,6 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
   const [discountValue, setDiscountValue] = useState('');
   const [discountReason, setDiscountReason] = useState('');
   const [discountApprover, setDiscountApprover] = useState('');
-  const [discountApprovers, setDiscountApprovers] = useState<{ id: string; username: string; displayName: string; role: string }[]>([]);
   const [clearCartPrompt, setClearCartPrompt] = useState(false);
   const [search, setSearch] = useState('');
   const [taxDraft, setTaxDraft] = useState<{ baseDefault: string; value: string } | null>(null);
@@ -229,9 +228,6 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
     }
   }, [remember, restoreHeld, emptyBill, clearHeldContext, defaultTaxStr, setTax]);
 
-  useEffect(() => {
-    void invoke<{ id: string; username: string; displayName: string; role: string }[]>('read_discount_approvers').then(setDiscountApprovers).catch(() => setDiscountApprovers([]));
-  }, [refreshToken]);
   useEffect(() => {
     let current = true;
     const generation = ++readGeneration.current;
@@ -540,9 +536,9 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
           : `Allocated too much: ${money(-allocation.remainingPaise)}. Reduce a payment amount.`;
         fieldId = `split-${allocation.invalidMethod ?? 'cash'}`;
       }
-      if (!nextProblem && discounts.length && !canApproveDiscounts && !discountApprovers.some(person => person.id === discountApprover)) {
-        nextProblem = 'Choose a manager who can authorise this discount.';
-        fieldId = 'sale-discount-approver';
+      if (!nextProblem && discounts.length && !canApproveDiscounts) {
+        nextProblem = 'Only a signed-in owner or manager can complete a discounted sale. Remove the discount or ask them to sign in.';
+        fieldId = 'sale-discount-value';
       }
       const credit = tender === 'credit' ? computed.totalPaise : tender === 'retail' ? allocation.creditPaise : 0;
       if (!nextProblem && credit > 0) {
@@ -569,7 +565,7 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
       }
       return { preview: null, problem: detail || 'Check the sale quantities and tax.', problemFieldId: fieldId };
     }
-  }, [cart, productMap, taxBasisPoints, tender, paymentAmounts, customer, creditCustomer, gstEnabled, nativeQuote, nativeQuoteRequest, discounts, canApproveDiscounts, discountApprover, discountApprovers]);
+  }, [cart, productMap, taxBasisPoints, tender, paymentAmounts, customer, creditCustomer, gstEnabled, nativeQuote, nativeQuoteRequest, discounts, canApproveDiscounts, discountApprover]);
   const allocation = allocationPreview(preview?.totalPaise ?? 0, paymentAmounts);
   const needsCreditCustomer = tender === 'credit' || (tender === 'retail' && allocation.creditPaise > 0);
   const blocked = disabled || busy || !ready || pending !== null || historyOpen || heldPending !== null;
@@ -965,14 +961,7 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
             <input id="sale-discount-reason" maxLength={500} value={discountReason} onChange={event => setDiscountReason(event.target.value)} placeholder="e.g. Damaged packaging"/>
             <button type="button" disabled={cart.length === 0} onClick={addDiscount}>Add discount</button>
           </div>
-          {!canApproveDiscounts ? <div className="discount-approver">
-            <label htmlFor="sale-discount-approver">Authorised by (owner or manager)</label>
-            <select id="sale-discount-approver" value={discountApprover} onChange={event => setDiscountApprover(event.target.value)}>
-              <option value="">Choose who authorises this discount</option>
-              {discountApprovers.map(person => <option key={person.id} value={person.id}>{person.displayName} ({person.role.replaceAll('_', ' ')})</option>)}
-            </select>
-            <small>The sale records who authorised the discount. A cashier cannot authorise one, not even for themselves.</small>
-          </div> : <p className="field-hint">You can authorise this discount. It is recorded with the sale.</p>}
+          {!canApproveDiscounts ? <p className="field-hint">Only a signed-in owner or manager can complete a discounted sale. Remove the discount or ask them to sign in.</p> : <p className="field-hint">You can authorise this discount. It is recorded with the sale.</p>}
         </fieldset>
       </fieldset>
       {!pending && cart.length ? <><p className="muted">{problem || 'Preview only. The native store checks prices, stock and totals before saving.'}</p>
@@ -987,7 +976,7 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
                 <strong>{money(preview.lineTotalsPaise[index] ?? 0)}</strong>
               </li>;
             })}</ul>
-            {discounts.length > 0 ? <p>Discount total: −{money(discountTotalPaise)}{!canApproveDiscounts && discountApprover ? ` · Authorised by ${discountApprovers.find(person => person.id === discountApprover)?.displayName ?? 'a manager'}` : ' · Authorised by you (recorded with the sale)'}</p> : null}
+            {discounts.length > 0 ? <p>Discount total: −{money(discountTotalPaise)}{canApproveDiscounts ? ' · Authorised by you (recorded with the sale)' : ' · Owner or manager sign-in required'}</p> : null}
             {tender === 'cash' ? <p>Payment allocation: Cash · {money(preview.totalPaise)}</p>
               : tender === 'credit' ? <p>Payment allocation: Customer credit · Customer: {creditCustomer?.name} ({customer}) · Credit amount: {money(preview.totalPaise)}</p>
               : <>

@@ -751,11 +751,8 @@ pub(crate) fn ordinary_details(
     })
 }
 
-/// Native authorisation for checkout discounts. The signed-in actor may
-/// authorise their own discount when their role includes the Discount
-/// permission (owner or manager); anyone else must name an enabled,
-/// same-business principal whose role allows it. The returned id is what
-/// the discount event records as its approver.
+/// Until authenticated countersigning exists, only the signed-in discount-capable
+/// actor may post a discounted sale. A principal ID is not proof of approval.
 pub(crate) fn authorize_discounts(
     tx: &Transaction<'_>,
     session: &Option<crate::identity::Session>,
@@ -768,47 +765,14 @@ pub(crate) fn authorize_discounts(
         }
         return Ok(None);
     }
-    let actor = match session {
-        Some(s) => Some(identity::verify(tx, s, Permission::Sell)?),
-        None => None,
-    };
-    let actor_can_discount = actor
-        .as_ref()
-        .is_some_and(|p| p.role.allows(Permission::Discount));
-    let approver = |id: &str| -> Result<String, StoreError> {
-        if !crate::billing::valid_id(id) {
-            return Err(StoreError::Forbidden);
-        }
-        let row: Option<(String, bool, String)> = tx
-            .query_row(
-                "SELECT role, enabled, business_id FROM local_principals WHERE id=?1",
-                [id],
-                |q| Ok((q.get(0)?, q.get(1)?, q.get(2)?)),
-            )
-            .optional()?;
-        let (role, enabled, business) = row.ok_or(StoreError::Forbidden)?;
-        let role = identity::Role::parse(&role)?;
-        let expected_business = identity::scope(tx)?.business_id;
-        if !enabled || business != expected_business || !role.allows(Permission::Discount) {
-            return Err(StoreError::Forbidden);
-        }
-        Ok(id.to_string())
-    };
-    match authorized_by {
-        Some(id) => {
-            let verified = approver(id)?;
-            // A non-approver cannot smuggle in a discount by pointing at
-            // themselves; an approver may always countersign for themselves.
-            if !actor_can_discount && actor.as_ref().is_some_and(|p| p.id == id) {
-                return Err(StoreError::Forbidden);
-            }
-            Ok(Some(verified))
-        }
-        None => match (&actor, actor_can_discount) {
-            (Some(p), true) => Ok(Some(p.id.clone())),
-            _ => Err(StoreError::Forbidden),
-        },
+    let session = session.as_ref().ok_or(StoreError::Forbidden)?;
+    let actor = identity::verify(tx, session, Permission::Sell)?;
+    if !actor.role.allows(Permission::Discount)
+        || authorized_by.is_some_and(|id| id != actor.id)
+    {
+        return Err(StoreError::Forbidden);
     }
+    Ok(Some(actor.id))
 }
 
 pub(crate) fn sale_snapshot(
@@ -2155,8 +2119,8 @@ pub struct GstSaleRequest {
     pub counterparty_gstin: String,
     #[serde(default)]
     pub discounts: Vec<DiscountInput>,
-    /// Principal who authorised the discount. Required for staff whose role
-    /// does not include the Discount permission; verified natively.
+    /// Optional self-attribution for the signed-in discount-capable actor.
+    /// A different principal ID is never accepted as proof of approval.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub authorized_by: Option<String>,
 }

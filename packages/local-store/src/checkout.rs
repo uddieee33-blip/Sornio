@@ -56,13 +56,6 @@ pub(crate) fn prepare_into(
     request: PostInvoice,
 ) -> Result<bool, StoreError> {
     request.validate()?;
-    let ordinary = crate::gst::ordinary_details(&request);
-    crate::gst::authorize_discounts(
-        tx,
-        session,
-        ordinary.as_ref().map(|d| d.discounts.as_slice()).unwrap_or(&[]),
-        ordinary.as_ref().and_then(|d| d.authorized_by.as_deref()),
-    )?;
     let raw = serde_json::to_string(&request)?;
     crate::identity::guard(
         &tx,
@@ -96,6 +89,13 @@ pub(crate) fn prepare_into(
             Err(StoreError::OperationConflict)
         };
     }
+    let ordinary = crate::gst::ordinary_details(&request);
+    crate::gst::authorize_discounts(
+        tx,
+        session,
+        ordinary.as_ref().map(|d| d.discounts.as_slice()).unwrap_or(&[]),
+        ordinary.as_ref().and_then(|d| d.authorized_by.as_deref()),
+    )?;
     crate::held_bills::guard_checkout(tx, session, &request.operation_id)?;
     let existing: Option<String> = tx
         .query_row(

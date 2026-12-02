@@ -274,12 +274,6 @@ pub(crate) fn post_into(
     if let Some(s) = session {
         crate::identity::verify(&tx, s, crate::identity::Permission::Sell)?;
     }
-    let approver = crate::gst::authorize_discounts(
-        tx,
-        session,
-        details.map(|d| d.discounts.as_slice()).unwrap_or(&[]),
-        details.and_then(|d| d.authorized_by.as_deref()),
-    )?;
     let previous: Option<(String, String)> = tx
         .query_row(
             "SELECT request,payload FROM local_invoices WHERE id=?1",
@@ -295,6 +289,12 @@ pub(crate) fn post_into(
         crate::gst::verify_sale_replay(tx, &request.operation_id, details)?;
         return Ok(serde_json::from_str(&payload)?);
     }
+    let approver = crate::gst::authorize_discounts(
+        tx,
+        session,
+        details.map(|d| d.discounts.as_slice()).unwrap_or(&[]),
+        details.and_then(|d| d.authorized_by.as_deref()),
+    )?;
     // Only a first, authoritative posting is audited. `guard` re-verifies the
     // permission, which is redundant after the `verify` above but keeps this the
     // single write path for `sale.posted`.
