@@ -49,7 +49,15 @@ function componentTotal(document: ReceiptGstDocument): number {
 export function classifyReceiptGst(invoice: Invoice, document: ReceiptGstDocument | null): ReceiptGstState {
   if (document === null) return { status: 'absent' };
   if (!matchingSaleSnapshot(invoice, document)) return { status: 'inconsistent' };
-  if (typeof document.grossPaise !== 'number' || document.grossPaise !== invoice.totalPaise) return { status: 'inconsistent' };
+  // Older GST-disabled discounted sales store the post-discount subtotal in
+  // the snapshot while the invoice retains a separate legacy scalar tax.
+  // Do not infer components: accept this only when the stored amounts and
+  // the immutable invoice's own subtotal and tax reconcile exactly.
+  const legacyScalar = !document.componentsKnown
+    && document.grossPaise === invoice.subtotalPaise
+    && Number.isSafeInteger(invoice.subtotalPaise + invoice.taxPaise)
+    && invoice.subtotalPaise + invoice.taxPaise === invoice.totalPaise;
+  if (typeof document.grossPaise !== 'number' || (document.grossPaise !== invoice.totalPaise && !legacyScalar)) return { status: 'inconsistent' };
   if (componentTotal(document) !== document.grossPaise) return { status: 'inconsistent' };
   return { status: 'valid', document };
 }

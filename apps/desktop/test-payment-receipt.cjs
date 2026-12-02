@@ -83,3 +83,11 @@ test('only a matching, internally consistent snapshot may be printed', () => {
   for (const document of inconsistent) assert.equal(classifyReceiptGst(invoice, document).status, 'inconsistent', JSON.stringify(document));
   assert.equal(classifyReceiptGst(invoice, { ...gst, componentsKnown: false }).status, 'valid');
 });
+test('GST-disabled discounted snapshot reconciles the recorded legacy scalar tax', () => {
+  const legacyInvoice = { ...invoice, subtotalPaise: 90000, taxPaise: 4500, totalPaise: 94500 };
+  const legacy = { ...gst, componentsKnown: false, taxablePaise: 90000, cgstPaise: 0,
+    sgstPaise: 0, igstPaise: 0, cessPaise: 0, grossPaise: 90000 };
+  assert.equal(classifyReceiptGst(legacyInvoice, legacy).status, 'valid');
+  assert.equal(classifyReceiptGst({ ...legacyInvoice, totalPaise: 94501 }, legacy).status, 'inconsistent');
+  assert.equal(classifyReceiptGst(legacyInvoice, { ...legacy, taxablePaise: 89999 }).status, 'inconsistent');
+});
