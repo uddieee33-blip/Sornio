@@ -37,8 +37,11 @@ async function stop() { if(child.exitCode!==null || child.signalCode!==null)retu
   await page.getByText('Saved to this PC. You can close and reopen Sornio.',{exact:true}).waitFor();
   await native('add_local_product',{request:{operationId:'rice',name:'Rice',sku:'RICE',unit:'kg',unitPricePaise:4250,openingStockMilli:10000}});
   await native('acknowledge_local_inventory',{operationId:'rice'});
-  await native('prepare_local_checkout',{request:{operationId:'backup-sale',lines:[{productId:'rice',expectedRevision:1,quantityMilli:1250}],taxBasisPoints:500,tender:'cash',customerId:null}});
-  await native('post_local_invoice',{request:{operationId:'backup-sale',lines:[{productId:'rice',expectedRevision:1,quantityMilli:1250}],taxBasisPoints:500,tender:'cash',customerId:null}});
+  const backupSale={operationId:'backup-sale',lines:[{productId:'rice',expectedRevision:1,quantityMilli:1250}],taxBasisPoints:500,tender:'cash',customerId:null};
+  const backupQuote=await native('quote_local_invoice',{request:backupSale});
+  const reviewedBackupSale={...backupSale,expectedTotalPaise:backupQuote.totalPaise,reviewDigest:backupQuote.reviewDigest};
+  await native('prepare_local_checkout',{request:reviewedBackupSale});
+  await native('post_local_invoice',{request:reviewedBackupSale});
   await native('clear_local_checkout',{operationId:'backup-sale',saved:true});
   await page.reload();await label('Local password').fill(login);await button('Unlock workspace').click();
   await button('Open backup controls').click();

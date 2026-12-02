@@ -1194,6 +1194,7 @@ mod tests {
                     discounts: Vec::new(),
                     authorized_by: None,
                     expected_total_paise: None,
+                    review_digest: None,
                     operation_id: "op-sale-1".into(),
                     lines: vec![BillLine {
                         product_id: "prod-atta".into(),

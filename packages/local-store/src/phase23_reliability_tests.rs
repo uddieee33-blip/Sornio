@@ -44,6 +44,7 @@ fn sale(id: String, product: String, revision: i64) -> PostInvoice {
         discounts: Vec::new(),
         authorized_by: None,
         expected_total_paise: None,
+        review_digest: None,
         operation_id: id,
         lines: vec![BillLine {
             product_id: product,
@@ -106,6 +107,7 @@ fn seed_v23_workspace(path: &Path) {
         discounts: Vec::new(),
         authorized_by: None,
         expected_total_paise: None,
+        review_digest: None,
         operation_id: "inv-v23-1".into(),
         lines: vec![BillLine {
             product_id: "prod-tube".into(),
@@ -366,6 +368,7 @@ fn restart_during_checkout_and_supplier_payment_prevents_duplicates() {
         discounts: Vec::new(),
         authorized_by: None,
         expected_total_paise: None,
+        review_digest: None,
         operation_id: "checkout-interrupted-1".into(),
         lines: vec![BillLine {
             product_id: "tyre-1".into(),
@@ -550,6 +553,7 @@ fn synthetic_bicycle_retail_pilot_reconciles_end_to_end() {
                 discounts: Vec::new(),
                 authorized_by: None,
                 expected_total_paise: None,
+                review_digest: None,
                 operation_id: "pilot-sale-bike".into(),
                 lines: vec![BillLine {
                     product_id: "bike-26".into(),
@@ -591,6 +595,7 @@ fn synthetic_bicycle_retail_pilot_reconciles_end_to_end() {
                 discounts: Vec::new(),
                 authorized_by: None,
                 expected_total_paise: None,
+                review_digest: None,
                 operation_id: "pilot-sale-spares".into(),
                 lines: vec![
                     BillLine {
@@ -841,6 +846,7 @@ fn controlled_interruption_across_split_retail_backup_and_rbac_preserves_invaria
                 discounts: Vec::new(),
                 authorized_by: None,
                 expected_total_paise: None,
+                review_digest: None,
                 operation_id: "split-interrupted-1".into(),
                 lines: vec![BillLine {
                     product_id: "tricycle-kids".into(),
@@ -1070,6 +1076,7 @@ fn backup_during_active_shift_and_post_recovery_reconciliation_preserves_all_inv
                 discounts: Vec::new(),
                 authorized_by: None,
                 expected_total_paise: None,
+                review_digest: None,
                 operation_id: "mid-sale-1".into(),
                 lines: vec![BillLine {
                     product_id: "walker-8w".into(),
@@ -1149,6 +1156,7 @@ fn backup_during_active_shift_and_post_recovery_reconciliation_preserves_all_inv
                 discounts: Vec::new(),
                 authorized_by: None,
                 expected_total_paise: None,
+                review_digest: None,
                 operation_id: "mid-sale-2".into(),
                 lines: vec![BillLine {
                     product_id: "walker-8w".into(),

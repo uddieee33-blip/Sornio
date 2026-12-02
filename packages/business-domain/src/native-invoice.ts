@@ -20,6 +20,9 @@ export type NativeInvoiceRequest = {
   expectedTotalPaise?: number | null;
   discounts?: NativeDiscount[];
   authorizedBy?: string | null;
+  /** Native quote's authoritative financial review identity. Optional for
+   * historical/legacy callers; new production checkout must carry it. */
+  reviewDigest?: string | null;
 };
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -33,6 +36,10 @@ function validId(value: unknown): value is string {
 
 function integer(value: unknown, min: number, max: number): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= min && value <= max;
+}
+
+function validReviewDigest(value: unknown): value is string {
+  return typeof value === 'string' && /^[0-9a-f]{64}$/.test(value);
 }
 
 const DISCOUNT_KINDS = ['item_fixed', 'item_percent', 'invoice_fixed', 'invoice_percent'];
@@ -60,11 +67,12 @@ function validDiscount(value: unknown, lines: number): boolean {
  */
 export function validateNativeInvoiceRequest(value: unknown): asserts value is NativeInvoiceRequest {
   if (!record(value)
-    || Object.keys(value).some(key => !['operationId', 'lines', 'taxBasisPoints', 'tender', 'customerId', 'expectedTotalPaise', 'discounts', 'authorizedBy'].includes(key))
+    || Object.keys(value).some(key => !['operationId', 'lines', 'taxBasisPoints', 'tender', 'customerId', 'expectedTotalPaise', 'discounts', 'authorizedBy', 'reviewDigest'].includes(key))
     || !validId(value.operationId)
     || !Array.isArray(value.lines) || value.lines.length < 1 || value.lines.length > 100
     || !integer(value.taxBasisPoints, 0, 10000)
     || (value.expectedTotalPaise != null && !integer(value.expectedTotalPaise, 1, NATIVE_INVOICE_MAX))
+    || (value.reviewDigest != null && !validReviewDigest(value.reviewDigest))
     || (value.tender !== 'cash' && value.tender !== 'credit')
     || (value.customerId !== undefined && value.customerId !== null && !validId(value.customerId))
     || (value.tender === 'credit' && !validId(value.customerId))

@@ -187,6 +187,7 @@ impl Store {
                     discounts: Vec::new(),
                     authorized_by: None,
                     expected_total_paise: None,
+                    review_digest: None,
                     operation_id: r.operation_id.clone(),
                     lines,
                     tax_basis_points: r.tax_basis_points,

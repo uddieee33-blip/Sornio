@@ -41,6 +41,7 @@ fn sale(s: &mut Store, id: &str, customer_id: &str) -> Invoice {
         discounts: Vec::new(),
         authorized_by: None,
         expected_total_paise: None,
+        review_digest: None,
         operation_id: id.into(),
         lines: vec![BillLine {
             product_id: "rice".into(),
@@ -238,6 +239,7 @@ fn credit_limits_are_checked_inside_original_invoice_transaction() {
         discounts: Vec::new(),
         authorized_by: None,
         expected_total_paise: None,
+        review_digest: None,
         operation_id: "over-limit".into(),
         lines: vec![BillLine {
             product_id: "rice".into(),
@@ -258,6 +260,7 @@ fn credit_limits_are_checked_inside_original_invoice_transaction() {
         discounts: Vec::new(),
         authorized_by: None,
         expected_total_paise: None,
+        review_digest: None,
         operation_id: "cash".into(),
         lines: vec![BillLine {
             product_id: "rice".into(),
@@ -424,6 +427,7 @@ fn subledger_failure_rolls_back_original_invoice_stock_general_ledger_and_outbox
             discounts: Vec::new(),
             authorized_by: None,
             expected_total_paise: None,
+            review_digest: None,
             operation_id: "refused-sale".into(),
             lines: vec![BillLine {
                 product_id: "rice".into(),

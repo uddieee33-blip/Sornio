@@ -82,6 +82,7 @@ fn bill(store: &Store, id: &str) -> PostInvoice {
         discounts: Vec::new(),
         authorized_by: None,
         expected_total_paise: None,
+        review_digest: None,
         operation_id: id.into(),
         lines: vec![BillLine {
             product_id: "rice".into(),

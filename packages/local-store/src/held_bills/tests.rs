@@ -127,6 +127,7 @@ fn held_checkout_and_completion_are_atomic_and_retry_safe() {
         discounts: Vec::new(),
         authorized_by: None,
         expected_total_paise: None,
+        review_digest: None,
         operation_id: "held-sale".into(),
         lines: vec![billing::BillLine {
             product_id: "rice".into(),

@@ -1054,6 +1054,78 @@
         "customerId": null,
         "discounts": "big discount"
       }
+    },
+    {
+      "name": "native review digest",
+      "valid": true,
+      "input": {
+        "operationId": "bill-1",
+        "lines": [
+          {
+            "productId": "rice",
+            "expectedRevision": 1,
+            "quantityMilli": 1250
+          }
+        ],
+        "taxBasisPoints": 500,
+        "tender": "cash",
+        "customerId": null,
+        "reviewDigest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    },
+    {
+      "name": "uppercase review digest",
+      "valid": false,
+      "input": {
+        "operationId": "bill-1",
+        "lines": [
+          {
+            "productId": "rice",
+            "expectedRevision": 1,
+            "quantityMilli": 1250
+          }
+        ],
+        "taxBasisPoints": 500,
+        "tender": "cash",
+        "customerId": null,
+        "reviewDigest": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      }
+    },
+    {
+      "name": "short review digest",
+      "valid": false,
+      "input": {
+        "operationId": "bill-1",
+        "lines": [
+          {
+            "productId": "rice",
+            "expectedRevision": 1,
+            "quantityMilli": 1250
+          }
+        ],
+        "taxBasisPoints": 500,
+        "tender": "cash",
+        "customerId": null,
+        "reviewDigest": "abc"
+      }
+    },
+    {
+      "name": "non-string review digest",
+      "valid": false,
+      "input": {
+        "operationId": "bill-1",
+        "lines": [
+          {
+            "productId": "rice",
+            "expectedRevision": 1,
+            "quantityMilli": 1250
+          }
+        ],
+        "taxBasisPoints": 500,
+        "tender": "cash",
+        "customerId": null,
+        "reviewDigest": 123
+      }
     }
   ],
   "calculations": [

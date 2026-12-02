@@ -339,6 +339,7 @@ mod tests {
             discounts: Vec::new(),
             authorized_by: None,
             expected_total_paise: None,
+            review_digest: None,
             operation_id: "checkout-1".into(),
             lines: vec![BillLine {
                 product_id: "rice".into(),

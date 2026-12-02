@@ -21,7 +21,7 @@ import { heldDraftInput } from './held-bills';
 import type { HeldBill, HeldMutation, HeldPrepare, ResumedBill } from './held-bills';
 import type { ShopProfile } from './shop-types';
 
-type InvoicePreview = ReturnType<typeof calculateNativeInvoice>;
+type InvoicePreview = ReturnType<typeof calculateNativeInvoice> & { reviewDigest?: string };
 const translate = (label: keyof typeof punjabi) => navigator.language.toLowerCase().startsWith('pa') ? punjabi[label] : label;
 
 type CartLine = { productId: string; typedQuantity: string };
@@ -31,7 +31,7 @@ type FocusTarget =
   | { kind: 'receipt-lookup' };
 
 const emptyBalances = { cashPaise: '0', creditPaise: '0' };
-const refusedCodes = new Set(['invalid_payment', 'payment_conflict', 'day_closed', 'invalid_invoice', 'invalid_product', 'stock_conflict', 'customer_missing', 'credit_limit', 'credit_conflict']);
+const refusedCodes = new Set(['invalid_payment', 'payment_conflict', 'day_closed', 'invalid_invoice', 'invalid_product', 'stock_conflict', 'stale_review', 'customer_missing', 'credit_limit', 'credit_conflict']);
 const readyMessage = 'Checkout is ready. Totals are previews until the sale is saved.';
 
 function formatBasisPointsInput(bps: number): string {
@@ -375,7 +375,10 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
             payments: retailRef.current.action.kind === 'sale' ? retailRef.current.action.payments : null };
         }
         if (heldPrepareRef.current) { heldPreparing = true; await invoke('prepare_local_held_checkout', { r: heldPrepareRef.current }); heldPreparing = false; }
-        else await invoke('prepare_local_retail', { r: retailRef.current });
+        // A pre-review pending checkout already has its durable checkpoint.
+        // Retry that exact legacy request instead of re-staging it through the
+        // reviewed production boundary, which would reject the missing digest.
+        else if (request.reviewDigest) await invoke('prepare_local_retail', { r: retailRef.current });
         const receipt = await invoke<RetailReceipt>('post_local_retail', { r: retailRef.current });
         if (!receipt.data.invoice) throw new Error('The saved invoice could not be read. Retry the same sale.');
         saved = receipt.data.invoice;
@@ -385,7 +388,7 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
           heldPrepareRef.current = { id: heldActiveRef.current.id, expectedRevision: heldActiveRef.current.revision, invoice: request, payments: null };
         }
         if (heldPrepareRef.current) { heldPreparing = true; await invoke('prepare_local_held_checkout', { r: heldPrepareRef.current }); heldPreparing = false; }
-        else await invoke('prepare_local_checkout', { request });
+        else if (request.reviewDigest) await invoke('prepare_local_checkout', { request });
         saved = await invoke<Invoice>('post_local_invoice', { request });
       }
       if (!mounted.current) return;
@@ -412,7 +415,9 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
         catch { setReady(false); }
       }
       setRefused(!heldPreparing && refusedCodes.has(code ?? '')); setFailed(true);
-      setMessage(errorMessage(error, 'The sale result is uncertain. Retry the same sale; do not enter it again.'));
+      setMessage(code === 'stale_review'
+        ? translate('Sale values changed. Review the updated prices, tax and total before confirming again.')
+        : errorMessage(error, 'The sale result is uncertain. Retry the same sale; do not enter it again.'));
     } finally { submitting.current = false; if (mounted.current) { setBusy(false); onBusyChange(false); } }
   }
 
@@ -441,7 +446,7 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
   const skuIndex = useMemo(() => buildSkuIndex(products), [products]);
   const taxBasisPoints = parseFixedDecimal(tax, 2);
   const nativeQuoteRequest = useMemo(() => {
-    if (!gstEnabled || !cart.length || taxBasisPoints === null) return null;
+    if (!cart.length || taxBasisPoints === null) return null;
     const lines = [];
     for (const line of cart) {
       const product = productMap.get(line.productId);
@@ -449,8 +454,11 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
       if (!product || quantityMilli === null || quantityMilli <= 0 || quantityMilli > product.stockMilli) return null;
       lines.push({ productId: product.id, expectedRevision: product.revision, quantityMilli });
     }
+    // The quote is tender-neutral. The durable request carries the final
+    // operation identity, customer and tender; the review digest binds only
+    // the authoritative financial inputs and computed results.
     return { operationId: 'counter-quote', tender: 'cash', taxBasisPoints, lines, discounts, authorizedBy: canApproveDiscounts ? null : discountApprover || null } satisfies CheckoutRequest;
-  }, [cart, gstEnabled, productMap, taxBasisPoints, discounts, canApproveDiscounts, discountApprover]);
+  }, [cart, productMap, taxBasisPoints, discounts, canApproveDiscounts, discountApprover]);
   const [nativeQuote, setNativeQuote] = useState<{
     request: CheckoutRequest;
     preview: InvoicePreview | null;
@@ -504,7 +512,7 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
   }, [discountKind, discountLine, discountValue, discountReason, cart.length]);
   const removeDiscount = useCallback((index: number) => setDiscounts(list => list.filter((_, i) => i !== index)), []);
   const { preview, problem, problemFieldId } = useMemo(() => {
-    if (!cart.length) return { preview: null as ReturnType<typeof calculateNativeInvoice> | null, problem: '', problemFieldId: '' };
+    if (!cart.length) return { preview: null as InvoicePreview | null, problem: '', problemFieldId: '' };
     let fieldId = '';
     try {
       const lines: { quantityMilli: number; unitPricePaise: number }[] = [];
@@ -521,12 +529,15 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
         fieldId = 'sale-tax';
         throw new Error('Enter a tax percentage with up to 2 decimals.');
       }
-      if (gstEnabled && nativeQuote?.request !== nativeQuoteRequest) {
-        return { preview: null, problem: translate('Calculating GST totals…'), problemFieldId: '' };
+      if (nativeQuote?.request !== nativeQuoteRequest) {
+        return { preview: null, problem: translate('Calculating totals…'), problemFieldId: '' };
       }
-      const computed = gstEnabled ? nativeQuote?.preview : calculateNativeInvoice(lines, taxBasisPoints, discounts);
+      // The native quote is authoritative for both GST and scalar-tax sales.
+      // A failed or missing quote must never fall back to a renderer-computed
+      // financial review that native posting would not recognise.
+      const computed = nativeQuote.preview;
       if (!computed) {
-        return { preview: null, problem: translate('Refresh checkout and verify the GST setup and prices.'), problemFieldId: '' };
+        return { preview: null, problem: translate('Refresh checkout and verify the tax setup and prices.'), problemFieldId: '' };
       }
       let nextProblem = '';
       const allocation = allocationPreview(computed.totalPaise, paymentAmounts);
@@ -698,7 +709,7 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
     if (blocked || !preview || problem || taxBasisPoints === null) return;
     const creditSplitPaise = parseFixedDecimal(paymentAmounts.credit || '0', 2) ?? 0;
     const request: CheckoutRequest = {
-      operationId: crypto.randomUUID(), taxBasisPoints, expectedTotalPaise: preview.totalPaise, tender, customerId: tender === 'credit' ? customer : tender === 'retail' && creditSplitPaise > 0 ? customer : null,
+      operationId: crypto.randomUUID(), taxBasisPoints, expectedTotalPaise: preview.totalPaise, reviewDigest: preview.reviewDigest ?? null, tender, customerId: tender === 'credit' ? customer : tender === 'retail' && creditSplitPaise > 0 ? customer : null,
       lines: cart.map(line => ({ productId: line.productId, expectedRevision: productMap.get(line.productId)!.revision, quantityMilli: parseFixedDecimal(line.typedQuantity, 3)! })),
       discounts, authorizedBy: canApproveDiscounts ? null : discountApprover || null,
     };

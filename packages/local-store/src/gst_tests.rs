@@ -124,6 +124,7 @@ fn exclusive_intra_state_sale_splits_cgst_and_sgst_without_rewriting_a_prior_inv
             discounts: Vec::new(),
             authorized_by: None,
             expected_total_paise: None,
+            review_digest: None,
             operation_id: "before-gst".into(),
             lines: vec![BillLine {
                 product_id: "atta".into(),
@@ -375,6 +376,7 @@ fn gst_report_marks_pre_enablement_invoices_unknown_and_does_not_claim_itc() {
             discounts: Vec::new(),
             authorized_by: None,
             expected_total_paise: None,
+            review_digest: None,
             operation_id: "old-sale".into(),
             lines: vec![BillLine {
                 product_id: "milk".into(),
@@ -494,6 +496,7 @@ fn ordinary_mixed_rate_sale_refunds_each_original_line_and_retains_all_component
         discounts: Vec::new(),
         authorized_by: None,
         expected_total_paise: None,
+        review_digest: None,
         operation_id: "normal-gst".into(),
         lines: vec![
             BillLine {
@@ -1352,6 +1355,7 @@ fn historical_sale_and_return_gst_absence_follow_receipt_authorization() {
             discounts: Vec::new(),
             authorized_by: None,
             expected_total_paise: None,
+            review_digest: None,
             operation_id: "cashier-one-sale".into(),
             lines: vec![BillLine {
                 product_id: "atta".into(),
@@ -1388,6 +1392,7 @@ fn historical_sale_and_return_gst_absence_follow_receipt_authorization() {
             discounts: Vec::new(),
             authorized_by: None,
             expected_total_paise: None,
+            review_digest: None,
             operation_id: "cashier-two-sale".into(),
             lines: vec![BillLine {
                 product_id: "atta".into(),

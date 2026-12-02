@@ -143,7 +143,7 @@ fn dispatch(w: &mut Workspace, c: Call) -> Result<Value, StoreError> {
         "list_local_held_bills" => serde_json::to_value(w.list_held_bills()?)?,
         "mutate_local_held_bill" => serde_json::to_value(w.mutate_held_bill(argument(a, "r")?)?)?,
         "prepare_local_held_checkout" => {
-            w.prepare_held_checkout(argument(a, "r")?)?;
+            w.prepare_reviewed_held_checkout(argument(a, "r")?)?;
             Value::Null
         }
         "prepare_local_retail" => {
@@ -263,7 +263,7 @@ fn dispatch(w: &mut Workspace, c: Call) -> Result<Value, StoreError> {
             serde_json::to_value(w.quote_invoice(&argument::<PostInvoice>(a, "request")?)?)?
         }
         "prepare_local_checkout" => {
-            w.prepare_checkout(argument::<PostInvoice>(a, "request")?)?;
+            w.prepare_reviewed_checkout(argument::<PostInvoice>(a, "request")?)?;
             Value::Null
         }
         "post_local_invoice" => {
@@ -286,7 +286,7 @@ fn dispatch(w: &mut Workspace, c: Call) -> Result<Value, StoreError> {
         "list_local_held_bills" => serde_json::to_value(w.list_held_bills()?)?,
         "mutate_local_held_bill" => serde_json::to_value(w.mutate_held_bill(argument(a, "r")?)?)?,
         "prepare_local_held_checkout" => {
-            w.prepare_held_checkout(argument(a, "r")?)?;
+            w.prepare_reviewed_held_checkout(argument(a, "r")?)?;
             Value::Null
         }
         "read_local_customer" => {
@@ -669,6 +669,7 @@ fn main() {
                     StoreError::AccessConfigured => "already_configured",
                     StoreError::AccessNotConfigured => "not_configured",
                     StoreError::StockConflict => "stock_conflict",
+                    StoreError::StaleReview => "stale_review",
                     StoreError::CheckoutActive => "checkout_active",
                     StoreError::InvalidInvoice => "invalid_invoice",
                     StoreError::DuplicateSku => "duplicate_sku",

@@ -790,40 +790,127 @@ pub(crate) fn allocate(total: i64, weights: &[i64]) -> Result<Vec<i64>, StoreErr
     Ok(shares)
 }
 
-#[derive(Clone)]
-struct ComputedLine {
-    product_id: String,
-    hsn: String,
-    classification: String,
-    rate_bps: i64,
-    cess_bps: i64,
-    quantity_milli: i64,
-    shelf_paise: i64,
-    discount_paise: i64,
-    taxable_paise: i64,
-    cgst_paise: i64,
-    sgst_paise: i64,
-    igst_paise: i64,
-    cess_paise: i64,
-    exempt_paise: i64,
-    nil_paise: i64,
-    zero_rated_paise: i64,
-    non_gst_paise: i64,
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ComputedLine {
+    pub(crate) product_id: String,
+    pub(crate) hsn: String,
+    pub(crate) classification: String,
+    pub(crate) rate_bps: i64,
+    pub(crate) cess_bps: i64,
+    pub(crate) quantity_milli: i64,
+    pub(crate) shelf_paise: i64,
+    pub(crate) discount_paise: i64,
+    pub(crate) taxable_paise: i64,
+    pub(crate) cgst_paise: i64,
+    pub(crate) sgst_paise: i64,
+    pub(crate) igst_paise: i64,
+    pub(crate) cess_paise: i64,
+    pub(crate) exempt_paise: i64,
+    pub(crate) nil_paise: i64,
+    pub(crate) zero_rated_paise: i64,
+    pub(crate) non_gst_paise: i64,
 }
 
 pub(crate) struct ComputedSale {
-    lines: Vec<ComputedLine>,
+    pub(crate) lines: Vec<ComputedLine>,
     pub(crate) subtotal_paise: i64,
     pub(crate) tax_paise: i64,
     pub(crate) line_totals: Vec<i64>,
-    discount_allocations: Vec<i64>,
-    supply: String,
-    place_of_supply: String,
-    shop_state: String,
-    counterparty_gstin: String,
-    gstin_consistent: bool,
-    pricing_mode: String,
-    components_known: bool,
+    pub(crate) discount_allocations: Vec<i64>,
+    pub(crate) supply: String,
+    pub(crate) place_of_supply: String,
+    pub(crate) shop_state: String,
+    pub(crate) counterparty_gstin: String,
+    pub(crate) gstin_consistent: bool,
+    pub(crate) pricing_mode: String,
+    pub(crate) components_known: bool,
+}
+
+/// Authoritative tax configuration state bound into the review identity.
+/// `revision` is zero when a product has no explicit tax row and therefore
+/// inherits the shop defaults.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ReviewTaxState {
+    pub(crate) product_id: String,
+    pub(crate) has_product_tax: bool,
+    pub(crate) revision: i64,
+    pub(crate) hsn_sac: String,
+    pub(crate) classification: String,
+    pub(crate) rate_bps: i64,
+    pub(crate) cess_bps: i64,
+    pub(crate) cess_fixed_paise: i64,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ReviewConfigState {
+    pub(crate) enabled: bool,
+    pub(crate) pricing_mode: String,
+    pub(crate) default_rate_bps: i64,
+    pub(crate) default_cess_bps: i64,
+    pub(crate) default_cess_fixed_paise: i64,
+    pub(crate) revision: i64,
+    pub(crate) shop_state: String,
+    pub(crate) shop_gstin: String,
+}
+
+pub(crate) fn review_config_state(tx: &Transaction<'_>) -> Result<ReviewConfigState, StoreError> {
+    let config = load_config(tx)?;
+    let shop_state = shop_state(tx)?;
+    let shop_gstin: Option<String> = tx
+        .query_row(
+            "SELECT NULLIF(TRIM(gstin), '') FROM local_shop_profile WHERE singleton = 1",
+            [],
+            |r| r.get::<_, Option<String>>(0),
+        )
+        .optional()?
+        .flatten();
+    Ok(ReviewConfigState {
+        enabled: config.enabled,
+        pricing_mode: config.pricing_mode,
+        default_rate_bps: config.default_rate_bps,
+        default_cess_bps: config.default_cess_bps,
+        default_cess_fixed_paise: config.default_cess_fixed_paise,
+        revision: config.revision,
+        shop_state,
+        shop_gstin: shop_gstin.unwrap_or_default(),
+    })
+}
+
+pub(crate) fn review_tax_states(
+    tx: &Transaction<'_>,
+    product_ids: &[String],
+) -> Result<Vec<ReviewTaxState>, StoreError> {
+    product_ids
+        .iter()
+        .map(|product_id| {
+            let tax = load_product_tax(tx, product_id)?;
+            Ok(match tax {
+                Some(tax) => ReviewTaxState {
+                    product_id: product_id.clone(),
+                    has_product_tax: true,
+                    revision: tax.revision,
+                    hsn_sac: tax.hsn_sac,
+                    classification: tax.classification,
+                    rate_bps: tax.rate_bps,
+                    cess_bps: tax.cess_bps,
+                    cess_fixed_paise: tax.cess_fixed_paise,
+                },
+                None => ReviewTaxState {
+                    product_id: product_id.clone(),
+                    has_product_tax: false,
+                    revision: 0,
+                    hsn_sac: String::new(),
+                    classification: String::new(),
+                    rate_bps: 0,
+                    cess_bps: 0,
+                    cess_fixed_paise: 0,
+                },
+            })
+        })
+        .collect()
 }
 
 fn shop_state(tx: &Transaction<'_>) -> Result<String, StoreError> {
@@ -2301,6 +2388,7 @@ impl Store {
             discounts: Vec::new(),
             authorized_by: None,
             expected_total_paise: None,
+            review_digest: None,
             operation_id: request.operation_id.clone(),
             lines: request.lines.clone(),
             tax_basis_points: request.tax_basis_points,

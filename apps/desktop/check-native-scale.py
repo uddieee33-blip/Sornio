@@ -80,6 +80,9 @@ def main():
                     request = {"operationId": operation, "lines": [{"productId": "scale-product-0",
                                "expectedRevision": i+1, "quantityMilli": 1000}], "taxBasisPoints": 0,
                                "tender": "cash", "customerId": None}
+                    quote = call("quote_local_invoice", request=request)
+                    request["expectedTotalPaise"] = quote["totalPaise"]
+                    request["reviewDigest"] = quote["reviewDigest"]
                     call("prepare_local_checkout", request=request)
                     saved = call("post_local_invoice", request=request)
                     assert saved["totalPaise"] == 10000

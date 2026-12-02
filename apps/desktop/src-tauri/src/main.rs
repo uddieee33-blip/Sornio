@@ -106,6 +106,7 @@ impl From<StoreError> for CommandError {
             StoreError::AccessConfigured => "already_configured",
             StoreError::AccessNotConfigured => "not_configured",
             StoreError::StockConflict => "stock_conflict",
+            StoreError::StaleReview => "stale_review",
             StoreError::InvalidInvoice => "invalid_invoice",
             StoreError::CheckoutActive => "checkout_active",
             StoreError::OperationConflict => "operation_conflict",
@@ -459,7 +460,7 @@ async fn prepare_local_checkout(
     scope: Scope,
     state: tauri::State<'_, LocalState>,
 ) -> Result<(), CommandError> {
-    with_scoped_workspace(state, scope, move |w| w.prepare_checkout(request)).await
+    with_scoped_workspace(state, scope, move |w| w.prepare_reviewed_checkout(request)).await
 }
 #[tauri::command]
 async fn clear_local_checkout(
@@ -715,7 +716,7 @@ async fn prepare_local_held_checkout(
     r: sornio_local_store::held_bills::Prepare,
     state: tauri::State<'_, LocalState>,
 ) -> Result<(), CommandError> {
-    with_scoped_workspace(state, scope, move |w| w.prepare_held_checkout(r)).await
+    with_scoped_workspace(state, scope, move |w| w.prepare_reviewed_held_checkout(r)).await
 }
 
 #[tauri::command]
@@ -724,7 +725,7 @@ async fn prepare_local_retail(
     r: retail::Request,
     state: tauri::State<'_, LocalState>,
 ) -> Result<(), CommandError> {
-    with_scoped_workspace(state, scope, move |w| w.prepare_retail(r)).await
+    with_scoped_workspace(state, scope, move |w| w.prepare_reviewed_retail(r)).await
 }
 #[tauri::command]
 async fn post_local_retail(

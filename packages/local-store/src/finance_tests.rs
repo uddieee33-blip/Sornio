@@ -94,6 +94,7 @@ fn sale(store: &Workspace, operation_id: &str, quantity_milli: i64) -> PostInvoi
         discounts: Vec::new(),
         authorized_by: None,
         expected_total_paise: None,
+        review_digest: None,
         operation_id: operation_id.into(),
         lines: vec![BillLine {
             product_id: "rice".into(),
@@ -1255,6 +1256,7 @@ fn sequential_purchasing_sales_returns_variance_and_fractional_quantities_reconc
                 discounts: Vec::new(),
                 authorized_by: None,
                 expected_total_paise: None,
+                review_digest: None,
                 operation_id: "rsale-1".into(),
                 lines: vec![BillLine {
                     product_id: "rice".into(),

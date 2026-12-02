@@ -18,6 +18,7 @@
  */
 /* eslint-disable @typescript-eslint/no-require-imports -- Standalone review runner. */
 const readline = require('node:readline');
+const crypto = require('node:crypto');
 
 const fail = code => { const error = new Error(code); error.code = code; return error; };
 
@@ -145,14 +146,61 @@ function productFor(id) {
   return product;
 }
 
-function buildInvoice(request) {
+function quoteInvoice(request) {
   const lines = request.lines.map(line => {
     const product = productFor(line.productId);
     const totalPaise = roundPaise(product.unitPricePaise * line.quantityMilli / 1000);
     return { productId: product.id, name: product.name, unit: product.unit, quantityMilli: line.quantityMilli, unitPricePaise: product.unitPricePaise, totalPaise };
   });
-  const subtotalPaise = lines.reduce((sum, line) => sum + line.totalPaise, 0);
+  const lineTotalsPaise = lines.map(line => line.totalPaise);
+  const reductions = lineTotalsPaise.map(() => 0);
+  for (const discount of request.discounts ?? []) {
+    const indexes = discount.lineIndex === null || discount.lineIndex === undefined
+      ? lineTotalsPaise.map((_, index) => index)
+      : [discount.lineIndex];
+    const base = indexes.reduce((sum, index) => sum + lineTotalsPaise[index] - reductions[index], 0);
+    const amount = discount.kind.endsWith('_percent')
+      ? roundPaise(base * discount.basisPoints / 10000)
+      : discount.amountPaise;
+    if (discount.lineIndex !== null && discount.lineIndex !== undefined) {
+      reductions[discount.lineIndex] += amount;
+    } else {
+      let used = 0;
+      indexes.forEach((index, position) => {
+        const share = position === indexes.length - 1 ? amount - used : Math.floor(amount * (lineTotalsPaise[index] - reductions[index]) / Math.max(base, 1));
+        reductions[index] += share;
+        used += share;
+      });
+    }
+  }
+  const discounted = lineTotalsPaise.map((total, index) => total - reductions[index]);
+  const subtotalPaise = discounted.reduce((sum, total) => sum + total, 0);
   const taxPaise = roundPaise(subtotalPaise * request.taxBasisPoints / 10000);
+  const reviewDigest = crypto.createHash('sha256').update(JSON.stringify({
+    version: 1,
+    lines: request.lines,
+    taxBasisPoints: request.taxBasisPoints,
+    discounts: request.discounts ?? [],
+    lineTotalsPaise: discounted,
+    subtotalPaise,
+    taxPaise,
+    totalPaise: subtotalPaise + taxPaise,
+  })).digest('hex');
+  return {
+    subtotalPaise,
+    taxPaise,
+    totalPaise: subtotalPaise + taxPaise,
+    lineTotalsPaise: discounted,
+    reviewDigest,
+  };
+}
+
+function buildInvoice(request) {
+  const quote = quoteInvoice(request);
+  const lines = request.lines.map((line, index) => {
+    const product = productFor(line.productId);
+    return { productId: product.id, name: product.name, unit: product.unit, quantityMilli: line.quantityMilli, unitPricePaise: product.unitPricePaise, totalPaise: quote.lineTotalsPaise[index] };
+  });
   return {
     id: request.operationId,
     invoiceNumber: nextId('no'),
@@ -160,9 +208,9 @@ function buildInvoice(request) {
     businessName: state.businessName ?? 'Mock shop',
     createdAt: new Date().toISOString(),
     lines,
-    subtotalPaise,
-    taxPaise,
-    totalPaise: subtotalPaise + taxPaise,
+    subtotalPaise: quote.subtotalPaise,
+    taxPaise: quote.taxPaise,
+    totalPaise: quote.totalPaise,
     taxBasisPoints: request.taxBasisPoints,
     tender: request.tender,
     customerId: request.customerId ?? null,
@@ -636,7 +684,11 @@ const handlers = {
     return { ...product };
   },
   read_cashier_state: () => cashierState(),
-  prepare_local_checkout: args => { state.prepared.set(args.request.operationId, args.request); return null; },
+  quote_local_invoice: args => quoteInvoice(args.request),
+  prepare_local_checkout: args => {
+    if (!/^[0-9a-f]{64}$/.test(args.request.reviewDigest ?? '')) throw fail('stale_review');
+    state.prepared.set(args.request.operationId, args.request); return null;
+  },
   post_local_invoice: args => {
     const invoice = postInvoice(args.request);
     state.prepared.delete(args.request.operationId);

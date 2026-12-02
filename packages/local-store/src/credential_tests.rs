@@ -154,6 +154,7 @@ fn password_change_revokes_other_sessions_survives_lost_reply_and_preserves_data
         discounts: Vec::new(),
         authorized_by: None,
         expected_total_paise: None,
+        review_digest: None,
         operation_id: "pending-sale".into(),
         lines: vec![crate::billing::BillLine {
             product_id: "rice".into(),

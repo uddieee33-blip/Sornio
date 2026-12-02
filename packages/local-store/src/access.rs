@@ -962,6 +962,19 @@ impl Workspace {
         self.require(r.action.permission())?;
         self.store.prepare_retail(r)
     }
+    /// Production checkout staging. The native quote must have been reviewed
+    /// before this exact request is checkpointed; legacy native callers keep
+    /// using `prepare_retail`.
+    pub fn prepare_reviewed_retail(
+        &mut self,
+        r: crate::payments::Request,
+    ) -> Result<(), StoreError> {
+        self.require(r.action.permission())?;
+        if let crate::payments::Action::Sale { invoice, .. } = &r.action {
+            invoice.require_review_digest()?;
+        }
+        self.store.prepare_retail(r)
+    }
     pub fn post_retail(
         &mut self,
         r: crate::payments::Request,
@@ -1102,6 +1115,14 @@ impl Workspace {
         self.require(Permission::Sell)?;
         self.store.prepare_held_checkout(r)
     }
+    pub fn prepare_reviewed_held_checkout(
+        &mut self,
+        r: crate::held_bills::Prepare,
+    ) -> Result<(), StoreError> {
+        self.require(Permission::Sell)?;
+        r.invoice.require_review_digest()?;
+        self.store.prepare_held_checkout(r)
+    }
     pub fn quote_invoice(
         &self,
         request: &crate::billing::PostInvoice,
@@ -1123,6 +1144,16 @@ impl Workspace {
         request: crate::billing::PostInvoice,
     ) -> Result<(), StoreError> {
         self.require(Permission::Sell)?;
+        self.store.prepare_checkout(request)
+    }
+    /// Production checkout staging. The renderer cannot reach this path
+    /// without the native quote's review identity.
+    pub fn prepare_reviewed_checkout(
+        &mut self,
+        request: crate::billing::PostInvoice,
+    ) -> Result<(), StoreError> {
+        self.require(Permission::Sell)?;
+        request.require_review_digest()?;
         self.store.prepare_checkout(request)
     }
     pub fn clear_checkout(&mut self, operation_id: &str, saved: bool) -> Result<(), StoreError> {

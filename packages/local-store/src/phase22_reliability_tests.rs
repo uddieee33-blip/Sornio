@@ -30,6 +30,7 @@ fn sale(id: String, product: String, revision: i64) -> PostInvoice {
         discounts: Vec::new(),
         authorized_by: None,
         expected_total_paise: None,
+        review_digest: None,
         operation_id: id,
         lines: vec![BillLine {
             product_id: product,

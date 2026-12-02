@@ -168,7 +168,9 @@ async function stopBridge() {
     // if the first transfer reply is lost and account revisions advance.
     for (const id of ['legacy-ref', 'named-account']) await native('save_local_customer', { r: { operationId: `profile-${id}`, id, name: id, phone: null, creditLimitPaise: null, creditDays: 30, expectedRevision: null } });
     const oldSale = { operationId: 'legacy-sale', lines: [{ productId: 'rice', expectedRevision: 2, quantityMilli: 1000 }], taxBasisPoints: 0, tender: 'credit', customerId: 'legacy-ref' };
-    await native('prepare_local_checkout', { request: oldSale }); await native('post_local_invoice', { request: oldSale }); await native('clear_local_checkout', { operationId: 'legacy-sale', saved: true });
+    const oldQuote = await native('quote_local_invoice', { request: oldSale });
+    const reviewedOldSale = { ...oldSale, expectedTotalPaise: oldQuote.totalPaise, reviewDigest: oldQuote.reviewDigest };
+    await native('prepare_local_checkout', { request: reviewedOldSale }); await native('post_local_invoice', { request: reviewedOldSale }); await native('clear_local_checkout', { operationId: 'legacy-sale', saved: true });
     await ready(); assert.equal(await button('Print customer statement').count(), 0, 'Changed ledger must invalidate the old print snapshot'); await button('Open customer named-account').click();
     await label('Existing credit invoice ID').fill('legacy-sale'); await label('Existing source customer ID').fill('legacy-ref'); await label('Credit link reason').fill('Match the original shop book');
     loseLink = true; await button('Link existing credit sale').click(); await alert('Lost link reply').waitFor();

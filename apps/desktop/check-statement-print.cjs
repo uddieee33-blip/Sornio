@@ -124,7 +124,9 @@ function bridge() {
     await native('add_local_product', { request: { operationId: 'sample-product', name: 'Synthetic tyre', sku: 'TYRE', unit: 'pcs', unitPricePaise: 100, openingStockMilli: 1000 } });
     await native('acknowledge_local_inventory', { operationId: 'sample-product' });
     const r = { operationId: 'sample-receipt', lines: [{ productId: 'sample-product', expectedRevision: 1, quantityMilli: 1000 }], taxBasisPoints: 0, tender: 'cash', customerId: null };
-    await native('prepare_local_checkout', { request: r }); await native('post_local_invoice', { request: r }); await native('clear_local_checkout', { operationId: r.operationId, saved: true });
+    const quote = await native('quote_local_invoice', { request: r });
+    const reviewed = { ...r, expectedTotalPaise: quote.totalPaise, reviewDigest: quote.reviewDigest };
+    await native('prepare_local_checkout', { request: reviewed }); await native('post_local_invoice', { request: reviewed }); await native('clear_local_checkout', { operationId: r.operationId, saved: true });
     const afterSale = await state();
     await button('Find saved receipt').click(); await label('Receipt ID to reopen').fill(r.operationId); await button('Open saved receipt').click();
     const receiptPrintsBefore = await page.evaluate(() => window.__printCalls);

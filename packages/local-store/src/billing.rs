@@ -2,7 +2,13 @@
 use crate::{catalog::MAX_VALUE, Store, StoreError};
 use rusqlite::{params, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
+
+/// Version of the canonical financial review representation. Bump this when
+/// the bound fields or their interpretation change; a quote from an older
+/// representation must not be accepted as the same review.
+pub(crate) const REVIEW_IDENTITY_VERSION: u8 = 1;
 
 #[cfg(test)]
 #[path = "billing_reliability_tests.rs"]
@@ -36,6 +42,32 @@ pub struct PostInvoice {
     pub discounts: Vec<crate::gst::DiscountInput>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub authorized_by: Option<String>,
+    /// Authoritative financial review identity returned by `quote_invoice`.
+    /// It binds the reviewed prices, tax configuration, discounts and computed
+    /// components. It is not an authorization credential. Legacy requests omit
+    /// it; new production checkout must carry it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub review_digest: Option<String>,
+}
+
+pub(crate) fn valid_review_digest(value: &str) -> bool {
+    value.len() == 64
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+}
+
+impl PostInvoice {
+    /// New production checkout paths call this before staging the exact request.
+    /// A missing digest remains valid for historical pending operations and
+    /// legacy native callers, but it cannot be introduced into a new reviewed
+    /// checkpoint.
+    pub(crate) fn require_review_digest(&self) -> Result<(), StoreError> {
+        match self.review_digest.as_deref() {
+            Some(value) if valid_review_digest(value) => Ok(()),
+            _ => Err(StoreError::StaleReview),
+        }
+    }
 }
 impl PostInvoice {
     /// Keep the IPC contract aligned with business-domain's shared validation fixtures.
@@ -49,6 +81,10 @@ impl PostInvoice {
                 .is_some_and(|value| !(1..=MAX_VALUE).contains(&value))
             || self.customer_id.as_ref().is_some_and(|s| !valid_id(s))
             || self.authorized_by.as_ref().is_some_and(|s| !valid_id(s))
+            || self
+                .review_digest
+                .as_ref()
+                .is_some_and(|value| !valid_review_digest(value))
             || self.discounts.len() > 100
             || self.discounts.iter().any(|discount| {
                 discount.reason.chars().count() > 500
@@ -198,6 +234,134 @@ pub struct InvoiceTotals {
     pub tax_paise: i64,
     pub total_paise: i64,
     pub line_totals_paise: Vec<i64>,
+    /// Deterministic identity of the complete reviewed financial state.
+    pub review_digest: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ReviewRequestLine<'a> {
+    product_id: &'a str,
+    expected_revision: i64,
+    quantity_milli: i64,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ReviewPricedLine<'a> {
+    product_id: &'a str,
+    name: &'a str,
+    unit: &'a str,
+    quantity_milli: i64,
+    unit_price_paise: i64,
+    total_paise: i64,
+}
+
+/// Canonical, versioned financial review material. Struct and vector order is
+/// fixed and there are no maps, so serde's JSON representation is deterministic.
+/// Operation identity, tender, customer, payment references and authorization
+/// attribution are deliberately excluded: the quote is tender-neutral and is
+/// not a permission credential. Those fields remain bound by the durable
+/// checkout request and native authorization.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ReviewIdentity<'a> {
+    version: u8,
+    tax_basis_points: i64,
+    request_lines: Vec<ReviewRequestLine<'a>>,
+    discounts: &'a [crate::gst::DiscountInput],
+    place_of_supply: &'a str,
+    counterparty_gstin: &'a str,
+    config: crate::gst::ReviewConfigState,
+    tax_states: Vec<crate::gst::ReviewTaxState>,
+    priced_lines: Vec<ReviewPricedLine<'a>>,
+    components_known: bool,
+    supply: Option<&'a str>,
+    pricing_mode: Option<&'a str>,
+    discount_allocations: Option<&'a [i64]>,
+    computed_lines: Option<&'a [crate::gst::ComputedLine]>,
+    subtotal_paise: i64,
+    tax_paise: i64,
+    total_paise: i64,
+    line_totals_paise: &'a [i64],
+}
+
+fn financial_review_digest(
+    tx: &rusqlite::Transaction<'_>,
+    request: &PostInvoice,
+    details: Option<&crate::gst::GstSaleRequest>,
+    priced: &[PostedLine],
+    gst: Option<&crate::gst::ComputedSale>,
+    totals: &InvoiceTotals,
+) -> Result<String, StoreError> {
+    let product_ids: Vec<String> = request
+        .lines
+        .iter()
+        .map(|line| line.product_id.clone())
+        .collect();
+    let empty = String::new();
+    let identity = ReviewIdentity {
+        version: REVIEW_IDENTITY_VERSION,
+        tax_basis_points: request.tax_basis_points,
+        request_lines: request
+            .lines
+            .iter()
+            .map(|line| ReviewRequestLine {
+                product_id: &line.product_id,
+                expected_revision: line.expected_revision,
+                quantity_milli: line.quantity_milli,
+            })
+            .collect(),
+        discounts: details
+            .map(|value| value.discounts.as_slice())
+            .unwrap_or(&request.discounts),
+        place_of_supply: details
+            .map(|value| value.place_of_supply.as_str())
+            .unwrap_or(&empty),
+        counterparty_gstin: details
+            .map(|value| value.counterparty_gstin.as_str())
+            .unwrap_or(&empty),
+        config: crate::gst::review_config_state(tx)?,
+        tax_states: crate::gst::review_tax_states(tx, &product_ids)?,
+        priced_lines: priced
+            .iter()
+            .map(|line| ReviewPricedLine {
+                product_id: &line.product_id,
+                name: &line.name,
+                unit: &line.unit,
+                quantity_milli: line.quantity_milli,
+                unit_price_paise: line.unit_price_paise,
+                total_paise: line.total_paise,
+            })
+            .collect(),
+        components_known: gst.is_some_and(|value| value.components_known),
+        supply: gst.map(|value| value.supply.as_str()),
+        pricing_mode: gst.map(|value| value.pricing_mode.as_str()),
+        discount_allocations: gst.map(|value| value.discount_allocations.as_slice()),
+        computed_lines: gst.map(|value| value.lines.as_slice()),
+        subtotal_paise: totals.subtotal_paise,
+        tax_paise: totals.tax_paise,
+        total_paise: totals.total_paise,
+        line_totals_paise: &totals.line_totals_paise,
+    };
+    let canonical = serde_json::to_vec(&identity)?;
+    let mut hash = Sha256::new();
+    hash.update(b"SORNIO-CHECKOUT-REVIEW\0");
+    hash.update((canonical.len() as u64).to_le_bytes());
+    hash.update(&canonical);
+    Ok(format!("{:x}", hash.finalize()))
+}
+
+fn totals_with_review(
+    tx: &rusqlite::Transaction<'_>,
+    request: &PostInvoice,
+    details: Option<&crate::gst::GstSaleRequest>,
+    priced: &[PostedLine],
+    gst: Option<&crate::gst::ComputedSale>,
+    mut totals: InvoiceTotals,
+) -> Result<InvoiceTotals, StoreError> {
+    totals.review_digest = financial_review_digest(tx, request, details, priced, gst, &totals)?;
+    Ok(totals)
 }
 
 fn priced_lines(
@@ -258,6 +422,7 @@ fn invoice_totals(
         tax_paise: tax,
         total_paise: amount(subtotal as i128 + tax as i128)?,
         line_totals_paise: line_totals,
+        review_digest: String::new(),
     })
 }
 
@@ -269,7 +434,8 @@ pub(crate) fn quote_invoice(
     let (lines, subtotal) = priced_lines(tx, &request.lines)?;
     let details = crate::gst::ordinary_details(request);
     let gst = crate::gst::sale_snapshot(tx, request.tax_basis_points, &lines, details.as_ref())?;
-    invoice_totals(subtotal, request.tax_basis_points, &lines, gst.as_ref())
+    let totals = invoice_totals(subtotal, request.tax_basis_points, &lines, gst.as_ref())?;
+    totals_with_review(tx, request, details.as_ref(), &lines, gst.as_ref(), totals)
 }
 
 pub(crate) fn post_into(
@@ -372,11 +538,29 @@ pub(crate) fn post_into(
         &lines,
         gst_snapshot.as_ref(),
     )?;
+    // The quote identity is a financial consistency check, not a credential.
+    // It is verified inside the same immediate transaction that recalculates
+    // the authoritative values, so a matching gross total alone cannot hide a
+    // changed price, tax classification, rate, cess or discount allocation.
+    // A legacy request has no review identity; avoid adding new authoritative
+    // lookups to that compatibility path (historical fixtures may predate
+    // the current tax configuration tables' contents).
+    if let Some(reviewed) = request.review_digest.as_deref() {
+        let totals =
+            totals_with_review(tx, &request, details, &lines, gst_snapshot.as_ref(), totals)?;
+        if reviewed != totals.review_digest {
+            return Err(StoreError::StaleReview);
+        }
+        totals
+    } else {
+        totals
+    };
     let InvoiceTotals {
         subtotal_paise: subtotal,
         tax_paise: tax,
         total_paise: total,
         line_totals_paise,
+        review_digest: _,
     } = totals;
     if request
         .expected_total_paise
@@ -634,6 +818,7 @@ mod tests {
             discounts: Vec::new(),
             authorized_by: None,
             expected_total_paise: None,
+            review_digest: None,
             operation_id: "bill-1".into(),
             lines: vec![BillLine {
                 product_id: "rice".into(),

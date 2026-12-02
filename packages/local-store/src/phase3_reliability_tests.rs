@@ -100,6 +100,7 @@ fn retail_1000(s: &Store, id: &str, who: Option<&str>, parts: &[(&str, i64)]) ->
                 discounts: Vec::new(),
                 authorized_by: None,
                 expected_total_paise: None,
+                review_digest: None,
                 operation_id: id.into(),
                 lines: vec![rice(s, 10000)],
                 tax_basis_points: 0,
@@ -125,6 +126,7 @@ fn cash_or_credit(s: &Store, id: &str, tender: Tender, who: Option<&str>) -> Pos
         discounts: Vec::new(),
         authorized_by: None,
         expected_total_paise: None,
+        review_digest: None,
         operation_id: id.into(),
         lines: vec![rice(s, 10000)],
         tax_basis_points: 0,
@@ -637,6 +639,7 @@ fn last_unit_inventory_race_never_oversells() {
         discounts: Vec::new(),
         authorized_by: None,
         expected_total_paise: None,
+        review_digest: None,
         operation_id: id.into(),
         lines: vec![BillLine {
             product_id: "last-unit".into(),
@@ -696,6 +699,7 @@ fn three_cashiers_two_units_never_oversell() {
         discounts: Vec::new(),
         authorized_by: None,
         expected_total_paise: None,
+        review_digest: None,
         operation_id: id.into(),
         lines: vec![BillLine {
             product_id: "two-units".into(),

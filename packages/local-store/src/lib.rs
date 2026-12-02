@@ -36,6 +36,8 @@ pub mod restaurant_checkout;
 pub mod restaurant_recovery;
 pub mod retail_operations;
 #[cfg(test)]
+mod review_tests;
+#[cfg(test)]
 mod schema_rollback;
 pub mod security_history;
 mod session_signout;
@@ -182,6 +184,8 @@ pub enum StoreError {
     DuplicateSku,
     #[error("Another window changed this stock. Reload items before adjusting it.")]
     StockConflict,
+    #[error("Sale values changed since this review. Refresh checkout and review the updated prices, tax and total before saving.")]
+    StaleReview,
     #[error("This save ID already belongs to different input. Reload items before continuing.")]
     OperationConflict,
     #[error("The item could not be found. Reload items before continuing.")]
