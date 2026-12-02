@@ -1366,10 +1366,10 @@ mod tests {
             items: vec![import_item("tax-zero", "TAX-ZERO")],
         };
         conflict.items[0].tax = Some(tax_input(1_800));
-        assert_eq!(
+        assert!(matches!(
             w.import_products(conflict),
             Err(StoreError::OperationConflict)
-        );
+        ));
 
         // A later failure rolls back an earlier row's product and tax writes.
         let mut valid = import_item("tax-valid-before-failure", "TAX-OK");
@@ -1380,7 +1380,7 @@ mod tests {
             operation_id: "tax-batch-rollback".into(),
             items: vec![valid, duplicate],
         });
-        assert_eq!(failed, Err(StoreError::DuplicateSku));
+        assert!(matches!(failed, Err(StoreError::DuplicateSku)));
         assert!(!w
             .list_products()
             .unwrap()
@@ -1406,13 +1406,13 @@ mod tests {
         let before_products = table_count(&w, "local_products");
         let mut manager_item = import_item("manager-tax", "MANAGER-TAX");
         manager_item.tax = Some(tax_input(500));
-        assert_eq!(
+        assert!(matches!(
             w.import_products(ImportCatalogRequest {
                 operation_id: "manager-tax-batch".into(),
                 items: vec![manager_item],
             }),
             Err(StoreError::Forbidden)
-        );
+        ));
         assert_eq!(table_count(&w, "local_products"), before_products);
         assert_eq!(table_count(&w, "local_product_tax"), 2);
         assert_eq!(table_count(&w, "local_catalog_imports"), 1);
@@ -1435,13 +1435,13 @@ mod tests {
         valid.tax = Some(tax_input(500));
         let mut invalid = import_item("invalid-row", "INVALID-ROW");
         invalid.tax = Some(tax_input(20_000));
-        assert_eq!(
+        assert!(matches!(
             w.import_products(ImportCatalogRequest {
                 operation_id: "invalid-tax-batch".into(),
                 items: vec![valid, invalid],
             }),
             Err(StoreError::InvalidGst)
-        );
+        ));
         for table in [
             "local_products",
             "local_product_details",

@@ -905,10 +905,10 @@ fn product_tax_bumps_its_revision_and_refuses_a_stale_save() {
         2
     );
     // A caller still holding revision 1 must not silently overwrite revision 2.
-    assert_eq!(
+    assert!(matches!(
         workspace.save_product_tax(request(1, 0)),
         Err(StoreError::RevisionConflict)
-    );
+    ));
     let rows = workspace.list_product_tax().unwrap();
     let row = rows
         .iter()
@@ -918,14 +918,14 @@ fn product_tax_bumps_its_revision_and_refuses_a_stale_save() {
     assert_eq!(row.rate_bps, 1_800);
     // A product without a row is created from revision 0 only; an optimistic
     // revision is refused rather than treated as an overwrite.
-    assert_eq!(
+    assert!(matches!(
         workspace.save_product_tax(SaveProductTax {
             product_id: "milk".into(),
             expected_revision: 5,
             ..request(0, 500)
         }),
         Err(StoreError::RevisionConflict)
-    );
+    ));
     assert!(!workspace
         .list_product_tax()
         .unwrap()
@@ -977,9 +977,11 @@ fn product_tax_validation_refuses_bad_hsn_rates_and_unknown_products() {
         },
     ];
     for request in refused {
-        assert_eq!(
-            workspace.save_product_tax(request.clone()),
-            Err(StoreError::InvalidGst),
+        assert!(
+            matches!(
+                workspace.save_product_tax(request.clone()),
+                Err(StoreError::InvalidGst)
+            ),
             "{request:?}"
         );
     }
@@ -1019,7 +1021,7 @@ fn product_tax_transaction_helper_rolls_back_with_its_caller() {
         .0
         .unchecked_transaction()
         .unwrap();
-    assert_eq!(
+    assert!(matches!(
         crate::gst::persist_product_tax(
             &tx,
             &session,
@@ -1029,8 +1031,8 @@ fn product_tax_transaction_helper_rolls_back_with_its_caller() {
             }
         ),
         Err(StoreError::InvalidGst)
-    );
-    assert_eq!(
+    ));
+    assert!(matches!(
         crate::gst::persist_product_tax(
             &tx,
             &session,
@@ -1040,7 +1042,7 @@ fn product_tax_transaction_helper_rolls_back_with_its_caller() {
             }
         ),
         Err(StoreError::InvalidGst)
-    );
+    ));
     drop(tx);
     assert!(workspace.list_product_tax().unwrap().is_empty());
 }
@@ -1069,20 +1071,20 @@ fn product_tax_writes_require_settings_even_through_the_transaction_helper() {
         cess_bps: 0,
         cess_fixed_paise: 0,
     };
-    assert_eq!(
+    assert!(matches!(
         workspace.save_product_tax(request.clone()),
         Err(StoreError::Forbidden)
-    );
+    ));
     let session = workspace.store_for_test().1.clone();
     let tx = workspace
         .store_for_test()
         .0
         .unchecked_transaction()
         .unwrap();
-    assert_eq!(
+    assert!(matches!(
         crate::gst::persist_product_tax(&tx, &session, request),
         Err(StoreError::Forbidden)
-    );
+    ));
 }
 
 #[test]
@@ -1140,16 +1142,19 @@ fn manual_product_creation_persists_tax_atomically_and_never_bypasses_settings()
 
     let mut conflicting = request_for_replay("ghee");
     conflicting.tax.as_mut().unwrap().rate_bps = 500;
-    assert_eq!(
+    assert!(matches!(
         workspace.add_product(conflicting),
         Err(StoreError::OperationConflict)
-    );
+    ));
 
     // Invalid tax rolls back the product, details, stock and tax together.
     let before = workspace.list_products().unwrap().len();
     let mut invalid = request_for_replay("bad-tax");
     invalid.tax.as_mut().unwrap().rate_bps = 20_000;
-    assert_eq!(workspace.add_product(invalid), Err(StoreError::InvalidGst));
+    assert!(matches!(
+        workspace.add_product(invalid),
+        Err(StoreError::InvalidGst)
+    ));
     assert_eq!(workspace.list_products().unwrap().len(), before);
     assert!(!workspace
         .list_products()
@@ -1213,10 +1218,10 @@ fn manager_cannot_add_product_tax_without_the_settings_permission() {
         }),
         ..Default::default()
     };
-    assert_eq!(
+    assert!(matches!(
         workspace.add_product(request.clone()),
         Err(StoreError::Forbidden)
-    );
+    ));
     assert!(!workspace
         .list_products()
         .unwrap()
@@ -1365,10 +1370,10 @@ fn historical_sale_and_return_gst_absence_follow_receipt_authorization() {
         .unwrap()
         .is_none());
     // Unknown ids still cannot be probed with a Sell-only role.
-    assert_eq!(
+    assert!(matches!(
         workspace.read_gst_document("unknown-document"),
         Err(StoreError::Forbidden)
-    );
+    ));
 
     workspace.login("cashier-two", LOGIN).unwrap();
     let revision = workspace
@@ -1395,10 +1400,10 @@ fn historical_sale_and_return_gst_absence_follow_receipt_authorization() {
         })
         .unwrap();
     // Another cashier's saved sale is not made readable through the GST path.
-    assert_eq!(
+    assert!(matches!(
         workspace.read_gst_document("cashier-one-sale"),
         Err(StoreError::Forbidden)
-    );
+    ));
 
     workspace.login("manager", LOGIN).unwrap();
     assert!(workspace
@@ -1433,10 +1438,10 @@ fn historical_sale_and_return_gst_absence_follow_receipt_authorization() {
         .unwrap()
         .is_none());
     workspace.login("cashier-one", LOGIN).unwrap();
-    assert_eq!(
+    assert!(matches!(
         workspace.read_gst_document("return-absence"),
         Err(StoreError::Forbidden)
-    );
+    ));
 }
 
 #[test]
@@ -1496,10 +1501,10 @@ fn saved_sale_gst_snapshots_use_receipt_not_arbitrary_document_authorization() {
         .unwrap()
         .is_some());
     workspace.login("cashier-two", LOGIN).unwrap();
-    assert_eq!(
+    assert!(matches!(
         workspace.read_gst_document("cashier-gst-sale"),
         Err(StoreError::Forbidden)
-    );
+    ));
     workspace.login("manager", LOGIN).unwrap();
     assert!(workspace
         .read_gst_document("cashier-gst-sale")

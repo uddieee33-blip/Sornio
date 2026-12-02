@@ -4,6 +4,7 @@ use crate::{
     gst::{persist_product_tax, ProductTaxInput},
     Store, StoreError,
 };
+use rusqlite::{params, OptionalExtension, Transaction, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 
 pub const MAX_VALUE: i64 = 9_000_000_000_000;
