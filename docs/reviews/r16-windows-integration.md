@@ -681,3 +681,17 @@ Round 2 confirmed the round-2 form repairs and exposed two further downstream de
 - Tests: `test_native_auth.py` adds a dropped-first-fill recovery test (10 total); `test_acceptance_contracts.py` adds `CsvImportRow` (2) pinning the row order against the parser. **69 Python tests pass** locally; native Rust source unchanged.
 
 **Status after round 3:** P0-1 (print) PASS; P0-3 (installer identity guard, packaging extraction, identity-chain and refusal contracts) PASS; the State / UT datalist repair is verified effective hosted. The dropped-password-fill recovery and the CSV column-order repair await hosted re-verification of the full installed lifecycle and installed GST scenario. Acceptance remains IN PROGRESS; no physical-printer, Authenticode, Punjabi-linguistic or statutory GST claim is made.
+
+
+### R23 hosted verification — round 3 (head a08acd5): lifecycle PASS, and round-4 repair
+
+Round 3 was a major milestone:
+
+- **`local-windows` job: SUCCESS.** The full installed lifecycle passed — restart wrong-password refusal (with the dropped-fill recovery), backup export → export → restart → export → open, restore, the persisted purchasing audit (the earlier "supplier count 0" failure is gone), installer checksum and lifecycle-evidence verification, the 7-Zip payload identity recording, and the identity-chain / refusal / Authenticode fail-closed contracts. Native encrypted-storage tests passed in both profiles (432 each).
+- **Round-3 release manifest:** `Sornio Local Review_0.4.0_x64-setup.exe`, 305,121,606 bytes, SHA-256 `4319fec2acd293565fef2f01c0a6245d6d30fe46edaaab6f3f087ceb8f1d2e4d`, sourceCommit `a08acd5`, NotSigned / BLOCKED, releaseReady false.
+- **Installed GST scenario:** the CSV column-order repair **worked** — the scenario ran past catalog setup into the sale — then timed out at `fill("Find credit customer")`. For a retail/split tender, `CheckoutPanel` renders the credit-customer lookup only when `allocation.creditPaise > 0` (`needsCreditCustomer`); selecting the customer before entering the credit split waited for a field not yet on screen.
+- **Phase 23 upgrade/offline/scale job:** progressed through the reproducible 0.3.0 baseline build and benchmark binary into the genuine in-place upgrade verification (no failure observed at publication).
+
+**Round-4 repair (code commit `318a9059f59eeb908d92717f6cbacd9acd0c2b22`):** `native_gst_scenario.py` enters the three split tenders (cash 120 / UPI 100 / credit 98.78) before searching for and selecting `gst-review-customer`, then waits for "Review sale" to enable. `test_acceptance_contracts.py` adds `CreditSplitOrder` (2) pinning the split-before-lookup order and the `needsCreditCustomer` guard. **71 Python tests pass** locally; native Rust source unchanged.
+
+**Status after round 4:** P0-1 print PASS; P0-2 restart auth PASS (full installed lifecycle green); P0-3 installer identity PASS; native 432-test guarantee preserved and freshly re-verified. The installed GST scenario's sale-entry ordering is repaired and awaits hosted re-verification of the full scenario (sale, historical receipt, return, supplier GST credit, restart persistence) and the persisted audit. Acceptance remains IN PROGRESS until that run completes; no physical-printer, Authenticode, Punjabi-linguistic or statutory GST claim is made.
