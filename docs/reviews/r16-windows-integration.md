@@ -326,3 +326,46 @@ The earlier R17 statement that no branch-push run was admitted is superseded
 for this branch by the runs above. No temporary CI pull request was created.
 Windows acceptance remains outstanding and requires the real installed
 application and physical devices.
+
+## R18 release-candidate stabilization and verification (`arena/7db8ba38-sornio`)
+
+Starting from the PR #215 head (`02b6124a053fa66b922ac17d753d49b48d39aeea`),
+the `arena/7db8ba38-sornio` branch resolved the checkout/receipt browser
+failures, added persisted printable EN/PA return receipts, uncovered and fixed
+a purchase-return GST inventory reconciliation bug, and hardened the Windows
+installed-app acceptance harness.
+
+### Commits on `arena/7db8ba38-sornio`
+
+| Commit | Summary |
+| --- | --- |
+| `60f3872` | Freeze reviewed checkout snapshot identity (`apps/desktop/src/checkout-review.ts`, `CheckoutPanel.tsx`), surface recoverable native quote errors with inline refresh, defer `F4` keyboard review until quote settles, add `test-checkout-review.mjs`, add `prepare_reviewed_retail` bridge action, expand `check-checkout.cjs` (scenarios A–E) and `check-receipts.cjs` (F4/quote races) |
+| `cc2a197` | Add standard PR/`workflow_dispatch`/`arena/*` branch triggers across native, historical SQLCipher, browser, Windows, and CI workflows |
+| `c34a932` | Remove trailing blank line in `packages/local-store/examples/security/tests.rs` for `rustfmt` |
+| `143932a` | Add persisted printable EN/PA 58mm/80mm/A4 return/credit-note receipts (`apps/desktop/src/return-receipt-helpers.ts`, `SavedReturnReceipt.tsx`, `test-return-receipt.mjs`, 24 Punjabi phrases in `pa.json`, `RetailPanel.tsx`, `verify-desktop-contract.mjs`, `check-retail.cjs`) backed strictly by persisted `sales_return` GST reversals and native re-verification before `window.print()`, and complete `ipc_prepare_boundaries_refuse_missing_review_digest` |
+| `11e1fbe` | Add verified UIA `set_focus()` fast-path, cached wrapper lookup, and `wait_enabled("Review sale")` guards in `apps/desktop/check-native.py`; raise `windows-local.yml` job timeout to `180` minutes; add cross-domain GST/split-payment/returns/purchasing/unknown-cost/backup reconciliation test `combined_gst_split_returns_purchasing_unknown_cost_and_backup_reconcile` in `packages/local-store/src/gst_tests.rs` |
+| `64261dc` | Fix P0 purchase-return GST costing reconciliation drift (`packages/local-store/src/finance.rs`, `purchasing.rs`): `post_purchase_return` credited `local_supplier_journal.inventory` by `-(goods_total + tax_relief)` while `finance::purchase_return_costs` only offset `goods_value_paise`, leaving a permanent `-tax_relief` paise `inventory_difference_paise` drift (`-1080` paise in the new Section 13 test); passing `tax_relief` into `purchase_return_costs` restores exact `0`-paise reconciliation |
+
+### Verification evidence at code head `64261dc`
+
+| Check / Workflow | Run / Scope | Result |
+| --- | --- | --- |
+| Local desktop checks (`lint`, copy contract 439/439, desktop contract 42/42, Windows release identity 43/43, `tsc && vite build`, `test:split-payments` 47/47, `py_compile check-native.py`) | Local sandbox (`143932a` / `11e1fbe`) | PASS |
+| `CI` | Run `47075104532` (`64261dc`) | PASS (14/14 steps) |
+| `R17 native verification (temporary)` | Run `47075104354`, job `144144168135` (`64261dc`) | PASS — debug `416 + 2 + 10 = 428` passed, `0` failed, `9` ignored; release `416 + 2 + 10 = 428` passed, `0` failed, `9` ignored (includes `combined_gst_split_returns_purchasing_unknown_cost_and_backup_reconcile`) |
+| `Workspace browser review` | Run `47075104381`, job `144144168338` (`64261dc`) | PASS (23/23 steps — debug + release native suites, scale workload, crash/ack session, browser acceptance, and all 14 desktop Playwright scripts including `check-checkout.cjs` A–E, `check-receipts.cjs` F4/quote races, and `check-retail.cjs` EN/PA `SavedReturnReceipt`) |
+| `R17 historical SQLCipher compatibility (temporary)` | Run `47069140187` (`cc2a197`; no `Cargo.toml`, `Cargo.lock`, or SQLCipher fixture changes since) | PASS (`4.6.1` -> `4.20.0`, 2/2 passed) |
+| `Windows local workspace` (`143932a`, pre-`11e1fbe` UIA focus fix) | Run `47070761620`, job `144131518485` | IN PROGRESS at Step 28 — Steps 1–27 passed (Windows release & debug native test suites, NSIS installer build, fail-closed Authenticode signing contract, scale fixture, damaged-return recovery, OS dialog and UIA button contracts) |
+| `Windows local workspace` (`64261dc`, includes `11e1fbe` UIA fix and `64261dc` reconciliation fix) | Run `47075104377` | PENDING (queued behind `47070761620` on the branch concurrency group; full Step 28–32 pass on `64261dc` is not claimed until completed) |
+| Physical Windows printer / barcode scanner / cash drawer / production Authenticode certificate signing | Out of CI scope | NOT RUN — signing remains fail-closed (`signingState: BLOCKED` without configured certificate secrets) and physical hardware acceptance requires a real shop bench |
+
+### Historical open PR disposition audit (read-only)
+
+No historical PRs were merged or closed during this pass:
+
+- `#187` (`hardening/phase22-correct-stack`): Phase 22 purchasing hardening and executable acceptance — superseded/integrated into the current Phase 22/23 stack (`phase22_inspect.rs`, `check-native-scale.py`).
+- `#203` (`arena/475a4866-sornio`) and `#204` (`arena/7a055bf0-sornio`): earlier remediation and cashier-safe hydration stack — already integrated in R16/R17.
+- `#205` (`arena/ba287d8e-sornio`): fail-closed restore verifier and discounts — already integrated in R16/R17.
+- `#207` (`arena/5a84dfd6-sornio`): Assamese desktop localization (`NotoSansBengali`) — deliberately deferred from the R18 EN/PA Windows release candidate to avoid unverified third-language copy/font drift.
+- `#213`, `#214`, `#215`: preserved untouched.
+
