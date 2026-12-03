@@ -67,7 +67,9 @@ export function SavedInvoice({ invoice, payments, username, workstationSettings,
   }, [invoice.id]);
   useEffect(() => {
     let active = true;
-    setGst({ invoiceId: invoice.id, state: { status: 'loading' } });
+    // `gstState` already derives the loading state when the invoice id differs
+    // from the last completed read; setting it synchronously here would only
+    // add a cascading render.
     void invoke<ReceiptGstDocument | null>('read_gst_document', { documentId: invoice.id })
       .then(document => { if (active) setGst({ invoiceId: invoice.id, state: classifyReceiptGst(invoice, document) }); })
       .catch(() => { if (active) setGst({ invoiceId: invoice.id, state: { status: 'unreadable' } }); });

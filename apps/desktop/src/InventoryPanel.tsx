@@ -96,6 +96,7 @@ export function InventoryPanel({ canAdd, canCorrect, canManageGst, disabled, onL
   const [gstConfig, setGstConfig] = useState<GstConfig | null>(null);
   const [taxSelection, setTaxSelection] = useState('');
   const [taxForm, setTaxForm] = useState<TaxDraft | null>(null);
+  const [taxFormSource, setTaxFormSource] = useState('');
   const [taxMessage, setTaxMessage] = useState('');
   const [taxFailed, setTaxFailed] = useState(false);
   const [taxConflict, setTaxConflict] = useState(false);
@@ -185,11 +186,16 @@ export function InventoryPanel({ canAdd, canCorrect, canManageGst, disabled, onL
     return map;
   }, [taxRows]);
 
-  // Re-derive the editor from persisted state whenever the chosen item changes.
-  // A late response for a previous item therefore cannot populate this one.
-  useEffect(() => {
+  // Re-derive the editor from persisted state whenever the chosen item (or its
+  // saved revision) changes. This is the render-phase state adjustment pattern:
+  // doing it in an effect would render one stale frame and trips the React
+  // hooks lint rule. A late response for a previous item cannot populate the
+  // current editor because its source key differs.
+  const taxSource = `${taxSelection}\u0000${taxByProduct[taxSelection]?.revision ?? 'new'}`;
+  if (taxFormSource !== taxSource) {
+    setTaxFormSource(taxSource);
     setTaxForm(taxSelection ? draftFromRow(taxSelection, taxByProduct[taxSelection]) : null);
-  }, [taxByProduct, taxSelection]);
+  }
 
   async function reloadConflictingTax() {
     const read = ++taxGeneration.current;
