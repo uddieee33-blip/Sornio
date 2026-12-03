@@ -560,3 +560,83 @@ Windows run 47087440828 failed at installed lifecycle: keyboard focus did not re
 ## R22 follow-up: accessibility focus candidate
 
 The installed lifecycle run 47087440828 at 9610240 failed while focusing Workspace note after 600 Tabs. The log does not establish whether stale UIA wrappers or another focus condition caused it. A candidate helper re-resolves the target after attempts and Tab traversal, verifies name, control type, visibility, enabled state and keyboard focus, and reports target and foreground status without reading control values. Three local simulated tests passed. This is not a real Windows UIA execution; the root cause remains unproven and installed lifecycle/GST acceptance remain NOT RUN for this change. Shop-default GST editing and supplier GST recording are still incomplete.
+
+
+## R23 Windows failure recovery, GST qualification & release stabilization — 2026-12-03 UTC
+
+### Candidate identity and scope
+
+- Exact starting head (recovered through verified Git ancestry, non-forced fast-forward): `5865a15b684028a3e2b49ab57773e7b4d8bde9de` on PR #215 branch `arena/2ebabd25-sornio`. `git merge-base --is-ancestor` confirmed the session base `1cc5c798d1eada9a16463213b0776c01e99d36f9` is a true ancestor of `5865a15`, so the recovery was a fast-forward, not a restart from main.
+- R23 code-bearing implementation commit: `7e80cfd0a07d982ff2550e0de8f81427420fccf2`.
+- Published branch: `arena/b379363c-sornio` (the assigned session branch). This head is a strict descendant of `5865a15`. Per the Arena single-branch rule this session pushes only to its assigned branch; an authorized maintainer can fast-forward PR #215 without a force push using verified ancestry:
+
+```sh
+git fetch origin arena/2ebabd25-sornio arena/b379363c-sornio &&
+  test "$(git rev-parse origin/arena/2ebabd25-sornio)" = 5865a15b684028a3e2b49ab57773e7b4d8bde9de &&
+  git merge-base --is-ancestor origin/arena/2ebabd25-sornio origin/arena/b379363c-sornio &&
+  git push origin origin/arena/b379363c-sornio:refs/heads/arena/2ebabd25-sornio
+```
+
+- This section is a documentation-only follow-up; it does not create a new release identity. The release candidate is the code commit `7e80cfd`. No production financial-engine or native Rust source changed; Codex's completed GST implementation is preserved.
+
+### Actual modified files (code commit 7e80cfd)
+
+- `apps/desktop/check-retail.cjs` — browser return-print synchronization + refusal/recovery coverage.
+- `apps/desktop/native_auth.py` (new), `apps/desktop/test_native_auth.py` (new) — diagnosing wrong-password refusal state machine + 9 regression tests.
+- `apps/desktop/check-native.py` — `launch()` uses the diagnosing refusal helper with non-sensitive adapters.
+- `scripts/record-gst-installer-identity.ps1` (new) — packaging-stage NSIS payload executable identity.
+- `apps/desktop/check-installer-gst.ps1` — installed-vs-packaged SHA-256 guard + structured FAIL evidence.
+- `apps/desktop/test_installer_identity.py` (new) — identity-chain reference validator + static guards (17 tests).
+- `apps/desktop/native_gst_scenario.py`, `apps/desktop/check-gst-store.py` — historical receipt reopen/immutability coverage.
+- `apps/desktop/test_acceptance_contracts.py` — auth wiring + historical receipt contract tests.
+- `.github/workflows/windows-local.yml` — payload-identity packaging step; auth + identity contract test steps.
+
+### Root cause and repair of each demonstrated failure
+
+| Failure | Root cause (established) | Repair |
+| --- | --- | --- |
+| Browser return-print `0 !== 1` (check-retail.cjs:108, job 144260751438) | Test race, not a production defect. The print root is appended after the FIRST native authorization; the shared job then awaits font readiness and a SECOND authorization before registering `afterprint` and calling `window.print()`. Waiting for DOM content and dispatching `afterprint` immediately raced the actual invocation. `check-receipts.cjs`/`check-statement-print.cjs` already wait on `__printCalls` and pass. | Wait for `window.__printCalls === 1` (the real invocation) before `afterprint`; assert Punjabi content at print time, exactly one open job, afterprint cleanup, no extra financial post; add a print-time GST-verification refusal (no invocation, no root) and a recovery reprint. Production print job unchanged. |
+| Installed restart wrong-password timeout (check-native.py:302 via :474, job 144260752129) | The Unlock button was focused and enabled, but the first post-restart submit keypress was dropped by a WebView still wiring input handlers, so no native authentication response rendered; a single opaque `wait_until` could not distinguish the cause. The earlier focus problem is NOT assumed to be the cause. | `native_auth.expect_wrong_password_refusal` verifies account initialization and button readiness, observes whether a submission starts, recovers a dropped press with ONE verified Enter-in-password gesture, and names every other outcome (readiness / submission-stuck / native-auth-error / wrong-password-accepted) in `native-auth-diagnostic.json`. No password value is read or logged; wrong-password refusal, locked persistence and original-account authentication are preserved; the timeout was not merely increased. |
+| Installed GST executable checksum mismatch (check-installer-gst.ps1:28, job 144286892802) | The expected installed hash was computed from the loose build output `target/release/sornio-desktop.exe`, which differed from the bytes NSIS actually installed. The Tauri NSIS template embeds the staged binary verbatim, so the trustworthy expectation must come from the genuine payload, not the loose file. | `record-gst-installer-identity.ps1` extracts the main executable from the generated NSIS installer with 7-Zip on the trusted build runner and records its SHA-256 as `packagedExeSha256` (the expected installed identity); the loose hash is retained as `looseBuildExeSha256` with `packagedMatchesLoose` so the transformation is observable. `check-installer-gst.ps1` verifies installed == packaged, fail-closed, SHA-256 only (never a version string, never the loose hash, never a hash of the same installed file). The checksum guard is preserved. |
+| GST evidence not uploaded (`dist/native-review/` absent) | The evidence directory was only created by the audit, which never ran because identity verification failed first. | `check-installer-gst.ps1` creates `dist/native-review/` before verification and writes a structured `gst-install-identity.json` (source SHA, installer/packaged/installed hashes, stage, command status, failure stage, version, signing state) in a `finally` even on failure. The acceptance result stays FAIL; a successful diagnostic upload never converts a failed acceptance into a pass. |
+
+### Executed local verification (this environment)
+
+Environment: Node v22.22.3, npm 10.9.8, Python 3.11.2, `gh` 2.23.0. **No Rust/Cargo, no Windows, no Playwright/Chromium, no pywinauto, no prebuilt review bridge.** Native Windows/UIA and the bridge-backed retail integration therefore cannot run locally and are not claimed.
+
+| Command | Result |
+| --- | --- |
+| `python -m unittest test_native_auth test_native_focus test_native_activation test_gst_acceptance_math test_acceptance_contracts test_installer_identity test_install_data` (apps/desktop) | PASS — 62 tests, exit 0 |
+| `node --test test-payment-allocation.mjs test-payment-receipt.cjs test-scan.mjs test-csv-import.mjs test-checkout-review.mjs test-return-receipt.mjs test-held-bills.mjs test-desktop-shortcuts.mjs` (apps/desktop, after `npm ci --prefix apps/desktop`) | PASS — 54 tests, exit 0 |
+| `apps/desktop/node_modules/.bin/tsc --noEmit` | PASS — exit 0 |
+| `node --check apps/desktop/check-retail.cjs` | PASS — exit 0 |
+| `python -m py_compile` of changed Python; YAML parse of windows-local.yml | PASS |
+| Focused `check-retail.cjs` integration run | BLOCKED locally — requires the Rust `cashier_review_bridge` and Playwright; deferred to hosted `workspace-browser.yml`. |
+| Installed Windows lifecycle / GST UIA run | BLOCKED locally — no Windows/pywinauto; deferred to hosted `windows-local.yml`. |
+
+### Preserved native guarantees (unchanged source)
+
+No `packages/local-store/**` or `apps/desktop/src-tauri/**` source changed, so the exact-head native result for `5865a15` continues to apply to the unchanged native code: workflow 47108542428 / job 144260751542 — 420 library + 2 SQLCipher + 10 security-harness = **432 tests passed per profile (debug and release), zero failures, nine ignored library entries**, including `r22_exclusive_discounted_split_sale_and_partial_return_match_independent_paise` and `r22_supplier_gst_credit_retains_capitalized_cost_and_balances_payable`. General CI, PostgreSQL, historical SQLCipher, Android, macOS and mobile passed at that head. These are historical exact-code records, not re-run here.
+
+### Acceptance status for the R23 candidate
+
+| Gate | Status | Evidence / boundary |
+| --- | --- | --- |
+| Browser return-print acceptance (workspace-browser.yml) | IN PROGRESS | Repair published in `7e80cfd`; hosted run triggered by the branch push. Not yet observed to completion here. |
+| Windows installed lifecycle (windows-local.yml local-windows) | IN PROGRESS | Restart-auth repair published; hosted run triggered. Earlier R18 results do not qualify this source. |
+| Installed nonzero-GST scenario + persisted audit (windows-local.yml installed-gst) | IN PROGRESS | Identity-chain + evidence repairs published; the actual packaged-app scenario runs only after installed == packaged verifies. |
+| Historical 0.3.0 → 0.4.0 upgrade / offline install / 10k-product 50k-invoice scale (phase23-upgrade-offline-scale) | IN PROGRESS | Re-qualified on this source by the same hosted workflow; not yet observed to completion. |
+| Independent expected GST values (integer paise) | PASS (arithmetic only) | `gst-acceptance-math.py` + 4 worksheet tests; EXPECTED_ONLY, not transaction evidence. |
+| Physical printer/scanner/cash drawer, authorized Authenticode signing, Punjabi linguistic review, qualified Indian GST/statutory review | BLOCKED | Separate acceptance gates; none claimed satisfied. Signing remains fail-closed BLOCKED (no certificate secret). |
+
+### Observed financial values
+
+No installed GST transaction has been observed for the R23 candidate yet (the hosted installed-gst job must first pass the repaired identity guard). The independently derived expectations the installed scenario and persisted audit will be checked against are, in paise: sale shelf subtotal 30,000; discount 300 (P1 100 / P2 200); taxable 29,700; CGST 1,089; SGST 1,089; gross 31,878; cash 12,000; UPI 10,000; customer credit 9,878. Return: reversed taxable 4,950; CGST 297; SGST 297; gross 5,544; remaining P1 stock 1.500. Supplier: gross invoice 11,800; input GST 1,800; payment 4,000; gross supplier credit 2,950; closing payable 4,850; remaining inventory carrying value 8,850; economic purchase variance 0. These are EXPECTED_ONLY until the installed run records observed native rows; the audit compares observed persisted records against them and requires zero unexplained reconciliation differences.
+
+### Installer checksums and artifact identity
+
+The R23 candidate's installer SHA-256, packaged executable SHA-256, installed executable SHA-256 and `packagedMatchesLoose` will be recorded by the hosted `local-windows` job in `gst-installer-manifest.json` and by the `installed-gst` job in `gst-install-identity.json`. They are NOT RUN locally (no Windows build). The identity chain enforced is: exact source SHA → actual installer SHA-256 → genuine packaged executable SHA-256 (7-Zip payload extraction) → installed executable SHA-256, with installed required to equal packaged.
+
+### Disposition
+
+**PARTIALLY COMPLETE — HOSTED WINDOWS QUALIFICATION IN PROGRESS.** The three demonstrated failures are repaired in code with focused local regression coverage, the completed Codex GST implementation and the 432-test native guarantee are preserved, and the repairs are published on `arena/b379363c-sornio` (code commit `7e80cfd`). Genuine installed/browser qualification of this exact source is deferred to the triggered hosted workflows because this environment has no Rust, Windows, Playwright or pywinauto. Do not represent the historical R18/R22 results as qualification of this candidate. Commercial readiness remains blocked by physical peripherals, authorized Authenticode signing, Punjabi linguistic review and qualified Indian GST/statutory review.
