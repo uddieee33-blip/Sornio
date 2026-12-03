@@ -1877,10 +1877,11 @@ fn purchase_return_gst_ledgers_weighted_avg_replay_and_restore() {
     w.post_supplier_payment(PostSupplierPayment {
         operation_id: "va-pay1".into(),
         supplier_id: "vendor-a".into(),
-        amount_paise: 5_000,
+        invoice_id: Some("va-inv1".into()),
         method: "cash".into(),
-        reference: Some("PAY-1".into()),
-        note: "Partial payment".into(),
+        amount_paise: 5_000,
+        reference: "PAY-1".into(),
+        paid_on: None,
     })
     .unwrap();
 
