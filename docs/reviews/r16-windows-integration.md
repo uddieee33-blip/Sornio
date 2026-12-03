@@ -695,3 +695,25 @@ Round 3 was a major milestone:
 **Round-4 repair (code commit `318a9059f59eeb908d92717f6cbacd9acd0c2b22`):** `native_gst_scenario.py` enters the three split tenders (cash 120 / UPI 100 / credit 98.78) before searching for and selecting `gst-review-customer`, then waits for "Review sale" to enable. `test_acceptance_contracts.py` adds `CreditSplitOrder` (2) pinning the split-before-lookup order and the `needsCreditCustomer` guard. **71 Python tests pass** locally; native Rust source unchanged.
 
 **Status after round 4:** P0-1 print PASS; P0-2 restart auth PASS (full installed lifecycle green); P0-3 installer identity PASS; native 432-test guarantee preserved and freshly re-verified. The installed GST scenario's sale-entry ordering is repaired and awaits hosted re-verification of the full scenario (sale, historical receipt, return, supplier GST credit, restart persistence) and the persisted audit. Acceptance remains IN PROGRESS until that run completes; no physical-printer, Authenticode, Punjabi-linguistic or statutory GST claim is made.
+
+
+### R23 hosted verification — round 4 (head 4213edd) and round-5 keystroke-reliability repairs
+
+- **Installed GST scenario:** the credit-split reorder **worked** — the scenario completed the split sale (cash 120 / UPI 100 / credit 98.78 → ₹318.78) and reached the item rate-change — then timed out at `wait("GST details saved")`. Root cause: the ComboBox type-ahead `keys("%{DOWN}GST P1{ENTER}")` used pywinauto's default `with_spaces=False`, sending `GSTP1`, which matches no option (`GST P1 sample`); the wrong/no item was configured.
+- **Installed lifecycle:** failed at a later, previously-passing point (`activate("Cancel credit review")`) — a dropped fill keystroke left the credit amount empty, so `buildRequest()` returned null and the review never opened. This is the general dropped-keystroke race, not an ordering bug; the same lifecycle passed in round 3.
+
+**Round-5 repairs (code commit `ce65dae51668b78bd7373444292afc9b1de6e82d`):**
+
+- `apps/desktop/check-native.py` `fill()` reads a plain edit's UIA value after typing and re-enters the text once when it differs. Password inputs expose no UIA ValuePattern (`get_value()` raises) so they are skipped — no password value is read; the enabled submit action remains their verification. None of the filled Edit fields normalize their controlled value, so the exact comparison is safe.
+- `apps/desktop/native_gst_scenario.py` both ComboBox item selections (`GST P1`, `GST vendor`) now pass `with_spaces=True`.
+- `apps/desktop/test_acceptance_contracts.py` adds `KeystrokeReliability` (3). **74 Python tests pass** locally; native Rust source unchanged.
+
+### Phase 23 qualification figures (round 3, head a08acd5 — PASS)
+
+The `phase23-upgrade-offline-scale` job passed on this source lineage (its scripts are unchanged by the GST-scenario repairs):
+
+- **Upgrade:** genuine 0.3.0 → 0.4.0 in-place upgrade; offline reopen with original credentials; all data preserved; automatic pre-migration safety backup; independent OS-vault store & v24 workstation-settings audit; single-instance workspace lock; downgrade refusal (0.3.0 binary vs v24 database).
+- **Offline install:** PASS with WebView2 removed (`cleanNoWebView2InstallStatus` PASS) and firewall-blocked install PASS; offline first launch passed; uninstall preserved data; duration 98.69 s; installer SHA-256 `4319fec2acd293565fef2f01c0a6245d6d30fe46edaaab6f3f087ceb8f1d2e4d`.
+- **Scale (10,000 products / 50,000 invoices / 5,000 customers / 1,000 suppliers):** financial reconciliation PASS — 950,000,000 milli-stock and 500,000,000 paise cash reconciled after reopen; schema 27; final database 181,362,688 bytes; wall 960.19 s; peak RSS 31.34 MB; native postings 64.88/s; checkout post median 6.88 ms / p95 76.00 ms / max 256.10 ms (200 samples); catalog search median 4.29 ms; receipt read median 0.18 ms; reopen-with-unlock 153.76 ms; startup-with-setup 420.13 ms.
+
+**Status after round 5:** P0-1 print PASS; P0-2 restart auth PASS; P0-3 installer identity PASS; installed lifecycle PASS (round 3); Phase 23 upgrade/offline/scale PASS (round 3); native 432-test guarantee preserved. The installed GST scenario's remaining dropped-keystroke and ComboBox type-ahead defects are repaired and await a clean hosted re-verification of the full scenario and persisted audit. Acceptance remains IN PROGRESS until that run completes; no physical-printer, Authenticode, Punjabi-linguistic or statutory GST claim is made.
