@@ -33,7 +33,13 @@ jobs:
           grep -q 'rusqlite = { version = "0.37"' "$work/packages/local-store/Cargo.toml"
           cp packages/local-store/examples/seed_compat_fixture.rs "$work/packages/local-store/examples/seed_compat_fixture.rs"
           cd "$work/packages/local-store"
-          cargo build --locked --release --example seed_compat_fixture
+          if ! cargo build --locked --release --example seed_compat_fixture > /tmp/r17-historical-build.log 2>&1; then
+            python3 - <<'PY2'
+          text=open('/tmp/r17-historical-build.log',errors='replace').read()[-12000:]
+          print('::error title=Historical build::'+text.replace('%','%25').replace('\r','%0D').replace('\n','%0A'))
+          PY2
+            exit 1
+          fi
           ./target/release/examples/seed_compat_fixture /tmp/sornio-compat-fixture.db | tee /tmp/sornio-historical-sqlcipher.txt
           cd "$GITHUB_WORKSPACE"
           git worktree remove --force "$work"
@@ -44,7 +50,13 @@ jobs:
         run: |
           set -euo pipefail
           cd packages/local-store
-          cargo build --locked --release --example seed_compat_fixture
+          if ! cargo build --locked --release --example seed_compat_fixture > /tmp/r17-current-build.log 2>&1; then
+            python3 - <<'PY2'
+          text=open('/tmp/r17-current-build.log',errors='replace').read()[-12000:]
+          print('::error title=Current build::'+text.replace('%','%25').replace('\r','%0D').replace('\n','%0A'))
+          PY2
+            exit 1
+          fi
           ./target/release/examples/seed_compat_fixture /tmp/sornio-current-fixture.db | tee /tmp/sornio-current-sqlcipher.txt
           reported=$(grep -o 'sqlcipher=[^ ]*' /tmp/sornio-current-sqlcipher.txt | head -1 | cut -d= -f2)
           test "$reported" = "$CURRENT_SQLCIPHER"
@@ -54,7 +66,14 @@ jobs:
           set -euo pipefail
           cd packages/local-store
           before=$(sha256sum /tmp/sornio-compat-fixture.db | cut -d' ' -f1)
-          SORNIO_COMPAT_FIXTURE=/tmp/sornio-compat-fixture.db cargo test --locked --test sqlcipher_compat -- --nocapture 2>&1 | tee /tmp/r17-historical-tests.log
+          if ! SORNIO_COMPAT_FIXTURE=/tmp/sornio-compat-fixture.db cargo test --locked --test sqlcipher_compat -- --nocapture > /tmp/r17-historical-tests.log 2>&1; then
+            python3 - <<'PY2'
+          text=open('/tmp/r17-historical-tests.log',errors='replace').read()[-12000:]
+          print('::error title=Historical compatibility::'+text.replace('%','%25').replace('\r','%0D').replace('\n','%0A'))
+          PY2
+            exit 1
+          fi
+          cat /tmp/r17-historical-tests.log
           after=$(sha256sum /tmp/sornio-compat-fixture.db | cut -d' ' -f1)
           test "$before" = "$after"
           python3 - <<'PY'
