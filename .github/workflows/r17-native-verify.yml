@@ -1,0 +1,37 @@
+name: R17 native verification (temporary)
+on:
+  push:
+    branches: [arena/2ebabd25-sornio]
+    paths:
+      - '.github/workflows/r17-native-verify.yml'
+      - 'packages/local-store/**'
+permissions:
+  contents: read
+jobs:
+  native-review:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          components: rustfmt
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          cache-on-failure: true
+          workspaces: packages/local-store
+      - name: Formatting check
+        run: cargo fmt --manifest-path packages/local-store/Cargo.toml -- --check
+      - name: Review identity tests
+        run: |
+          set -o pipefail
+          cargo test --locked --manifest-path packages/local-store/Cargo.toml --lib review_tests -- --test-threads=4 2>&1 | tee /tmp/r17-review-tests.log
+      - name: Upload test log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: r17-review-tests-log
+          path: /tmp/r17-review-tests.log
+          if-no-files-found: ignore
