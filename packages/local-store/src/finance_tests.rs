@@ -1296,6 +1296,7 @@ fn sequential_purchasing_sales_returns_variance_and_fractional_quantities_reconc
             lines: return_lines,
             refunds: quote.suggested_refunds,
             reason: "Customer exchanged smaller pack".into(),
+            review_digest: None,
         },
     };
     w.prepare_retail(ret_req.clone()).unwrap();

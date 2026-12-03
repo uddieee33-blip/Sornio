@@ -557,3 +557,232 @@ fn legacy_staging_and_posting_remain_available_without_review_identity() {
     let invoice = workspace.post_prepared_invoice(legacy).unwrap();
     assert_eq!(invoice.total_paise, 47_250);
 }
+
+fn reviewed_retail_sale(
+    workspace: &mut Workspace,
+    operation_id: &str,
+    payments: Vec<crate::payments::PaymentPart>,
+) -> String {
+    let mut request = request(operation_id, vec![line("atta", 1, 1_000)], 500);
+    request.tender = Tender::Retail;
+    let quote = quoted(workspace, &mut request);
+    let staged = crate::payments::Request {
+        operation_id: operation_id.into(),
+        action: crate::payments::Action::Sale {
+            invoice: request,
+            payments,
+        },
+    };
+    workspace.prepare_reviewed_retail(staged.clone()).unwrap();
+    let receipt = workspace.post_retail(staged).unwrap();
+    assert_eq!(
+        receipt.data["invoice"]["totalPaise"].as_i64(),
+        Some(quote.total_paise)
+    );
+    operation_id.into()
+}
+
+fn return_action(
+    operation_id: &str,
+    invoice_id: &str,
+    quote: &crate::payments::ReturnQuote,
+    lines: Vec<crate::payments::ReturnLine>,
+    refunds: Vec<crate::payments::RefundPart>,
+) -> crate::payments::Request {
+    crate::payments::Request {
+        operation_id: operation_id.into(),
+        action: crate::payments::Action::Return {
+            invoice_id: invoice_id.into(),
+            expected_revision: quote.revision,
+            lines,
+            refunds,
+            reason: "Inspected counter return".into(),
+            review_digest: Some(quote.review_digest.clone()),
+        },
+    }
+}
+
+#[test]
+fn reviewed_return_posts_once_and_exact_replay_returns_the_original_receipt() {
+    let (_dir, mut workspace) = open();
+    enable_gst(&mut workspace, "exclusive");
+    set_tax(&mut workspace, "atta", 0, "taxable", 500, 0, 0);
+    reviewed_retail_sale(
+        &mut workspace,
+        "return-sale-a",
+        vec![
+            crate::payments::PaymentPart {
+                id: "return-sale-a-cash".into(),
+                method: "cash".into(),
+                amount_paise: 20_000,
+                reference: String::new(),
+            },
+            crate::payments::PaymentPart {
+                id: "return-sale-a-upi".into(),
+                method: "upi".into(),
+                amount_paise: 27_250,
+                reference: String::new(),
+            },
+        ],
+    );
+    let lines = vec![crate::payments::ReturnLine {
+        line_index: 0,
+        quantity_milli: 400,
+        disposition: Default::default(),
+    }];
+    let quote = workspace
+        .quote_retail_return("return-sale-a", &lines)
+        .unwrap();
+    let request = return_action(
+        "return-a",
+        "return-sale-a",
+        &quote,
+        lines,
+        quote.suggested_refunds.clone(),
+    );
+    workspace.prepare_reviewed_retail(request.clone()).unwrap();
+    let receipt = workspace.post_retail(request.clone()).unwrap();
+    assert_eq!(receipt.data["invoiceId"], "return-sale-a");
+    let after = snapshot(&workspace);
+    assert_eq!(workspace.post_retail(request).unwrap(), receipt);
+    assert_eq!(snapshot(&workspace), after);
+    let document = workspace
+        .read_gst_document("return-a")
+        .unwrap()
+        .expect("authoritative GST reversal document");
+    assert_eq!(document.kind, "sales_return");
+    assert_eq!(document.gross_paise, 18_900);
+}
+
+#[test]
+fn same_gross_refund_reallocation_is_refused_without_effects() {
+    let (_dir, mut workspace) = open();
+    enable_gst(&mut workspace, "exclusive");
+    set_tax(&mut workspace, "atta", 0, "taxable", 500, 0, 0);
+    reviewed_retail_sale(
+        &mut workspace,
+        "return-sale-b",
+        vec![
+            crate::payments::PaymentPart {
+                id: "return-sale-b-cash".into(),
+                method: "cash".into(),
+                amount_paise: 20_000,
+                reference: String::new(),
+            },
+            crate::payments::PaymentPart {
+                id: "return-sale-b-upi".into(),
+                method: "upi".into(),
+                amount_paise: 27_250,
+                reference: String::new(),
+            },
+        ],
+    );
+    let lines = vec![crate::payments::ReturnLine {
+        line_index: 0,
+        quantity_milli: 400,
+        disposition: Default::default(),
+    }];
+    let quote = workspace
+        .quote_retail_return("return-sale-b", &lines)
+        .unwrap();
+    let tampered = vec![
+        crate::payments::RefundPart {
+            payment_id: "return-sale-b-cash".into(),
+            amount_paise: 9_000,
+        },
+        crate::payments::RefundPart {
+            payment_id: "return-sale-b-upi".into(),
+            amount_paise: 9_900,
+        },
+    ];
+    let request = return_action("return-b", "return-sale-b", &quote, lines, tampered);
+    workspace.prepare_reviewed_retail(request.clone()).unwrap();
+    let before = snapshot(&workspace);
+    assert!(matches!(
+        workspace.post_retail(request),
+        Err(StoreError::StaleReview)
+    ));
+    assert_eq!(snapshot(&workspace), before);
+}
+
+#[test]
+fn same_gross_return_disposition_change_is_refused() {
+    let (_dir, mut workspace) = open();
+    enable_gst(&mut workspace, "exclusive");
+    set_tax(&mut workspace, "atta", 0, "taxable", 500, 0, 0);
+    reviewed_retail_sale(
+        &mut workspace,
+        "return-sale-c",
+        vec![crate::payments::PaymentPart {
+            id: "return-sale-c-cash".into(),
+            method: "cash".into(),
+            amount_paise: 47_250,
+            reference: String::new(),
+        }],
+    );
+    let lines = vec![crate::payments::ReturnLine {
+        line_index: 0,
+        quantity_milli: 400,
+        disposition: Default::default(),
+    }];
+    let quote = workspace
+        .quote_retail_return("return-sale-c", &lines)
+        .unwrap();
+    let mut changed = lines;
+    changed[0].disposition = crate::payments::ReturnDisposition::Damaged;
+    let request = return_action(
+        "return-c",
+        "return-sale-c",
+        &quote,
+        changed,
+        quote.suggested_refunds.clone(),
+    );
+    workspace.prepare_reviewed_retail(request.clone()).unwrap();
+    let before = snapshot(&workspace);
+    assert!(matches!(
+        workspace.post_retail(request),
+        Err(StoreError::StaleReview)
+    ));
+    assert_eq!(snapshot(&workspace), before);
+}
+
+#[test]
+fn production_return_staging_requires_a_review_digest_but_legacy_posting_remains() {
+    let (_dir, mut workspace) = open();
+    reviewed_retail_sale(
+        &mut workspace,
+        "return-sale-d",
+        vec![crate::payments::PaymentPart {
+            id: "return-sale-d-cash".into(),
+            method: "cash".into(),
+            amount_paise: 47_250,
+            reference: String::new(),
+        }],
+    );
+    let lines = vec![crate::payments::ReturnLine {
+        line_index: 0,
+        quantity_milli: 400,
+        disposition: Default::default(),
+    }];
+    let quote = workspace
+        .quote_retail_return("return-sale-d", &lines)
+        .unwrap();
+    let mut legacy = return_action(
+        "return-d-legacy",
+        "return-sale-d",
+        &quote,
+        lines,
+        quote.suggested_refunds.clone(),
+    );
+    if let crate::payments::Action::Return { review_digest, .. } = &mut legacy.action {
+        *review_digest = None;
+    }
+    assert!(matches!(
+        workspace.prepare_reviewed_retail(legacy.clone()),
+        Err(StoreError::StaleReview)
+    ));
+    workspace.prepare_retail(legacy.clone()).unwrap();
+    let receipt = workspace.post_retail(legacy.clone()).unwrap();
+    assert_eq!(receipt.data["invoiceId"], "return-sale-d");
+    assert_eq!(workspace.post_retail(legacy).unwrap(), receipt);
+}

@@ -655,6 +655,7 @@ fn synthetic_bicycle_retail_pilot_reconciles_end_to_end() {
             lines: return_lines,
             refunds: return_quote.suggested_refunds,
             reason: "Pinched valve on tube; damaged not restocked".into(),
+            review_digest: None,
         },
     };
     w.prepare_retail(ret_req.clone()).unwrap();

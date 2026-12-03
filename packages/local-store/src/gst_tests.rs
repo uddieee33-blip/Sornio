@@ -550,6 +550,7 @@ fn ordinary_mixed_rate_sale_refunds_each_original_line_and_retains_all_component
                 lines,
                 refunds: quote.suggested_refunds,
                 reason: "Customer return".into(),
+                review_digest: None,
             },
         };
         workspace.prepare_retail(request.clone()).unwrap();

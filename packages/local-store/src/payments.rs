@@ -9,6 +9,7 @@ use crate::{
 use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -77,6 +78,10 @@ pub enum Action {
         lines: Vec<ReturnLine>,
         refunds: Vec<RefundPart>,
         reason: String,
+        /// Native return quote identity. Required for new production
+        /// reversals; historical requests without it remain replayable.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        review_digest: Option<String>,
     },
     MatchRefund {
         refund_id: String,
@@ -120,6 +125,19 @@ pub enum Action {
     },
 }
 impl Action {
+    /// Production sale and reversal staging must be tied to the exact native
+    /// quote the operator reviewed. Other retail operations keep their own
+    /// operation-specific revisions and replay checks.
+    pub(crate) fn require_review_digest(&self) -> Result<(), StoreError> {
+        match self {
+            Self::Sale { invoice, .. } => invoice.require_review_digest(),
+            Self::Return { review_digest, .. } => match review_digest.as_deref() {
+                Some(value) if billing::valid_review_digest(value) => Ok(()),
+                _ => Err(StoreError::StaleReview),
+            },
+            _ => Ok(()),
+        }
+    }
     pub(crate) fn permission(&self) -> Permission {
         match self {
             Self::Sale { .. } | Self::Close { .. } => Permission::Sell,
@@ -200,6 +218,8 @@ pub struct ReturnQuote {
     pub tax_paise: i64,
     pub total_paise: i64,
     pub suggested_refunds: Vec<RefundPart>,
+    /// Deterministic identity of the authoritative return review.
+    pub review_digest: String,
     #[serde(skip)]
     gst_snapshot: Option<crate::gst::ComputedSale>,
 }
@@ -750,6 +770,140 @@ fn round(n: i128, d: i128) -> Result<i64, StoreError> {
     }
     i64::try_from((n + d / 2) / d).map_err(|_| StoreError::InvalidPayment)
 }
+const RETURN_REVIEW_IDENTITY_VERSION: u8 = 1;
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ReturnReviewInvoiceLine<'a> {
+    product_id: &'a str,
+    quantity_milli: i64,
+    unit_price_paise: i64,
+    total_paise: i64,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ReturnReviewPaymentState {
+    id: String,
+    method: String,
+    amount_paise: i64,
+    refundable_paise: i64,
+    status: String,
+    revision: i64,
+}
+
+/// Canonical sales-return reversal review. It binds the original invoice's
+/// financial lines, the requested return lines/refund allocation and the
+/// authoritative computed reversal. A same-gross change to refund tender or
+/// tax components is therefore not the reviewed reversal.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ReturnReviewIdentity<'a> {
+    version: u8,
+    invoice_id: &'a str,
+    expected_revision: i64,
+    invoice_subtotal_paise: i64,
+    invoice_tax_paise: i64,
+    invoice_total_paise: i64,
+    invoice_tax_basis_points: i64,
+    invoice_lines: Vec<ReturnReviewInvoiceLine<'a>>,
+    request_lines: &'a [ReturnLine],
+    request_refunds: &'a [RefundPart],
+    suggested_refunds: &'a [RefundPart],
+    payment_states: Vec<ReturnReviewPaymentState>,
+    subtotal_paise: i64,
+    tax_paise: i64,
+    total_paise: i64,
+    cash_out_paise: i64,
+    credit_reduction_paise: i64,
+    pending_digital_refund_paise: i64,
+    canceled_digital_paise: i64,
+    gst_components_known: bool,
+    gst_supply: Option<&'a str>,
+    gst_pricing_mode: Option<&'a str>,
+    gst_discount_allocations: Option<&'a [i64]>,
+    gst_lines: Option<&'a [crate::gst::ComputedLine]>,
+}
+
+fn return_review_digest(
+    db: &Connection,
+    invoice_id: &str,
+    expected_revision: i64,
+    request_lines: &[ReturnLine],
+    request_refunds: &[RefundPart],
+    quote: &ReturnQuote,
+) -> Result<String, StoreError> {
+    let mut payment_states = Vec::with_capacity(request_refunds.len());
+    for refund in request_refunds {
+        let payment = state(db, &refund.payment_id)?;
+        payment_states.push(ReturnReviewPaymentState {
+            id: payment.id,
+            method: payment.method,
+            amount_paise: payment.amount_paise,
+            refundable_paise: payment.refundable_paise,
+            status: payment.status,
+            revision: payment.revision,
+        });
+    }
+    let identity = ReturnReviewIdentity {
+        version: RETURN_REVIEW_IDENTITY_VERSION,
+        invoice_id,
+        expected_revision,
+        invoice_subtotal_paise: quote.invoice.subtotal_paise,
+        invoice_tax_paise: quote.invoice.tax_paise,
+        invoice_total_paise: quote.invoice.total_paise,
+        invoice_tax_basis_points: quote.invoice.tax_basis_points,
+        invoice_lines: quote
+            .invoice
+            .lines
+            .iter()
+            .map(|line| ReturnReviewInvoiceLine {
+                product_id: &line.product_id,
+                quantity_milli: line.quantity_milli,
+                unit_price_paise: line.unit_price_paise,
+                total_paise: line.total_paise,
+            })
+            .collect(),
+        request_lines,
+        request_refunds,
+        suggested_refunds: &quote.suggested_refunds,
+        payment_states,
+        subtotal_paise: quote.subtotal_paise,
+        tax_paise: quote.tax_paise,
+        total_paise: quote.total_paise,
+        cash_out_paise: quote.cash_out_paise,
+        credit_reduction_paise: quote.credit_reduction_paise,
+        pending_digital_refund_paise: quote.pending_digital_refund_paise,
+        canceled_digital_paise: quote.canceled_digital_paise,
+        gst_components_known: quote
+            .gst_snapshot
+            .as_ref()
+            .is_some_and(|snapshot| snapshot.components_known),
+        gst_supply: quote
+            .gst_snapshot
+            .as_ref()
+            .map(|snapshot| snapshot.supply.as_str()),
+        gst_pricing_mode: quote
+            .gst_snapshot
+            .as_ref()
+            .map(|snapshot| snapshot.pricing_mode.as_str()),
+        gst_discount_allocations: quote
+            .gst_snapshot
+            .as_ref()
+            .map(|snapshot| snapshot.discount_allocations.as_slice()),
+        gst_lines: quote
+            .gst_snapshot
+            .as_ref()
+            .map(|snapshot| snapshot.lines.as_slice()),
+    };
+    let canonical = serde_json::to_vec(&identity)?;
+    let mut hash = Sha256::new();
+    hash.update(b"SORNIO-SALES-RETURN-REVIEW\0");
+    hash.update((canonical.len() as u64).to_le_bytes());
+    hash.update(&canonical);
+    Ok(format!("{:x}", hash.finalize()))
+}
+
 fn quote(db: &Connection, id: &str, lines: &[ReturnLine]) -> Result<ReturnQuote, StoreError> {
     let inv = invoice(db, id)?;
     if lines.is_empty() || lines.len() > 100 {
@@ -849,7 +1003,7 @@ fn quote(db: &Connection, id: &str, lines: &[ReturnLine]) -> Result<ReturnQuote,
             pending_refund += part.amount_paise;
         }
     }
-    Ok(ReturnQuote {
+    let mut quote = ReturnQuote {
         cash_out_paise: cash_out,
         credit_reduction_paise: debt,
         pending_digital_refund_paise: pending_refund,
@@ -860,8 +1014,13 @@ fn quote(db: &Connection, id: &str, lines: &[ReturnLine]) -> Result<ReturnQuote,
         tax_paise: tax,
         total_paise: total,
         suggested_refunds: suggested,
+        review_digest: String::new(),
         gst_snapshot,
-    })
+    };
+    let requested_refunds = quote.suggested_refunds.clone();
+    quote.review_digest =
+        return_review_digest(db, id, revision, lines, &requested_refunds, &quote)?;
+    Ok(quote)
 }
 fn return_invoice(
     db: &Transaction<'_>,
@@ -872,6 +1031,7 @@ fn return_invoice(
     lines: &[ReturnLine],
     parts: &[RefundPart],
     why: &str,
+    review_digest: Option<&str>,
 ) -> Result<Value, StoreError> {
     reason(why)?;
     let q = quote(db, id, lines)?;
@@ -885,6 +1045,14 @@ fn return_invoice(
             != q.total_paise as i128
     {
         return Err(StoreError::InvalidPayment);
+    }
+    // Historical reversals have no review identity; keep that compatibility
+    // path free of new authoritative lookups.
+    if let Some(reviewed) = review_digest {
+        let authoritative = return_review_digest(db, id, q.revision, lines, parts, &q)?;
+        if reviewed != authoritative {
+            return Err(StoreError::StaleReview);
+        }
     }
     one(db,"INSERT INTO local_retail_returns(id,invoice_id,subtotal,tax,total,reason) VALUES(?1,?2,?3,?4,?5,?6)",params![op,id,q.subtotal_paise,q.tax_paise,q.total_paise,why])?;
     let mut stock = BTreeMap::<String, i64>::new();
@@ -1289,6 +1457,7 @@ fn validate(r: &Request) -> Result<(), StoreError> {
             expected_revision,
             lines,
             refunds,
+            review_digest,
             ..
         } => {
             !billing::valid_id(invoice_id)
@@ -1296,6 +1465,9 @@ fn validate(r: &Request) -> Result<(), StoreError> {
                 || lines.is_empty()
                 || lines.len() > 100
                 || refunds.len() > 8
+                || review_digest
+                    .as_ref()
+                    .is_some_and(|value| !billing::valid_review_digest(value))
                 || lines
                     .iter()
                     .any(|l| l.line_index >= 100 || !(1..=MAX_VALUE).contains(&l.quantity_milli))
@@ -1619,6 +1791,7 @@ impl Store {
                 lines,
                 refunds,
                 reason,
+                review_digest,
             } => return_invoice(
                 &tx,
                 &self.1,
@@ -1628,6 +1801,7 @@ impl Store {
                 lines,
                 refunds,
                 reason,
+                review_digest.as_deref(),
             )?,
             Action::MatchRefund {
                 refund_id,

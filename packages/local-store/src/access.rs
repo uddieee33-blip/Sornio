@@ -970,9 +970,7 @@ impl Workspace {
         r: crate::payments::Request,
     ) -> Result<(), StoreError> {
         self.require(r.action.permission())?;
-        if let crate::payments::Action::Sale { invoice, .. } = &r.action {
-            invoice.require_review_digest()?;
-        }
+        r.action.require_review_digest()?;
         self.store.prepare_retail(r)
     }
     pub fn post_retail(

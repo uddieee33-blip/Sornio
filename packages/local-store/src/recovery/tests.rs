@@ -482,6 +482,7 @@ fn damaged_return_backup_restores_the_saved_result_without_restock_or_refund_rep
             lines,
             refunds: q.suggested_refunds,
             reason: "Inspected damaged goods; do not sell again".into(),
+            review_digest: None,
         },
     };
     source.prepare_retail(r.clone()).unwrap();
@@ -1299,6 +1300,7 @@ fn integrated_recovery_preserves_credit_split_upi_returns_closing_and_every_fina
                 lines,
                 refunds: q.suggested_refunds,
                 reason: "Synthetic returned goods".into(),
+                review_digest: None,
             },
         },
     );

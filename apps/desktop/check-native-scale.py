@@ -102,7 +102,8 @@ def main():
             quote = call("quote_local_return", invoiceId="scale-sale-999", lines=lines)
             returned = {"operationId": "scale-damaged-return", "action": {"kind": "return", "invoiceId": "scale-sale-999",
                         "expectedRevision": quote["revision"], "lines": lines, "refunds": quote["suggestedRefunds"],
-                        "reason": "Damaged goods excluded from available stock"}}
+                        "reason": "Damaged goods excluded from available stock",
+                        "reviewDigest": quote["reviewDigest"]}}
             call("prepare_local_retail", r=returned)
             receipt = call("post_local_retail", r=returned)
             assert receipt["data"]["stockRestored"] is False

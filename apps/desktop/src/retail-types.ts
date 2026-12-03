@@ -13,7 +13,7 @@ export type RetailAction =
  | { kind: 'sale'; invoice: CheckoutRequest; payments: PaymentPart[] }
  | { kind: 'match'; paymentId: string; expectedRevision: number; reference: string; statementAmountPaise: number; evidence: string }
  | { kind: 'reverse_match'; paymentId: string; expectedRevision: number; reason: string }
- | { kind: 'return'; invoiceId: string; expectedRevision: number; lines: ReturnLine[]; refunds: RefundPart[]; reason: string }
+ | { kind: 'return'; invoiceId: string; expectedRevision: number; lines: ReturnLine[]; refunds: RefundPart[]; reason: string; reviewDigest?: string | null }
  | { kind: 'match_refund'; refundId: string; expectedRevision: number; reference: string; statementAmountPaise: number; evidence: string }
  | { kind: 'float'; day: string; username: string; amountPaise: number }
  | { kind: 'correct_float'; openingId: string; amountPaise: number; reason: string }
@@ -88,6 +88,6 @@ export type RetailView = {
   cashAdjustments?: CashAdjustmentRecord[];
   closingHistory?: ClosingHistoryEntry[];
 };
-export type ReturnQuote = { invoice: Invoice; revision: number; subtotalPaise: number; taxPaise: number; totalPaise: number; suggestedRefunds: RefundPart[]; cashOutPaise: number; creditReductionPaise: number; pendingDigitalRefundPaise: number; canceledDigitalPaise: number };
+export type ReturnQuote = { invoice: Invoice; revision: number; subtotalPaise: number; taxPaise: number; totalPaise: number; suggestedRefunds: RefundPart[]; cashOutPaise: number; creditReductionPaise: number; pendingDigitalRefundPaise: number; canceledDigitalPaise: number; reviewDigest: string };
 export function indianDay() { const d = new Date(); const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(d); return ['year', 'month', 'day'].map(type => parts.find(p => p.type === type)!.value).join('-'); }
 export function statusLabel(status: string) { return ({ recorded: 'Cash recorded', credit_due: 'Credit due', pending: 'Pending — unverified', manually_reconciled: 'Manually matched — not externally verified', canceled: 'Pending payment canceled', cash_refund_recorded: 'Cash refund recorded', credit_returned: 'Credit returned', refund_pending: 'Digital refund pending', refund_manually_reconciled: 'Refund manually matched — not externally verified' } as Record<string, string>)[status] ?? status; }

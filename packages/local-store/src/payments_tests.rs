@@ -104,6 +104,7 @@ fn mixed_return_lines_restock_only_sellable_quantities_of_the_same_product() {
                 refunds: q.suggested_refunds,
                 reason: "One inspected line is sellable; retain the other outside available stock"
                     .into(),
+                review_digest: None,
             },
         ),
     );
@@ -476,6 +477,7 @@ fn return_req(s: &Store, id: &str, invoice: &str, qty: i64) -> Request {
             lines,
             refunds: q.suggested_refunds,
             reason: "Returned goods checked at counter".into(),
+            review_digest: None,
         },
     )
 }
@@ -1460,6 +1462,7 @@ fn invalid_or_unbounded_checkpoint_inputs_are_refused_before_persistence() {
             ],
             refunds: vec![],
             reason: "Checked goods".into(),
+            review_digest: None,
         },
         Action::Match {
             payment_id: "payment".into(),
