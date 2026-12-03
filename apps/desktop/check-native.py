@@ -53,7 +53,16 @@ def focus_control(title, control_type):
 
 
 def fill(title, text):
-    control = focus_control(title, "Edit")
+    # Chromium/WebView2 exposes an <input list="..."> (HTML datalist) as a UIA
+    # ComboBox rather than an Edit. The shop profile's "State / UT" field is the
+    # app's only datalist input, so a plain Edit lookup timed out waiting for a
+    # control that never exists. Probe the control type and fill the datalist
+    # through the same real keyboard input; every other field stays an Edit.
+    control_type = "Edit"
+    if not window.child_window(title=title, control_type="Edit", visible_only=False).exists(timeout=2):
+        if window.child_window(title=title, control_type="ComboBox", visible_only=False).exists(timeout=2):
+            control_type = "ComboBox"
+    control = focus_control(title, control_type)
     send_keys("^a{BACKSPACE}", pause=0.1)
     send_keys(text, with_spaces=True, with_newlines=True, pause=0.01)
     return control
@@ -259,6 +268,19 @@ def wait_enabled(title, control_type="Button", timeout=30):
     control = window.child_window(title=title, control_type=control_type, visible_only=False)
     wait_until(timeout, 0.2, lambda: control.exists(timeout=0.1) and control.wrapper_object().is_enabled())
     return control.wrapper_object()
+
+
+def export_action_enabled():
+    """Whether the backup export action is currently enabled (no value is read).
+
+    The action enables only once all three backup credentials are present, so a
+    disabled action after filling means a credential keystroke did not register.
+    """
+    target = window.child_window(title="Export encrypted backup…", control_type="Button", visible_only=False)
+    try:
+        return target.exists(timeout=0.1) and target.wrapper_object().is_enabled()
+    except Exception:
+        return False
 
 
 def saved_invoice_id():
@@ -631,6 +653,15 @@ try:
         fill("Current Owner password", PASSWORD)
         fill("Recovery passphrase", recovery_secret)
         fill("Confirm recovery passphrase for export", recovery_secret)
+        # After a restart the freshly loaded WebView can drop a credential
+        # keystroke while it settles, leaving the export action disabled. Verify
+        # the form actually enabled the action before invoking it; if a field did
+        # not register, re-enter the credentials once. No password value is read.
+        if not poll(20, 0.25, export_action_enabled):
+            fill("Current Owner password", PASSWORD)
+            fill("Recovery passphrase", recovery_secret)
+            fill("Confirm recovery passphrase for export", recovery_secret)
+            wait_enabled("Export encrypted backup…", timeout=20)
         activation = activate("Export encrypted backup…")
         verified_entry = pick_native_file("Export encrypted Sornio backup", destination, mode="save", activation=activation)
         assert verified_entry, "The native Save dialog did not confirm the requested path"

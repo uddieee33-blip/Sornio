@@ -255,6 +255,52 @@ class HistoricalReceiptCoverage(unittest.TestCase):
         self.assertIn("historical receipt reopened after rate change", source)
 
 
+class InstalledFormReadiness(unittest.TestCase):
+    """Two installed-app form defects, each exposed only after an earlier P0 was
+    repaired: the shop-profile datalist field is a UIA ComboBox (not an Edit), and
+    a post-restart credential keystroke can be dropped while the WebView settles,
+    leaving the backup export action disabled."""
+
+    def _function(self, name):
+        source = module_source(NATIVE)
+        tree = ast.parse(source)
+        node = next(n for n in ast.walk(tree)
+                    if isinstance(n, ast.FunctionDef) and n.name == name)
+        return ast.get_source_segment(source, node)
+
+    def test_fill_resolves_the_datalist_combobox(self):
+        fill = self._function("fill")
+        # The shop profile's "State / UT" is an <input list=...>; Chromium exposes
+        # it as a ComboBox. fill must probe the control type rather than assume Edit.
+        self.assertIn('control_type="ComboBox"', fill)
+        self.assertIn('control_type = "Edit"', fill)
+        self.assertIn("focus_control(title, control_type)", fill)
+        # It is still filled through real keyboard input, not a value injection.
+        self.assertIn('send_keys(text, with_spaces=True', fill)
+
+    def test_the_state_field_is_the_apps_only_datalist(self):
+        panel = (HERE / "src/ShopOnboardingPanel.tsx").read_text(encoding="utf-8")
+        datalists = re.findall(r'list="([^"]+)"', panel)
+        self.assertEqual(datalists, ["indian-states-list"])
+        self.assertIn('htmlFor="shop-onboard-state">State / UT', panel)
+
+    def test_export_verifies_the_action_enabled_before_invoking(self):
+        export = self._function("export_backup")
+        # The readiness gate runs after the three fills and before the activation.
+        self.assertIn("if not poll(20, 0.25, export_action_enabled):", export)
+        self.assertIn('wait_enabled("Export encrypted backup…", timeout=20)', export)
+        self.assertLess(export.index("export_action_enabled"),
+                        export.index('activation = activate("Export encrypted backup…")'))
+        # A dropped keystroke is recovered by re-entering the credentials once.
+        self.assertEqual(export.count('fill("Recovery passphrase", recovery_secret)'), 2)
+
+    def test_export_readiness_reads_no_password_value(self):
+        helper = self._function("export_action_enabled")
+        self.assertIn(".is_enabled()", helper)
+        self.assertNotIn("get_value", helper)
+        self.assertNotIn("window_text", helper)
+
+
 class AuditScheduling(unittest.TestCase):
     def test_the_audit_step_runs_even_when_the_gui_stage_failed(self):
         workflow = (HERE.parent.parent / ".github/workflows/windows-local.yml").read_text(
