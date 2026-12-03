@@ -665,3 +665,19 @@ Round-1 release manifest (local-windows): `Sornio Local Review_0.4.0_x64-setup.e
 Local verification after round 2: **66 Python tests pass** (was 62; +4), `py_compile` clean. The 54 desktop JS unit tests and `tsc --noEmit` are unchanged from round 1 (no TS/JS source changed in round 2). Native Rust source remains unchanged, preserving the 432-test guarantee.
 
 **Status after round 2:** the three named P0 repairs are each verified effective hosted (print PASS; wrong-password refusal PASS; installer identity guard + packaging + contracts PASS). The two downstream form defects they exposed are repaired in `ca7581f` and await hosted re-verification of the full installed lifecycle and installed GST scenario. Acceptance remains IN PROGRESS until those hosted runs complete; no physical-printer, Authenticode, Punjabi-linguistic or statutory GST claim is made.
+
+
+### R23 hosted verification — round 2 (head 04c7916) and round-3 repairs
+
+Round 2 confirmed the round-2 form repairs and exposed two further downstream defects:
+
+- **Installed GST scenario (job 144437325590):** the State / UT ComboBox repair **worked** — the scenario ran past the shop profile, GST settings, the three items and into catalog setup — then timed out at `wait("GST CSV sample")`. Root cause: the headerless 12-column CSV row placed the unit (`pcs`) in column 4, where `csv-import.ts` reads `purchase_price`; `pcs` failed price validation and blocked the atomic import. The parser's order is `name,sku,category,purchase_price,selling_price,opening_stock,unit,hsn_sac,tax_classification,gst_rate,cess_rate,cess_fixed_rupees`.
+- **Installed lifecycle (job 144406812316):** the wrong-password refusal failed at the *readiness* stage. The gate was fully rendered ("Welcome back.", account `owner`, idle "Unlock workspace" button) but the password fill keystroke was dropped before the WebView wired its input handlers, so the Unlock button never enabled. This is the dropped-*fill* counterpart of the dropped-*submit* case the state machine already recovered.
+
+**Round-3 repairs (code commit `7b7d144d913902d6ffedd03795199e40ceb78036`):**
+
+- `apps/desktop/native_auth.py` re-enters the password once when the button does not enable after the first fill; the enabled button (never a read password value) is the verification, and the wrong password is still refused. `refillUsed` is recorded; no password value reaches the evidence.
+- `apps/desktop/native_gst_scenario.py` CSV row now follows the parser's 12-column order (`…,2.00,3.00,1,pcs,1006,taxable,0,0,0`), preserving the `GST-CSV` SKU and explicit zero rate the persisted audit pins.
+- Tests: `test_native_auth.py` adds a dropped-first-fill recovery test (10 total); `test_acceptance_contracts.py` adds `CsvImportRow` (2) pinning the row order against the parser. **69 Python tests pass** locally; native Rust source unchanged.
+
+**Status after round 3:** P0-1 (print) PASS; P0-3 (installer identity guard, packaging extraction, identity-chain and refusal contracts) PASS; the State / UT datalist repair is verified effective hosted. The dropped-password-fill recovery and the CSV column-order repair await hosted re-verification of the full installed lifecycle and installed GST scenario. Acceptance remains IN PROGRESS; no physical-printer, Authenticode, Punjabi-linguistic or statutory GST claim is made.
