@@ -424,3 +424,67 @@ No historical PRs were merged or closed during this pass:
 **`PARTIALLY COMPLETE — WINDOWS ACCEPTANCE REMAINS`**
 
 
+## R20 engineering freeze and physical pilot handoff — 2026-12-03 UTC
+
+The R20 evidence-only continuation is `arena/4884aa8c-sornio`, based on published R19 `255a763224b3371ac9981a24799a0ad046beda96`. The verified code identity is `96102402e14e978c58892791201b5dcee698fa07`; differences from that SHA in this continuation are documentation only. The published R20 documentation SHA is the tip of the R20 branch (reported separately to avoid a self-referential commit hash). Canonical integration remains PR #215, `arena/2ebabd25-sornio`; its remote tip was checked at `02b6124a053fa66b922ac17d753d49b48d39aeea`, a strict ancestor of R20. PRs #213–#215 were not modified.
+
+| Gate | Status | Evidence and scope |
+| --- | --- | --- |
+| Native debug and release | PASS | [47087440391](https://github.com/uddieee33-blip/Sornio/actions/runs/47087440391), exact code SHA: 417 library + 2 SQLCipher integration + 10 security harness = 429 passed per profile, zero failures, nine ignored library entries per profile. Includes the new GST weighted-average replay/restore regression. |
+| Browser | PASS | [47087440833](https://github.com/uddieee33-blip/Sornio/actions/runs/47087440833), exact code SHA, 14 Playwright scripts. |
+| CI and historical SQLCipher | PASS | [47087440854](https://github.com/uddieee33-blip/Sornio/actions/runs/47087440854), exact code SHA: lint/types/build, dependency audit, SQLCipher 4.6.1 → 4.20.0. |
+| Earlier installed lifecycle | PASS | [47070761620 job 144131518485](https://github.com/uddieee33-blip/Sornio/actions/runs/47070761620/job/144131518485), `143932a`; not acceptance of later accounting changes. |
+| Earlier Windows upgrade and offline install | PASS (steps only) | [47070761620 job 144181777473](https://github.com/uddieee33-blip/Sornio/actions/runs/47070761620/job/144181777473): historical build/staging, genuine in-place upgrade including vault continuity, instance lock and downgrade refusal, and separate offline/WebView2 audit all report success. The script checks persisted application data and automatic encrypted pre-migration backup; detailed before/after inventory, invoices and customer/supplier reconciliation must be checked in uploaded evidence, not inferred from step names. Historical compatibility CI is separate from restoring any specific physical-shop backup. |
+| Earlier complete Phase 23 / performance | IN PROGRESS | Windows 10k products / 50k invoices benchmark running at inspection; evidence upload pending. No actual Windows benchmark measurements verified. |
+| Corrected R18 Windows | IN PROGRESS | [47075104377](https://github.com/uddieee33-blip/Sornio/actions/runs/47075104377), `64261dc`, pending. |
+| Final Windows debug/release, NSIS, startup/authentication, installed offline purchasing/sales/returns, backup/restore, restart, uninstall preservation, reinstall and original-credential reopen | IN PROGRESS | [47087440828](https://github.com/uddieee33-blip/Sornio/actions/runs/47087440828), `9610240`, job `144189626402` at Windows debug storage tests at inspection. No final installer or screenshot evidence yet. |
+| Final Windows upgrade, offline setup and performance | IN PROGRESS | Phase 23 depends on the exact-head installed job; not yet accepted. |
+| Installed GST-specific acceptance | NOT RUN | Installed `check-native.py` enters 0% tax in exercised fixtures; ordinary sale/return and purchasing persistence checks do not establish GST configuration, nonzero GST receipt or purchase-return GST ledger parity. Native and browser results do not substitute for installed GST evidence. Add a targeted disposable installed/bench case, not a rewrite of the lifecycle harness. |
+| Final installer binary and manifest identity | NOT RUN | Await final installed artifact; no eligible binary SHA-256, size, ID, expiry or screenshot recorded yet. |
+| Production Authenticode | BLOCKED | No authorized certificate configuration. Earlier evidence records `NotSigned`, `releaseReady: false`, and the fail-closed contract passing 11/11. No bypass, secrets changes or commercial release. |
+| Physical Windows, native Punjabi, qualified Indian GST/statutory review | NOT RUN | Separate operator and reviewer gates; no commercial readiness claim. |
+
+**Artifact fallback, not the preferred pilot binary:** R18, source `143932a2b42fa72fa7f724a111191e8c27dcb1af`, version 0.4.0, x64, `Sornio Local Review_0.4.0_x64-setup.exe`, 305,114,889 bytes and installer SHA-256 `0434da443ccbeb46a07a8a8728489af278bef8b1c7d53fe9d9ad403ebfa861eb` per the previous record. [Artifact 15709230609](https://github.com/uddieee33-blip/Sornio/actions/runs/47070761620/artifacts/15709230609) expires `2026-12-10T10:25:04Z`; API artifact size is 305,190,446 bytes, not EXE size. Earlier installed acceptance passed; complete upgrade qualification is pending as above. Download and direct log retrieval attempted; redirected Actions blob storage is not reachable from this sandbox, so the EXE hash and artifact manifest were not independently reverified. Do not use any outer ZIP digest as the installer checksum.
+
+**Ignored native test audit** (standard suite does not launch these as standalone tests):
+
+| Ignored test | Purpose / disposition |
+| --- | --- |
+| `phase22_crash_worker` | Purchasing payment committed before hub journal; exercised by `committed_payment_survives_process_exit_before_hub_journal`. |
+| `crash_worker` (`recovery::tests`) | Killed backup/restore worker; exercised by `forced_termination_does_not_publish_partial_backup_or_commit_partial_restore`. |
+| `split_sale_crash_worker` | Split-sale commit boundaries; exercised by `split_sale_process_death_before_and_after_commit`. |
+| `refund_crash_worker` | Refund atomicity and exact retry; exercised by `refund_process_death_preserves_atomicity_and_exact_retry`. |
+| `inventory_crash_worker` | Inventory transaction termination; exercised by `process_termination_preserves_inventory_atomicity`. |
+| `requested_synthetic_dataset_reconciles_after_restart_and_backup_restore` | Explicit Phase 22 disposable scale fixture, invoked by `run-phase22-workload.py` in browser workflow; not part of the 429 native count. |
+| `phase23_ten_thousand_products_and_fifty_thousand_invoices_benchmark` | Explicit disposable Phase 23 scale fixture, invoked by `run-phase23-workload.py`; Windows measurements outstanding. |
+| `native_sqlcipher_export_pipeline` | Native outbox fixture export for separate replication/PostgreSQL acceptance; workflow explicitly runs it, result not established by these runs. |
+| `native_sqlcipher_apply_https_acks` | Applies the external replication acknowledgments to a disposable SQLCipher workspace; runs in the separate replication workflow, not established here. |
+
+No entry is ignored solely for a platform restriction. The crash workers deliberately require parent-provided disposable paths; leave their attributes in place. The replication fixtures require their workflow infrastructure/evidence and are not standalone Windows local-pilot regressions. No new security or financial correctness failure was demonstrated; incomplete Windows and GST evidence is not a clean bill of health.
+
+### Physical cycle-store bench — disposable only (NOT RUN)
+
+Before starting, obtain the qualified artifact, record source SHA, installer hash/signature, Windows build and device models, and use an isolated Windows account or spare machine with no shop records. Follow normal Windows security policy. Record pass/fail by step, timestamps, synthetic transaction IDs and expected/observed values; retain redacted captures and paper samples, not passwords, keys or real UPI details.
+
+1. Install on actual Windows and sign in as test owner and cashier. Check version, role boundaries and reopening as the same users; capture version and login outcome.
+2. Seed 10 tubes and 5.000 m of cable with unique test barcodes. Repeatedly scan the same tube and alternate both codes using the physical scanner; count accepted/rejected scans, confirm no dropped or doubled units, and sell 1.250 m to verify 3.750 m remains before other stock movements. Save the scan tally and stock ledger.
+3. Configure test GST with a reviewer-approved synthetic tax worksheet. Post cash, recorded UPI (no live transfer), customer credit and split-tender sales as separate cases. Test refusal of unauthorized discounts and successful authorized discount. Compare tax base, tax, discount, tenders and customer balance to the worksheet at paise precision; retain invoices/payment references and ledger snapshots.
+4. Print thermal receipts and A4 invoices; reprint an earlier invoice after changing test shop settings. Check clipping, legibility, GST/tender totals and unchanged historical transaction values. Label and retain originals/reprints with printer model and paper width.
+5. Post a sales return and record its refund or credit; receive a supplier purchase, record an invoice and partial payment, then post a return against it. Compare stock, payable/credit, tax relief and inventory/variance against the worksheet. Save before/after balances and IDs; explicitly test nonzero GST on the installed product.
+6. Disconnect networking (without disabling security); post a disposable sale, perform daily closing against expected tender totals and cash count, exit normally, restart offline and reconcile stock, invoice counts and balances. Save closing evidence and timestamps; confirm recorded UPI is not treated as network settlement.
+7. Export encrypted backup; restore with test credentials into a separate disposable workspace, never over the source. Compare stock including fractions, invoices/reprints, returns, customer/supplier balances, tender totals and closing against the backup cutoff. Record backup hash, restore receipt and reconciliation. Stop on any unexplained discrepancy. No destructive power-loss tests on real shop data.
+
+### Maintainer actions and verdict
+
+Finish the existing runs without cancellation or redundant dispatch. Review job logs and the Phase 23 evidence JSON (including timings and reconciliation) for both the earlier and exact-head candidate. Download the final installer and screenshot artifacts before expiry from a network that can reach Actions storage. Match the manifest source SHA to `9610240` (or a separately justified and verified descendant), verify the EXE byte count and `Get-FileHash -Algorithm SHA256` on the extracted EXE, and record `Get-AuthenticodeSignature` status, artifact ID/URL/expiry, and acceptance results. Do not substitute earlier evidence for exact-head results.
+
+After qualification, an authorized maintainer can fast-forward #215 without updating main. Recheck that `gh pr view 215 --json headRefName,headRefOid` matches the remote head and stop for review if it has moved from the audited SHA. From a maintainer checkout with the same origin:
+
+```sh
+git fetch origin arena/2ebabd25-sornio arena/4884aa8c-sornio &&
+  test "$(git rev-parse origin/arena/2ebabd25-sornio)" = 02b6124a053fa66b922ac17d753d49b48d39aeea &&
+  git merge-base --is-ancestor origin/arena/2ebabd25-sornio origin/arena/4884aa8c-sornio &&
+  git push origin origin/arena/4884aa8c-sornio:refs/heads/arena/2ebabd25-sornio
+```
+
+**PARTIALLY COMPLETE — WINDOWS QUALIFICATION REMAINS.**
