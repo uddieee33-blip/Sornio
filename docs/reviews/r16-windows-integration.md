@@ -488,3 +488,63 @@ git fetch origin arena/2ebabd25-sornio arena/4884aa8c-sornio &&
 ```
 
 **PARTIALLY COMPLETE — WINDOWS QUALIFICATION REMAINS.**
+
+## R21 targeted installed GST acceptance and installer qualification — 2026-12-03 UTC
+
+### Candidate identity and scope
+
+- Recovered and verified baseline: `35a0f49e157cbe0f8e05424489297db0593cc39f` on `arena/4884aa8c-sornio`. Before changes, ancestry was verified against main `1cc5c798d1eada9a16463213b0776c01e99d36f9`, verified code `96102402e14e978c58892791201b5dcee698fa07`, and PR #215 head `02b6124a053fa66b922ac17d753d49b48d39aeea`.
+- R21 code-bearing continuation: `84b4a0bacb7d0afe9fc63099fe83b67737f4a0bc` on current session branch `arena/1ec3e5ec-sornio`. This is a strict descendant of the recovered baseline. The following review update is documentation-only; no production product or financial-engine code changed.
+- The existing `check-native.py` fixtures still use explicit 0% tax. This continuation does **not** claim that the installed GST gap is closed.
+
+### R21 expected-value worksheet (not transaction evidence)
+
+`apps/desktop/gst-acceptance-math.py` independently derives a synthetic exclusive-price scenario in integer paise. It explicitly marks its output `EXPECTED_ONLY`, identifies rates as synthetic, and says statutory classification is false. Four local tests cover its expected arithmetic; a Windows workflow step now emits `dist/native-review/gst-expected.json` and runs those tests. This worksheet creates no sale, return, supplier entry, UI evidence, or persisted native row.
+
+| Synthetic calculation (paise) | Expected | Status |
+| --- | ---: | --- |
+| Two-item shelf subtotal | 30,000 | PASS — independent arithmetic only |
+| ₹3.00 invoice discount allocation (P1 / inherited P2) | 100 / 200 | PASS — proportional integer allocation |
+| Taxable base after discount | 29,700 (P1 9,900; P2 19,800) | PASS — arithmetic only |
+| Synthetic P1 12% override and P2 5% inherited GST | 1,188 / 990 | PASS — half-up integer arithmetic |
+| CGST / SGST; IGST | 1,089 / 1,089; 0 | PASS — arithmetic only |
+| Sale total and split tenders (cash / UPI / customer credit) | 31,878; 12,000 / 10,000 / 9,878 | PASS — sums reconcile |
+| Half-unit P1 return taxable base, CGST, SGST and refund | 4,950; 297 / 297; 5,544 | PASS — derived from original line allocation |
+| 2-unit supplier purchase, 18% synthetic input GST, invoice | 10,000; 1,800; 11,800 | PASS — arithmetic only |
+| ₹40.00 partial payment; half-unit purchase return goods / GST | 4,000; 2,500 / 450 | PASS — arithmetic only |
+| Supplier closing payable / inventory carrying amount / purchase variance / journal imbalance | 4,850 / 7,500 / 0 / 0 | PASS — arithmetic only |
+
+No installed screen, persisted receipt/document, authorization boundary, supplier journal, inventory subledger, or reconciliation was observed for these amounts. Do not present this worksheet as acceptance evidence.
+
+### Windows workflow recheck
+
+Neither useful run was cancelled.
+
+| Workflow | Source | Observation at recheck |
+| --- | --- | --- |
+| [47075104377](https://github.com/uddieee33-blip/Sornio/actions/runs/47075104377) | corrected R18 head `64261dc13ad2b1c711a20b7f3981d21217e23e6a` | **IN PROGRESS**; Windows job still executing encrypted-storage/restart tests; installer, installed UI and final artifacts had not completed. |
+| [47087440828](https://github.com/uddieee33-blip/Sornio/actions/runs/47087440828) | R19 verified head `96102402e14e978c58892791201b5dcee698fa07` | **IN PROGRESS**; Windows job had reached installer construction; no completion, installed GST result, or final binary artifact was available. |
+| [47070761620](https://github.com/uddieee33-blip/Sornio/actions/runs/47070761620) | earlier R18 source `143932a2b42fa72fa7f724a111191e8c27dcb1af` | **PASS** for its earlier lifecycle and Phase 23 Windows jobs only; not qualification of later source or GST. |
+
+No actual failure was observed in the two in-progress runs at inspection; no repair was made. Their final conclusions and artifacts remain unverified.
+
+### Requirement-by-requirement disposition
+
+| R21 requirement | Status | Evidence / boundary |
+| --- | --- | --- |
+| Preserve 429 native debug + release, 14 Playwright, SQLCipher and audit milestones | PASS (historical) | Exact-code records cited in R20; not relabeled as installed GST evidence. |
+| Preserve R18 lifecycle/upgrade/offline/credential/lock/downgrade and 10k/50k benchmark | PASS (historical R18 only) | `47070761620`; benchmark values retain R18 source attribution. |
+| Corrected R18 and R19 Windows results | NOT RUN TO COMPLETION | `47075104377` and `47087440828` were both still in progress. |
+| Independent synthetic GST expected values in integer paise | PASS | Four new local tests; expected-only worksheet, not transaction evidence. |
+| Installed 20-step GST workflow: disposable shop/registration, override/default product, CSV, mixed-rate sale/discount/native quote/split tender, saved receipt and historical immutability | NOT RUN | No nonzero GST transaction executed through the packaged Windows app. Existing GUI fixtures remain 0%. |
+| Installed sales return and persisted GST reversal/refund | NOT RUN | No GST return committed or audited in installed workspace. |
+| Installed input-GST supplier purchase, partial payment, purchase return and inventory/liability/variance/journal audit | NOT RUN | No GST supplier workflow committed or independently opened by the OS-credential-backed bridge. |
+| GST-related access control, discount refusal, review digest, stale-review refusal and exact retry | NOT RUN for proposed GST scenario | Existing native/browser/security results remain historical; no installed GST transaction exercised these boundaries. |
+| Nonzero-GST English/Punjabi receipt; 58 mm/80 mm/A4 layouts | NOT RUN for GST receipt | Existing captures do not show new GST documents. No physical printer is claimed. |
+| Final installer exact source/version/architecture/EXE bytes and SHA/artifact ID+URL+expiry/Authenticode/lifecycle/upgrade/GST result | NOT RUN for R21 | This candidate has no final installer artifact. R18 fallback below is not an R21 candidate. |
+| PR #215 consolidation | NOT RUN | The older PR head was verified before work; no fast-forward is appropriate before full review/qualification. No force push, main merge, close, or replacement PR. |
+| Physical scanner, printer, cash drawer, authorized signing, Punjabi linguistic and qualified Indian GST/statutory gates | BLOCKED / NOT RUN | Separate acceptance gates; none are claimed satisfied. |
+
+### R21 disposition
+
+The test-only continuation is deliberately not represented as completing installed GST acceptance or final installer qualification. The overall task remains **PARTIALLY COMPLETE — installed GST scenario and final installer qualification remain**. Do not use the earlier R18 artifact as an R21 pilot candidate. A follow-up must execute the real packaged-app GST scenario, inspect the quiescent installed workspace through the OS-credential-backed audit bridge, and record a qualified final artifact before consolidation. Commercial readiness remains blocked by physical peripherals, authorized Authenticode signing, Punjabi linguistic review, and qualified Indian GST/statutory review.
