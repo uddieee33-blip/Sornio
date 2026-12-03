@@ -115,6 +115,14 @@ def audit(args, result):
         for key in ("cashDifferencePaise", "inventoryDifferencePaise", "receivablesDifferencePaise", "payablesDifferencePaise"):
             equal(reconciliation[key], "0", key)
 
+        cost_events = [event for event in history
+                       if event["operationId"] == "purchase-return:" + returns[0]["id"]]
+        equal(len(cost_events), 1, "supplier return costing event count")
+        equal(cost_events[0]["quantityMilli"], -500, "supplier return costing quantity")
+        for name in ("settings", "reviewed-sale", "sale-receipt", "sales-return",
+                     "supplier-tax-pending", "supplier-return"):
+            if not (args.evidence / f"windows-gst-{name}.png").is_file():
+                raise AssertionError(f"Missing installed GST screenshot: {name}")
         comparisons = {
             "subtotal_paise": sum(row["shelfPaise"] for row in sale["lines"]),
             "discount_paise": sale["discountPaise"],
@@ -137,9 +145,7 @@ def audit(args, result):
             "purchase_return_gst_paise": purchase_return["igstPaise"],
             "supplier_closing_payable_paise": int(statement["closingBalancePaise"]),
             "inventory_carrying_paise": int(supplier_inventory["valuePaise"]),
-            "economic_purchase_variance_paise": (
-                purchase_return["grossPaise"] + sum(int(event["valuePaise"]) for event in history
-                    if event["operationId"] == returns[0]["id"])),
+            "economic_purchase_variance_paise": purchase_return["grossPaise"] + cost_events[0]["valuePaise"],
             "financial_journal_imbalance_paise": reconciliation["unbalancedOperations"],
         }
         result["observedValues"] = comparisons

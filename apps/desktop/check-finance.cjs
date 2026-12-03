@@ -52,9 +52,14 @@ function bridge() {
     const errors = [];
     const expensePosts = [];
     let loseExpenseReply = false;
+    let failGstReload = false;
     page.on('pageerror', error => errors.push(error.message));
 
     await page.exposeFunction('financeReviewInvoke', async (command, args) => {
+      if (command === 'read_gst_config' && failGstReload) {
+        failGstReload = false;
+        return { ok: false, error: { code: 'unavailable', message: 'Synthetic GST reload failure.' } };
+      }
       if (command === 'post_finance_expense') expensePosts.push(structuredClone(args.r));
       const reply = await transport.rpc(command, args);
       if (command === 'post_finance_expense' && loseExpenseReply && reply.ok) {
@@ -176,6 +181,41 @@ function bridge() {
     await panel.getByRole('tab', { name: 'Expenses', exact: true }).click();
     assert.equal(await panel.getByRole('button', { name: 'Review expense reversal', exact: true }).count(), 0);
     assert.equal((await rawScoped('reverse_finance_expense', { r: { operationId: 'mgr-rev', expenseId: 'x', reason: 'nope' } })).error.code, 'forbidden');
+
+    // Owner controls preserve integer units and refuse stale saves.
+    await panel.getByRole('tab', { name: 'GST', exact: true }).click();
+    assert.equal(await button('Edit GST settings').count(), 0);
+    await button('Lock workspace').click();
+    await label('Account name').fill('owner');
+    await label('Local password').fill(password);
+    await button('Unlock workspace').click();
+    await panel.getByRole('tab', { name: 'GST', exact: true }).click();
+    await button('Edit GST settings').click();
+    await label('Default GST (%)').fill('5');
+    await label('Default cess (%)').fill('0.25');
+    await label('Default fixed cess per unit (₹)').fill('0.42');
+    await button('Save GST settings').click();
+    await panel.getByText('GST settings saved.', { exact: true }).waitFor();
+    const gst = (await rawScoped('read_gst_config')).value;
+    assert.deepEqual([gst.defaultRateBps, gst.defaultCessBps, gst.defaultCessFixedPaise], [500, 25, 42]);
+    await button('Edit GST settings').click();
+    const external = await rawScoped('save_gst_config', { r: {
+      enabled: gst.enabled, pricingMode: gst.pricingMode, expectedRevision: gst.revision,
+      defaultRateBps: 0, defaultCessBps: 0, defaultCessFixedPaise: 0,
+    } });
+    assert.equal(external.ok, true);
+    failGstReload = true;
+    await button('Save GST settings').click();
+    await panel.getByText('Synthetic GST reload failure.', { exact: true }).waitFor();
+    assert.equal(await button('Save GST settings').isDisabled(), true);
+    await button('Reload GST settings').click();
+    await panel.getByText('Latest GST settings loaded. Review them before saving.', { exact: true }).waitFor();
+    assert.equal(await label('Default GST (%)').inputValue(), '0');
+    await button('Save GST settings').click();
+    await panel.getByText('GST settings saved.', { exact: true }).waitFor();
+    await panel.getByLabel('Language', { exact: true }).selectOption('pa');
+    await button('ਜੀਐਸਟੀ ਸੈਟਿੰਗਾਂ ਸੋਧੋ').click();
+    assert.equal(await label('ਮੂਲ ਜੀਐੱਸਟੀ (%)').inputValue(), '0');
 
     assert.deepEqual(errors, []);
     console.log('Finance UI acceptance passed: uncertain-reply retry lock, deterministic refusal cancel, cashbook opening/closing, reconciliation, CSV export, append-only reversal, cashier/assistant/manager/owner RBAC.');

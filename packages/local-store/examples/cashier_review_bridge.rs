@@ -628,6 +628,11 @@ fn main() {
             Err(error) => {
                 let code = match error {
                     StoreError::Locked => "locked",
+                    StoreError::RevisionConflict => "revision_conflict",
+                    StoreError::SupplierTaxPending => "supplier_tax_pending",
+                    StoreError::SupplierTaxMismatch => "supplier_tax_mismatch",
+                    StoreError::InvalidGst => "invalid_gst",
+                    StoreError::InvalidGstin => "invalid_gstin",
                     StoreError::HeldBillConflict => "held_bill_conflict",
                     StoreError::InvalidHeldBill => "invalid_held_bill",
                     StoreError::HeldBillLimit => "held_bill_limit",

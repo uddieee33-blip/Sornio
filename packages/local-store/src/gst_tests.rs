@@ -2339,3 +2339,176 @@ fn r22_exclusive_discounted_split_sale_and_partial_return_match_independent_pais
         1000
     );
 }
+
+#[test]
+fn r22_supplier_gst_credit_retains_capitalized_cost_and_balances_payable() {
+    use crate::purchasing::{
+        CreatePurchaseOrder, DecidePurchaseOrder, GoodsReceiptLineInput, PostGoodsReceipt,
+        PostPurchaseReturn, PostPurchaseReturnLine, PostSupplierInvoice, PostSupplierPayment,
+        PurchaseOrderLineInput, SaveSupplier, TransitionPurchaseOrder,
+    };
+    let (dir, mut w) = open();
+    w.add_product(AddProduct {
+        operation_id: "r22-vendor-item".into(),
+        name: "Supplier item".into(),
+        sku: "R22-VENDOR".into(),
+        unit: "pcs".into(),
+        unit_price_paise: 8_000,
+        ..Default::default()
+    })
+    .unwrap();
+    w.acknowledge_inventory("r22-vendor-item").unwrap();
+    w.save_supplier(SaveSupplier {
+        operation_id: "r22-vendor-create".into(),
+        id: "r22-vendor".into(),
+        name: "Synthetic R22 supplier".into(),
+        phone: None,
+        gstin: Some(SUPPLIER_GSTIN.into()),
+        address: None,
+        payment_terms_days: 30,
+        notes: String::new(),
+        archived: false,
+        expected_revision: None,
+    })
+    .unwrap();
+    let order = w
+        .create_purchase_order(CreatePurchaseOrder {
+            operation_id: "r22-po".into(),
+            supplier_id: "r22-vendor".into(),
+            note: String::new(),
+            lines: vec![PurchaseOrderLineInput {
+                product_id: "r22-vendor-item".into(),
+                quantity_milli: 2_000,
+                unit_cost_paise: 5_000,
+                tax_bps: Some(0),
+            }],
+        })
+        .unwrap();
+    let order = w
+        .submit_purchase_order(TransitionPurchaseOrder {
+            operation_id: "r22-submit".into(),
+            id: order.id,
+            expected_revision: order.revision,
+            reason: None,
+        })
+        .unwrap();
+    w.decide_purchase_order(DecidePurchaseOrder {
+        operation_id: "r22-approve".into(),
+        id: order.id.clone(),
+        expected_revision: order.revision,
+        decision: "approve".into(),
+        reason: None,
+    })
+    .unwrap();
+    let goods = w
+        .post_goods_receipt(PostGoodsReceipt {
+            operation_id: "r22-goods".into(),
+            order_id: order.id,
+            reference: None,
+            note: String::new(),
+            lines: vec![GoodsReceiptLineInput {
+                line_index: 0,
+                product_id: "r22-vendor-item".into(),
+                quantity_milli: 2_000,
+                damaged_milli: None,
+                note: None,
+            }],
+        })
+        .unwrap();
+    assert_eq!(goods.goods_total_paise, 10_000);
+    let invoice = w
+        .post_supplier_invoice(PostSupplierInvoice {
+            operation_id: "r22-supplier-invoice".into(),
+            supplier_id: "r22-vendor".into(),
+            receipt_id: Some(goods.id.clone()),
+            reference: "R22-invoice".into(),
+            total_paise: 11_800,
+            due_on: None,
+            record_gst: true,
+        })
+        .unwrap();
+    let document = w
+        .record_supplier_tax(SupplierTaxInput {
+            invoice_id: invoice.id.clone(),
+            expected_revision: 1,
+            supplier_gstin: SUPPLIER_GSTIN.into(),
+            invoice_date: "2026-12-01".into(),
+            taxable_paise: 10_000,
+            cgst_paise: 0,
+            sgst_paise: 0,
+            igst_paise: 1_800,
+            cess_paise: 0,
+            exempt_paise: 0,
+            nil_paise: 0,
+            zero_rated_paise: 0,
+            non_gst_paise: 0,
+            itc_eligibility: "unverified".into(),
+            reason: String::new(),
+        })
+        .unwrap();
+    assert_eq!((document.igst_paise, document.gross_paise), (1_800, 11_800));
+    let payment = w
+        .post_supplier_payment(PostSupplierPayment {
+            operation_id: "r22-pay".into(),
+            supplier_id: "r22-vendor".into(),
+            invoice_id: Some(invoice.id),
+            method: "bank".into(),
+            amount_paise: 4_000,
+            reference: "R22-bank".into(),
+            paid_on: None,
+        })
+        .unwrap();
+    assert_eq!(payment.balance_paise, "7800");
+    let returned = w
+        .post_purchase_return(PostPurchaseReturn {
+            operation_id: "r22-vendor-return".into(),
+            receipt_id: goods.id,
+            disposition: "supplier_credit".into(),
+            refund_method: None,
+            reason: "Synthetic credit".into(),
+            lines: vec![PostPurchaseReturnLine {
+                receipt_line: 0,
+                product_id: "r22-vendor-item".into(),
+                quantity_milli: 500,
+            }],
+        })
+        .unwrap();
+    assert_eq!(returned.total_paise, 2_500);
+    drop(w);
+    let mut w = Workspace::new(Store::open(&dir.path().join("shop.db"), KEY).unwrap());
+    w.unlock(LOGIN).unwrap();
+    let document = w.read_gst_document(&returned.id).unwrap().unwrap();
+    assert_eq!((document.igst_paise, document.gross_paise), (450, 2_950));
+    assert_eq!(
+        w.supplier_statement("r22-vendor", 0, None)
+            .unwrap()
+            .closing_balance_paise,
+        "4850"
+    );
+    let inventory = w.finance_inventory_valuation("2099-12-31").unwrap();
+    let item = inventory
+        .rows
+        .iter()
+        .find(|item| item.product_id == "r22-vendor-item")
+        .unwrap();
+    assert_eq!(
+        (item.on_hand_milli, item.value_paise.as_str()),
+        (1_500, "8850")
+    );
+    let history = w
+        .finance_inventory_history("r22-vendor-item", "2000-01-01", "2099-12-31")
+        .unwrap();
+    let return_key = format!("purchase-return:{}", returned.id);
+    let cost_event = history
+        .iter()
+        .find(|event| event.operation_id == return_key)
+        .unwrap();
+    assert_eq!(cost_event.quantity_milli, -500);
+    assert_eq!(document.gross_paise + cost_event.value_paise, 0);
+    let finance = w
+        .finance_reconciliation("2000-01-01", "2099-12-31")
+        .unwrap();
+    assert_eq!(finance.unbalanced_operations, 0);
+    assert_eq!(finance.payables_difference_paise, "0");
+    assert_eq!(finance.inventory_difference_paise, "0");
+}
