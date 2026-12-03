@@ -23,15 +23,39 @@ jobs:
           cache-on-failure: true
           workspaces: packages/local-store
       - name: Formatting check
-        run: cargo fmt --manifest-path packages/local-store/Cargo.toml -- --check
-      - name: Native all-target tests
+        run: |
+          cargo fmt --manifest-path packages/local-store/Cargo.toml -- --check
+          cargo fmt --manifest-path apps/desktop/src-tauri/Cargo.toml -- --check
+      - name: Native all-target tests (debug)
         run: |
           set -o pipefail
-          cargo test --all-targets --locked --manifest-path packages/local-store/Cargo.toml -- --test-threads=4 2>&1 | tee /tmp/r17-review-tests.log
-      - name: Upload test log
+          cargo test --all-targets --locked --manifest-path packages/local-store/Cargo.toml -- --test-threads=4 2>&1 | tee /tmp/r17-debug-tests.log
+      - name: Native all-target tests (release)
+        run: |
+          set -o pipefail
+          cargo test --all-targets --release --locked --manifest-path packages/local-store/Cargo.toml -- --test-threads=4 2>&1 | tee /tmp/r17-release-tests.log
+      - name: Summarize native results
+        if: always()
+        run: |
+          python3 - <<'PY2'
+          import os, re
+          lines=[]
+          for name in ('debug','release'):
+              path=f'/tmp/r17-{name}-tests.log'
+              text=open(path,errors='replace').read() if os.path.exists(path) else ''
+              for line in text.splitlines():
+                  if re.match(r'\s*(test result:|running \d+ tests|error|failures:)', line):
+                      lines.append(f'{name}: {line.strip()}')
+          summary='\n'.join(lines)[-12000:]
+          escaped=summary.replace('%','%25').replace('\r','%0D').replace('\n','%0A')
+          print('::notice title=Native test summary::'+escaped)
+          PY2
+      - name: Upload test logs
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: r17-review-tests-log
-          path: /tmp/r17-review-tests.log
+          name: r17-native-test-logs
+          path: |
+            /tmp/r17-debug-tests.log
+            /tmp/r17-release-tests.log
           if-no-files-found: ignore
