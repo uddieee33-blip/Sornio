@@ -383,11 +383,15 @@ class KeystrokeReliability(unittest.TestCase):
         self.assertIn("except Exception:", fill)
         self.assertIn("observed = None", fill)
 
-    def test_combobox_typeahead_sends_spaces(self):
+    def test_item_selection_uses_verified_closed_select_typeahead(self):
         source = module_source(HERE / "native_gst_scenario.py")
-        for needle in ('keys("%{DOWN}GST P1{ENTER}"', 'keys("%{DOWN}GST vendor{ENTER}"'):
-            line = next(l for l in source.splitlines() if needle in l)
-            self.assertIn("with_spaces=True", line, f"type-ahead drops the option-name space: {line}")
+        self.assertIn('choose_item("Item to configure", "GST P1 sample")', source)
+        self.assertIn('choose_item("Item", "GST vendor sample")', source)
+        # Closed-select type-ahead sends the option-name spaces and verifies the
+        # selection; the fragile Alt+Down dropdown / Enter sequence is gone.
+        self.assertIn("keys(name, with_spaces=True, vk_packet=False, pause=0.05)", source)
+        self.assertIn("wrapper.selected_text()", source)
+        self.assertNotIn("%{DOWN}GST", source)
 
     def test_activate_prefers_uia_invoke_over_a_droppable_space(self):
         source = module_source(NATIVE)

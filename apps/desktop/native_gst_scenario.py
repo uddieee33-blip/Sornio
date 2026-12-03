@@ -20,6 +20,29 @@ def run(ui):
         ui.focus_control(label, "CheckBox")
         keys("{SPACE}", pause=0.15)
 
+    def choose_item(label, name):
+        # Select a dynamic item option by type-ahead on the CLOSED select. This
+        # fires the change event per keystroke (so the dependent form renders) and
+        # avoids the Alt+Down dropdown / Enter race — Enter inside the form could
+        # submit it, and an open dropdown's type-ahead was unreliable on WebView2.
+        # Some selects append stock/unit to the option text, so verify by prefix.
+        combo = ui.focus_control(label, "ComboBox")
+        combo.set_focus()
+        keys("{HOME}", pause=0.05)
+        keys(name, with_spaces=True, vk_packet=False, pause=0.05)
+
+        def selected():
+            try:
+                wrapper = ui.window.child_window(
+                    title=label, control_type="ComboBox", visible_only=False).wrapper_object()
+                text = wrapper.selected_text()
+                return text is not None and (text == name or text.startswith(name + " ("))
+            except Exception:
+                return False
+
+        if not ui.poll(15, 0.2, selected):
+            raise AssertionError(f"Could not select {name!r} in {label!r}")
+
     def screenshot(name):
         ui.window.capture_as_image().save(ui.OUTPUT / f"windows-gst-{name}.png")
 
@@ -121,10 +144,7 @@ def run(ui):
     activate("Start next sale")
 
     # Change the current rate through the item settings before opening its return.
-    ui.focus_control("Item to configure", "ComboBox")
-    # with_spaces=True so the type-ahead sends "GST P1" (with its space) and matches
-    # "GST P1 sample"; the default strips spaces, so "GSTP1" matched no option.
-    keys("%{DOWN}GST P1{ENTER}", pause=0.1, vk_packet=False, with_spaces=True)
+    choose_item("Item to configure", "GST P1 sample")
     # HSN and rate assertions in the post-run audit ensure the selected item was P1.
     fill("GST rate (%)", "18")
     activate("Save GST details")
@@ -197,8 +217,7 @@ def run(ui):
     fill("GSTIN", "22AAACL6442L1ZK")
     activate("Save supplier")
     wait("Supplier saved.")
-    ui.focus_control("Item", "ComboBox")
-    keys("%{DOWN}GST vendor{ENTER}", pause=0.1, vk_packet=False, with_spaces=True)
+    choose_item("Item", "GST vendor sample")
     fill("Quantity", "2")
     fill("Unit cost (₹)", "50")
     activate("Create draft order")
