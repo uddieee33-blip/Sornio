@@ -65,11 +65,26 @@ def focus_control(title, control_type):
     target = window.child_window(title=title, control_type=control_type, visible_only=False)
     target.wait("exists", timeout=45)
     window.set_focus()
-    for _ in range(600):
+    # Try direct native UIA SetFocus first and verify keyboard focus actually
+    # moved before falling back to Tab navigation. This avoids hundreds of
+    # redundant UIA tree walks on long pages while keeping verified focus.
+    try:
         control = target.wrapper_object()
-        if control.is_visible() and control.is_enabled() and control.has_keyboard_focus():
-            return control
-        send_keys("{TAB}", pause=0.1)
+        if control.is_visible() and control.is_enabled():
+            control.set_focus()
+            if control.has_keyboard_focus():
+                return control
+    except Exception:
+        control = None
+    for _ in range(600):
+        try:
+            if control is None:
+                control = target.wrapper_object()
+            if control.is_visible() and control.is_enabled() and control.has_keyboard_focus():
+                return control
+        except Exception:
+            control = None
+        send_keys("{TAB}", pause=0.05)
     # Diagnostics: what was on screen when focus could not be reached.
     try:
         labels = visible_product_labels()
@@ -445,12 +460,14 @@ try:
     assert_balances("0.00", "0.00", "4")
     assert_no_receipt()
     fill("Quantity for Sample native rice (pcs)", "1.250")
+    wait_enabled("Review sale")
     activate("Review sale")
     # Leaving the review is not a sale and must not change durable balances.
     activate("Edit sale")
     activate("Refresh checkout")
     assert_balances("0.00", "0.00", "4")
     assert_no_receipt()
+    wait_enabled("Review sale")
     activate("Review sale")
     activate("Confirm sale")
     wait_until(30, 0.5, lambda: message_visible("Sale saved on this PC"))
@@ -732,6 +749,7 @@ try:
     fill("Search items for sale", "NATIVE-RICE")
     activate("Add Sample native rice to sale")
     fill("Quantity for Sample native rice (pcs)", "0.250")
+    wait_enabled("Review sale")
     activate("Review sale")
     activate("Confirm sale")
     saved_invoice_id()
@@ -771,6 +789,7 @@ try:
     send_keys("u{TAB}", pause=0.2, vk_packet=False)
     fill("Split cash amount (₹)", "5.00")
     fill("Split UPI amount (₹)", "5.63")
+    wait_enabled("Review sale")
     activate("Review sale")
     activate("Confirm sale")
     retail_invoice = saved_invoice_id()

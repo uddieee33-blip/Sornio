@@ -1527,3 +1527,238 @@ fn saved_sale_gst_snapshots_use_receipt_not_arbitrary_document_authorization() {
         .unwrap()
         .is_some());
 }
+
+#[test]
+fn combined_gst_split_returns_purchasing_unknown_cost_and_backup_reconcile() {
+    use crate::customers::SaveCustomer;
+    use crate::finance::PostExpense;
+    use crate::payments::{Action, PaymentPart, Request, ReturnDisposition, ReturnLine};
+    use crate::purchasing::{PostPurchaseReturn, PostPurchaseReturnLine, PostSupplierInvoice};
+
+    let (dir, mut w) = open();
+    enable_gst(&mut w, "inclusive");
+    for (id, rate_bps) in [("atta", 1800), ("milk", 500)] {
+        w.save_product_tax(SaveProductTax {
+            product_id: id.into(),
+            expected_revision: 0,
+            hsn_sac: String::new(),
+            classification: "taxable".into(),
+            rate_bps,
+            cess_bps: 0,
+            cess_fixed_paise: 0,
+        })
+        .unwrap();
+    }
+    w.save_customer(SaveCustomer {
+        operation_id: "cust-rec-op".into(),
+        id: "cust-rec".into(),
+        name: "Reconciliation Customer".into(),
+        phone: Some("+91 9876543210".into()),
+        credit_limit_paise: Some(100_000),
+        credit_days: 30,
+        expected_revision: None,
+    })
+    .unwrap();
+
+    // Known-cost supplier receipt with inter-state GST alongside historical
+    // unknown-cost opening stock, followed by a purchase return with GST
+    // reversal and supplier cash refund.
+    let receipt_id = approved_atta_receipt(&mut w, "vendor-rec", "rec", Some(INTER_SUPPLIER_GSTIN));
+    w.post_supplier_invoice(PostSupplierInvoice {
+        operation_id: "rec-sinv".into(),
+        supplier_id: "vendor-rec".into(),
+        receipt_id: Some(receipt_id.clone()),
+        reference: "REC-BILL-1".into(),
+        total_paise: 17_700,
+        due_on: None,
+    })
+    .unwrap();
+    w.record_supplier_tax(SupplierTaxInput {
+        invoice_id: "rec-sinv".into(),
+        expected_revision: 1,
+        supplier_gstin: INTER_SUPPLIER_GSTIN.into(),
+        invoice_date: "2026-12-01".into(),
+        taxable_paise: 15_000,
+        cgst_paise: 0,
+        sgst_paise: 0,
+        igst_paise: 2_700,
+        cess_paise: 0,
+        exempt_paise: 0,
+        nil_paise: 0,
+        zero_rated_paise: 0,
+        non_gst_paise: 0,
+        itc_eligibility: "unverified".into(),
+        reason: "Supplier GST invoice".into(),
+    })
+    .unwrap();
+    w.post_purchase_return(PostPurchaseReturn {
+        operation_id: "rec-pret".into(),
+        receipt_id,
+        disposition: "refund".into(),
+        refund_method: Some("cash".into()),
+        reason: "Supplier refunded damaged sacks".into(),
+        lines: vec![PostPurchaseReturnLine {
+            receipt_line: 0,
+            product_id: "atta".into(),
+            quantity_milli: 2_000,
+        }],
+    })
+    .unwrap();
+    let gst_pret = w.read_gst_document("rec-pret").unwrap().unwrap();
+    assert_eq!(gst_pret.kind, "purchase_return");
+    assert_eq!(gst_pret.taxable_paise, 6_000);
+    assert_eq!(gst_pret.igst_paise, 1_080);
+
+    // Discounted inclusive mixed-rate split cash + credit sale through the
+    // reviewed production staging boundary.
+    let products = w.list_products().unwrap();
+    let atta_rev = products.iter().find(|p| p.id == "atta").unwrap().revision;
+    let milk_rev = products.iter().find(|p| p.id == "milk").unwrap().revision;
+    let owner_id = w.local_session().unwrap().principal.id;
+    let mut invoice_req = PostInvoice {
+        operation_id: "rec-split-sale".into(),
+        lines: vec![
+            BillLine {
+                product_id: "atta".into(),
+                expected_revision: atta_rev,
+                quantity_milli: 1_000,
+            },
+            BillLine {
+                product_id: "milk".into(),
+                expected_revision: milk_rev,
+                quantity_milli: 1_000,
+            },
+        ],
+        tax_basis_points: 0,
+        tender: Tender::Retail,
+        customer_id: Some("cust-rec".into()),
+        discounts: vec![DiscountInput {
+            line_index: None,
+            kind: "invoice_fixed".into(),
+            basis_points: None,
+            amount_paise: Some(2_600),
+            reason: "Combined reconciliation discount".into(),
+        }],
+        authorized_by: Some(owner_id),
+        expected_total_paise: None,
+        review_digest: None,
+    };
+    let sale_quote = w.quote_invoice(&invoice_req).unwrap();
+    assert_eq!(sale_quote.total_paise, 48_000);
+    invoice_req.expected_total_paise = Some(sale_quote.total_paise);
+    invoice_req.review_digest = Some(sale_quote.review_digest);
+    let sale_retail = Request {
+        operation_id: "rec-split-sale".into(),
+        action: Action::Sale {
+            invoice: invoice_req,
+            payments: vec![
+                PaymentPart {
+                    id: "rec-pay-cash".into(),
+                    method: "cash".into(),
+                    amount_paise: 28_000,
+                    reference: String::new(),
+                },
+                PaymentPart {
+                    id: "rec-pay-credit".into(),
+                    method: "credit".into(),
+                    amount_paise: 20_000,
+                    reference: String::new(),
+                },
+            ],
+        },
+    };
+    w.prepare_reviewed_retail(sale_retail.clone()).unwrap();
+    w.post_retail(sale_retail).unwrap();
+    w.clear_retail("rec-split-sale", true).unwrap();
+
+    // Repeated partial sales returns across both mixed-rate lines.
+    for (op_id, line_index, qty) in [("rec-sret-1", 1, 500), ("rec-sret-2", 0, 400)] {
+        let lines = vec![ReturnLine {
+            line_index,
+            quantity_milli: qty,
+            disposition: ReturnDisposition::Sellable,
+        }];
+        let q = w.quote_retail_return("rec-split-sale", &lines).unwrap();
+        let ret_req = Request {
+            operation_id: op_id.into(),
+            action: Action::Return {
+                invoice_id: "rec-split-sale".into(),
+                expected_revision: q.revision,
+                lines,
+                refunds: q.suggested_refunds,
+                reason: "Repeated partial return".into(),
+                review_digest: Some(q.review_digest),
+            },
+        };
+        w.prepare_reviewed_retail(ret_req.clone()).unwrap();
+        w.post_retail(ret_req).unwrap();
+        w.clear_retail(op_id, true).unwrap();
+    }
+
+    let gst_sale = w.read_gst_document("rec-split-sale").unwrap().unwrap();
+    let gst_ret_1 = w.read_gst_document("rec-sret-1").unwrap().unwrap();
+    let gst_ret_2 = w.read_gst_document("rec-sret-2").unwrap().unwrap();
+    assert!(gst_sale.components_known && gst_ret_1.components_known && gst_ret_2.components_known);
+    assert_eq!(gst_sale.discount_paise, 2_600);
+
+    let from = "2020-01-01";
+    let to = "2099-12-31";
+    let rec_before = w.finance_reconciliation(from, to).unwrap();
+    let val_before = w.finance_inventory_valuation(to).unwrap();
+    assert_eq!(rec_before.unbalanced_operations, 0);
+    assert_eq!(rec_before.cash_difference_paise, "0");
+    assert_eq!(rec_before.inventory_difference_paise, "0");
+    assert_eq!(rec_before.receivables_difference_paise, "0");
+    assert_eq!(rec_before.payables_difference_paise, "0");
+    assert_eq!(val_before.drift_products, 0);
+    assert_ne!(val_before.unknown_cost_milli, "0");
+
+    // Full encrypted backup and restore must preserve every ledger, GST
+    // reversal and inventory balance identically in integer paise.
+    let backup = dir.path().join("reconcile.sornio-backup");
+    let safety = dir.path().join("safety");
+    std::fs::create_dir_all(&safety).unwrap();
+    let recovery = "Distinct reconciliation recovery passphrase 2026";
+    let exported = w.export_backup(&backup, LOGIN, recovery).unwrap();
+    w.post_expense(PostExpense {
+        operation_id: "rec-post-backup-exp".into(),
+        expense_date: "2026-12-03".into(),
+        category: "electricity".into(),
+        amount_paise: 4_200,
+        description: "Post-backup expense".into(),
+        payment_method: "bank".into(),
+        reference: None,
+        attachment_reference: None,
+        attachment_note: None,
+        authorized_by: None,
+    })
+    .unwrap();
+    let preview = w.preview_backup(&backup, LOGIN, recovery, LOGIN).unwrap();
+    assert_eq!(preview.backup_id, exported.backup_id);
+    let confirm = preview.confirmation.clone();
+    w.restore_backup(&backup, &safety, LOGIN, recovery, LOGIN, &preview, &confirm)
+        .unwrap();
+    w.login("owner", LOGIN).unwrap();
+
+    let before_sub = rec_before.inventory_subledger_paise;
+    let before_sup = rec_before.supplier_balances_paise;
+    let rec_after = w.finance_reconciliation(from, to).unwrap();
+    let val_after = w.finance_inventory_valuation(to).unwrap();
+    assert_eq!(rec_after.unbalanced_operations, 0);
+    assert_eq!(rec_after.cash_difference_paise, "0");
+    assert_eq!(rec_after.inventory_difference_paise, "0");
+    assert_eq!(rec_after.inventory_subledger_paise, before_sub);
+    assert_eq!(rec_after.receivables_difference_paise, "0");
+    assert_eq!(rec_after.payables_difference_paise, "0");
+    assert_eq!(rec_after.supplier_balances_paise, before_sup);
+    assert_eq!(val_after.total_value_paise, val_before.total_value_paise);
+    assert_eq!(val_after.unknown_cost_milli, val_before.unknown_cost_milli);
+    let sale_doc = w.read_gst_document("rec-split-sale").unwrap().unwrap();
+    let ret1_doc = w.read_gst_document("rec-sret-1").unwrap().unwrap();
+    let ret2_doc = w.read_gst_document("rec-sret-2").unwrap().unwrap();
+    let pret_doc = w.read_gst_document("rec-pret").unwrap().unwrap();
+    assert_eq!(sale_doc, gst_sale);
+    assert_eq!(ret1_doc, gst_ret_1);
+    assert_eq!(ret2_doc, gst_ret_2);
+    assert_eq!(pret_doc, gst_pret);
+}
