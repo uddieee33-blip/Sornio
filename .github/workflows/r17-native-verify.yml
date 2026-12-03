@@ -31,6 +31,14 @@ jobs:
       - name: Publish test log to this branch
         if: always()
         run: |
+          python3 - <<'PY2'
+          import os
+          p='/tmp/r17-review-tests.log'
+          text=open(p,errors='replace').read() if os.path.exists(p) else 'missing log'
+          tail=text[-12000:]
+          escaped=tail.replace('%','%25').replace('\r','%0D').replace('\n','%0A')
+          print('::error title=R17 native test tail::'+escaped)
+          PY2
           cp /tmp/r17-review-tests.log "$GITHUB_WORKSPACE/r17-review-tests.log"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
