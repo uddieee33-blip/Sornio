@@ -48,7 +48,7 @@ async function stopBridge() {
     page.setDefaultTimeout(15000);
     const errors = [], calls = [];
     page.on('pageerror', error => errors.push(error.message));
-    let holdPost, releasePost, losePost = false, losePrepare = false, failRead = false, failAfterPost = false, failInventoryRead = false;
+    let holdPost, releasePost, holdQuote = null, losePost = false, losePrepare = false, failRead = false, failAfterPost = false, failInventoryRead = false;
     // UI-only malformed-response fixture; normal catalog creation enforces unique SKUs.
     let injectAmbiguousCode = false;
     let holdNextRead = false, releaseRead, readHeld;
@@ -56,6 +56,7 @@ async function stopBridge() {
     const readReady = new Promise(resolve => { readHeld = resolve; });
     await page.exposeFunction('nativeReviewInvoke', async (command, args) => {
       calls.push({ command, args: structuredClone(args) });
+      if (command === 'quote_local_invoice' && holdQuote) await holdQuote;
       if (command === 'post_local_invoice' && holdPost) await holdPost;
       // The interruption lasts until the check clears it. Two panels read the
       // product list, and a failure that only reached the first of them would
@@ -246,16 +247,102 @@ async function stopBridge() {
     assert.deepEqual((await native('read_cashier_state')).balances,{cashPaise:'18079',creditPaise:'3188'});
     await button('Start next sale').click();
 
+    // Scenario A: Stock changes BEFORE native quotation.
+    let releaseQuote;
+    holdQuote = new Promise(resolve => { releaseQuote = resolve; });
     await add('Review cloth','metre','0.500');
-    await native('adjust_local_stock',{request:{operationId:'other-window',productId:'cloth',expectedRevision:1,deltaMilli:1000,reason:'Counted delivery'}});
+    await native('adjust_local_stock',{request:{operationId:'other-window-before-quote',productId:'cloth',expectedRevision:1,deltaMilli:1000,reason:'Counted delivery before quote'}});
+    releaseQuote(); holdQuote = null;
+    await alert('Another window changed this stock or price.').waitFor();
+    assert.equal(await button('Review sale').isDisabled(),true);
+    await button('Refresh prices, stock and tax').click();
+    await page.getByText('Total: ₹10.00',{exact:true}).waitFor();
+    assert.equal(await button('Review sale').isDisabled(),false);
+    assert.equal((await native('list_local_invoices',{after:0})).length,3,'Recovery refresh must never auto-post');
+
+    // Scenario B: Stock changes AFTER quotation but BEFORE review.
+    await native('adjust_local_stock',{request:{operationId:'other-window-after-quote',productId:'cloth',expectedRevision:2,deltaMilli:500,reason:'Counted delivery after quote'}});
     await button('Review sale').click(); await button('Confirm sale').click();
     await alert('Another window changed this stock').waitFor();
     assert.equal((await native('list_local_invoices',{after:0})).length,3);
     await button('Edit refused sale').click();
+    await page.getByText('Total: ₹10.00',{exact:true}).waitFor();
+
+    // Scenario C: Stock changes AFTER review but BEFORE posting.
+    await button('Review sale').click();
+    assert.equal(await button('Confirm sale').evaluate(el => document.activeElement === el),true);
+    await native('adjust_local_stock',{request:{operationId:'other-window-after-review',productId:'cloth',expectedRevision:3,deltaMilli:500,reason:'Counted delivery after review'}});
+    await button('Confirm sale').click();
+    await alert('Another window changed this stock').waitFor();
+    assert.equal((await native('list_local_invoices',{after:0})).length,3);
+
+    // Scenario E: Recovery after a refused pending sale.
+    await button('Edit refused sale').click();
     await page.getByText('Checkout is ready. Totals are previews until the sale is saved.',{exact:true}).waitFor();
+    await page.getByText('Total: ₹10.00',{exact:true}).waitFor();
     await button('Review sale').click(); await button('Confirm sale').click(); await saved().waitFor();
     assert.equal((await native('list_local_invoices',{after:0})).length,4);
     await button('Start next sale').click();
+
+    // Scenario D: Same-gross tax allocation changes AFTER review (frozen digest refusal + recovery).
+    const profile = await native('read_shop_profile');
+    await native('save_shop_profile',{r:{
+      expectedRevision: profile.revision,
+      businessName: profile.businessName,
+      retailCategory: profile.retailCategory,
+      ownerPhone: profile.ownerPhone || '9876543210',
+      ownerEmail: profile.ownerEmail || '',
+      addressLine: profile.addressLine || 'GT Road',
+      city: profile.city || 'Ludhiana',
+      stateName: profile.stateName || 'Punjab',
+      postalCode: profile.postalCode || '141001',
+      gstRegistered: true,
+      gstin: '03AABCU9603R1ZX',
+      defaultTaxBps: 0,
+      onboardingStep: profile.onboardingStep,
+      onboardingCompleted: true,
+    }});
+    const gstBefore = await native('read_gst_config');
+    const gstEnabledCfg = await native('save_gst_config',{r:{
+      expectedRevision: gstBefore.revision,
+      enabled: true,
+      pricingMode: 'inclusive',
+      defaultRateBps: 500,
+      defaultCessBps: 0,
+      defaultCessFixedPaise: 0,
+    }});
+    await button('Refresh checkout').click();
+    await add('Review cloth','metre','1.000');
+    await page.getByText('Total: ₹19.99',{exact:true}).waitFor();
+    await button('Review sale').click();
+    assert.equal(await button('Confirm sale').evaluate(el => document.activeElement === el),true);
+    // Change product GST rate from inherited 5% to 12% inclusive: same ₹19.99 gross, different tax allocation.
+    await native('save_product_tax',{r:{
+      productId: 'cloth',
+      expectedRevision: 0,
+      hsnSac: '5208',
+      classification: 'taxable',
+      rateBps: 1200,
+      cessBps: 0,
+      cessFixedPaise: 0,
+    }});
+    await button('Confirm sale').click();
+    await alert('Sale values changed.').waitFor();
+    assert.equal((await native('list_local_invoices',{after:0})).length,4);
+    await button('Edit refused sale').click();
+    await page.getByText('Total: ₹19.99',{exact:true}).waitFor();
+    await button('Review sale').click(); await button('Confirm sale').click(); await saved().waitFor();
+    assert.equal((await native('list_local_invoices',{after:0})).length,5);
+    await button('Start next sale').click();
+    await native('save_gst_config',{r:{
+      expectedRevision: gstEnabledCfg.revision,
+      enabled: false,
+      pricingMode: 'inclusive',
+      defaultRateBps: 0,
+      defaultCessBps: 0,
+      defaultCessFixedPaise: 0,
+    }});
+    await button('Refresh checkout').click();
 
     await add('Review widget','pcs','0.125'); failAfterPost = true;
     await button('Review sale').click(); await button('Confirm sale').click();
@@ -268,7 +355,7 @@ async function stopBridge() {
     assert.equal(await button('Retry same sale').count(),0);
     const finalId = await label('Saved invoice ID').inputValue();
     await button('Refresh checkout').click();
-    await page.getByText('Cash recorded: ₹191.04',{exact:true}).waitFor();
+    await page.getByText('Cash recorded: ₹211.03',{exact:true}).waitFor();
     // The product read is still interrupted, so the stock review panel cannot
     // show a count it has never read: the item still carries the count the
     // panel last read, and the count it could not read is nowhere on screen.
@@ -284,7 +371,7 @@ async function stopBridge() {
     await page.getByRole('list',{name:'Saved local items'}).getByText('1.875 pcs',{exact:true}).waitFor();
     assert.equal(await button('Save item on this PC').isDisabled(),false);
     assert.equal(await label('Saved invoice ID').inputValue(),finalId);
-    assert.equal((await native('list_local_invoices',{after:0})).length,5);
+    assert.equal((await native('list_local_invoices',{after:0})).length,6);
     assert.equal((await native('read_cashier_state')).products.find(p=>p.id==='widget').stockMilli,1875);
     for (const width of [390,760,1365]) {
       await page.setViewportSize({width,height:900});

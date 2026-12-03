@@ -1245,3 +1245,71 @@ fn authorised_finance_operations_and_manager_separation_of_duties_hold() {
     )
     .unwrap();
 }
+
+#[test]
+fn ipc_prepare_boundaries_refuse_missing_review_digest() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut w = Workspace::new(Store::open(&dir.path().join("review-digest.db"), KEY).unwrap());
+    let session = w.setup(PASSWORD).unwrap();
+    let scope = session.scope;
+    let unreviewed_invoice = json!({
+        "operationId": "unreviewed-sale",
+        "lines": [{"productId": "rice", "expectedRevision": 1, "quantityMilli": 1000}],
+        "taxBasisPoints": 0,
+        "tender": "cash",
+        "customerId": null
+    });
+    for (command, args) in [
+        (
+            "prepare_local_checkout",
+            json!({"scope": scope, "request": unreviewed_invoice}),
+        ),
+        (
+            "prepare_local_held_checkout",
+            json!({"scope": scope, "r": {
+                "id": "held-1",
+                "expectedRevision": 1,
+                "invoice": unreviewed_invoice,
+                "payments": null
+            }}),
+        ),
+        (
+            "prepare_local_retail",
+            json!({"scope": scope, "r": {
+                "operationId": "unreviewed-retail-sale",
+                "action": {
+                    "kind": "sale",
+                    "invoice": unreviewed_invoice,
+                    "payments": [{"method": "cash", "amountPaise": 1000, "reference": null}]
+                }
+            }}),
+        ),
+        (
+            "prepare_local_retail",
+            json!({"scope": scope, "r": {
+                "operationId": "unreviewed-retail-return",
+                "action": {
+                    "kind": "return",
+                    "invoiceId": "inv-1",
+                    "lines": [{"productId": "rice", "quantityMilli": 1000, "disposition": "restock"}],
+                    "refundMethod": "cash",
+                    "reason": "Damaged"
+                }
+            }}),
+        ),
+    ] {
+        let err = call(
+            &mut w,
+            Call {
+                command: command.into(),
+                args,
+            },
+        )
+        .unwrap_err();
+        assert!(
+            matches!(err, StoreError::StaleReview(_)),
+            "{command} without reviewDigest must fail with StaleReview, got {err:?}"
+        );
+    }
+}
+

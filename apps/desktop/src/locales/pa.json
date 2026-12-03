@@ -110,5 +110,9 @@
   "No GST details were saved with this sale (historical receipt).": "ਇਸ ਵਿਕਰੀ ਨਾਲ ਕੋਈ ਜੀਐਸਟੀ ਵੇਰਵਾ ਸੁਰੱਖਿਅਤ ਨਹੀਂ ਕੀਤਾ ਗਿਆ (ਪੁਰਾਣੀ ਰਸੀਦ)।",
   "Saved GST details could not be read. Check access, then reopen this receipt before printing.": "ਸੁਰੱਖਿਅਤ ਜੀਐਸਟੀ ਵੇਰਵੇ ਪੜ੍ਹੇ ਨਹੀਂ ਜਾ ਸਕੇ। ਪਹੁੰਚ ਜਾਂਚੋ, ਫਿਰ ਛਾਪਣ ਤੋਂ ਪਹਿਲਾਂ ਇਹ ਰਸੀਦ ਦੁਬਾਰਾ ਖੋਲ੍ਹੋ।",
   "Saved GST details do not match this sale. Do not print this copy — reopen the saved receipt.": "ਸੁਰੱਖਿਅਤ ਜੀਐਸਟੀ ਵੇਰਵੇ ਇਸ ਵਿਕਰੀ ਨਾਲ ਮੇਲ ਨਹੀਂ ਖਾਂਦੇ। ਇਹ ਕਾਪੀ ਨਾ ਛਾਪੋ — ਸੁਰੱਖਿਅਤ ਰਸੀਦ ਦੁਬਾਰਾ ਖੋਲ੍ਹੋ।",
-  "The saved GST details changed. Reopen the saved receipt before printing.": "ਸੁਰੱਖਿਅਤ ਜੀਐਸਟੀ ਵੇਰਵੇ ਬਦਲ ਗਏ ਹਨ। ਛਾਪਣ ਤੋਂ ਪਹਿਲਾਂ ਸੁਰੱਖਿਅਤ ਰਸੀਦ ਦੁਬਾਰਾ ਖੋਲ੍ਹੋ।"
+  "The saved GST details changed. Reopen the saved receipt before printing.": "ਸੁਰੱਖਿਅਤ ਜੀਐਸਟੀ ਵੇਰਵੇ ਬਦਲ ਗਏ ਹਨ। ਛਾਪਣ ਤੋਂ ਪਹਿਲਾਂ ਸੁਰੱਖਿਅਤ ਰਸੀਦ ਦੁਬਾਰਾ ਖੋਲ੍ਹੋ।",
+  "Calculating authoritative totals before review…": "ਜਾਂਚ ਤੋਂ ਪਹਿਲਾਂ ਅਧਿਕਾਰਤ ਕੁੱਲ ਰਕਮ ਗਿਣੀ ਜਾ ਰਹੀ ਹੈ…",
+  "Refresh prices, stock and tax": "ਕੀਮਤਾਂ, ਸਟਾਕ ਅਤੇ ਟੈਕਸ ਰਿਫ੍ਰੈਸ਼ ਕਰੋ",
+  "Another window changed this stock or price. Refresh checkout to reload current stock, prices and tax before reviewing.": "ਕਿਸੇ ਹੋਰ ਵਿੰਡੋ ਨੇ ਇਹ ਸਟਾਕ ਜਾਂ ਕੀਮਤ ਬਦਲ ਦਿੱਤੀ ਹੈ। ਜਾਂਚ ਤੋਂ ਪਹਿਲਾਂ ਮੌਜੂਦਾ ਸਟਾਕ, ਕੀਮਤਾਂ ਅਤੇ ਟੈਕਸ ਲੋਡ ਕਰਨ ਲਈ ਚੈੱਕਆਉਟ ਰਿਫ੍ਰੈਸ਼ ਕਰੋ।",
+  "An item in this sale changed or is no longer available. Refresh checkout to revalidate this sale.": "ਇਸ ਵਿਕਰੀ ਦੀ ਕੋਈ ਵਸਤੂ ਬਦਲ ਗਈ ਹੈ ਜਾਂ ਹੁਣ ਉਪਲਬਧ ਨਹੀਂ ਹੈ। ਇਸ ਵਿਕਰੀ ਦੀ ਮੁੜ ਜਾਂਚ ਕਰਨ ਲਈ ਚੈੱਕਆਉਟ ਰਿਫ੍ਰੈਸ਼ ਕਰੋ।"
 }

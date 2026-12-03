@@ -20,8 +20,22 @@ import { cashierNavigationKey, deliberateCheckoutConfirm } from './desktop-short
 import { heldDraftInput } from './held-bills';
 import type { HeldBill, HeldMutation, HeldPrepare, ResumedBill } from './held-bills';
 import type { ShopProfile } from './shop-types';
+import {
+  buildCheckoutRequestFromReview,
+  buildTransactionKey,
+  classifyQuoteError,
+  isReviewedSaleInvalidatedByQuote,
+  isReviewedSaleInvalidatedByState,
+} from './checkout-review';
+import type {
+  NativeQuotePreview,
+  NativeQuoteState,
+  PendingReviewRequest,
+  ReviewedRetailPayment,
+  ReviewedSaleSnapshot,
+} from './checkout-review';
 
-type InvoicePreview = ReturnType<typeof calculateNativeInvoice> & { reviewDigest?: string };
+type InvoicePreview = NativeQuotePreview;
 const translate = (label: keyof typeof punjabi) => navigator.language.toLowerCase().startsWith('pa') ? punjabi[label] : label;
 
 type CartLine = { productId: string; typedQuantity: string };
@@ -112,7 +126,22 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
   const [pending, setPending] = useState<CheckoutRequest | null>(null);
   const [invoice, setInvoice] = useState<Invoice | null>(null);
   const [invoicePayments, setInvoicePayments] = useState<ReceiptPayment[]>([]);
-  const [review, setReview] = useState(false);
+  const [reviewedSale, setReviewedSale] = useState<ReviewedSaleSnapshot | null>(null);
+  const reviewedSaleRef = useRef<ReviewedSaleSnapshot | null>(null);
+  const review = reviewedSale !== null;
+  const setFrozenReview = useCallback((next: ReviewedSaleSnapshot | null) => {
+    reviewedSaleRef.current = next;
+    setReviewedSale(next);
+  }, []);
+  const [pendingReview, setPendingReview] = useState<PendingReviewRequest | null>(null);
+  const pendingReviewRef = useRef<PendingReviewRequest | null>(null);
+  const updatePendingReview = useCallback((next: PendingReviewRequest | null) => {
+    pendingReviewRef.current = next;
+    setPendingReview(next);
+  }, []);
+  const [quoteEpoch, setQuoteEpoch] = useState(0);
+  const quoteEpochRef = useRef(0);
+  const immediateQuoteEpochRef = useRef(0);
   const [refused, setRefused] = useState(false);
   const [ready, setReady] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -175,8 +204,9 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
   const emptyBill = useCallback(() => {
     setClearCartPrompt(false); setCart([]); setTax(defaultTaxStr); setTender('cash'); setCustomer(''); setSearch('');
     setPaymentAmounts({ cash: '', upi: '', card: '', credit: '' }); setPaymentReferences({ upi: '', card: '' });
-    setCreditCustomer(null); setDiscounts([]); setDiscountApprover(''); setDiscountValue(''); setDiscountReason(''); clearHeldContext();
-  }, [clearHeldContext, defaultTaxStr, setTax]);
+    setCreditCustomer(null); setDiscounts([]); setDiscountApprover(''); setDiscountValue(''); setDiscountReason('');
+    setFrozenReview(null); updatePendingReview(null); clearHeldContext();
+  }, [clearHeldContext, defaultTaxStr, setTax, setFrozenReview, updatePendingReview]);
   const restoreHeld = useCallback((resumed: ResumedBill) => {
     const input = resumed.bill.draft.input;
     heldActiveRef.current = resumed.bill; heldPrepareRef.current = null; setHeldActive(resumed.bill);
@@ -185,13 +215,19 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
     setTax(formatBasisPointsInput(input.taxBasisPoints)); setTender(input.tender); setCustomer(input.customerId ?? ''); setDiscounts(input.discounts ?? []); setDiscountApprover(input.authorizedBy ?? '');
     setPaymentAmounts(Object.fromEntries(paymentMethods.map(method => [method, formatPaiseInput(input.payments.filter(p => p.method === method).reduce((sum,p) => sum + p.amountPaise, 0))])) as typeof paymentAmounts);
     setPaymentReferences({ upi: input.payments.find(p => p.method === 'upi')?.reference ?? '', card: input.payments.find(p => p.method === 'card')?.reference ?? '' });
-    setSearch(''); setReview(false); setHistoryOpen(false); setHeldOpen(false);
+    setSearch(''); setFrozenReview(null); updatePendingReview(null); setHistoryOpen(false); setHeldOpen(false);
     pendingFocus.current = { kind: 'search', select: false };
-  }, [setTax]);
+  }, [setTax, setFrozenReview, updatePendingReview]);
 
-  const apply = useCallback((state: CashierState) => {
-    setReportsAllowed(state.reportsAllowed); setGstEnabled(Boolean(state.gstEnabled)); setCanApproveDiscounts(Boolean(state.canApproveDiscounts)); setProducts(state.products); setBalances(state.balances); setReady(true); setReview(false);
+  const apply = useCallback((state: CashierState, options?: { explicitRefresh?: boolean }) => {
+    const nextEpoch = quoteEpochRef.current + 1;
+    quoteEpochRef.current = nextEpoch;
+    immediateQuoteEpochRef.current = nextEpoch;
+    setQuoteEpoch(nextEpoch);
+    updatePendingReview(null);
+    setReportsAllowed(state.reportsAllowed); setGstEnabled(Boolean(state.gstEnabled)); setCanApproveDiscounts(Boolean(state.canApproveDiscounts)); setProducts(state.products); setBalances(state.balances); setReady(true);
     if (state.checkout) {
+      setFrozenReview(null);
       clearHeldContext();
       const { request, invoice: saved, retailRequest } = state.checkout;
       retailRef.current = retailRequest ?? null;
@@ -208,15 +244,18 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
       } else {
         setInvoicePayments([]);
       }
-      remember(request); setInvoice(saved); setRefused(false); setReview(false); setDiscounts(request.discounts ?? []); setDiscountApprover(request.authorizedBy ?? '');
+      remember(request); setInvoice(saved); setRefused(false); setDiscounts(request.discounts ?? []); setDiscountApprover(request.authorizedBy ?? '');
       setCart(request.lines.map(line => ({ productId: line.productId, typedQuantity: quantity(line.quantityMilli) })));
       setTax(formatBasisPointsInput(request.taxBasisPoints)); setTender(request.tender); setCustomer(request.customerId ?? '');
+      setFailed(false);
       setMessage(saved ? 'Recovered the saved invoice from this PC.' : 'This checkout is waiting for confirmation. Retry the same sale to resolve it.');
     } else if (state.activeHeldBill) {
+      setFrozenReview(null);
       remember(null); setInvoice(null); setInvoicePayments([]); setRefused(false);
       const active = heldActiveRef.current;
       if (!active || active.id !== state.activeHeldBill.bill.id || active.revision !== state.activeHeldBill.bill.revision) restoreHeld(state.activeHeldBill);
       else setHeldWarnings(state.activeHeldBill.warnings);
+      setFailed(false);
       setMessage('Held bill resumed. Review current prices, stock and payment amounts before confirming.');
     } else {
       if (heldActiveRef.current) emptyBill();
@@ -224,14 +263,25 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
       // its old uncertain cart into a fresh sale with a new operation ID.
       if (pendingRef.current) { setCart([]); setTax(defaultTaxStr); setTender('cash'); setCustomer(''); setPaymentAmounts({ cash: '', upi: '', card: '', credit: '' }); setPaymentReferences({ upi: '', card: '' }); }
       remember(null); setInvoice(null); setInvoicePayments([]);
-      setMessage(readyMessage);
+      const activeReview = reviewedSaleRef.current;
+      if (activeReview) {
+        if (options?.explicitRefresh) {
+          setFrozenReview(null); setFailed(false); setMessage(readyMessage);
+        } else if (isReviewedSaleInvalidatedByState(activeReview, state.products, Boolean(state.gstEnabled))) {
+          setFrozenReview(null); setFailed(true);
+          setMessage(translate('Sale values changed. Review the updated prices, tax and total before confirming again.'));
+        }
+      } else {
+        setFailed(false);
+        setMessage(readyMessage);
+      }
     }
-  }, [remember, restoreHeld, emptyBill, clearHeldContext, defaultTaxStr, setTax]);
+  }, [remember, restoreHeld, emptyBill, clearHeldContext, defaultTaxStr, setTax, setFrozenReview, updatePendingReview]);
 
   useEffect(() => {
     let current = true;
     const generation = ++readGeneration.current;
-    invoke<CashierState>('read_cashier_state').then(state => { if (current && generation === readGeneration.current) { apply(state); setFailed(false); } }).catch((error: unknown) => {
+    invoke<CashierState>('read_cashier_state').then(state => { if (current && generation === readGeneration.current) { apply(state); } }).catch((error: unknown) => {
       if (!current || generation !== readGeneration.current) return;
       if (errorCode(error) === 'locked') { onLocked(); return; }
       setReady(false); setFailed(true); setMessage(errorMessage(error, 'Checkout could not be opened. Refresh checkout to retry.'));
@@ -270,7 +320,7 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
         const state = await invoke<CashierState>('read_cashier_state');
         if (mounted.current) apply(state);
       } else {
-        setReview(false);
+        setFrozenReview(null); updatePendingReview(null);
         setMessage(request.action.kind === 'save' ? 'Bill held on this PC. You can serve the next customer.' : 'Held bill discarded. No sale or payment was recorded.');
         pendingFocus.current = { kind: 'search', select: false };
       }
@@ -330,11 +380,12 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
     if (submitting.current) return;
     // A delayed background read must not replace newer explicit recovery state.
     readGeneration.current += 1;
+    updatePendingReview(null);
     submitting.current = true; setBusy(true); onBusyChange(true);
     try {
       const state = await invoke<CashierState>('read_cashier_state');
       if (!mounted.current) return;
-      apply(state); setFailed(false); setRefused(false);
+      apply(state, { explicitRefresh: true }); setFailed(false); setRefused(false);
       if (state.checkout?.invoice) onPosted();
     } catch (error: unknown) {
       if (!mounted.current) return;
@@ -343,10 +394,11 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
     } finally { submitting.current = false; if (mounted.current) { setBusy(false); onBusyChange(false); } }
   }
 
-  async function confirm(request: CheckoutRequest) {
+  async function confirm(request: CheckoutRequest, frozenPayments?: readonly ReviewedRetailPayment[]) {
     if (submitting.current || disabled) return;
     readGeneration.current += 1;
-    submitting.current = true; setBusy(true); onBusyChange(true); remember(request); setReview(false); setRefused(false); setFailed(false);
+    updatePendingReview(null);
+    submitting.current = true; setBusy(true); onBusyChange(true); remember(request); setFrozenReview(null); setRefused(false); setFailed(false);
     setMessage('Confirming sale on this PC…');
     let heldPreparing = false;
     try {
@@ -356,18 +408,22 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
       let savedPayments: ReceiptPayment[] = [];
       if (request.tender === 'retail') {
         if (!retailRef.current) {
+          const payments = frozenPayments
+            ? frozenPayments.map(part => ({
+              id: crypto.randomUUID(),
+              method: part.method,
+              amountPaise: part.amountPaise,
+              reference: part.reference,
+            }))
+            : (['cash', 'upi', 'card', 'credit'] as const).flatMap(method => {
+              const amount = parseFixedDecimal(paymentAmounts[method] || '0', 2);
+              return amount && amount > 0
+                ? [{ id: crypto.randomUUID(), method, amountPaise: amount, reference: method === 'cash' || method === 'credit' ? '' : paymentReferences[method].trim() }]
+                : [];
+            });
           retailRef.current = {
             operationId: request.operationId,
-            action: {
-              kind: 'sale',
-              invoice: request,
-              payments: (['cash', 'upi', 'card', 'credit'] as const).flatMap(method => {
-                const amount = parseFixedDecimal(paymentAmounts[method] || '0', 2);
-                return amount && amount > 0
-                  ? [{ id: crypto.randomUUID(), method, amountPaise: amount, reference: method === 'cash' || method === 'credit' ? '' : paymentReferences[method].trim() }]
-                  : [];
-              }),
-            },
+            action: { kind: 'sale', invoice: request, payments },
           };
         }
         if (heldActiveRef.current && !heldPrepareRef.current) {
@@ -424,17 +480,18 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
   async function release(saved: boolean) {
     if (!pending || submitting.current || disabled || (saved && !ready)) return;
     readGeneration.current += 1;
+    updatePendingReview(null);
     submitting.current = true; setBusy(true); onBusyChange(true);
     try {
       // Native code compares this expected result under its writer lock. A late
       // confirmation cannot race cancellation and post an abandoned request.
       await invoke(pending.tender === 'retail' ? 'clear_local_retail' : 'clear_local_checkout', { operationId: pending.operationId, saved });
       if (!mounted.current) return;
-      remember(null); setInvoice(null); setInvoicePayments([]); setReview(false); setRefused(false);
+      remember(null); setInvoice(null); setInvoicePayments([]); setFrozenReview(null); setRefused(false);
       pendingFocus.current = { kind: 'search', select: false };
       if (saved) { clearHeldContext(); setPaymentAmounts({ cash: '', upi: '', card: '', credit: '' }); setPaymentReferences({ upi: '', card: '' }); setCart([]); setTax(defaultTaxStr); setTender('cash'); setCustomer(''); setSearch(''); setDiscounts([]); setDiscountApprover(''); }
       const state = await invoke<CashierState>('read_cashier_state');
-      if (mounted.current) { apply(state); setFailed(false); if (pending.tender === 'retail') onPosted(); }
+      if (mounted.current) { apply(state, { explicitRefresh: true }); setFailed(false); if (pending.tender === 'retail') onPosted(); }
     } catch (error: unknown) {
       if (!mounted.current) return;
       if (errorCode(error) === 'locked') { onLocked(); return; }
@@ -459,21 +516,32 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
     // the authoritative financial inputs and computed results.
     return { operationId: 'counter-quote', tender: 'cash', taxBasisPoints, lines, discounts, authorizedBy: canApproveDiscounts ? null : discountApprover || null } satisfies CheckoutRequest;
   }, [cart, productMap, taxBasisPoints, discounts, canApproveDiscounts, discountApprover]);
-  const [nativeQuote, setNativeQuote] = useState<{
-    request: CheckoutRequest;
-    preview: InvoicePreview | null;
-  } | null>(null);
-  useEffect(() => {
-    if (!nativeQuoteRequest || !ready || pending || disabled) return;
-    let canceled = false;
-    const timer = window.setTimeout(() => {
-      void invoke<InvoicePreview>('quote_local_invoice', { request: nativeQuoteRequest }).then(
-        preview => { if (!canceled) setNativeQuote({ request: nativeQuoteRequest, preview }); },
-        () => { if (!canceled) setNativeQuote({ request: nativeQuoteRequest, preview: null }); },
-      );
-    }, 120);
-    return () => { canceled = true; window.clearTimeout(timer); };
-  }, [nativeQuoteRequest, ready, pending, disabled]);
+  const nativeQuoteRequestKey = useMemo(
+    () => (nativeQuoteRequest ? JSON.stringify(nativeQuoteRequest) : null),
+    [nativeQuoteRequest],
+  );
+  const transactionKey = useMemo(
+    () => buildTransactionKey({
+      quoteKey: nativeQuoteRequestKey,
+      quoteEpoch,
+      tender,
+      customer,
+      paymentAmounts,
+      paymentReferences,
+    }),
+    [nativeQuoteRequestKey, quoteEpoch, tender, customer, paymentAmounts, paymentReferences],
+  );
+  const [nativeQuote, setNativeQuote] = useState<NativeQuoteState | null>(null);
+  const quoteTimerRef = useRef<number | null>(null);
+  const quoteInFlightRef = useRef<string | null>(null);
+  const currentQuoteTokenRef = useRef<string | null>(null);
+  const currentTransactionKeyRef = useRef(transactionKey);
+  const activePendingReview = pendingReview
+    && pendingReview.quoteKey === nativeQuoteRequestKey
+    && pendingReview.quoteEpoch === quoteEpoch
+    && pendingReview.transactionKey === transactionKey
+    ? pendingReview
+    : null;
   const discountShelves = useMemo(() => {
     const lines: { quantityMilli: number; unitPricePaise: number }[] = [];
     for (const line of cart) {
@@ -511,6 +579,43 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
     setDiscountValue(''); setDiscountReason('');
   }, [discountKind, discountLine, discountValue, discountReason, cart.length]);
   const removeDiscount = useCallback((index: number) => setDiscounts(list => list.filter((_, i) => i !== index)), []);
+
+  const currentQuoteMatch = nativeQuote
+    && nativeQuoteRequestKey !== null
+    && nativeQuote.key === nativeQuoteRequestKey
+    && nativeQuote.epoch === quoteEpoch
+    ? nativeQuote
+    : null;
+  const currentQuoteError = currentQuoteMatch?.status === 'error' ? currentQuoteMatch : null;
+
+  const evaluateQuotePreconditions = useCallback((computed: InvoicePreview) => {
+    let nextProblem = '';
+    let fieldId = '';
+    const nextAllocation = allocationPreview(computed.totalPaise, paymentAmounts);
+    if (tender === 'retail' && (nextAllocation.invalidMethod || nextAllocation.remainingPaise !== 0)) {
+      nextProblem = nextAllocation.invalidMethod ? 'Enter payment amounts with up to 2 decimals.'
+        : nextAllocation.remainingPaise > 0 ? `Still to allocate: ${money(nextAllocation.remainingPaise)}`
+        : `Allocated too much: ${money(-nextAllocation.remainingPaise)}. Reduce a payment amount.`;
+      fieldId = `split-${nextAllocation.invalidMethod ?? 'cash'}`;
+    }
+    if (!nextProblem && discounts.length && !canApproveDiscounts) {
+      nextProblem = 'Only a signed-in owner or manager can complete a discounted sale. Remove the discount or ask them to sign in.';
+      fieldId = 'sale-discount-value';
+    }
+    const credit = tender === 'credit' ? computed.totalPaise : tender === 'retail' ? nextAllocation.creditPaise : 0;
+    if (!nextProblem && credit > 0) {
+      if (!customer || creditCustomer?.id !== customer) {
+        nextProblem = 'Select an existing credit customer and wait for their credit details.';
+        fieldId = 'sale-customer';
+      } else if (creditCustomer.creditLimitPaise !== null
+        && (creditCustomer.availableCreditPaise === null || BigInt(credit) > BigInt(creditCustomer.availableCreditPaise))) {
+        nextProblem = 'This amount exceeds the customer’s available credit. Reduce credit or choose another payment method.';
+        fieldId = tender === 'retail' ? 'split-credit' : 'sale-customer';
+      }
+    }
+    return { problem: nextProblem, problemFieldId: fieldId };
+  }, [paymentAmounts, tender, discounts.length, canApproveDiscounts, customer, creditCustomer]);
+
   const { preview, problem, problemFieldId } = useMemo(() => {
     if (!cart.length) return { preview: null as InvoicePreview | null, problem: '', problemFieldId: '' };
     let fieldId = '';
@@ -529,40 +634,18 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
         fieldId = 'sale-tax';
         throw new Error('Enter a tax percentage with up to 2 decimals.');
       }
-      if (nativeQuote?.request !== nativeQuoteRequest) {
+      if (!currentQuoteMatch) {
         return { preview: null, problem: translate('Calculating totals…'), problemFieldId: '' };
       }
       // The native quote is authoritative for both GST and scalar-tax sales.
       // A failed or missing quote must never fall back to a renderer-computed
       // financial review that native posting would not recognise.
-      const computed = nativeQuote.preview;
-      if (!computed) {
-        return { preview: null, problem: translate('Refresh checkout and verify the tax setup and prices.'), problemFieldId: '' };
+      if (currentQuoteMatch.status === 'error') {
+        return { preview: null, problem: currentQuoteMatch.message, problemFieldId: '' };
       }
-      let nextProblem = '';
-      const allocation = allocationPreview(computed.totalPaise, paymentAmounts);
-      if (tender === 'retail' && (allocation.invalidMethod || allocation.remainingPaise !== 0)) {
-        nextProblem = allocation.invalidMethod ? 'Enter payment amounts with up to 2 decimals.'
-          : allocation.remainingPaise > 0 ? `Still to allocate: ${money(allocation.remainingPaise)}`
-          : `Allocated too much: ${money(-allocation.remainingPaise)}. Reduce a payment amount.`;
-        fieldId = `split-${allocation.invalidMethod ?? 'cash'}`;
-      }
-      if (!nextProblem && discounts.length && !canApproveDiscounts) {
-        nextProblem = 'Only a signed-in owner or manager can complete a discounted sale. Remove the discount or ask them to sign in.';
-        fieldId = 'sale-discount-value';
-      }
-      const credit = tender === 'credit' ? computed.totalPaise : tender === 'retail' ? allocation.creditPaise : 0;
-      if (!nextProblem && credit > 0) {
-        if (!customer || creditCustomer?.id !== customer) {
-          nextProblem = 'Select an existing credit customer and wait for their credit details.';
-          fieldId = 'sale-customer';
-        } else if (creditCustomer.creditLimitPaise !== null
-          && (creditCustomer.availableCreditPaise === null || BigInt(credit) > BigInt(creditCustomer.availableCreditPaise))) {
-          nextProblem = 'This amount exceeds the customer’s available credit. Reduce credit or choose another payment method.';
-          fieldId = tender === 'retail' ? 'split-credit' : 'sale-customer';
-        }
-      }
-      return { preview: computed, problem: nextProblem, problemFieldId: fieldId };
+      const computed = currentQuoteMatch.preview;
+      const checked = evaluateQuotePreconditions(computed);
+      return { preview: computed, problem: checked.problem, problemFieldId: checked.problemFieldId };
     } catch (error: unknown) {
       const detail = error instanceof Error ? error.message : '';
       if (detail === 'Invoice overflow') {
@@ -576,10 +659,198 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
       }
       return { preview: null, problem: detail || 'Check the sale quantities and tax.', problemFieldId: fieldId };
     }
-  }, [cart, productMap, taxBasisPoints, tender, paymentAmounts, customer, creditCustomer, gstEnabled, nativeQuote, nativeQuoteRequest, discounts, canApproveDiscounts, discountApprover]);
+  }, [cart, productMap, taxBasisPoints, currentQuoteMatch, evaluateQuotePreconditions]);
   const allocation = allocationPreview(preview?.totalPaise ?? 0, paymentAmounts);
   const needsCreditCustomer = tender === 'credit' || (tender === 'retail' && allocation.creditPaise > 0);
   const blocked = disabled || busy || !ready || pending !== null || historyOpen || heldPending !== null;
+
+  const buildReviewedSnapshot = useCallback((computed: InvoicePreview, key: string, epoch: number): ReviewedSaleSnapshot | null => {
+    if (taxBasisPoints === null || !cart.length) return null;
+    const lines = [];
+    for (let index = 0; index < cart.length; index++) {
+      const line = cart[index];
+      const product = productMap.get(line.productId);
+      const quantityMilli = parseFixedDecimal(line.typedQuantity, 3);
+      if (!product || quantityMilli === null || quantityMilli <= 0 || quantityMilli > product.stockMilli) return null;
+      lines.push({
+        productId: product.id,
+        name: product.name,
+        unit: product.unit,
+        unitPricePaise: product.unitPricePaise,
+        expectedRevision: product.revision,
+        quantityMilli,
+        lineTotalPaise: computed.lineTotalsPaise[index] ?? 0,
+      });
+    }
+    const retailPayments: ReviewedRetailPayment[] = tender === 'retail'
+      ? (['cash', 'upi', 'card', 'credit'] as const).flatMap(method => {
+        const amountPaise = parseFixedDecimal(paymentAmounts[method] || '0', 2);
+        if (!amountPaise || amountPaise <= 0) return [];
+        const reference = method === 'cash' || method === 'credit' ? '' : paymentReferences[method].trim();
+        const label = method === 'cash' ? 'Cash'
+          : method === 'credit' ? 'Customer credit'
+          : method === 'upi' ? `UPI (unverified${reference ? ` · Ref: ${reference}` : ''})`
+          : `Card (unverified${reference ? ` · Ref: ${reference}` : ''})`;
+        return [{ method, label, amountPaise, reference }];
+      })
+      : [];
+    const creditSplitPaise = parseFixedDecimal(paymentAmounts.credit || '0', 2) ?? 0;
+    return {
+      quoteKey: key,
+      quoteEpoch: epoch,
+      transactionKey,
+      taxBasisPoints,
+      gstEnabled,
+      preview: { ...computed, lineTotalsPaise: [...computed.lineTotalsPaise] },
+      lines,
+      discounts: discounts.map(discount => ({ ...discount })),
+      discountTotalPaise,
+      authorizedBy: canApproveDiscounts ? null : discountApprover || null,
+      canApproveDiscounts,
+      tender,
+      customerId: tender === 'credit' ? customer : tender === 'retail' && creditSplitPaise > 0 ? customer : null,
+      customerName: creditCustomer?.name ?? null,
+      creditSplitPaise,
+      retailPayments,
+    };
+  }, [cart, productMap, taxBasisPoints, transactionKey, gstEnabled, discounts, discountTotalPaise, canApproveDiscounts, discountApprover, tender, paymentAmounts, paymentReferences, customer, creditCustomer]);
+
+  const fulfillPendingReviewRef = useRef<((computed: InvoicePreview, key: string, epoch: number) => void) | null>(null);
+  const blockedRef = useRef(blocked);
+  useEffect(() => {
+    blockedRef.current = blocked;
+    currentQuoteTokenRef.current = nativeQuoteRequestKey ? `${quoteEpoch}:${nativeQuoteRequestKey}` : null;
+    currentTransactionKeyRef.current = transactionKey;
+    pendingReviewRef.current = activePendingReview;
+    fulfillPendingReviewRef.current = (computed: InvoicePreview, key: string, epoch: number) => {
+      if (blockedRef.current) {
+        updatePendingReview(null);
+        return;
+      }
+      const checked = evaluateQuotePreconditions(computed);
+      if (checked.problem) {
+        updatePendingReview(null);
+        setFailed(true);
+        setMessage(checked.problem);
+        const target = checked.problemFieldId ? document.getElementById(checked.problemFieldId) as HTMLInputElement | null : null;
+        target?.focus();
+        target?.select?.();
+        return;
+      }
+      const snapshot = buildReviewedSnapshot(computed, key, epoch);
+      updatePendingReview(null);
+      if (!snapshot) {
+        setFailed(true);
+        setMessage('Check the sale quantities and tax.');
+        return;
+      }
+      setFrozenReview(snapshot);
+      setFailed(false);
+      setMessage('Review the items and transaction type, then confirm this sale.');
+    };
+  }, [blocked, nativeQuoteRequestKey, quoteEpoch, transactionKey, activePendingReview, evaluateQuotePreconditions, buildReviewedSnapshot, updatePendingReview, setFrozenReview]);
+
+  const requestNativeQuote = useCallback((request: CheckoutRequest, key: string, epoch: number) => {
+    const token = `${epoch}:${key}`;
+    if (quoteTimerRef.current !== null) {
+      window.clearTimeout(quoteTimerRef.current);
+      quoteTimerRef.current = null;
+    }
+    if (quoteInFlightRef.current === token) return;
+    quoteInFlightRef.current = token;
+    void invoke<InvoicePreview>('quote_local_invoice', { request }).then(
+      nextPreview => {
+        if (quoteInFlightRef.current === token) quoteInFlightRef.current = null;
+        if (!mounted.current) return;
+        const readyState: NativeQuoteState = { key, epoch, status: 'ready', preview: nextPreview };
+        const activeReview = reviewedSaleRef.current;
+        if (activeReview && isReviewedSaleInvalidatedByQuote(activeReview, readyState)) {
+          setNativeQuote(readyState);
+          setFrozenReview(null);
+          updatePendingReview(null);
+          setFailed(true);
+          setMessage(translate('Sale values changed. Review the updated prices, tax and total before confirming again.'));
+          return;
+        }
+        if (currentQuoteTokenRef.current !== token) return;
+        setNativeQuote(readyState);
+        const pendingReq = pendingReviewRef.current;
+        if (
+          pendingReq
+          && pendingReq.quoteKey === key
+          && pendingReq.quoteEpoch === epoch
+          && pendingReq.transactionKey === currentTransactionKeyRef.current
+        ) {
+          fulfillPendingReviewRef.current?.(nextPreview, key, epoch);
+        }
+      },
+      (error: unknown) => {
+        if (quoteInFlightRef.current === token) quoteInFlightRef.current = null;
+        if (!mounted.current) return;
+        const code = errorCode(error) ?? null;
+        if (code === 'locked') {
+          updatePendingReview(null);
+          setFrozenReview(null);
+          onLocked();
+          return;
+        }
+        const classified = classifyQuoteError(
+          code,
+          errorMessage(error, translate('Refresh checkout and verify the tax setup and prices.')),
+          {
+            stockConflict: translate('Another window changed this stock or price. Refresh checkout to reload current stock, prices and tax before reviewing.'),
+            staleReview: translate('Sale values changed. Review the updated prices, tax and total before confirming again.'),
+            itemChanged: translate('An item in this sale changed or is no longer available. Refresh checkout to revalidate this sale.'),
+            fallback: translate('Refresh checkout and verify the tax setup and prices.'),
+          },
+        );
+        const errorState: NativeQuoteState = {
+          key,
+          epoch,
+          status: 'error',
+          code,
+          message: classified.message,
+          recoverable: classified.recoverable,
+        };
+        const activeReview = reviewedSaleRef.current;
+        if (activeReview && isReviewedSaleInvalidatedByQuote(activeReview, errorState)) {
+          setNativeQuote(errorState);
+          setFrozenReview(null);
+          updatePendingReview(null);
+          setFailed(true);
+          setMessage(classified.message);
+          return;
+        }
+        if (currentQuoteTokenRef.current !== token) return;
+        setNativeQuote(errorState);
+        const pendingReq = pendingReviewRef.current;
+        if (pendingReq && pendingReq.quoteKey === key && pendingReq.quoteEpoch === epoch) {
+          updatePendingReview(null);
+          setFailed(true);
+          setMessage(classified.message);
+        }
+      },
+    );
+  }, [onLocked, setFrozenReview, updatePendingReview]);
+
+  useEffect(() => {
+    if (quoteTimerRef.current !== null) {
+      window.clearTimeout(quoteTimerRef.current);
+      quoteTimerRef.current = null;
+    }
+    if (!nativeQuoteRequest || !nativeQuoteRequestKey || !ready || pending || disabled) return;
+    if (currentQuoteMatch) return;
+    const delayMs = immediateQuoteEpochRef.current === quoteEpoch ? 0 : 120;
+    const timer = window.setTimeout(() => {
+      quoteTimerRef.current = null;
+      requestNativeQuote(nativeQuoteRequest, nativeQuoteRequestKey, quoteEpoch);
+    }, delayMs);
+    quoteTimerRef.current = timer;
+    return () => {
+      if (quoteTimerRef.current === timer) quoteTimerRef.current = null;
+      window.clearTimeout(timer);
+    };
+  }, [nativeQuoteRequest, nativeQuoteRequestKey, quoteEpoch, ready, pending, disabled, currentQuoteMatch, requestNativeQuote]);
   const normalizedSearch = search.trim().toLowerCase();
   const matching = useMemo(
     () => products.filter(product => !normalizedSearch || [product.name, product.sku, product.id].some(field => field.toLowerCase().includes(normalizedSearch))),
@@ -613,7 +884,7 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
   }
 
   const startConfirmation = useCallback((fromKeyboard = false) => {
-    if (blocked) return;
+    if (blocked || review) return;
     if (!cart.length) {
       if (fromKeyboard) {
         setFailed(true); setMessage('Add at least one item before reviewing the sale.');
@@ -621,7 +892,29 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
       }
       return;
     }
-    if (!preview || problem || taxBasisPoints === null) {
+    if (nativeQuoteRequest && nativeQuoteRequestKey && !currentQuoteMatch) {
+      if (fromKeyboard) {
+        if (
+          activePendingReview
+          && activePendingReview.quoteKey === nativeQuoteRequestKey
+          && activePendingReview.quoteEpoch === quoteEpoch
+          && activePendingReview.transactionKey === transactionKey
+        ) {
+          return;
+        }
+        updatePendingReview({
+          quoteKey: nativeQuoteRequestKey,
+          quoteEpoch,
+          transactionKey,
+        });
+        setFailed(false);
+        setMessage(translate('Calculating authoritative totals before review…'));
+        requestNativeQuote(nativeQuoteRequest, nativeQuoteRequestKey, quoteEpoch);
+      }
+      return;
+    }
+    if (!preview || problem || taxBasisPoints === null || !nativeQuoteRequestKey) {
+      updatePendingReview(null);
       if (fromKeyboard) {
         setFailed(true); setMessage(problem || 'Check the sale quantities and tax.');
         const target = problemFieldId ? document.getElementById(problemFieldId) as HTMLInputElement | null : null;
@@ -629,13 +922,21 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
       }
       return;
     }
-    setReview(true); setFailed(false); setMessage('Review the items and transaction type, then confirm this sale.');
-  }, [blocked, cart.length, preview, problem, problemFieldId, taxBasisPoints]);
+    const snapshot = buildReviewedSnapshot(preview, nativeQuoteRequestKey, quoteEpoch);
+    if (!snapshot) {
+      if (fromKeyboard) {
+        setFailed(true); setMessage('Check the sale quantities and tax.');
+      }
+      return;
+    }
+    updatePendingReview(null);
+    setFrozenReview(snapshot); setFailed(false); setMessage('Review the items and transaction type, then confirm this sale.');
+  }, [blocked, review, cart.length, nativeQuoteRequest, nativeQuoteRequestKey, currentQuoteMatch, activePendingReview, quoteEpoch, transactionKey, updatePendingReview, requestNativeQuote, preview, problem, taxBasisPoints, problemFieldId, buildReviewedSnapshot, setFrozenReview]);
 
   const cancelReview = useCallback(() => {
-    setReview(false); setFailed(false); setMessage(readyMessage);
+    setFrozenReview(null); updatePendingReview(null); setFailed(false); setMessage(readyMessage);
     pendingFocus.current = { kind: 'search', select: false };
-  }, []);
+  }, [setFrozenReview, updatePendingReview]);
 
   const closeHistory = useCallback(() => {
     setHistoryOpen(false); setHistoricInvoice(null); setHistoricPayments([]); setReceiptId('');
@@ -656,9 +957,9 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
       if (key === 'F2') {
         if (pending || invoice || !ready) return;
         event.preventDefault();
-        if (review || historyOpen) {
-          setReview(false); setHistoryOpen(false); setHistoricInvoice(null); setHistoricPayments([]); setReceiptId('');
-          if (review) { setFailed(false); setMessage(readyMessage); }
+        if (review || activePendingReview || historyOpen) {
+          setFrozenReview(null); updatePendingReview(null); setHistoryOpen(false); setHistoricInvoice(null); setHistoricPayments([]); setReceiptId('');
+          if (review || activePendingReview) { setFailed(false); setMessage(readyMessage); }
           pendingFocus.current = { kind: 'search', select: true };
         } else {
           searchInput.current?.focus(); searchInput.current?.select();
@@ -669,7 +970,8 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
         if (pending || invoice || historyOpen || !ready) return;
         event.preventDefault();
         if (!cart.length) {
-          if (review) setReview(false);
+          if (review) setFrozenReview(null);
+          if (activePendingReview) updatePendingReview(null);
           setFailed(true); setMessage('Add at least one item before changing quantity.');
           pendingFocus.current = { kind: 'search', select: false };
           searchInput.current?.focus();
@@ -680,8 +982,8 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
         const targetIndex = Number.isInteger(currentIndex) && currentIndex >= 0 && currentIndex < cart.length
           ? (currentIndex + cart.length - 1) % cart.length
           : cart.length - 1;
-        if (review) {
-          setReview(false); setFailed(false); setMessage(readyMessage);
+        if (review || activePendingReview) {
+          setFrozenReview(null); updatePendingReview(null); setFailed(false); setMessage(readyMessage);
           pendingFocus.current = { kind: 'quantity', index: targetIndex };
         } else {
           const input = document.getElementById(`sale-quantity-${targetIndex}`) as HTMLInputElement | null;
@@ -697,7 +999,7 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
         return;
       }
       if (key === 'Escape') {
-        if (review) { event.preventDefault(); cancelReview(); }
+        if (review || activePendingReview) { event.preventDefault(); cancelReview(); }
         else if (historyOpen && !invoice && !pending) { event.preventDefault(); closeHistory(); }
       }
     }
@@ -706,29 +1008,15 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
   });
 
   function postNew() {
-    if (blocked || !preview || problem || taxBasisPoints === null) return;
-    const creditSplitPaise = parseFixedDecimal(paymentAmounts.credit || '0', 2) ?? 0;
-    const request: CheckoutRequest = {
-      operationId: crypto.randomUUID(), taxBasisPoints, expectedTotalPaise: preview.totalPaise, reviewDigest: preview.reviewDigest ?? null, tender, customerId: tender === 'credit' ? customer : tender === 'retail' && creditSplitPaise > 0 ? customer : null,
-      lines: cart.map(line => ({ productId: line.productId, expectedRevision: productMap.get(line.productId)!.revision, quantityMilli: parseFixedDecimal(line.typedQuantity, 3)! })),
-      discounts, authorizedBy: canApproveDiscounts ? null : discountApprover || null,
-    };
+    const activeReview = reviewedSaleRef.current;
+    if (blocked || !activeReview) return;
+    const request = buildCheckoutRequestFromReview(activeReview, crypto.randomUUID());
     try { validateNativeInvoiceRequest(request.tender === 'retail' ? { ...request, tender: 'cash' } : request); } catch { setFailed(true); setMessage('Check the sale items and customer reference.'); return; }
-    void confirm(request);
+    void confirm(request, activeReview.tender === 'retail' ? activeReview.retailPayments : undefined);
   }
 
-  const splitBreakdown = useMemo(() => {
-    if (tender !== 'retail') return [];
-    return (['cash', 'upi', 'card', 'credit'] as const).flatMap(method => {
-      const amountPaise = parseFixedDecimal(paymentAmounts[method] || '0', 2);
-      if (!amountPaise || amountPaise <= 0) return [];
-      const label = method === 'cash' ? 'Cash'
-        : method === 'credit' ? 'Customer credit'
-        : method === 'upi' ? `UPI (unverified${paymentReferences.upi.trim() ? ` · Ref: ${paymentReferences.upi.trim()}` : ''})`
-        : `Card (unverified${paymentReferences.card.trim() ? ` · Ref: ${paymentReferences.card.trim()}` : ''})`;
-      return [{ method, label, amountPaise }];
-    });
-  }, [tender, paymentAmounts, paymentReferences]);
+  const displayedPreview = reviewedSale ? reviewedSale.preview : preview;
+  const displayedGstEnabled = reviewedSale ? reviewedSale.gstEnabled : gstEnabled;
 
   return <section className="panel checkout-panel" id="checkout" aria-labelledby="checkout-heading">
     <div className="panel-heading"><div><p className="eyebrow">LOCAL CASHIER</p><h2 id="checkout-heading">Checkout</h2></div>
@@ -975,31 +1263,33 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
           {!canApproveDiscounts ? <p className="field-hint">Only a signed-in owner or manager can complete a discounted sale. Remove the discount or ask them to sign in.</p> : <p className="field-hint">You can authorise this discount. It is recorded with the sale.</p>}
         </fieldset>
       </fieldset>
-      {!pending && cart.length ? <><p className="muted">{problem || 'Preview only. The native store checks prices, stock and totals before saving.'}</p>
-        {preview ? <p className="checkout-total">Subtotal: {money(preview.subtotalPaise)} · {gstEnabled ? translate('GST') : 'Tax'} {money(preview.taxPaise)}<br/><output aria-live="polite">Total: {money(preview.totalPaise)}</output></p> : null}
-        {review && preview ? <div role="group" aria-label="Confirm sale">
+      {!pending && cart.length ? <>
+        {currentQuoteError && !review ? <div className="checkout-quote-error" role="alert">
+          <p>{currentQuoteError.message}</p>
+          <button type="button" className="quiet-button" disabled={busy || disabled} onClick={() => void refresh()}>{translate('Refresh prices, stock and tax')}</button>
+        </div> : <p className="muted">{activePendingReview ? translate('Calculating authoritative totals before review…') : problem || 'Preview only. The native store checks prices, stock and totals before saving.'}</p>}
+        {displayedPreview ? <p className="checkout-total">Subtotal: {money(displayedPreview.subtotalPaise)} · {displayedGstEnabled ? translate('GST') : 'Tax'} {money(displayedPreview.taxPaise)}<br/><output aria-live="polite">Total: {money(displayedPreview.totalPaise)}</output></p> : null}
+        {reviewedSale ? <div role="group" aria-label="Confirm sale">
           <div className="checkout-review-summary">
-            <ul aria-label="Review sale items">{cart.map((line, index) => {
-              const product = productMap.get(line.productId);
-              const qtyMilli = parseFixedDecimal(line.typedQuantity, 3) ?? 0;
-              return <li key={line.productId}>
-                <span>{product?.name ?? line.productId} · {quantity(qtyMilli)} {product?.unit ?? 'units'} × {money(product?.unitPricePaise ?? 0)}</span>
-                <strong>{money(preview.lineTotalsPaise[index] ?? 0)}</strong>
-              </li>;
-            })}</ul>
-            {discounts.length > 0 ? <p>Discount total: −{money(discountTotalPaise)}{canApproveDiscounts ? ' · Authorised by you (recorded with the sale)' : ' · Owner or manager sign-in required'}</p> : null}
-            {tender === 'cash' ? <p>Payment allocation: Cash · {money(preview.totalPaise)}</p>
-              : tender === 'credit' ? <p>Payment allocation: Customer credit · Customer: {creditCustomer?.name} ({customer}) · Credit amount: {money(preview.totalPaise)}</p>
+            <ul aria-label="Review sale items">{reviewedSale.lines.map(line => (
+              <li key={line.productId}>
+                <span>{line.name} · {quantity(line.quantityMilli)} {line.unit} × {money(line.unitPricePaise)}</span>
+                <strong>{money(line.lineTotalPaise)}</strong>
+              </li>
+            ))}</ul>
+            {reviewedSale.discounts.length > 0 ? <p>Discount total: −{money(reviewedSale.discountTotalPaise)}{reviewedSale.canApproveDiscounts ? ' · Authorised by you (recorded with the sale)' : ' · Owner or manager sign-in required'}</p> : null}
+            {reviewedSale.tender === 'cash' ? <p>Payment allocation: Cash · {money(reviewedSale.preview.totalPaise)}</p>
+              : reviewedSale.tender === 'credit' ? <p>Payment allocation: Customer credit · Customer: {reviewedSale.customerName} ({reviewedSale.customerId}) · Credit amount: {money(reviewedSale.preview.totalPaise)}</p>
               : <>
-                <ul aria-label="Review payment allocation">{splitBreakdown.map(part => <li key={part.method}><span>{part.label}</span><strong>{money(part.amountPaise)}</strong></li>)}</ul>
-                {needsCreditCustomer ? <p>Customer: {creditCustomer?.name} · {customer} · Amount due: {money(allocation.creditPaise)}</p> : null}
+                <ul aria-label="Review payment allocation">{reviewedSale.retailPayments.map(part => <li key={part.method}><span>{part.label}</span><strong>{money(part.amountPaise)}</strong></li>)}</ul>
+                {reviewedSale.creditSplitPaise > 0 ? <p>Customer: {reviewedSale.customerName} · {reviewedSale.customerId} · Amount due: {money(reviewedSale.creditSplitPaise)}</p> : null}
               </>}
           </div>
-          <p>{tender === 'cash' ? 'Receive cash for this sale.' : tender === 'credit' ? `Record credit for ${customer}.` : 'Record this payment split. Digital amounts remain pending and unverified; any customer-credit amount stays outstanding on the customer’s account.'} Save this sale on this PC?</p>
-          <button type="button" disabled={disabled || busy || Boolean(problem)} ref={confirmButton} aria-keyshortcuts="Alt+Enter Meta+Enter" onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); if (deliberateCheckoutConfirm({key:event.key,altKey:event.altKey,metaKey:event.metaKey,ctrlKey:event.ctrlKey,shiftKey:event.shiftKey,repeat:event.repeat,isComposing:event.nativeEvent.isComposing})) postNew(); } }} onClick={postNew}>Confirm sale</button>
+          <p>{reviewedSale.tender === 'cash' ? 'Receive cash for this sale.' : reviewedSale.tender === 'credit' ? `Record credit for ${reviewedSale.customerId}.` : 'Record this payment split. Digital amounts remain pending and unverified; any customer-credit amount stays outstanding on the customer’s account.'} Save this sale on this PC?</p>
+          <button type="button" disabled={disabled || busy} ref={confirmButton} aria-keyshortcuts="Alt+Enter Meta+Enter" onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); if (deliberateCheckoutConfirm({key:event.key,altKey:event.altKey,metaKey:event.metaKey,ctrlKey:event.ctrlKey,shiftKey:event.shiftKey,repeat:event.repeat,isComposing:event.nativeEvent.isComposing})) postNew(); } }} onClick={postNew}>Confirm sale</button>
           <button type="button" className="quiet-button" disabled={disabled || busy} onClick={cancelReview}>Edit sale</button>
         </div>
-          : <button type="button" disabled={blocked || !preview || Boolean(problem)} onClick={() => startConfirmation(false)}>Review sale</button>}
+          : <button type="button" aria-busy={Boolean(activePendingReview)} disabled={blocked || !preview || Boolean(problem)} onClick={() => startConfirmation(false)}>Review sale</button>}
       </> : null}
     </>}
   </section>;

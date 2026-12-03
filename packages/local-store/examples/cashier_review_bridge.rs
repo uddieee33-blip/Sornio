@@ -147,7 +147,7 @@ fn dispatch(w: &mut Workspace, c: Call) -> Result<Value, StoreError> {
             Value::Null
         }
         "prepare_local_retail" => {
-            w.prepare_retail(argument(a, "r")?)?;
+            w.prepare_reviewed_retail(argument(a, "r")?)?;
             Value::Null
         }
         "post_local_retail" => serde_json::to_value(w.post_retail(argument(a, "r")?)?)?,
@@ -280,18 +280,9 @@ fn dispatch(w: &mut Workspace, c: Call) -> Result<Value, StoreError> {
             serde_json::to_value(w.read_invoice(&argument::<String>(a, "invoiceId")?)?)?
         }
         "list_local_invoices" => serde_json::to_value(w.list_invoices(argument(a, "after")?)?)?,
-        // Restaurant, kitchen, hub and held-bill surfaces. These arms exist so the security
+        // Restaurant, kitchen and hub surfaces. These arms exist so the security
         // harness exercises the real Workspace method - and therefore the real permission and
         // scope checks - instead of erroring on a missing arm, which would prove nothing.
-        "list_local_held_bills" => serde_json::to_value(w.list_held_bills()?)?,
-        "mutate_local_held_bill" => serde_json::to_value(w.mutate_held_bill(argument(a, "r")?)?)?,
-        "prepare_local_held_checkout" => {
-            w.prepare_reviewed_held_checkout(argument(a, "r")?)?;
-            Value::Null
-        }
-        "read_local_customer" => {
-            serde_json::to_value(w.read_customer(&argument::<String>(a, "customerId")?)?)?
-        }
         "restaurant_live" => serde_json::to_value(w.restaurant_live()?)?,
         "restaurant_workspace" => serde_json::to_value(w.restaurant_workspace()?)?,
         "restaurant_status" => {

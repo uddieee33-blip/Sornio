@@ -25,7 +25,17 @@ function bridge() {
   browser = await chromium.launch({ headless: true, ...(process.argv[3] ? { executablePath: process.argv[3] } : {}) });
   const page = await browser.newPage({ viewport: { width: 1365, height: 1000 } }); page.setDefaultTimeout(20000);
   const calls = [], errors = []; page.on('pageerror', e => errors.push(e.message));
-  await page.exposeFunction('receiptReviewInvoke', async (command, args) => { calls.push({ command, args }); return transport.rpc(command, args); });
+  const injectedQuoteError = 'Injected native quote delay failure.';
+  let holdQuote = null, failNextQuote = false;
+  await page.exposeFunction('receiptReviewInvoke', async (command, args) => {
+    calls.push({ command, args });
+    if (command === 'quote_local_invoice' && holdQuote) await holdQuote;
+    if (command === 'quote_local_invoice' && failNextQuote) {
+      failNextQuote = false;
+      return { ok: false, error: { code: 'unavailable', message: injectedQuoteError } };
+    }
+    return transport.rpc(command, args);
+  });
   await page.addInitScript(() => {
     globalThis.isTauri = true;
     globalThis.__TAURI_INTERNALS__ = { invoke: async (command, args = {}) => { const r = await globalThis.receiptReviewInvoke(command, args); if (!r.ok) throw r.error; return r.value; } };
@@ -187,6 +197,59 @@ function bridge() {
   assert.ok((await page.getByRole('list', { name: 'Saved payment breakdown', exact: true }).innerText()).includes('Customer credit'));
   assert.deepEqual(await state(), postSplit);
   await button('Back to checkout').click(); await page.waitForFunction(() => document.activeElement?.id === 'checkout-search');
+
+  // Keyboard-first native quotation races: delayed quote, repeated F4, Escape cancel,
+  // cart edit cancel, failed quote recovery, rapid consecutive scans + immediate F4.
+  const preKeyboardRaces = (await native('list_local_invoices', { after: 0 })).length;
+  // 1) Delayed quote + repeated F4 + Escape cancel must NOT open review when quote resolves.
+  let releaseDelayedQuote;
+  holdQuote = new Promise(resolve => { releaseDelayedQuote = resolve; });
+  await label('Search items for sale').fill('ATTA20'); await label('Search items for sale').press('Enter');
+  await page.keyboard.press('F4');
+  await page.getByRole('status').filter({ hasText: 'Calculating authoritative totals before review…' }).waitFor();
+  const quotesBeforeRepeatF4 = calls.filter(c => c.command === 'quote_local_invoice').length;
+  await page.keyboard.press('F4'); // Repeated F4 stays idempotent.
+  assert.equal(calls.filter(c => c.command === 'quote_local_invoice').length, quotesBeforeRepeatF4);
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => document.activeElement?.id === 'checkout-search');
+  releaseDelayedQuote(); holdQuote = null;
+  await page.getByText('Total: ₹1,000.00', { exact: true }).waitFor();
+  assert.equal(await button('Confirm sale').count(), 0, 'Escape during pending review must prevent review opening');
+  assert.equal((await native('list_local_invoices', { after: 0 })).length, preKeyboardRaces);
+
+  // 2) Cart edit while review request is pending must cancel the deferred review.
+  holdQuote = new Promise(resolve => { releaseDelayedQuote = resolve; });
+  await page.keyboard.press('F3'); await page.keyboard.type('2');
+  await page.keyboard.press('F4');
+  await page.getByRole('status').filter({ hasText: 'Calculating authoritative totals before review…' }).waitFor();
+  await label('Tax (%)').fill('5');
+  releaseDelayedQuote(); holdQuote = null;
+  await page.getByText('Total: ₹2,100.00', { exact: true }).waitFor();
+  assert.equal(await button('Confirm sale').count(), 0, 'Editing transaction while pending review must cancel deferred review');
+
+  // 3) Failed native quote during pending F4 must cancel review and show recovery action.
+  failNextQuote = true;
+  await label('Tax (%)').fill('0');
+  await page.keyboard.press('F4');
+  await page.getByRole('alert').filter({ hasText: injectedQuoteError }).first().waitFor();
+  assert.equal(await button('Confirm sale').count(), 0, 'Failed quote must never enter review');
+  await button('Refresh prices, stock and tax').click();
+  await page.getByText('Total: ₹2,000.00', { exact: true }).waitFor();
+  await button('Remove Atta 20kg from sale').click();
+
+  // 4) Rapid consecutive scans followed immediately by F4, plain Enter refusal, then Escape.
+  await label('Search items for sale').focus();
+  await page.keyboard.type('ATTA20'); await page.keyboard.press('Enter');
+  await page.keyboard.type('ATTA20'); await page.keyboard.press('Enter');
+  assert.equal(await label('Quantity for Atta 20kg (pcs)').inputValue(), '2');
+  await page.keyboard.press('F4');
+  await page.waitForFunction(() => document.activeElement?.textContent === 'Confirm sale');
+  await page.keyboard.press('Enter');
+  assert.equal((await native('list_local_invoices', { after: 0 })).length, preKeyboardRaces, 'Plain Enter must never post');
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => document.activeElement?.id === 'checkout-search');
+  await button('Remove Atta 20kg from sale').click();
+
   await button('Lock workspace').click(); await label('Account name').fill('cashier'); await label('Local password').fill(password); await button('Unlock workspace').click();
   await button('Refresh checkout').waitFor(); await label('Search items for sale').fill('RICE'); await label('Search items for sale').press('Enter'); await label('Quantity for Rice (kg)').fill('0.250'); await button('Review sale').click(); await button('Confirm sale').click(); await saved().waitFor();
   const ownId = await label('Saved invoice ID').inputValue(); await button('Start next sale').click(); await button('Find saved receipt').click();
