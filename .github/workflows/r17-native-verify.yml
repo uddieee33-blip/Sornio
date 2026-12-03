@@ -24,27 +24,10 @@ jobs:
           workspaces: packages/local-store
       - name: Formatting check
         run: cargo fmt --manifest-path packages/local-store/Cargo.toml -- --check
-      - name: Review identity tests
+      - name: Native all-target tests
         run: |
           set -o pipefail
-          cargo test --locked --manifest-path packages/local-store/Cargo.toml --lib review_tests -- --test-threads=4 2>&1 | tee /tmp/r17-review-tests.log
-      - name: Publish test log to this branch
-        if: always()
-        run: |
-          python3 - <<'PY2'
-          import os
-          p='/tmp/r17-review-tests.log'
-          text=open(p,errors='replace').read() if os.path.exists(p) else 'missing log'
-          tail=text[-12000:]
-          escaped=tail.replace('%','%25').replace('\r','%0D').replace('\n','%0A')
-          print('::error title=R17 native test tail::'+escaped)
-          PY2
-          cp /tmp/r17-review-tests.log "$GITHUB_WORKSPACE/r17-review-tests.log"
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add r17-review-tests.log
-          git commit -m "ci: capture R17 native review test log [skip ci]" || exit 0
-          git push origin HEAD:arena/2ebabd25-sornio
+          cargo test --all-targets --locked --manifest-path packages/local-store/Cargo.toml -- --test-threads=4 2>&1 | tee /tmp/r17-review-tests.log
       - name: Upload test log
         if: always()
         uses: actions/upload-artifact@v4
