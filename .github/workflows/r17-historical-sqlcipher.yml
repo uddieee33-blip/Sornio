@@ -4,6 +4,8 @@ on:
     branches: [arena/2ebabd25-sornio]
     paths:
       - '.github/workflows/r17-historical-sqlcipher.yml'
+      - 'packages/local-store/examples/seed_compat_fixture.rs'
+      - 'packages/local-store/tests/sqlcipher_compat.rs'
 permissions:
   contents: read
 env:

@@ -60,16 +60,21 @@ fn main() {
             PASSWORD,
         )
         .expect("the fixture needs an owner account");
+    // Deserialize the six historical fields instead of using a struct literal.
+    // The current AddProduct has optional fields that did not exist in the
+    // SQLCipher 4.6.1 tree; serde's defaults keep this same source buildable
+    // against both schemas without rewriting the historical record.
+    let product: AddProduct = serde_json::from_value(serde_json::json!({
+        "operationId": "rice",
+        "name": "Rice",
+        "sku": "RICE",
+        "unit": "kg",
+        "unitPricePaise": 10000,
+        "openingStockMilli": 10000,
+    }))
+    .expect("the historical AddProduct shape must remain accepted");
     workspace
-        .add_product(AddProduct {
-            operation_id: "rice".into(),
-            name: "Rice".into(),
-            sku: "RICE".into(),
-            unit: "kg".into(),
-            unit_price_paise: 10000,
-            opening_stock_milli: 10000,
-            ..Default::default()
-        })
+        .add_product(product)
         .expect("the fixture needs a product and stock");
     // Closing the connection checkpoints the write-ahead log, so the single file on disk holds
     // every page and the compatibility test can compare its bytes before and after.
