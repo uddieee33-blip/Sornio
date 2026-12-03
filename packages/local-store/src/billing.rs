@@ -545,7 +545,7 @@ pub(crate) fn post_into(
     // A legacy request has no review identity; avoid adding new authoritative
     // lookups to that compatibility path (historical fixtures may predate
     // the current tax configuration tables' contents).
-    if let Some(reviewed) = request.review_digest.as_deref() {
+    let totals = if let Some(reviewed) = request.review_digest.as_deref() {
         let totals =
             totals_with_review(tx, &request, details, &lines, gst_snapshot.as_ref(), totals)?;
         if reviewed != totals.review_digest {
