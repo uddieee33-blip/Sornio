@@ -2629,6 +2629,7 @@ impl Store {
             &r.operation_id,
             &receipt_id,
             &costed,
+            tax_relief,
             &result.created_at,
         )?;
         match r.disposition.as_str() {

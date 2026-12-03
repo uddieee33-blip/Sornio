@@ -791,6 +791,7 @@ pub(crate) fn purchase_return_costs(
     operation_id: &str,
     receipt_id: &str,
     lines: &[(String, i64, i64, i64)],
+    tax_relief_paise: i64,
     created_at: &str,
 ) -> Result<(), StoreError> {
     let day = business_day(db, created_at)?;
@@ -809,6 +810,11 @@ pub(crate) fn purchase_return_costs(
             &mut legs,
         )?;
     }
+    // The supplier journal credits inventory by goods value plus any
+    // proportional input-tax relief recorded on the supplier GST snapshot.
+    // Offset that same tax relief here so consolidated inventory agrees with
+    // the costing subledger to the single paise.
+    legs.purchase_variance -= tax_relief_paise as i128;
     costing::post_legs(db, &key, &day, &legs)?;
     Ok(())
 }
