@@ -746,6 +746,7 @@ fn synthetic_bicycle_retail_pilot_reconciles_end_to_end() {
     assert_eq!(gr.goods_total_paise, 252_000);
     let sup_inv = w
         .post_supplier_invoice(PostSupplierInvoice {
+            record_gst: false,
             operation_id: "pilot-sinv-1".into(),
             supplier_id: "sup-ludhiana".into(),
             receipt_id: Some(gr.id),

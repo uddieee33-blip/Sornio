@@ -318,6 +318,7 @@ fn supplier_tax_must_equal_the_existing_gross_and_does_not_post_a_second_liabili
         .unwrap();
     workspace
         .post_supplier_invoice(crate::purchasing::PostSupplierInvoice {
+            record_gst: false,
             operation_id: "supplier-bill".into(),
             supplier_id: "vendor".into(),
             receipt_id: None,
@@ -410,6 +411,16 @@ fn gst_report_marks_pre_enablement_invoices_unknown_and_does_not_claim_itc() {
 fn dedicated_gst_checkout_rolls_back_and_replays_the_full_request() {
     let (_dir, mut workspace) = open();
     enable_gst(&mut workspace, "exclusive");
+    workspace
+        .save_gst_config(SaveGstConfig {
+            expected_revision: 2,
+            enabled: true,
+            pricing_mode: "exclusive".into(),
+            default_rate_bps: 500,
+            default_cess_bps: 0,
+            default_cess_fixed_paise: 0,
+        })
+        .unwrap();
     let mut request = GstSaleRequest {
         operation_id: "gst-retry".into(),
         lines: vec![BillLine {
@@ -662,6 +673,7 @@ fn purchase_returns_reverse_recorded_input_tax_proportionally_and_accumulate() {
     // The invoice carries 18% IGST on 15,000 paise of goods: 2,700 paise.
     workspace
         .post_supplier_invoice(crate::purchasing::PostSupplierInvoice {
+            record_gst: false,
             operation_id: "r16-invoice".into(),
             supplier_id: "vendor".into(),
             receipt_id: Some(receipt_id.clone()),
@@ -819,6 +831,7 @@ fn purchase_return_without_a_supplier_tax_snapshot_reverses_goods_value_only() {
         approved_atta_receipt(&mut workspace, "vendor", "r17", Some(INTER_SUPPLIER_GSTIN));
     workspace
         .post_supplier_invoice(crate::purchasing::PostSupplierInvoice {
+            record_gst: false,
             operation_id: "r17-invoice".into(),
             supplier_id: "vendor".into(),
             receipt_id: Some(receipt_id.clone()),
@@ -1565,6 +1578,7 @@ fn combined_gst_split_returns_purchasing_unknown_cost_and_backup_reconcile() {
     // reversal and supplier cash refund.
     let receipt_id = approved_atta_receipt(&mut w, "vendor-rec", "rec", Some(INTER_SUPPLIER_GSTIN));
     w.post_supplier_invoice(PostSupplierInvoice {
+        record_gst: false,
         operation_id: "rec-sinv".into(),
         supplier_id: "vendor-rec".into(),
         receipt_id: Some(receipt_id.clone()),
@@ -1844,6 +1858,7 @@ fn purchase_return_gst_ledgers_weighted_avg_replay_and_restore() {
         })
         .unwrap();
     w.post_supplier_invoice(PostSupplierInvoice {
+        record_gst: true,
         operation_id: "va-inv1".into(),
         supplier_id: "vendor-a".into(),
         receipt_id: Some(rcpt1.id.clone()),
@@ -1852,7 +1867,39 @@ fn purchase_return_gst_ledgers_weighted_avg_replay_and_restore() {
         due_on: None,
     })
     .unwrap();
-    w.record_supplier_tax(SupplierTaxInput {
+    assert_eq!(
+        w.list_supplier_invoice_tax("vendor-a").unwrap()[0].tax_status,
+        "pending"
+    );
+    drop(w);
+    let mut w = Workspace::new(Store::open(&dir.path().join("shop.db"), KEY).unwrap());
+    w.unlock(LOGIN).unwrap();
+    assert_eq!(
+        w.list_supplier_invoice_tax("vendor-a").unwrap()[0].id,
+        "va-inv1"
+    );
+    assert_eq!(
+        w.list_supplier_invoice_tax("vendor-a").unwrap()[0].tax_status,
+        "pending"
+    );
+    let attempt = PostPurchaseReturn {
+        operation_id: "va-pending-return".into(),
+        receipt_id: rcpt1.id.clone(),
+        disposition: "supplier_credit".into(),
+        refund_method: None,
+        reason: "Pending invoice tax".into(),
+        lines: vec![PostPurchaseReturnLine {
+            receipt_line: 0,
+            product_id: "rice".into(),
+            quantity_milli: 1_000,
+        }],
+    };
+    assert!(matches!(
+        w.post_purchase_return(attempt),
+        Err(StoreError::SupplierTaxPending)
+    ));
+    assert!(w.list_purchase_returns("vendor-a").unwrap().is_empty());
+    let tax = SupplierTaxInput {
         invoice_id: "va-inv1".into(),
         expected_revision: 1,
         supplier_gstin: INTER_SUPPLIER_GSTIN.into(),
@@ -1868,8 +1915,19 @@ fn purchase_return_gst_ledgers_weighted_avg_replay_and_restore() {
         non_gst_paise: 0,
         itc_eligibility: "unverified".into(),
         reason: "Batch 1 GST".into(),
-    })
-    .unwrap();
+    };
+    let saved = w.record_supplier_tax(tax.clone()).unwrap();
+    assert_eq!(w.record_supplier_tax(tax.clone()).unwrap(), saved);
+    let mut conflicting = tax;
+    conflicting.reason = "Different acknowledgement".into();
+    assert!(matches!(
+        w.record_supplier_tax(conflicting),
+        Err(StoreError::OperationConflict)
+    ));
+    assert_eq!(
+        w.list_supplier_invoice_tax("vendor-a").unwrap()[0].tax_status,
+        "recorded"
+    );
 
     // Partial supplier payment of 5,000 paise before return.
     w.post_supplier_payment(PostSupplierPayment {
@@ -1968,6 +2026,7 @@ fn purchase_return_gst_ledgers_weighted_avg_replay_and_restore() {
         })
         .unwrap();
     w.post_supplier_invoice(PostSupplierInvoice {
+        record_gst: false,
         operation_id: "va-inv2".into(),
         supplier_id: "vendor-a".into(),
         receipt_id: Some(rcpt2.id),
@@ -2046,4 +2105,49 @@ fn purchase_return_gst_ledgers_weighted_avg_replay_and_restore() {
     assert_eq!(rec_after.inventory_subledger_paise, "17700");
     assert_eq!(rec_after.payables_difference_paise, "0");
     assert_eq!(rec_after.cash_difference_paise, "0");
+}
+
+#[test]
+fn shop_gst_defaults_override_the_legacy_scalar_and_allow_zero() {
+    let (_dir, mut workspace) = open();
+    let mut config = SaveGstConfig {
+        expected_revision: 1,
+        enabled: true,
+        pricing_mode: "exclusive".into(),
+        default_rate_bps: 500,
+        default_cess_bps: 100,
+        default_cess_fixed_paise: 25,
+    };
+    workspace.save_gst_config(config.clone()).unwrap();
+    assert!(matches!(
+        workspace.save_gst_config(config.clone()),
+        Err(StoreError::RevisionConflict)
+    ));
+    let request = PostInvoice {
+        operation_id: "inherit".into(),
+        lines: vec![BillLine {
+            product_id: "atta".into(),
+            expected_revision: 1,
+            quantity_milli: 1000,
+        }],
+        tax_basis_points: 1200,
+        tender: Tender::Cash,
+        customer_id: None,
+        discounts: vec![],
+        authorized_by: None,
+        expected_total_paise: None,
+        review_digest: None,
+    };
+    let quote = workspace.quote_invoice(&request).unwrap();
+    assert_eq!(quote.tax_paise, 2_250 + 450 + 25);
+    config.expected_revision = 2;
+    config.default_rate_bps = 0;
+    config.default_cess_bps = 0;
+    config.default_cess_fixed_paise = 0;
+    workspace.save_gst_config(config.clone()).unwrap();
+    assert_eq!(workspace.quote_invoice(&request).unwrap().tax_paise, 0);
+    config.expected_revision = 3;
+    config.enabled = false;
+    workspace.save_gst_config(config).unwrap();
+    assert_eq!(workspace.quote_invoice(&request).unwrap().tax_paise, 5_400);
 }

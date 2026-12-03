@@ -12,3 +12,8 @@ export type PurchaseReturn = { id: string; supplierId: string; receiptId: string
 export type StatementLine = { sequence: number; operationId: string; kind: string; amountPaise: string; runningBalancePaise: string; createdAt: string; dueOn: string | null; reference: string | null; purchaseOrderId: string | null; receiptId: string | null; invoiceId: string | null; reverseOf: string | null; reason: string };
 export type AgingSummary = { currentPaise: string; days1To30Paise: string; days31To60Paise: string; days61To90Paise: string; days90PlusPaise: string };
 export type SupplierStatement = { supplier: Supplier; through: number; nextAfter: number; hasMore: boolean; openingBalancePaise: string; closingBalancePaise: string; aging: AgingSummary; entries: StatementLine[] };
+
+export type SupplierInvoiceTaxStatus = Pick<SupplierInvoice, 'id' | 'supplierId' | 'receiptId' | 'reference' | 'totalPaise'> & {
+  revision: number;
+  taxStatus: 'pending' | 'unknown' | 'recorded';
+};

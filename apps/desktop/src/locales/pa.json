@@ -139,5 +139,14 @@
   "Paper size": "ਕਾਗਜ਼ ਦਾ ਆਕਾਰ",
   "58 mm thermal roll": "58 ਮਿ.ਮੀ. ਥਰਮਲ ਰੋਲ",
   "80 mm thermal roll": "80 ਮਿ.ਮੀ. ਥਰਮਲ ਰੋਲ",
-  "A4 sheet": "A4 ਸ਼ੀਟ"
+  "A4 sheet": "A4 ਸ਼ੀਟ",
+  "Default GST (%)": "ਮੂਲ ਜੀਐੱਸਟੀ (%)",
+  "Default cess (%)": "ਮੂਲ ਸੈੱਸ (%)",
+  "Default fixed cess per unit (₹)": "ਪ੍ਰਤੀ ਇਕਾਈ ਮੂਲ ਨਿਰਧਾਰਤ ਸੈੱਸ (₹)",
+  "Products without a GST override use these shop defaults.": "ਜਿਨ੍ਹਾਂ ਉਤਪਾਦਾਂ ਦੀ ਵੱਖਰੀ ਜੀਐੱਸਟੀ ਸੈਟਿੰਗ ਨਹੀਂ ਹੈ, ਉਨ੍ਹਾਂ ਲਈ ਦੁਕਾਨ ਦੀਆਂ ਇਹ ਮੂਲ ਸੈਟਿੰਗਾਂ ਲਾਗੂ ਹੁੰਦੀਆਂ ਹਨ।",
+  "Reload GST settings": "ਜੀਐੱਸਟੀ ਸੈਟਿੰਗਾਂ ਮੁੜ ਲੋਡ ਕਰੋ",
+  "Latest GST settings loaded. Review them before saving.": "ਨਵੀਨਤਮ ਜੀਐੱਸਟੀ ਸੈਟਿੰਗਾਂ ਲੋਡ ਹੋ ਗਈਆਂ ਹਨ। ਸੰਭਾਲਣ ਤੋਂ ਪਹਿਲਾਂ ਜਾਂਚ ਕਰੋ।",
+  "GST settings could not be reloaded. Retry reload before saving.": "ਜੀਐੱਸਟੀ ਸੈਟਿੰਗਾਂ ਮੁੜ ਲੋਡ ਨਹੀਂ ਹੋ ਸਕੀਆਂ। ਸੰਭਾਲਣ ਤੋਂ ਪਹਿਲਾਂ ਮੁੜ ਕੋਸ਼ਿਸ਼ ਕਰੋ।",
+  "Enter rates from 0 to 100 and a fixed cess of zero or more, with up to two decimal places.": "ਦਰਾਂ 0 ਤੋਂ 100 ਤੱਕ ਅਤੇ ਨਿਰਧਾਰਤ ਸੈੱਸ ਸਿਫ਼ਰ ਜਾਂ ਵੱਧ ਭਰੋ। ਦੋ ਤੋਂ ਵੱਧ ਦਸ਼ਮਲਵ ਅੰਕ ਨਾ ਭਰੋ।",
+  "GST uses shop defaults and item overrides.": "ਜੀਐੱਸਟੀ ਦੁਕਾਨ ਦੀਆਂ ਮੂਲ ਦਰਾਂ ਅਤੇ ਵਸਤੂ ਦੀਆਂ ਵੱਖਰੀਆਂ ਦਰਾਂ ਅਨੁਸਾਰ ਲੱਗਦਾ ਹੈ।"
 }

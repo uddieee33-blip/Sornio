@@ -142,6 +142,7 @@ impl From<StoreError> for CommandError {
             StoreError::InvalidGstin => "invalid_gstin",
             StoreError::InvalidDiscount => "invalid_discount",
             StoreError::SupplierTaxMismatch => "supplier_tax_mismatch",
+            StoreError::SupplierTaxPending => "supplier_tax_pending",
             StoreError::GstStorage => "gst_storage",
             StoreError::RevisionConflict => "revision_conflict",
             _ => "workspace_error",
@@ -1854,6 +1855,18 @@ async fn read_gst_document(
 }
 
 #[tauri::command]
+async fn list_supplier_invoice_tax(
+    scope: Scope,
+    supplier_id: String,
+    state: tauri::State<'_, LocalState>,
+) -> Result<Vec<purchase_types::SupplierInvoiceTaxStatus>, CommandError> {
+    with_scoped_workspace(state, scope, move |w| {
+        w.list_supplier_invoice_tax(&supplier_id)
+    })
+    .await
+}
+
+#[tauri::command]
 async fn record_supplier_tax(
     scope: Scope,
     r: SupplierTaxInput,
@@ -2093,6 +2106,7 @@ fn main() {
             save_product_tax,
             list_product_tax,
             read_gst_document,
+            list_supplier_invoice_tax,
             record_supplier_tax,
             check_gstin,
             read_gst_report,

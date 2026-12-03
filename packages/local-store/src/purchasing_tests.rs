@@ -10,6 +10,7 @@ fn phase22_reversed_allocated_payment_can_be_replaced_without_overpayment() {
     let mut s = store(&path);
     let invoice = s
         .post_supplier_invoice(PostSupplierInvoice {
+            record_gst: false,
             operation_id: "replacement-invoice".into(),
             supplier_id: "s1".into(),
             receipt_id: None,
@@ -515,6 +516,7 @@ fn invoices_post_variance_and_payments_allocate_once() {
     );
     let invoice = s
         .post_supplier_invoice(PostSupplierInvoice {
+            record_gst: false,
             operation_id: "inv-7".into(),
             supplier_id: "s1".into(),
             receipt_id: Some(receipt.id),
@@ -528,6 +530,7 @@ fn invoices_post_variance_and_payments_allocate_once() {
     // A duplicate invoice reference for the same receipt is refused.
     assert!(matches!(
         s.post_supplier_invoice(PostSupplierInvoice {
+            record_gst: false,
             operation_id: "inv-7b".into(),
             supplier_id: "s1".into(),
             receipt_id: None,
@@ -778,6 +781,7 @@ fn every_operation_journal_balances_and_statements_reconcile() {
         vec![receipt_line(0, "rice", 10_000)],
     );
     s.post_supplier_invoice(PostSupplierInvoice {
+        record_gst: false,
         operation_id: "inv-11".into(),
         supplier_id: "s1".into(),
         receipt_id: Some(receipt.id.clone()),

@@ -230,6 +230,8 @@ pub enum StoreError {
         "Supplier tax does not reconcile to the invoice gross. No second liability was posted."
     )]
     SupplierTaxMismatch,
+    #[error("Record the GST details for this supplier invoice before returning its goods.")]
+    SupplierTaxPending,
     #[error("GST records could not be saved. Keep the operation ID and retry; existing invoices were not rewritten.")]
     GstStorage,
     #[error("Another window changed this record. Refresh it before saving again.")]

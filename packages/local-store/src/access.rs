@@ -1455,6 +1455,14 @@ impl Workspace {
         self.require(Permission::Sell)?;
         self.store.discount_approvers()
     }
+    pub fn list_supplier_invoice_tax(
+        &self,
+        supplier_id: &str,
+    ) -> Result<Vec<crate::purchasing::SupplierInvoiceTaxStatus>, StoreError> {
+        self.require(Permission::FinanceRead)?;
+        self.require(Permission::ManageSuppliers)?;
+        self.store.list_supplier_invoice_tax(supplier_id)
+    }
     pub fn record_supplier_tax(
         &mut self,
         request: crate::gst::SupplierTaxInput,

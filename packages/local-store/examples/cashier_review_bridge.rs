@@ -558,6 +558,9 @@ fn dispatch(w: &mut Workspace, c: Call) -> Result<Value, StoreError> {
         "read_gst_document" => {
             serde_json::to_value(w.read_gst_document(&argument::<String>(a, "documentId")?)?)?
         }
+        "list_supplier_invoice_tax" => serde_json::to_value(
+            w.list_supplier_invoice_tax(&argument::<String>(a, "supplierId")?)?,
+        )?,
         "record_supplier_tax" => serde_json::to_value(w.record_supplier_tax(argument(a, "r")?)?)?,
         "check_gstin" => serde_json::to_value(w.check_gstin(&argument::<String>(a, "gstin")?)?)?,
         "read_gst_report" => serde_json::to_value(w.gst_report(

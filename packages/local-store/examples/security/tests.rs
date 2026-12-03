@@ -619,6 +619,11 @@ fn cases() -> Vec<Case> {
     c!("list_product_tax", json!({}), REPORTS);
     c!("read_gst_document", json!({"documentId":"sale-1"}), REPORTS);
     c!(
+        "list_supplier_invoice_tax",
+        json!({"supplierId":"supplier-1"}),
+        REPORTS
+    );
+    c!(
         "record_supplier_tax",
         json!({"r":{"invoiceId":"inv-1","expectedRevision":1,"supplierGstin":"","invoiceDate":"2026-01-15","taxablePaise":10000,"cgstPaise":0,"sgstPaise":0,"igstPaise":0,"cessPaise":0,"exemptPaise":0,"nilPaise":0,"zeroRatedPaise":0,"nonGstPaise":0,"itcEligibility":"unverified","reason":"Supplier bill"}}),
         REPORTS

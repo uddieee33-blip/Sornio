@@ -501,7 +501,7 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
 
   const productMap = useMemo(() => new Map(products.map(product => [product.id, product])), [products]);
   const skuIndex = useMemo(() => buildSkuIndex(products), [products]);
-  const taxBasisPoints = parseFixedDecimal(tax, 2);
+  const taxBasisPoints = gstEnabled ? 0 : parseFixedDecimal(tax, 2);
   const nativeQuoteRequest = useMemo(() => {
     if (!cart.length || taxBasisPoints === null) return null;
     const lines = [];
@@ -1213,7 +1213,7 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
             <button type="button" className="quiet-button" aria-label={`Remove ${product?.name ?? line.productId} from sale`} onClick={() => { pendingFocus.current = { kind: 'search', select: false }; setCart(lines => lines.filter(entry => entry.productId !== line.productId)); setDiscounts(list => list.flatMap(entry => entry.lineIndex === null ? [entry] : entry.lineIndex === index ? [] : entry.lineIndex > index ? [{ ...entry, lineIndex: entry.lineIndex - 1 }] : [entry])); }}>Remove</button>
           </div></li>;
         })}</ul>
-        <div className="checkout-options"><div><label htmlFor="sale-tax">Tax (%)</label><input id="sale-tax" inputMode="decimal" maxLength={8} value={tax} onChange={event => setTax(event.target.value)}/></div>
+        <div className="checkout-options">{gstEnabled ? <p>{translate('GST uses shop defaults and item overrides.')}</p> : <div><label htmlFor="sale-tax">Tax (%)</label><input id="sale-tax" inputMode="decimal" maxLength={8} value={tax} onChange={event => setTax(event.target.value)}/></div>}
           <div><label htmlFor="sale-tender">Transaction type</label><select id="sale-tender" value={tender} onChange={event => setTender(event.target.value as 'cash' | 'credit' | 'retail')}><option value="cash">Cash</option><option value="retail">UPI / card / split</option><option value="credit">Credit</option></select></div>
           {needsCreditCustomer ? <div><CustomerLookup disabled={blocked || review} refreshToken={creditRefreshKey} selectedId={customer} onSelect={setCustomer} onResolved={setCreditCustomer}/><label htmlFor="sale-customer">{tender === 'credit' ? 'Credit customer reference' : 'Customer reference for a credit split (optional)'}</label><input id="sale-customer" maxLength={80} value={customer} onChange={event => setCustomer(event.target.value)}/><small>Choose an existing customer above. Their reference is filled automatically.</small></div> : null}
         </div>

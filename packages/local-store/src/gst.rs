@@ -694,7 +694,7 @@ struct Rate {
 fn rate_for(
     tx: &Transaction<'_>,
     product_id: &str,
-    fallback_bps: i64,
+    config: &GstConfig,
 ) -> Result<(Rate, String), StoreError> {
     let row = load_product_tax(tx, product_id)?;
     if let Some(tax) = row {
@@ -717,11 +717,10 @@ fn rate_for(
             hsn,
         ));
     }
-    let config = load_config(tx)?;
     Ok((
         Rate {
             classification: "taxable",
-            rate_bps: fallback_bps,
+            rate_bps: config.default_rate_bps,
             cess_bps: config.default_cess_bps,
             cess_fixed_paise: config.default_cess_fixed_paise,
         },
@@ -1139,7 +1138,7 @@ fn compute_sale(
         let net = shelf
             .checked_sub(discount)
             .ok_or(StoreError::InvalidDiscount)?;
-        let (rate, hsn) = rate_for(tx, product_id, tax_basis_points)?;
+        let (rate, hsn) = rate_for(tx, product_id, &config)?;
         let cess_fixed = if config.enabled {
             rate.cess_fixed_paise
         } else {
@@ -1712,6 +1711,12 @@ fn record_supplier_tax_in_tx(
         }
         return load_document(tx, &document_id)?.ok_or(StoreError::GstStorage);
     }
+    if !crate::finance::valid_date(tx, &input.invoice_date)?
+        || (input.itc_eligibility != "unverified" && input.reason.trim().is_empty())
+        || input.reason.len() > 500
+    {
+        return Err(StoreError::InvalidGst);
+    }
     // Supplier invoices are immutable and have no mutable revision column.
     if input.expected_revision != 1 {
         return Err(StoreError::RevisionConflict);
@@ -1950,7 +1955,7 @@ pub(crate) fn record_purchase_return_reversal(
             |r| r.get(0),
         )
         .optional()?;
-    let snapshot = invoice_id.as_deref().and_then(|invoice_id| {
+    let snapshot = if let Some(invoice_id) = invoice_id.as_deref() {
         tx.query_row(
             "SELECT supplier_gstin, taxable_paise, cgst_paise, sgst_paise, igst_paise, cess_paise,
                     exempt_paise, nil_paise, zero_rated_paise, non_gst_paise, itc_eligibility
@@ -1972,10 +1977,22 @@ pub(crate) fn record_purchase_return_reversal(
                 ))
             },
         )
-        .optional()
-        .ok()
-        .flatten()
-    });
+        .optional()?
+    } else {
+        None
+    };
+    if let Some(invoice_id) = invoice_id.as_deref().filter(|_| snapshot.is_none()) {
+        let pending: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM local_supplier_ops
+             WHERE operation_id=?1 AND kind='supplier_invoice.posted'
+               AND json_extract(request,'$.recordGst')=1)",
+            [invoice_id],
+            |row| row.get(0),
+        )?;
+        if pending {
+            return Err(StoreError::SupplierTaxPending);
+        }
+    }
     if already_returned as i128 + pre_tax_total as i128 > base_value as i128 {
         // Returns beyond the receipt accrual should be impossible (quantity
         // checks run first). If they ever happen, stop rather than over-

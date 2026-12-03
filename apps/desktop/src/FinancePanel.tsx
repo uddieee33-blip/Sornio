@@ -3,7 +3,7 @@ import { invoke } from './native';
 import punjabi from './locales/pa.json';
 import type { LocalSession } from './native';
 import { errorCode, errorMessage } from './access';
-import { money, quantity } from './billing-types';
+import { formatPaiseInput, money, quantity } from './billing-types';
 import { parseFixedDecimal } from '../../../packages/business-domain/src/fixed-decimal';
 import { indianDay } from './retail-types';
 import type {
@@ -48,6 +48,27 @@ type GstConfig = {
   defaultCessFixedPaise: number;
   revision: number;
 };
+
+const gstDefaultFields = [
+  ['defaultRateBps', 'Default GST (%)'],
+  ['defaultCessBps', 'Default cess (%)'],
+  ['defaultCessFixedPaise', 'Default fixed cess per unit (₹)'],
+] as const;
+
+type GstDraft = Omit<GstConfig, (typeof gstDefaultFields)[number][0]> & {
+  defaultRateBps: string;
+  defaultCessBps: string;
+  defaultCessFixedPaise: string;
+};
+
+function gstDraft(config: GstConfig): GstDraft {
+  return {
+    ...config,
+    defaultRateBps: formatPaiseInput(config.defaultRateBps, '0'),
+    defaultCessBps: formatPaiseInput(config.defaultCessBps, '0'),
+    defaultCessFixedPaise: formatPaiseInput(config.defaultCessFixedPaise, '0'),
+  };
+}
 
 type Tab = 'overview' | 'profit' | 'expenses' | 'cashbook' | 'inventory' | 'parties' | 'reconciliation' | 'gst' | 'export';
 type Grain = 'day' | 'week' | 'month';
@@ -115,7 +136,8 @@ export function FinancePanel({ session, disabled, onLocked, onBusyChange, onDirt
   const [reconciliation, setReconciliation] = useState<Reconciliation | null>(null);
   const [gst, setGst] = useState<GstReport | null>(null);
   const [gstConfig, setGstConfig] = useState<GstConfig | null>(null);
-  const [editingGstConfig, setEditingGstConfig] = useState<GstConfig | null>(null);
+  const [editingGstConfig, setEditingGstConfig] = useState<GstDraft | null>(null);
+  const [gstReloadRequired, setGstReloadRequired] = useState(false);
   const [exported, setExported] = useState<SavedFinanceExport | null>(null);
   const [pending, setPending] = useState<Pending | null>(null);
   const [expenseDate, setExpenseDate] = useState(today);
@@ -195,7 +217,7 @@ export function FinancePanel({ session, disabled, onLocked, onBusyChange, onDirt
         invoke<GstReport>('read_gst_report', { from, to }),
         invoke<GstConfig>('read_gst_config'),
       ]);
-      if (keep()) { setGst(data); setGstConfig(config); }
+      if (keep()) { setGst(data); setGstConfig(previous => previous && previous.revision > config.revision ? previous : config); }
     }
     if (keep()) { setFailed(false); setRefused(false); setMessage(`${TAB_LABELS[tab]} loaded for ${from} to ${to}.`); }
   }, [tab, from, to, grain]);
@@ -220,19 +242,48 @@ export function FinancePanel({ session, disabled, onLocked, onBusyChange, onDirt
     finally { working.current = false; if (mounted.current) { setBusy(false); onBusyChange(false); } }
   }
 
-  async function saveGstSettings() {
-    if (!editingGstConfig || !owner) return;
-    const { enabled, pricingMode, revision, defaultRateBps, defaultCessBps, defaultCessFixedPaise } = editingGstConfig;
-    await run(async () => {
-      const saved = await invoke<GstConfig>('save_gst_config', { r: {
-        enabled, pricingMode, expectedRevision: revision, defaultRateBps, defaultCessBps, defaultCessFixedPaise,
-      } });
+  async function reloadGstSettings() {
+    try {
+      const current = await invoke<GstConfig>('read_gst_config');
       if (!mounted.current) return;
-      setGstConfig(saved);
-      setEditingGstConfig(null);
+      setGstConfig(current);
+      setEditingGstConfig(gstDraft(current));
+      setGstReloadRequired(false);
       setFailed(false);
-      setMessage(translate('GST settings saved.'));
+      setMessage(translate('Latest GST settings loaded. Review them before saving.'));
       onGstChanged();
+    } catch (error) {
+      fail(error, translate('GST settings could not be reloaded. Retry reload before saving.'));
+    }
+  }
+
+  async function saveGstSettings() {
+    if (!editingGstConfig || !owner || gstReloadRequired) return;
+    const { enabled, pricingMode, revision } = editingGstConfig;
+    const [defaultRateBps, defaultCessBps, defaultCessFixedPaise] = gstDefaultFields.map(([key]) =>
+      parseFixedDecimal(editingGstConfig[key], 2));
+    if (defaultRateBps === null || defaultCessBps === null || defaultCessFixedPaise === null
+      || defaultRateBps > 10_000 || defaultCessBps > 10_000) {
+      setFailed(true);
+      setMessage(translate('Enter rates from 0 to 100 and a fixed cess of zero or more, with up to two decimal places.'));
+      return;
+    }
+    await run(async () => {
+      try {
+        const saved = await invoke<GstConfig>('save_gst_config', { r: {
+          enabled, pricingMode, expectedRevision: revision, defaultRateBps, defaultCessBps, defaultCessFixedPaise,
+        } });
+        if (!mounted.current) return;
+        setGstConfig(saved);
+        setEditingGstConfig(null);
+        setFailed(false);
+        setMessage(translate('GST settings saved.'));
+        onGstChanged();
+      } catch (error) {
+        if (errorCode(error) !== 'revision_conflict' || !mounted.current) throw error;
+        setGstReloadRequired(true);
+        await reloadGstSettings();
+      }
     });
   }
 
@@ -602,11 +653,17 @@ export function FinancePanel({ session, disabled, onLocked, onBusyChange, onDirt
           <option value="exclusive">{translate('Exclude GST')}</option>
           <option value="inclusive">{translate('Include GST')}</option>
         </select>
-        <button type="button" onClick={() => void saveGstSettings()}>{translate('Save GST settings')}</button>
-        <button type="button" className="quiet-button" onClick={() => setEditingGstConfig(null)}>{translate('Cancel')}</button>
+        {gstDefaultFields.map(([key, label]) => <label key={key}>{translate(label)}
+          <input inputMode="decimal" maxLength={20} value={editingGstConfig[key]}
+            onChange={event => setEditingGstConfig({ ...editingGstConfig, [key]: event.target.value })}/>
+        </label>)}
+        <p>{translate('Products without a GST override use these shop defaults.')}</p>
+        {gstReloadRequired ? <button type="button" onClick={() => void run(reloadGstSettings)}>{translate('Reload GST settings')}</button> : null}
+        <button type="button" disabled={gstReloadRequired} onClick={() => void saveGstSettings()}>{translate('Save GST settings')}</button>
+        <button type="button" className="quiet-button" disabled={gstReloadRequired} onClick={() => setEditingGstConfig(null)}>{translate('Cancel')}</button>
       </> : <>
         <p>{translate(gstConfig.enabled ? 'GST components enabled' : 'GST components disabled')}</p>
-        <button type="button" onClick={() => setEditingGstConfig(gstConfig)}>{translate('Edit GST settings')}</button>
+        <button type="button" onClick={() => setEditingGstConfig(gstDraft(gstConfig))}>{translate('Edit GST settings')}</button>
       </>}
     </fieldset> : null}
 

@@ -145,6 +145,7 @@ fn mobile_invoice_outstanding_excludes_reversed_allocations() {
     let mut w = seeded();
     let (i, token) = owner_phone(&mut w);
     w.post_supplier_invoice(crate::purchasing::PostSupplierInvoice {
+        record_gst: false,
         operation_id: "reversed-invoice".into(),
         supplier_id: "sup-1".into(),
         receipt_id: None,
@@ -215,6 +216,7 @@ fn disk_hub_restart_recovers_receipt_payment_and_return_without_reposting() {
     assert_eq!(received["result"]["goodsTotalPaise"], 27000);
     assert_eq!(received["result"]["damagedTotalPaise"], 9000);
     w.post_supplier_invoice(crate::purchasing::PostSupplierInvoice {
+        record_gst: false,
         operation_id: "restart-invoice".into(),
         supplier_id: "sup-1".into(),
         receipt_id: Some("restart-receipt".into()),

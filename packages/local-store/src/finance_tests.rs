@@ -1236,6 +1236,7 @@ fn sequential_purchasing_sales_returns_variance_and_fractional_quantities_reconc
     // 4. Supplier invoice variance on rcv-2: billed 11,700 vs 10,500 accrued
     //    (+1,200 paise) -> carrying value 21,600 paise across 6.000 kg.
     w.post_supplier_invoice(crate::purchasing::PostSupplierInvoice {
+        record_gst: false,
         operation_id: "sinv-2".into(),
         supplier_id: "s1".into(),
         receipt_id: Some(rcv2.id),
@@ -1385,6 +1386,7 @@ fn v25_upgrade_preserves_records_is_idempotent_and_guards_pre_v26_variance_rever
             })
             .unwrap();
         w.post_supplier_invoice(crate::purchasing::PostSupplierInvoice {
+            record_gst: false,
             operation_id: "sinv-v25".into(),
             supplier_id: "s1".into(),
             receipt_id: Some(rcv.id),

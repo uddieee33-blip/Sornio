@@ -4,9 +4,23 @@ import { invoke } from './native';
 import type { Role } from './native';
 import { errorMessage } from './access';
 import { formatPaiseInput, money, quantity } from './billing-types';
+import { indianDay } from './retail-types';
 import { parseFixedDecimal } from '../../../packages/business-domain/src/fixed-decimal';
 import type { Product } from './billing-types';
-import type { GoodsReceipt, PurchaseOrder, PurchaseOrderSummary, PurchaseReturn, Supplier, SupplierStatement, SupplierPayment, SupplierReceipt } from './supplier-types';
+import type { GoodsReceipt, PurchaseOrder, PurchaseOrderSummary, PurchaseReturn, Supplier, SupplierStatement, SupplierPayment, SupplierReceipt, SupplierInvoice, SupplierInvoiceTaxStatus } from './supplier-types';
+
+const taxComponents = [
+  ['taxablePaise', 'Taxable amount (₹)'],
+  ['cgstPaise', 'CGST (₹)'],
+  ['sgstPaise', 'SGST (₹)'],
+  ['igstPaise', 'IGST (₹)'],
+  ['cessPaise', 'Cess (₹)'],
+  ['exemptPaise', 'Exempt amount (₹)'],
+  ['nilPaise', 'Nil-rated amount (₹)'],
+  ['zeroRatedPaise', 'Zero-rated amount (₹)'],
+  ['nonGstPaise', 'Non-GST amount (₹)'],
+] as const;
+type TaxComponent = (typeof taxComponents)[number][0];
 
 const emptyProfile = { id: '', name: '', phone: '', gstin: '', address: '', days: '30', notes: '' };
 const emptyLine = { productId: '', quantity: '', cost: '', taxBps: '0' };
@@ -32,6 +46,12 @@ export function SupplierPanel({ role, disabled, refreshToken, onChanged, onBusyC
   const [note, setNote] = useState(''), [lines, setLines] = useState<DraftLine[]>([{ ...emptyLine }]), [editingOrder, setEditingOrder] = useState<PurchaseOrder | null>(null);
   const [lineQuantities, setLineQuantities] = useState<Record<number, string>>({}), [lineDamaged, setLineDamaged] = useState<Record<number, string>>({}), [receiptReference, setReceiptReference] = useState(''), [receiptNote, setReceiptNote] = useState('');
   const [invoiceReference, setInvoiceReference] = useState(''), [invoiceTotal, setInvoiceTotal] = useState(''), [invoiceDue, setInvoiceDue] = useState('');
+  const [invoiceHasGst, setInvoiceHasGst] = useState(false);
+  const [invoiceTaxes, setInvoiceTaxes] = useState<SupplierInvoiceTaxStatus[]>([]);
+  const [taxInvoice, setTaxInvoice] = useState<SupplierInvoiceTaxStatus | null>(null);
+  const [taxGstin, setTaxGstin] = useState(''), [taxDate, setTaxDate] = useState('');
+  const [taxAmounts, setTaxAmounts] = useState<Partial<Record<TaxComponent, string>>>({});
+  const [taxEligibility, setTaxEligibility] = useState('unverified'), [taxReason, setTaxReason] = useState('');
   const [paymentMethod, setPaymentMethod] = useState('bank'), [paymentAmount, setPaymentAmount] = useState(''), [paymentReference, setPaymentReference] = useState(''), [paymentInvoice, setPaymentInvoice] = useState('');
   const [returnReceipt, setReturnReceipt] = useState(''), [returnQuantities, setReturnQuantities] = useState<Record<number, string>>({}), [returnDisposition, setReturnDisposition] = useState('supplier_credit'), [returnMethod, setReturnMethod] = useState('bank'), [returnReason, setReturnReason] = useState('');
   const [openingAmount, setOpeningAmount] = useState(''), [openingDue, setOpeningDue] = useState(''), [openingReason, setOpeningReason] = useState('');
@@ -49,7 +69,7 @@ export function SupplierPanel({ role, disabled, refreshToken, onChanged, onBusyC
   const profileDirty = JSON.stringify(form) !== JSON.stringify(emptyProfile) || editing !== null;
   const orderDirty = note.trim() !== '' || lines.some(line => line.productId !== '' || line.quantity !== '' || line.cost !== '') || editingOrder !== null;
   const actionDirty = openOrder !== null && (Object.values(lineQuantities).some(v => v.trim() !== '') || invoiceReference !== '' || paymentAmount !== '' || paymentReference !== '' || returnReason !== '' || openingAmount !== '' || reversalReason !== '');
-  useEffect(() => { onDirtyChange(profileDirty || orderDirty || actionDirty); }, [profileDirty, orderDirty, actionDirty, onDirtyChange]);
+  useEffect(() => { onDirtyChange(profileDirty || orderDirty || actionDirty || taxInvoice !== null); }, [profileDirty, orderDirty, actionDirty, taxInvoice, onDirtyChange]);
 
   const loadProducts = useCallback(async () => { const rows = await invoke<Product[]>('list_local_products'); if (mounted.current) setProducts(rows); }, []);
   useEffect(() => { if (!canRead) return; void loadProducts().catch(() => { /* Products are only needed for new purchase orders. */ }); }, [canRead, loadProducts]);
@@ -66,6 +86,11 @@ export function SupplierPanel({ role, disabled, refreshToken, onChanged, onBusyC
       const result = await invoke<SupplierStatement>('read_supplier_statement', { supplierId: selectedId, after: 0, through: null });
       if (!mounted.current || generation !== readVersion.current) return;
       setStatement(result);
+      if (manageSupplier) {
+        const rows = await invoke<SupplierInvoiceTaxStatus[]>('list_supplier_invoice_tax', { supplierId: result.supplier.id });
+        if (!mounted.current || generation !== readVersion.current) return;
+        setInvoiceTaxes(rows);
+      }
       const list = await invoke<PurchaseOrderSummary[]>('find_purchase_orders', { search: '', status, supplierId: selectedId });
       if (!mounted.current || generation !== readVersion.current) return;
       setOrders(list);
@@ -79,7 +104,7 @@ export function SupplierPanel({ role, disabled, refreshToken, onChanged, onBusyC
     }
     setReady(true); setFailed(false);
     if (!quiet) setMessage('Suppliers are up to date.');
-  }, [canRead, search, showArchived, selectedId, status, openOrder?.id]);
+  }, [canRead, manageSupplier, search, showArchived, selectedId, status, openOrder?.id]);
   // Only the first load announces the generic line; every later reload stays quiet so an action's own result stays visible. Failures always announce.
   useEffect(() => { if (!canRead) return; const timer = setTimeout(() => { const quiet = announced.current; announced.current = true; void load(quiet).catch(error => { if (mounted.current) { setReady(false); setFailed(true); setMessage(errorMessage(error, 'Suppliers could not be opened.')); } }); }, 150); return () => { clearTimeout(timer); readVersion.current += 1; }; }, [load, refreshToken]);
 
@@ -92,6 +117,7 @@ export function SupplierPanel({ role, disabled, refreshToken, onChanged, onBusyC
   }
   async function choose(id: string) {
     if (busy || disabled || !canRead) return;
+    if (id !== selectedId) { setInvoiceTaxes([]); setTaxInvoice(null); }
     setSelectedId(id); setOpenOrder(null); setEditingOrder(null); setLines([{ ...emptyLine }]); setNote(''); setLineQuantities({}); setLineDamaged({}); setReceiptReference(''); setReceiptNote(''); setReturnReceipt(''); setReturnQuantities({}); setReturnReason('');
     await run(async () => {
       const result = await invoke<SupplierStatement>('read_supplier_statement', { supplierId: id, after: 0, through: null });
@@ -213,13 +239,54 @@ export function SupplierPanel({ role, disabled, refreshToken, onChanged, onBusyC
     const total = parseFixedDecimal(invoiceTotal, 2);
     if (total === null || total <= 0 || invoiceReference.trim() === '') { setFailed(true); setMessage('Enter the supplier invoice reference and a positive total.'); return; }
     const latestReceipt = receipts[0]?.id ?? null;
-    const fingerprint = `invoice:${selectedId}:${invoiceReference}:${total}:${invoiceDue}:${latestReceipt ?? ''}`;
+    const fingerprint = `invoice:${selectedId}:${invoiceReference}:${total}:${invoiceDue}:${latestReceipt ?? ''}:${invoiceHasGst}`;
     void run(async () => {
-      await invoke('post_supplier_invoice', { r: { operationId: operationId(fingerprint), supplierId: selectedId, receiptId: latestReceipt, reference: invoiceReference, totalPaise: total, dueOn: invoiceDue || null } });
+      const saved = await invoke<SupplierInvoice>('post_supplier_invoice', { r: { operationId: operationId(fingerprint), supplierId: selectedId, receiptId: latestReceipt, reference: invoiceReference, totalPaise: total, dueOn: invoiceDue || null, recordGst: invoiceHasGst } });
       clearOperation();
       if (!mounted.current) return;
       setInvoiceReference(''); setInvoiceTotal(''); setInvoiceDue('');
-      onChanged(); setMessage('Supplier invoice recorded. Any difference from the receipt accrual was posted as a variance.');
+      setInvoiceHasGst(false);
+      if (invoiceHasGst) {
+        openTax({ ...saved, revision: 1, taxStatus: 'pending' });
+      }
+      onChanged();
+      setMessage(invoiceHasGst ? 'Supplier invoice recorded. GST details are pending.' : 'Supplier invoice recorded. Any difference from the receipt accrual was posted as a variance.');
+    });
+  }
+  function openTax(invoice: SupplierInvoiceTaxStatus) {
+    setTaxInvoice(invoice);
+    setTaxGstin(selectedSupplier?.gstin ?? '');
+    setTaxDate(indianDay());
+    setTaxAmounts({});
+    setTaxEligibility('unverified');
+    setTaxReason('');
+  }
+  function saveInvoiceTax(event: FormEvent) {
+    event.preventDefault();
+    if (!manageSupplier || !taxInvoice || taxInvoice.supplierId !== selectedId) return;
+    const amounts: Partial<Record<TaxComponent, number>> = {};
+    let total = 0;
+    for (const [key] of taxComponents) {
+      const parsed = parseFixedDecimal(taxAmounts[key]?.trim() || '0', 2);
+      if (parsed === null) { setFailed(true); setMessage('Enter nonnegative GST amounts with up to two decimal places.'); return; }
+      amounts[key] = parsed;
+      total += parsed;
+    }
+    if (total !== taxInvoice.totalPaise) {
+      setFailed(true);
+      setMessage(`GST amounts must add up to the saved invoice total of ${money(taxInvoice.totalPaise)}.`);
+      return;
+    }
+    void run(async () => {
+      const saved = await invoke<{ documentId: string; sourceId: string }>('record_supplier_tax', { r: {
+        invoiceId: taxInvoice.id, expectedRevision: taxInvoice.revision, supplierGstin: taxGstin.trim().toUpperCase(),
+        invoiceDate: taxDate, ...amounts, itcEligibility: taxEligibility, reason: taxReason.trim(),
+      } });
+      if (!mounted.current) return;
+      if (saved.sourceId !== taxInvoice.id) throw new Error('Saved GST document belongs to a different invoice.');
+      setTaxInvoice(null);
+      setMessage(`Supplier GST details recorded for ${taxInvoice.reference}.`);
+      onChanged();
     });
   }
   function postPayment(event: FormEvent) {
@@ -307,6 +374,37 @@ export function SupplierPanel({ role, disabled, refreshToken, onChanged, onBusyC
       {manageSupplier ? <button type="button" disabled={blocked} onClick={() => { setForm({ id: selectedSupplier.id, name: selectedSupplier.name, phone: selectedSupplier.phone ?? '', gstin: selectedSupplier.gstin ?? '', address: selectedSupplier.address ?? '', days: String(selectedSupplier.paymentTermsDays), notes: selectedSupplier.notes }); setEditing(selectedSupplier.revision); }}>Edit supplier profile</button> : null}
       {statement ? <><h4>Aging</h4><ul><li>Not yet due: {money(statement.aging.currentPaise)}</li><li>1–30 days: {money(statement.aging.days1To30Paise)}</li><li>31–60 days: {money(statement.aging.days31To60Paise)}</li><li>61–90 days: {money(statement.aging.days61To90Paise)}</li><li>Over 90 days: {money(statement.aging.days90PlusPaise)}</li></ul>
         <h4>Supplier statement · closing balance {money(statement.closingBalancePaise)}</h4><table><thead><tr><th>Date</th><th>Entry</th><th>Change</th><th>Balance</th></tr></thead><tbody>{statement.entries.map(e => <tr key={e.sequence}><td>{new Date(e.createdAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}</td><td>{e.kind} · {e.operationId}<br/>{e.reference ? `Ref ${e.reference}` : null}<br/>{e.reason}</td><td>{money(e.amountPaise)}</td><td>{money(e.runningBalancePaise)}</td></tr>)}</tbody></table>{statement.hasMore ? <p>Showing the latest 100 entries.</p> : null}</> : null}
+      {manageSupplier ? <>
+        <h4>Supplier invoice GST</h4>
+        <ul aria-label="Supplier invoices and GST status">{invoiceTaxes.filter(invoice => invoice.supplierId === selectedId).map(invoice =>
+          <li key={invoice.id}>
+            <span>{invoice.reference} · {money(invoice.totalPaise)} · {invoice.taxStatus === 'recorded' ? 'GST details recorded' : invoice.taxStatus === 'pending' ? 'GST details pending' : 'GST details unknown'}</span>
+            {invoice.taxStatus !== 'recorded' ? <button type="button" disabled={blocked || taxInvoice !== null}
+              aria-label={`Record GST for ${invoice.reference}`} onClick={() => openTax(invoice)}>Record GST</button> : null}
+          </li>)}</ul>
+        {taxInvoice && taxInvoice.supplierId === selectedId ? <form onSubmit={saveInvoiceTax}><fieldset disabled={blocked}>
+          <legend>Record supplier GST details</legend>
+          <p>{taxInvoice.reference} · Saved invoice total {money(taxInvoice.totalPaise)}. The payable is already recorded.</p>
+          <label htmlFor="invoice-tax-gstin">Invoice supplier GSTIN</label>
+          <input id="invoice-tax-gstin" maxLength={15} value={taxGstin} onChange={e => setTaxGstin(e.target.value)}/>
+          <label htmlFor="invoice-tax-date">Supplier invoice date</label>
+          <input id="invoice-tax-date" type="date" required value={taxDate} onChange={e => setTaxDate(e.target.value)}/>
+          {taxComponents.map(([key, label]) => <label key={key}>{label}
+            <input inputMode="decimal" maxLength={20} value={taxAmounts[key] ?? ''} onChange={e => setTaxAmounts(values => ({ ...values, [key]: e.target.value }))}/>
+          </label>)}
+          <label htmlFor="invoice-tax-eligibility">Input tax eligibility</label>
+          <select id="invoice-tax-eligibility" value={taxEligibility} onChange={e => setTaxEligibility(e.target.value)}>
+            <option value="unverified">Unverified</option>
+            <option value="ineligible">Ineligible</option>
+            <option value="eligible_pending_reconciliation">Eligible pending reconciliation</option>
+          </select>
+          <label htmlFor="invoice-tax-reason">Input tax reason</label>
+          <input id="invoice-tax-reason" maxLength={500} required={taxEligibility !== 'unverified'} value={taxReason} onChange={e => setTaxReason(e.target.value)}/>
+          <p>Recorded input GST remains unconfirmed for recovery.</p>
+          <button type="submit">Save supplier GST details</button>
+          <button type="button" onClick={() => setTaxInvoice(null)}>Close GST editor</button>
+        </fieldset></form> : null}
+      </> : null}
       <h4>Purchase orders</h4>
       <label htmlFor="order-status">Filter orders</label><select id="order-status" value={status} onChange={e => setStatus(e.target.value)}>{orderStates.map(value => <option key={value} value={value}>{value === '' ? 'All orders' : statusLabel[value] ?? value}</option>)}</select>
       <ul aria-label="Purchase orders">{orders.map(o => <li key={o.id}><span>PO-{o.number} · {statusLabel[o.status] ?? o.status} · {money(o.totalPaise)} · {o.itemCount} items</span><button type="button" aria-label={`Open order PO-${o.number}`} onClick={() => void openDetail(o.id)}>Open</button></li>)}</ul>
@@ -344,6 +442,7 @@ export function SupplierPanel({ role, disabled, refreshToken, onChanged, onBusyC
           <label htmlFor="invoice-reference">Invoice reference</label><input id="invoice-reference" maxLength={80} required value={invoiceReference} onChange={e => setInvoiceReference(e.target.value)}/>
           <label htmlFor="invoice-total">Invoice total (₹)</label><input id="invoice-total" inputMode="decimal" maxLength={24} required value={invoiceTotal} onChange={e => setInvoiceTotal(e.target.value)}/>
           <label htmlFor="invoice-due">Due date</label><input id="invoice-due" type="date" value={invoiceDue} onChange={e => setInvoiceDue(e.target.value)}/>
+          <label><input type="checkbox" checked={invoiceHasGst} onChange={e => setInvoiceHasGst(e.target.checked)}/> Record GST details for this invoice</label>
           <button type="submit">Record invoice</button>
         </fieldset></form>
         <form onSubmit={postPayment}><fieldset disabled={blocked}><legend>Record payment</legend>

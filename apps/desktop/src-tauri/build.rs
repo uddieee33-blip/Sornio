@@ -129,6 +129,7 @@ fn main() {
             "save_product_tax",
             "list_product_tax",
             "read_gst_document",
+            "list_supplier_invoice_tax",
             "record_supplier_tax",
             "check_gstin",
             "read_gst_report",

@@ -185,6 +185,9 @@ pub struct PostSupplierInvoice {
     pub reference: String,
     pub total_paise: i64,
     pub due_on: Option<String>,
+    // Kept in the immutable request. Omission preserves historical replay.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub record_gst: bool,
 }
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -199,6 +202,22 @@ pub struct SupplierInvoice {
     pub due_on: Option<String>,
     pub created_at: String,
 }
+fn is_false(value: &bool) -> bool {
+    !value
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SupplierInvoiceTaxStatus {
+    pub id: String,
+    pub supplier_id: String,
+    pub receipt_id: Option<String>,
+    pub reference: String,
+    pub total_paise: i64,
+    pub revision: i64,
+    pub tax_status: &'static str,
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PostSupplierPayment {
@@ -1969,6 +1988,49 @@ fn outstanding_for_invoice(db: &Connection, invoice_id: &str) -> Result<i64, Sto
         .ok_or(StoreError::InvalidPayable)
 }
 impl Store {
+    pub(crate) fn list_supplier_invoice_tax(
+        &self,
+        supplier_id: &str,
+    ) -> Result<Vec<SupplierInvoiceTaxStatus>, StoreError> {
+        let tx = self.0.unchecked_transaction()?;
+        if let Some(session) = &self.1 {
+            identity::verify(&tx, session, Permission::FinanceRead)?;
+            identity::verify(&tx, session, Permission::ManageSuppliers)?;
+        }
+        let mut query = tx.prepare(
+            "SELECT i.id,i.supplier_id,i.receipt_id,i.reference,i.total_paise,
+                    t.invoice_id IS NOT NULL, COALESCE(json_extract(o.request,'$.recordGst'),0)
+             FROM local_supplier_invoices i
+             LEFT JOIN local_supplier_ops o ON o.operation_id=i.id AND o.kind='supplier_invoice.posted'
+             LEFT JOIN local_supplier_tax t ON t.invoice_id=i.id
+             WHERE i.supplier_id=?1 ORDER BY i.created_at DESC,i.id",
+        )?;
+        let rows = query
+            .query_map([supplier_id], |row| {
+                let recorded: bool = row.get(5)?;
+                let requested: bool = row.get(6)?;
+                Ok(SupplierInvoiceTaxStatus {
+                    id: row.get(0)?,
+                    supplier_id: row.get(1)?,
+                    receipt_id: row.get(2)?,
+                    reference: row.get(3)?,
+                    total_paise: row.get(4)?,
+                    revision: 1,
+                    tax_status: if recorded {
+                        "recorded"
+                    } else if requested {
+                        "pending"
+                    } else {
+                        "unknown"
+                    },
+                })
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        drop(query);
+        tx.commit()?;
+        Ok(rows)
+    }
+
     /// Record a supplier invoice. When linked to a receipt, the difference
     /// between the invoice and the accrual already posted at receipt time is
     /// booked as an invoice variance; a standalone invoice accrues payables
@@ -2001,6 +2063,12 @@ impl Store {
             "supplier_invoice.posted",
             Some(&r.operation_id),
         )?;
+        if r.record_gst {
+            if let Some(session) = &self.1 {
+                identity::verify(&tx, session, Permission::FinanceRead)?;
+                identity::verify(&tx, session, Permission::ManageSuppliers)?;
+            }
+        }
         if let Some(old) =
             replay::<SupplierInvoice>(&tx, &r.operation_id, "supplier_invoice.posted", &raw)?
         {

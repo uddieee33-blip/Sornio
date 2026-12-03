@@ -173,6 +173,28 @@ function bridge() {
     await page.getByText(/Return recorded for/).waitFor();
     await page.getByRole('row').filter({ hasText: 'Ref INV-9001' }).waitFor();
 
+    // Recover a saved invoice with pending tax from the native store after a lock.
+    const gstInvoice = { ...dupInvoice, operationId: 'review-gst-invoice', reference: 'INV-GST', totalPaise: 11800, recordGst: true };
+    assert.equal((await rawScoped('post_supplier_invoice', { r: gstInvoice })).ok, true);
+    await button('Lock workspace').click();
+    await label('Account name').fill('owner'); await label('Local password').fill(password); await button('Unlock workspace').click();
+    await button('Open supplier acme').click();
+    await page.getByText('INV-GST · ₹118.00 · GST details pending', { exact: true }).waitFor();
+    await button('Record GST for INV-GST').click();
+    await label('Invoice supplier GSTIN').fill('22AAACL6442L1ZK');
+    await label('Taxable amount (₹)').fill('100');
+    await label('IGST (₹)').fill('17.99');
+    await button('Save supplier GST details').click();
+    await page.getByText('GST amounts must add up to the saved invoice total of ₹118.00.', { exact: true }).waitFor();
+    await label('IGST (₹)').fill('18');
+    await button('Save supplier GST details').click();
+    await page.getByText('INV-GST · ₹118.00 · GST details recorded', { exact: true }).waitFor();
+    const snapshot = await rawScoped('read_gst_document', { documentId: 'purchase:review-gst-invoice' });
+    assert.equal(snapshot.ok, true);
+    assert.equal(snapshot.value.sourceId, 'review-gst-invoice');
+    assert.equal(snapshot.value.igstPaise, 1800);
+    assert.equal(snapshot.value.itcEligibility, 'unverified');
+
     // --- RBAC: assistant_manager may manage orders but may not approve or pay ---
     await button('Lock workspace').click();
     await label('Account name').fill('assistant'); await label('Local password').fill(password); await button('Unlock workspace').click();
@@ -185,6 +207,14 @@ function bridge() {
     assert.equal((await rawScoped('post_supplier_invoice', { r: { operationId: 'assistant-invoice-forbidden', supplierId: 'acme', receiptId: null, reference: 'NO', totalPaise: 100, dueOn: null } })).error.code, 'forbidden');
     assert.equal((await rawScoped('post_supplier_opening', { r: { operationId: 'assistant-opening-forbidden', supplierId: 'acme', amountPaise: 100, dueOn: null, reason: 'x' } })).error.code, 'forbidden');
     assert.equal((await rawScoped('reverse_supplier_entry', { r: { operationId: 'assistant-reversal-forbidden', targetOperationId: 'x', reason: 'x' } })).error.code, 'forbidden');
+
+    assert.equal((await rawScoped('list_supplier_invoice_tax', { supplierId: 'acme' })).error.code, 'forbidden');
+    assert.equal((await rawScoped('record_supplier_tax', { r: {
+      invoiceId: 'review-gst-invoice', expectedRevision: 1, supplierGstin: '22AAACL6442L1ZK',
+      invoiceDate: '2026-12-01', taxablePaise: 10000, cgstPaise: 0, sgstPaise: 0, igstPaise: 1800,
+      cessPaise: 0, exemptPaise: 0, nilPaise: 0, zeroRatedPaise: 0, nonGstPaise: 0,
+      itcEligibility: 'unverified', reason: '',
+    } })).error.code, 'forbidden');
 
     // --- RBAC: cashier cannot read suppliers or orders at all ---
     await button('Lock workspace').click();
