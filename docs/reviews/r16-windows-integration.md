@@ -640,3 +640,28 @@ The R23 candidate's installer SHA-256, packaged executable SHA-256, installed ex
 ### Disposition
 
 **PARTIALLY COMPLETE — HOSTED WINDOWS QUALIFICATION IN PROGRESS.** The three demonstrated failures are repaired in code with focused local regression coverage, the completed Codex GST implementation and the 432-test native guarantee are preserved, and the repairs are published on `arena/b379363c-sornio` (code commit `7e80cfd`). Genuine installed/browser qualification of this exact source is deferred to the triggered hosted workflows because this environment has no Rust, Windows, Playwright or pywinauto. Do not represent the historical R18/R22 results as qualification of this candidate. Commercial readiness remains blocked by physical peripherals, authorized Authenticode signing, Punjabi linguistic review and qualified Indian GST/statutory review.
+
+
+### R23 hosted verification — round 1 (published head 42cb2fb) and round-2 repairs
+
+The first push triggered exactly one run per workflow at head `42cb2fbb8cae0d3f3a4302ffb051632affce0dfd`:
+
+| Workflow / run | Result | What it proved |
+| --- | --- | --- |
+| CI (47125994707) | PASS | General CI green on this source. |
+| Workspace browser review (47125994817) | PASS | **P0-1 verified.** The desktop-UI step ran `check-retail` (return-print synchronization) to success; native billing/inventory tests re-passed. |
+| Windows local workspace (47125994777), local-windows job | FAIL (downstream) | Native encrypted-storage tests passed in **both** profiles (432 tests each, freshly re-verified on this source). Authenticode fail-closed 11/11. **P0-3 packaging verified:** "Record installer identity" (7-Zip NSIS payload extraction), "Test installer executable identity-chain contract", and "Test native wrong-password refusal contract" all passed. **P0-2 verified:** the wrong-password refusal passed and the lifecycle progressed past the former line-302 timeout through sales, lock/unlock, restart and two backup exports. It then failed at a *later, previously masked* point: the export-after-restart action stayed disabled (a credential keystroke dropped while the freshly loaded WebView settled). |
+| Windows local workspace, installed-gst job | FAIL (downstream) | **P0-3 identity guard verified:** installed == packaged SHA-256 passed and the GST scenario started. It then failed at its first field: `fill("State / UT")` timed out because the shop-profile State / UT field is an `<input list="indian-states-list">`, which Chromium/WebView2 exposes as a UIA **ComboBox**, not an Edit. |
+| Windows local workspace, phase23-upgrade-offline-scale job | SKIPPED | Gated behind local-windows, which failed downstream. |
+
+Round-1 release manifest (local-windows): `Sornio Local Review_0.4.0_x64-setup.exe`, 305,115,665 bytes, SHA-256 `04974a788d589f3c36773a06693335fd32622a42ccb5a1cee6af5afd61c08029`, NotSigned / BLOCKED, releaseReady false, sourceCommit `42cb2fb`. Signing remains fail-closed (no certificate secret).
+
+**Round-2 repairs (code commit `ca7581fea0b0961563820836b681c811199d586c`):**
+
+- `apps/desktop/check-native.py` `fill()` probes the control type and fills the datalist ComboBox through real keyboard input (the app's only datalist field is State / UT); every other field stays an Edit.
+- `apps/desktop/check-native.py` `export_backup()` verifies the export action enabled before invoking it (`export_action_enabled()` reads only `is_enabled()`, never a value) and re-enters the credentials once if a field did not register; the existing credential-order contract is preserved.
+- `apps/desktop/test_acceptance_contracts.py` adds `InstalledFormReadiness` (4 tests): the datalist probe, the single-datalist invariant, the export readiness gate, and its no-value-read guarantee.
+
+Local verification after round 2: **66 Python tests pass** (was 62; +4), `py_compile` clean. The 54 desktop JS unit tests and `tsc --noEmit` are unchanged from round 1 (no TS/JS source changed in round 2). Native Rust source remains unchanged, preserving the 432-test guarantee.
+
+**Status after round 2:** the three named P0 repairs are each verified effective hosted (print PASS; wrong-password refusal PASS; installer identity guard + packaging + contracts PASS). The two downstream form defects they exposed are repaired in `ca7581f` and await hosted re-verification of the full installed lifecycle and installed GST scenario. Acceptance remains IN PROGRESS until those hosted runs complete; no physical-printer, Authenticode, Punjabi-linguistic or statutory GST claim is made.
