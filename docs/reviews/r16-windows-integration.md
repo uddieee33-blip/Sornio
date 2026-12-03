@@ -369,3 +369,58 @@ No historical PRs were merged or closed during this pass:
 - `#207` (`arena/5a84dfd6-sornio`): Assamese desktop localization (`NotoSansBengali`) — deliberately deferred from the R18 EN/PA Windows release candidate to avoid unverified third-language copy/font drift.
 - `#213`, `#214`, `#215`: preserved untouched.
 
+## R19 Windows release qualification, accounting assurance & pilot preparation (`arena/b1e41402-sornio`)
+
+### Candidate identity
+
+| Field | Value |
+| --- | --- |
+| Starting SHA | `d23c15fe14c373cd32daab6affa3163ad4547b67` (`origin/arena/7db8ba38-sornio`, fast-forwarded from `main` `1cc5c798d1eada9a16463213b0776c01e99d36f9`) |
+| Final production-code SHA | `96102402e14e978c58892791201b5dcee698fa07` |
+| Final branch | `arena/b1e41402-sornio` (pushed to `origin/arena/b1e41402-sornio`; PR #213, #214, #215 preserved untouched under Arena single-branch rules) |
+| Ancestry | Strict fast-forward descendant of `d23c15fe` (R18) and `02b6124a` (PR #215); 0 commits behind |
+| Working-tree status | Clean after commit & push |
+
+### Windows evidence
+
+- **Installed-application lifecycle (`47070761620`, job `144131518485`, head `143932a2b42fa72fa7f724a111191e8c27dcb1af`): `PASS` (37/37 steps).**
+  - Verified stages: `install`, `installed offline fixture`, `snapshot stopped application data`, `uninstall and data preservation`, `same-version reinstall`, `reinstalled offline reopen with original credentials`, `final uninstall`.
+  - Signing contract: `WINDOWS_SIGNING_TESTS_PASSED 11/11`; fail-closed `signingState: BLOCKED`, `releaseReady: false`, `authenticodeStatus: NotSigned` (no production Authenticode certificate secrets configured).
+  - Installer artifact: `Sornio Local Review_0.4.0_x64-setup.exe` (`305,114,889` bytes / `290.98 MB`), SHA-256 `0434da443ccbeb46a07a8a8728489af278bef8b1c7d53fe9d9ad403ebfa861eb`, GitHub artifact `Sornio-Local-Workspace-Review` (ID `15709230609`, URL `https://github.com/uddieee33-blip/Sornio/actions/runs/47070761620/artifacts/15709230609`), captures artifact `Sornio-Local-Native-Captures` (ID `15709445808`).
+- **Phase 23 upgrade (`0.3.0 -> 0.4.0`), offline install & 10k/50k scale (`47070761620`, job `144181777473`): `IN PROGRESS`** at step 14 (`Build native audit bridge and Phase 23 release benchmark binary`; 0.3.0 baseline installer rebuilt and verified).
+- **Exact-code-head Windows runs:** `47075104377` (`64261dc`, `arena/7db8ba38-sornio`) is queued behind `47070761620`; `47087440828` (`9610240`, `arena/b1e41402-sornio`) is `in_progress`. Neither is counted as passed until completed.
+
+### Financial evidence (P0 purchase-return GST assurance)
+
+- Independently traced `64261dc` across `purchasing.rs`, `finance.rs`, `finance_costing.rs`, and `finance_reports.rs`:
+  - Goods receipt (`+goods_value`) + supplier invoice variance (`+input_gst`) capitalizes input GST into carrying inventory (`state.value_paise = goods + tax`).
+  - `post_purchase_return` credits `local_supplier_journal.inventory` by `-(goods_value + tax_relief)` and relieves `payables` (or debits `cash` on refund) by `+(goods_value + tax_relief)`.
+  - `costing::purchase_return` + `finance::purchase_return_costs` sets `legs.purchase_variance = -((goods_value + tax_relief) - carrying)`. When returning at original carrying cost, `purchase_variance == 0` (tax relief is neither duplicated nor recognized as operating profit or other income). When weighted-average cost differs from original purchase price, `purchase_variance` equals the exact economic difference between carrying value relieved and supplier credit/refund received, and consolidated inventory reconciles to `0` paise.
+- Added native regression `purchase_return_gst_ledgers_weighted_avg_replay_and_restore` in `packages/local-store/src/gst_tests.rs` asserting individual ledger balances (`operating_profit_paise`, `other_income_paise`, `other_expenses_paise`, `net_profit_paise`, `inventory_subledger_paise`, `supplier_balances_paise`), partial supplier payment, supplier credit, exact operation replay idempotency, weighted-average cost variance across two batches, cash refund, and encrypted backup/restore.
+
+### Acceptance matrix
+
+| Gate | Status | Evidence |
+| --- | --- | --- |
+| General CI (`Lint, types, build`, `Dependency audit`, `Historical SQLCipher`) | **PASS** | Run `47087440854` at `9610240` |
+| Native formatting + debug all-target suite (`417 + 2 + 10 = 429` tests) | **PASS** | Run `47087440391` steps 5–6 at `9610240` (includes new purchase-return GST ledger test) |
+| Native release all-target suite | **NOT RUN** (in progress) | Run `47087440391` step 7 (`in_progress` at `9610240`); prior `64261dc` passed 428/428 in `47075104354` |
+| Workspace browser review (14 Playwright scripts) | **NOT RUN** (in progress) | Run `47087440833` (`in_progress` at `9610240`); prior `64261dc` passed 23/23 in `47075104381` |
+| Windows `local-windows` (installer + installed offline app lifecycle) | **PASS** (on `143932a`) / **NOT RUN** (in progress on `9610240`) | `47070761620` job `144131518485` passed 37/37; `47087440828` (`9610240`) `in_progress` |
+| Windows Phase 23 upgrade (`0.3.0 -> 0.4.0`), offline install & 10k/50k scale | **NOT RUN** (in progress) | `47070761620` job `144181777473` at step 14 |
+| Authenticode production signing | **BLOCKED** | No `WINDOWS_SIGNING_CERT_PFX_BASE64` / `WINDOWS_SIGNING_CERT_PASSWORD` secrets configured; fail-closed contract verified (`11/11`) |
+| Physical Windows bench (printer 58mm/80mm/A4, USB/BT scanner, cash drawer, power-loss) | **BLOCKED** | Physical hardware unavailable in hosted CI; procedures documented in `docs/reviews/windows-physical-acceptance-and-signed-pilot-handoff.md` |
+
+### Remaining commercial gates
+
+1. Completion of in-progress Windows Phase 23 upgrade/offline/scale (`144181777473`) and exact-code-head `Windows local workspace` (`47087440828`) runs.
+2. Physical shop bench acceptance on real Windows hardware (thermal 58mm/80mm & A4 printers, USB/Bluetooth barcode scanner, cash drawer, external backup media, disposable power-loss recovery).
+3. Production Windows Authenticode code-signing certificate provisioning and signed release build.
+4. Native Punjabi linguistic review of receipt and UI copy.
+5. Qualified Indian GST and statutory accounting review (input GST remains `unverified`, never confirmed ITC).
+
+### Final verdict
+
+**`PARTIALLY COMPLETE — WINDOWS ACCEPTANCE REMAINS`**
+
+
