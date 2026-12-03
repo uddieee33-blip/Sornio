@@ -579,6 +579,9 @@ fn reviewed_retail_sale(
         receipt.data["invoice"]["totalPaise"].as_i64(),
         Some(quote.total_paise)
     );
+    // The UI acknowledges a saved operation before starting a return; do the
+    // same so the one-pending-per-cashier checkpoint does not block it.
+    workspace.clear_retail(operation_id, true).unwrap();
     operation_id.into()
 }
 
