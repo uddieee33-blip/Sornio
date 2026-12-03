@@ -67,6 +67,7 @@ def expect_wrong_password_refusal(
         "expectedAccount": account,
         "observedAccount": None,
         "readiness": None,
+        "refillUsed": False,
         "submissionStarted": False,
         "fallbackUsed": False,
         "buttonBeforeActivate": None,
@@ -96,9 +97,17 @@ def expect_wrong_password_refusal(
 
     # 2. Type the wrong password and wait for the button to become enabled. An
     #    enabled Unlock button is the product's own proof the password state was
-    #    set, i.e. the form is ready to submit.
+    #    set, i.e. the form is ready to submit. A freshly loaded WebView can drop
+    #    the fill keystroke before its input handlers are wired, leaving the field
+    #    empty and the button disabled; if so, re-enter the password once (the
+    #    same retyping a cashier does) and re-check. The enabled button — never a
+    #    read password value — is the verification.
     fill_password(wrong_password)
     ready = poll(15, 0.2, lambda: _safe(button_state, default={}).get("enabled", False))
+    if not ready:
+        diagnostic["refillUsed"] = True
+        fill_password(wrong_password)
+        ready = poll(15, 0.2, lambda: _safe(button_state, default={}).get("enabled", False))
     diagnostic["readiness"] = bool(ready)
     diagnostic["buttonBeforeActivate"] = _safe(button_state)
     if not ready:

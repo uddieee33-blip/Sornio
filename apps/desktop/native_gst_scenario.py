@@ -74,7 +74,12 @@ def run(ui):
     add_item("GST vendor sample", "GST-VENDOR", "80", "0", None)
     # The native details summary is a real expandable WebView UIA button.
     activate("Bulk CSV product import (for shop setup)")
-    fill("Paste CSV rows", "GST CSV sample,GST-CSV,Review,pcs,2.00,3.00,1,1006,taxable,0,0,0")
+    # Headerless 12-column tax-aware layout (csv-import.ts): name,sku,category,
+    # purchase_price,selling_price,opening_stock,unit,hsn_sac,tax_classification,
+    # gst_rate,cess_rate,cess_fixed_rupees. The unit belongs in column 7, not 4;
+    # the earlier order put "pcs" where the parser reads purchase_price, which
+    # failed validation and blocked the atomic import. Explicit zero GST rate.
+    fill("Paste CSV rows", "GST CSV sample,GST-CSV,Review,2.00,3.00,1,pcs,1006,taxable,0,0,0")
     activate("Import CSV rows")
     wait("GST CSV sample")
 

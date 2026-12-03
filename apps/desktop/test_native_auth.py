@@ -15,7 +15,7 @@ class FakeUI:
 
     def __init__(self, *, account="owner", drop_button_press=False,
                  native_error=None, accept_wrong=False, never_ready=False,
-                 stuck=False, fallback_fails=False):
+                 stuck=False, fallback_fails=False, drop_first_fill=False):
         self.account_value = account
         self.drop_button_press = drop_button_press
         self.native_error = native_error
@@ -23,6 +23,8 @@ class FakeUI:
         self.never_ready = never_ready
         self.stuck = stuck
         self.fallback_fails = fallback_fails
+        self.drop_first_fill = drop_first_fill
+        self.fills = 0
         self.password = None
         self.button = {"exists": True, "enabled": False, "text": native_auth.IDLE_BUTTON}
         self.alert = None
@@ -38,8 +40,12 @@ class FakeUI:
 
     def fill_password(self, text):
         self.password = text
-        if not self.never_ready:
-            self.button["enabled"] = True
+        self.fills += 1
+        if self.never_ready:
+            return
+        if self.drop_first_fill and self.fills == 1:
+            return  # the first fill keystroke was dropped; the button stays disabled
+        self.button["enabled"] = True
 
     def button_state(self):
         return dict(self.button)
@@ -116,9 +122,24 @@ class WrongPasswordRefusal(unittest.TestCase):
         diag = ui.run()
         self.assertEqual(diag["result"], "refused")
         self.assertFalse(diag["fallbackUsed"])
+        self.assertFalse(diag["refillUsed"])
         self.assertTrue(diag["submissionStarted"])
+        self.assertEqual(ui.fills, 1)
         self.assertEqual(ui.activations, 1)
         self.assertEqual(ui.fallbacks, 0)
+        self.assertEqual(ui.recorded["result"], "refused")
+
+    def test_dropped_password_fill_is_reentered_once(self):
+        # The hosted readiness failure: the gate is rendered and the account is
+        # correct, but the first password fill keystroke was dropped so the Unlock
+        # button never enabled. One verified re-entry recovers it; the wrong
+        # password is still refused (no bypass).
+        ui = FakeUI(drop_first_fill=True)
+        diag = ui.run()
+        self.assertEqual(diag["result"], "refused")
+        self.assertTrue(diag["refillUsed"])
+        self.assertTrue(diag["readiness"])
+        self.assertEqual(ui.fills, 2)
         self.assertEqual(ui.recorded["result"], "refused")
 
     def test_dropped_button_press_uses_one_verified_fallback(self):
@@ -171,7 +192,8 @@ class WrongPasswordRefusal(unittest.TestCase):
     def test_no_password_value_reaches_the_evidence(self):
         secret = "WrongReviewPassword-SECRET-123"
         for kwargs in ({}, {"drop_button_press": True}, {"native_error": "rate_limited"},
-                       {"accept_wrong": True}, {"stuck": True}, {"never_ready": True}):
+                       {"accept_wrong": True}, {"stuck": True}, {"never_ready": True},
+                       {"drop_first_fill": True}):
             ui = FakeUI(**kwargs)
             try:
                 ui.run(wrong_password=secret)

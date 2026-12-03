@@ -301,6 +301,35 @@ class InstalledFormReadiness(unittest.TestCase):
         self.assertNotIn("window_text", helper)
 
 
+class CsvImportRow(unittest.TestCase):
+    """The installed GST scenario's headerless 12-column CSV row must match the
+    parser's column order. A misplaced unit (the 7-column habit) puts \"pcs\" where
+    the parser reads purchase_price, failing validation and blocking the atomic
+    import — the hosted scenario timed out waiting for the imported item."""
+
+    def _row(self):
+        source = module_source(HERE / "native_gst_scenario.py")
+        match = re.search(r'fill\("Paste CSV rows", "([^"]+)"\)', source)
+        self.assertIsNotNone(match, "the scenario no longer pastes a CSV row")
+        return match.group(1).split(",")
+
+    def test_the_row_uses_the_twelve_column_tax_aware_order(self):
+        cols = self._row()
+        self.assertEqual(len(cols), 12)
+        name, sku, _category, purchase, price, stock, unit, hsn, classification, gst, _cess, _fixed = cols
+        self.assertEqual((name, sku, unit), ("GST CSV sample", "GST-CSV", "pcs"))
+        # The parser reads purchase_price, selling_price and opening_stock from
+        # columns 4-6; each must be numeric, never the unit string.
+        for value in (purchase, price, stock):
+            self.assertRegex(value, r"^\d+(\.\d+)?$")
+        # The explicit zero-rate override the persisted audit asserts.
+        self.assertEqual((hsn, classification, gst), ("1006", "taxable", "0"))
+
+    def test_the_parser_order_matches_the_row(self):
+        parser = (HERE / "src/csv-import.ts").read_text(encoding="utf-8")
+        self.assertIn("name, sku, category, rawPurchasePrice, rawPrice, rawStock, rawUnit,", parser)
+
+
 class AuditScheduling(unittest.TestCase):
     def test_the_audit_step_runs_even_when_the_gui_stage_failed(self):
         workflow = (HERE.parent.parent / ".github/workflows/windows-local.yml").read_text(
