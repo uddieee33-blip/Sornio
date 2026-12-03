@@ -717,3 +717,15 @@ The `phase23-upgrade-offline-scale` job passed on this source lineage (its scrip
 - **Scale (10,000 products / 50,000 invoices / 5,000 customers / 1,000 suppliers):** financial reconciliation PASS — 950,000,000 milli-stock and 500,000,000 paise cash reconciled after reopen; schema 27; final database 181,362,688 bytes; wall 960.19 s; peak RSS 31.34 MB; native postings 64.88/s; checkout post median 6.88 ms / p95 76.00 ms / max 256.10 ms (200 samples); catalog search median 4.29 ms; receipt read median 0.18 ms; reopen-with-unlock 153.76 ms; startup-with-setup 420.13 ms.
 
 **Status after round 5:** P0-1 print PASS; P0-2 restart auth PASS; P0-3 installer identity PASS; installed lifecycle PASS (round 3); Phase 23 upgrade/offline/scale PASS (round 3); native 432-test guarantee preserved. The installed GST scenario's remaining dropped-keystroke and ComboBox type-ahead defects are repaired and await a clean hosted re-verification of the full scenario and persisted audit. Acceptance remains IN PROGRESS until that run completes; no physical-printer, Authenticode, Punjabi-linguistic or statutory GST claim is made.
+
+
+### R23 hosted verification — round 5 (head 5753440) and round-6 Invoke activation
+
+Round 5 isolated the last recurring cause as dropped SPACE keystrokes on buttons (not ordering):
+
+- **Lifecycle:** the correct-password unlock left "Welcome back." on screen — `activate("Unlock workspace")` dropped its SPACE. The wrong-password refusal already had a submit fallback; the correct unlock did not.
+- **GST scenario:** the split sale and the rate-change form were reached, but `activate("Save GST details")` dropped its SPACE, so "GST details saved" never rendered. The `with_spaces=True` ComboBox repair and the fill verify-and-reenter were confirmed working (the scenario progressed past them).
+
+**Round-6 repair (code commit `c4c44bb046644a77c920abcfd39f0e3b9d55cad0`):** `activate()` now prefers the button's genuine UIA Invoke pattern (already proven for the export action) over a synthetic SPACE, falling back to verified keyboard focus + SPACE only for controls without an Invoke pattern. Invoke is a real accessibility action — not IPC, JavaScript injection or a mocked result — and the dialog/file/encrypted-data checks remain mandatory. `launch()` additionally verifies the workspace unlocked and recovers one dropped submit with the implicit Enter-in-password gesture. `test_acceptance_contracts.py` pins the Invoke-first preference and the unlock verification. **76 Python tests pass** locally; native Rust source unchanged.
+
+**Status after round 6:** P0-1 print PASS; P0-2 restart auth PASS; P0-3 installer identity PASS; installed lifecycle PASS (round 3); Phase 23 upgrade/offline/scale PASS (round 3). The systemic dropped-SPACE activation defect is repaired for both the lifecycle and the GST scenario and awaits a clean hosted re-verification. Acceptance remains IN PROGRESS until that run completes; no physical-printer, Authenticode, Punjabi-linguistic or statutory GST claim is made.
