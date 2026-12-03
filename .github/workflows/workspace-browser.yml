@@ -1,5 +1,8 @@
 name: Workspace browser review
 on:
+  push:
+    branches: ['arena/*']
+    paths: ['app/**', 'components/**', 'apps/desktop/**', 'packages/business-domain/**', 'packages/local-store/**', 'scripts/verify-workspace-browser.cjs', 'scripts/test-ci-logged-wrappers.py', '.github/workflows/windows-local.yml', '.github/workflows/workspace-browser.yml']
   pull_request:
     # Stacked Phase 13-18 draft PRs use another `feature/` branch as their base,
     # so a `[main]`-only filter meant they produced no Windows or browser result.

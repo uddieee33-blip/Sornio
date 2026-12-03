@@ -1,11 +1,22 @@
-name: R17 historical SQLCipher compatibility (temporary)
+name: Historical SQLCipher compatibility
 on:
   push:
-    branches: [arena/2ebabd25-sornio]
+    branches: [main, 'arena/*']
     paths:
       - '.github/workflows/r17-historical-sqlcipher.yml'
+      - 'packages/local-store/Cargo.toml'
+      - 'packages/local-store/Cargo.lock'
       - 'packages/local-store/examples/seed_compat_fixture.rs'
       - 'packages/local-store/tests/sqlcipher_compat.rs'
+  pull_request:
+    branches: [main, 'recovery/windows-r16-integration', 'repair/*', 'arena/*']
+    paths:
+      - '.github/workflows/r17-historical-sqlcipher.yml'
+      - 'packages/local-store/Cargo.toml'
+      - 'packages/local-store/Cargo.lock'
+      - 'packages/local-store/examples/seed_compat_fixture.rs'
+      - 'packages/local-store/tests/sqlcipher_compat.rs'
+  workflow_dispatch:
 permissions:
   contents: read
 env:

@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'arena/*']
   pull_request:
     # `feature/*phase1*`, `feature/*lane*`, `repair/*` and `arena/*` cover the
     # stacked draft-PR graph: those PRs do not use `main` as their base, so this
