@@ -65,6 +65,21 @@ def fill(title, text):
     control = focus_control(title, control_type)
     send_keys("^a{BACKSPACE}", pause=0.1)
     send_keys(text, with_spaces=True, with_newlines=True, pause=0.01)
+    # A freshly loaded WebView can drop a fill keystroke before its input handlers
+    # are wired, leaving the field empty or partial (the hosted readiness and
+    # credit-review failures). Verify a plain edit received the exact text and
+    # re-enter it once if not. Password inputs expose no UIA ValuePattern, so
+    # get_value() raises and they are skipped here — no password value is read;
+    # they are verified by the caller through the enabled submit action instead.
+    if control_type == "Edit" and text:
+        try:
+            observed = control.get_value()
+        except Exception:
+            observed = None
+        if observed is not None and observed != text:
+            control = focus_control(title, control_type)
+            send_keys("^a{BACKSPACE}", pause=0.1)
+            send_keys(text, with_spaces=True, with_newlines=True, pause=0.01)
     return control
 
 

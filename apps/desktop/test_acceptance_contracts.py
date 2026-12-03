@@ -347,6 +347,40 @@ class CreditSplitOrder(unittest.TestCase):
         self.assertIn("tender === 'retail' && allocation.creditPaise > 0", panel)
 
 
+class KeystrokeReliability(unittest.TestCase):
+    """The hosted runner drops keystrokes while a freshly loaded WebView wires its
+    input handlers. fill() must verify a plain edit received its text and re-enter
+    once, and ComboBox type-ahead must send the spaces in option names."""
+
+    def _fill(self):
+        source = module_source(NATIVE)
+        tree = ast.parse(source)
+        node = next(n for n in ast.walk(tree)
+                    if isinstance(n, ast.FunctionDef) and n.name == "fill")
+        return ast.get_source_segment(source, node)
+
+    def test_fill_verifies_and_reenters_a_plain_edit(self):
+        fill = self._fill()
+        self.assertIn("observed = control.get_value()", fill)
+        self.assertIn("observed is not None and observed != text", fill)
+        # Two type passes: the original and the verified re-entry.
+        self.assertEqual(fill.count("send_keys(text, with_spaces=True, with_newlines=True, pause=0.01)"), 2)
+
+    def test_fill_never_reads_a_password_value(self):
+        fill = self._fill()
+        # The value read is guarded to plain Edits and wrapped so a password input
+        # (no UIA ValuePattern -> get_value raises) is skipped, never recorded.
+        self.assertIn('if control_type == "Edit" and text:', fill)
+        self.assertIn("except Exception:", fill)
+        self.assertIn("observed = None", fill)
+
+    def test_combobox_typeahead_sends_spaces(self):
+        source = module_source(HERE / "native_gst_scenario.py")
+        for needle in ('keys("%{DOWN}GST P1{ENTER}"', 'keys("%{DOWN}GST vendor{ENTER}"'):
+            line = next(l for l in source.splitlines() if needle in l)
+            self.assertIn("with_spaces=True", line, f"type-ahead drops the option-name space: {line}")
+
+
 class AuditScheduling(unittest.TestCase):
     def test_the_audit_step_runs_even_when_the_gui_stage_failed(self):
         workflow = (HERE.parent.parent / ".github/workflows/windows-local.yml").read_text(

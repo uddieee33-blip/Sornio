@@ -122,7 +122,9 @@ def run(ui):
 
     # Change the current rate through the item settings before opening its return.
     ui.focus_control("Item to configure", "ComboBox")
-    keys("%{DOWN}GST P1{ENTER}", pause=0.1, vk_packet=False)
+    # with_spaces=True so the type-ahead sends "GST P1" (with its space) and matches
+    # "GST P1 sample"; the default strips spaces, so "GSTP1" matched no option.
+    keys("%{DOWN}GST P1{ENTER}", pause=0.1, vk_packet=False, with_spaces=True)
     # HSN and rate assertions in the post-run audit ensure the selected item was P1.
     fill("GST rate (%)", "18")
     activate("Save GST details")
@@ -196,7 +198,7 @@ def run(ui):
     activate("Save supplier")
     wait("Supplier saved.")
     ui.focus_control("Item", "ComboBox")
-    keys("%{DOWN}GST vendor{ENTER}", pause=0.1, vk_packet=False)
+    keys("%{DOWN}GST vendor{ENTER}", pause=0.1, vk_packet=False, with_spaces=True)
     fill("Quantity", "2")
     fill("Unit cost (₹)", "50")
     activate("Create draft order")
