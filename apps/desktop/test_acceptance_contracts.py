@@ -226,6 +226,15 @@ class WrongPasswordRefusalWiring(unittest.TestCase):
         )
         self.assertIn("test_native_auth.py", workflow)
 
+    def test_launch_verifies_the_correct_password_unlock(self):
+        source = module_source(NATIVE)
+        launch = source[source.index("def launch(setup=False):"):]
+        launch = launch[: launch.index("\ndef ", 1)]
+        # The correct-password unlock is verified, with one genuine recovery, so a
+        # dropped submit cannot leave the gate locked behind an opaque timeout.
+        self.assertIn("if not setup and not poll(20, 0.25, workspace_unlocked):", launch)
+        self.assertIn("submit_unlock_via_password()", launch)
+
 
 class HistoricalReceiptCoverage(unittest.TestCase):
     """The installed GST scenario must reopen the original receipt after the rate
@@ -379,6 +388,19 @@ class KeystrokeReliability(unittest.TestCase):
         for needle in ('keys("%{DOWN}GST P1{ENTER}"', 'keys("%{DOWN}GST vendor{ENTER}"'):
             line = next(l for l in source.splitlines() if needle in l)
             self.assertIn("with_spaces=True", line, f"type-ahead drops the option-name space: {line}")
+
+    def test_activate_prefers_uia_invoke_over_a_droppable_space(self):
+        source = module_source(NATIVE)
+        tree = ast.parse(source)
+        node = next(n for n in ast.walk(tree)
+                    if isinstance(n, ast.FunctionDef) and n.name == "activate")
+        body = ast.get_source_segment(source, node)
+        # A genuine UIA Invoke is attempted first; keyboard SPACE remains only as
+        # the fallback for controls that expose no Invoke pattern.
+        self.assertIn("native_activation.invoke_button(control)", body)
+        self.assertIn("except native_activation.InvocationUnavailable:", body)
+        self.assertIn('send_keys("{SPACE}", pause=0.1)', body)
+        self.assertLess(body.index("invoke_button"), body.index('send_keys("{SPACE}"'))
 
 
 class AuditScheduling(unittest.TestCase):

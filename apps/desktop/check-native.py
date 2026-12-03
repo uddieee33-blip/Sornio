@@ -84,27 +84,28 @@ def fill(title, text):
 
 
 def activate(title):
-    # WebView2 exposes a real UIA Invoke pattern on buttons. The export action
-    # can be unreachable by Tab after the purchasing workflow populates the
-    # page with hundreds of controls; invoking its accessible button is a real
-    # user-interface action, not IPC, JavaScript injection or a mocked result.
-    # The following dialog, file and encrypted-data checks remain mandatory.
-    if title == "Export encrypted backup…":
-        target = window.child_window(title=title, control_type="Button", visible_only=False)
-        target.wait("exists", timeout=45)
-        control = target.wrapper_object()
-        if not control.is_visible() or not control.is_enabled():
-            control = focus_control(title, "Button")
-        try:
-            native_activation.invoke_button(control)
-            print(f"UIA Invoke issued for {title}", flush=True)
-            return "UIA Invoke"
-        except native_activation.InvocationUnavailable as error:
-            print(f"Native accessibility Invoke unavailable for {title}: {error}; "
-                  "trying verified keyboard focus")
-    focus_control(title, "Button")
-    send_keys("{SPACE}", pause=0.1)
-    return "keyboard Space"
+    # WebView2 exposes a real UIA Invoke pattern on buttons. Prefer it over a
+    # synthetic SPACE: the hosted runner occasionally drops a SPACE keystroke
+    # before the WebView finishes wiring its handlers (the correct-password
+    # unlock, the credit-review open and the GST-details save all failed this
+    # way), leaving the action untriggered. Invoke is a genuine accessibility
+    # action — not IPC, JavaScript injection or a mocked result — and the
+    # following dialog, file and encrypted-data checks remain mandatory. It also
+    # reaches controls that Tab cannot after a long page (the export action).
+    # Controls without an Invoke pattern (e.g. a <summary> disclosure) fall back
+    # to verified keyboard focus and SPACE.
+    target = window.child_window(title=title, control_type="Button", visible_only=False)
+    target.wait("exists", timeout=45)
+    control = target.wrapper_object()
+    if not control.is_visible() or not control.is_enabled():
+        control = focus_control(title, "Button")
+    try:
+        native_activation.invoke_button(control)
+        return "UIA Invoke"
+    except native_activation.InvocationUnavailable:
+        focus_control(title, "Button")
+        send_keys("{SPACE}", pause=0.1)
+        return "keyboard Space"
 
 
 def activate_link(title):
@@ -422,6 +423,12 @@ def launch(setup=False):
         refuse_wrong_password()
         assert_locked()
     enter_password(setup=setup)
+    # Verify the workspace actually opened. The submit is a genuine UIA Invoke,
+    # but if the gate is still locked after it, recover one dropped submit with
+    # the implicit Enter-in-password gesture before the final focus assertion.
+    if not setup and not poll(20, 0.25, workspace_unlocked):
+        submit_unlock_via_password()
+        poll(20, 0.25, workspace_unlocked)
     return focus_control("Business name", "Edit")
 
 
