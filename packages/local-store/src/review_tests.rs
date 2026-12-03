@@ -675,6 +675,69 @@ fn reviewed_return_posts_once_and_exact_replay_returns_the_original_receipt() {
     assert_eq!(document.gross_paise, 18_900);
 }
 
+fn business_day(workspace: &Workspace) -> String {
+    workspace
+        .store_for_test()
+        .0
+        .query_row("SELECT date('now','+330 minutes')", [], |row| row.get(0))
+        .unwrap()
+}
+
+#[test]
+fn reviewed_sale_and_authoritative_return_reconcile_in_native_finance_reports() {
+    let (_dir, mut workspace) = open();
+    enable_gst(&mut workspace, "exclusive");
+    set_tax(&mut workspace, "atta", 0, "taxable", 500, 0, 0);
+    reviewed_retail_sale(
+        &mut workspace,
+        "reconcile-sale",
+        vec![
+            crate::payments::PaymentPart {
+                id: "reconcile-sale-cash".into(),
+                method: "cash".into(),
+                amount_paise: 20_000,
+                reference: String::new(),
+            },
+            crate::payments::PaymentPart {
+                id: "reconcile-sale-upi".into(),
+                method: "upi".into(),
+                amount_paise: 27_250,
+                reference: String::new(),
+            },
+        ],
+    );
+    let lines = vec![crate::payments::ReturnLine {
+        line_index: 0,
+        quantity_milli: 400,
+        disposition: Default::default(),
+    }];
+    let quote = workspace
+        .quote_retail_return("reconcile-sale", &lines)
+        .unwrap();
+    let request = return_action(
+        "reconcile-return",
+        "reconcile-sale",
+        &quote,
+        lines,
+        quote.suggested_refunds.clone(),
+    );
+    workspace.prepare_reviewed_retail(request.clone()).unwrap();
+    workspace.post_retail(request).unwrap();
+
+    let day = business_day(&workspace);
+    let report = workspace.finance_reconciliation(&day, &day).unwrap();
+    assert_eq!(report.unbalanced_operations, 0);
+    assert_eq!(report.cash_difference_paise, "0");
+    assert_eq!(report.cash_status, "reconciled");
+    assert_eq!(report.inventory_difference_paise, "0");
+    assert_eq!(report.inventory_status, "reconciled");
+    assert_eq!(report.payables_difference_paise, "0");
+    assert_eq!(report.payables_status, "reconciled");
+    assert_eq!(report.gst_output_paise, "2250");
+    assert_eq!(report.gst_returns_paise, "900");
+    assert_eq!(report.gst_net_payable_paise, "1350");
+}
+
 #[test]
 fn same_gross_refund_reallocation_is_refused_without_effects() {
     let (_dir, mut workspace) = open();
