@@ -333,8 +333,12 @@ def stop():
 
 
 try:
-    if sys.argv[1:] not in ([], ['--verify-preserved']):
+    if sys.argv[1:] not in ([], ['--verify-preserved'], ['--gst']):
         raise ValueError('Unknown native acceptance mode')
+    if '--gst' in sys.argv:
+        from native_gst_scenario import run
+        run(sys.modules[__name__])
+        sys.exit(0)
     if '--verify-preserved' in sys.argv:
         print('mode: --verify-preserved (the reinstalled workspace must unlock with the original credentials; a fresh-setup screen is forbidden)')
         field = launch()

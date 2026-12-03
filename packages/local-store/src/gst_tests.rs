@@ -2151,3 +2151,191 @@ fn shop_gst_defaults_override_the_legacy_scalar_and_allow_zero() {
     workspace.save_gst_config(config).unwrap();
     assert_eq!(workspace.quote_invoice(&request).unwrap().tax_paise, 5_400);
 }
+
+#[test]
+fn r22_exclusive_discounted_split_sale_and_partial_return_match_independent_paise() {
+    use crate::customers::SaveCustomer;
+    use crate::payments::{Action, PaymentPart, Request, ReturnDisposition, ReturnLine};
+
+    let (dir, mut w) = open();
+    w.save_gst_config(SaveGstConfig {
+        expected_revision: 1,
+        enabled: true,
+        pricing_mode: "exclusive".into(),
+        default_rate_bps: 500,
+        default_cess_bps: 0,
+        default_cess_fixed_paise: 0,
+    })
+    .unwrap();
+    for (id, sale, cost) in [("r22-p1", 10_000, 3_000), ("r22-p2", 20_000, 6_000)] {
+        w.add_product(AddProduct {
+            operation_id: id.into(),
+            name: id.into(),
+            sku: id.into(),
+            unit: "pcs".into(),
+            unit_price_paise: sale,
+            opening_stock_milli: 2_000,
+            purchase_price_paise: Some(cost),
+            ..Default::default()
+        })
+        .unwrap();
+        w.acknowledge_inventory(id).unwrap();
+    }
+    let override_rate = |revision, rate| SaveProductTax {
+        product_id: "r22-p1".into(),
+        expected_revision: revision,
+        hsn_sac: "1006".into(),
+        classification: "taxable".into(),
+        rate_bps: rate,
+        cess_bps: 0,
+        cess_fixed_paise: 0,
+    };
+    let saved_override = w.save_product_tax(override_rate(0, 1200)).unwrap();
+    w.save_customer(SaveCustomer {
+        operation_id: "r22-customer-create".into(),
+        id: "r22-customer".into(),
+        name: "Synthetic R22 customer".into(),
+        phone: None,
+        credit_limit_paise: Some(50_000),
+        credit_days: 30,
+        expected_revision: None,
+    })
+    .unwrap();
+    let products = w.list_products().unwrap();
+    let lines = ["r22-p1", "r22-p2"]
+        .iter()
+        .map(|id| BillLine {
+            product_id: (*id).into(),
+            expected_revision: products.iter().find(|p| p.id == *id).unwrap().revision,
+            quantity_milli: 1_000,
+        })
+        .collect();
+    let mut invoice = PostInvoice {
+        operation_id: "r22-sale".into(),
+        lines,
+        tax_basis_points: 0,
+        tender: Tender::Retail,
+        customer_id: Some("r22-customer".into()),
+        discounts: vec![DiscountInput {
+            line_index: None,
+            kind: "invoice_fixed".into(),
+            basis_points: None,
+            amount_paise: Some(300),
+            reason: "Synthetic R22 test discount".into(),
+        }],
+        authorized_by: None,
+        expected_total_paise: None,
+        review_digest: None,
+    };
+    let quote = w.quote_invoice(&invoice).unwrap();
+    assert_eq!((quote.subtotal_paise, quote.total_paise), (29_700, 31_878));
+    invoice.expected_total_paise = Some(quote.total_paise);
+    invoice.review_digest = Some(quote.review_digest);
+    let sale = Request {
+        operation_id: "r22-sale".into(),
+        action: Action::Sale {
+            invoice,
+            payments: [("cash", 12_000), ("upi", 10_000), ("credit", 9_878)]
+                .iter()
+                .map(|(method, paise)| PaymentPart {
+                    id: format!("r22-{method}"),
+                    method: (*method).into(),
+                    amount_paise: *paise,
+                    reference: if *method == "upi" {
+                        "R22-SYNTHETIC".into()
+                    } else {
+                        String::new()
+                    },
+                })
+                .collect(),
+        },
+    };
+    w.prepare_reviewed_retail(sale.clone()).unwrap();
+    w.post_retail(sale).unwrap();
+    w.clear_retail("r22-sale", true).unwrap();
+    let document = w.read_gst_document("r22-sale").unwrap().unwrap();
+    assert_eq!(
+        (
+            document.discount_paise,
+            document.taxable_paise,
+            document.cgst_paise,
+            document.sgst_paise,
+            document.gross_paise
+        ),
+        (300, 29_700, 1_089, 1_089, 31_878)
+    );
+    assert_eq!(
+        document
+            .lines
+            .iter()
+            .map(|line| line.shelf_paise)
+            .sum::<i64>(),
+        30_000
+    );
+    assert_eq!(
+        document
+            .lines
+            .iter()
+            .map(|l| (l.rate_bps, l.discount_paise))
+            .collect::<Vec<_>>(),
+        [(1_200, 100), (500, 200)]
+    );
+    w.save_product_tax(override_rate(saved_override.revision, 1800))
+        .unwrap();
+    let lines = vec![ReturnLine {
+        line_index: 0,
+        quantity_milli: 500,
+        disposition: ReturnDisposition::Sellable,
+    }];
+    let quote = w.quote_retail_return("r22-sale", &lines).unwrap();
+    assert_eq!(
+        (quote.subtotal_paise, quote.tax_paise, quote.total_paise),
+        (4_950, 594, 5_544)
+    );
+    let request = Request {
+        operation_id: "r22-return".into(),
+        action: Action::Return {
+            invoice_id: "r22-sale".into(),
+            expected_revision: quote.revision,
+            lines,
+            refunds: quote.suggested_refunds,
+            reason: "Synthetic R22 return".into(),
+            review_digest: Some(quote.review_digest),
+        },
+    };
+    w.prepare_reviewed_retail(request.clone()).unwrap();
+    w.post_retail(request).unwrap();
+    w.clear_retail("r22-return", true).unwrap();
+    drop(w);
+    let mut w = Workspace::new(Store::open(&dir.path().join("shop.db"), KEY).unwrap());
+    w.unlock(LOGIN).unwrap();
+    let historical = w.read_gst_document("r22-sale").unwrap().unwrap();
+    assert_eq!(historical, document);
+    let returned = w.read_gst_document("r22-return").unwrap().unwrap();
+    assert_eq!(
+        (
+            returned.taxable_paise,
+            returned.cgst_paise,
+            returned.sgst_paise,
+            returned.gross_paise
+        ),
+        (4_950, 297, 297, 5_544)
+    );
+    let products = w.list_products().unwrap();
+    assert_eq!(
+        products
+            .iter()
+            .find(|p| p.id == "r22-p1")
+            .unwrap()
+            .stock_milli,
+        1500
+    );
+    assert_eq!(
+        products
+            .iter()
+            .find(|p| p.id == "r22-p2")
+            .unwrap()
+            .stock_milli,
+        1000
+    );
+}

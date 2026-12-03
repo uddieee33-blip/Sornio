@@ -51,6 +51,8 @@ jobs:
     # lifecycle, not just the first assertion. It previously finished early
     # because a stale assertion stopped it; with that repaired it needs the
     # time the rest of the job already takes.
+    outputs:
+      gst-input-uploaded: ${{ steps.gst-input.outputs.artifact-id != '' }}
     timeout-minutes: 180
     env:
       CARGO_TERM_COLOR: always
@@ -233,6 +235,28 @@ jobs:
             -InstallerPath $setup[0].FullName `
             -OutputManifestPath 'dist/native-review/phase23-release-manifest.json' `
             -VerifyManifest
+      - name: Record installer identity for the isolated GST job
+        shell: pwsh
+        run: |
+          $setup = @(Get-ChildItem 'apps/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe')
+          if ($setup.Count -ne 1) { throw 'Expected one NSIS installer' }
+          $exe = 'apps/desktop/src-tauri/target/release/sornio-desktop.exe'
+          @{
+            commitSha = $env:SORNIO_ACCEPTANCE_SOURCE_SHA
+            mergeCommitSha = $env:GITHUB_SHA
+            installerSha256 = (Get-FileHash -LiteralPath $setup[0].FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            installedExeSha256 = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          } | ConvertTo-Json | Set-Content dist/native-review/gst-installer-manifest.json
+      - name: Stage installer input for the isolated GST job
+        id: gst-input
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Sornio-GST-Unqualified-Installer-Input
+          path: |
+            apps/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe
+            dist/native-review/gst-installer-manifest.json
+          if-no-files-found: error
+          retention-days: 3
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
@@ -468,3 +492,51 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+
+  installed-gst:
+    name: Installed nonzero GST and persisted financial audit
+    needs: local-windows
+    if: ${{ !cancelled() && needs.local-windows.outputs.gst-input-uploaded == 'true' }}
+    runs-on: windows-latest
+    timeout-minutes: 90
+    env:
+      CARGO_BUILD_JOBS: '2'
+      SORNIO_ACCEPTANCE_SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: Sornio-GST-Unqualified-Installer-Input
+          path: artifacts/gst-installer
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: packages/local-store
+      - name: Select Strawberry Perl for vendored OpenSSL
+        shell: pwsh
+        run: |
+          $perl = 'C:\Strawberry\perl\bin\perl.exe'
+          if (-not (Test-Path -LiteralPath $perl -PathType Leaf)) {
+            throw "Required Strawberry Perl was not found: $perl"
+          }
+          "OPENSSL_SRC_PERL=$perl" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          (Split-Path -Parent $perl) | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Install native UI Automation tooling
+        run: python -m pip install pywinauto==0.6.9 Pillow==12.0.0
+      - name: Build the authorized persisted-store audit bridge
+        run: cargo build --locked --release --manifest-path packages/local-store/Cargo.toml --example cashier_review_bridge
+      - name: Run installed GST and audit the stopped workspace
+        shell: pwsh
+        run: ./apps/desktop/check-installer-gst.ps1 -Artifact artifacts/gst-installer -Bridge packages/local-store/target/release/examples/cashier_review_bridge.exe
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: Sornio-Installed-GST-Evidence
+          path: dist/native-review/
+          if-no-files-found: error
+          retention-days: 7
