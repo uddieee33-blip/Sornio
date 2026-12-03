@@ -27,6 +27,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import native_dialog  # noqa: E402
 import native_activation  # noqa: E402
 import native_focus  # noqa: E402
+import native_auth  # noqa: E402
 
 EXE = Path(os.environ.get("SORNIO_REVIEW_EXE", "apps/desktop/src-tauri/target/release/sornio-desktop.exe")).resolve()
 OUTPUT = Path("dist/native-review")
@@ -288,6 +289,86 @@ def enter_password(setup=False, account="owner"):
     activate("Set up local access" if setup else "Unlock workspace")
 
 
+# --- Wrong-password refusal adapters (non-sensitive) -------------------------
+# The access submit button renames itself to "Opening…" while a submission is in
+# flight, so track it under both names. Only product copy and the (non-secret)
+# account name are read; no password value is ever read or recorded.
+ACCESS_ERROR_COPY = (
+    native_auth.REFUSAL,
+    "Too many attempts. Wait 60 seconds before trying again.",
+    "Local access could not be opened. Try again.",
+    "Local access could not be opened. Keep the original database and device profile.",
+    "The passwords do not match.",
+)
+
+
+def account_name_value():
+    control = window.child_window(title="Account name", control_type="Edit",
+                                  visible_only=False).wrapper_object()
+    return control.get_value()
+
+
+def unlock_button_state():
+    for title in (native_auth.IDLE_BUTTON, "Opening…"):
+        target = window.child_window(title=title, control_type="Button", visible_only=False)
+        if target.exists(timeout=0.1):
+            control = target.wrapper_object()
+            try:
+                enabled = control.is_enabled()
+            except Exception:
+                enabled = False
+            return {"exists": True, "enabled": enabled, "text": title}
+    return {"exists": False, "enabled": False, "text": ""}
+
+
+def access_alert_text():
+    texts = ui_texts()
+    for copy in ACCESS_ERROR_COPY:
+        if any(copy in text for text in texts):
+            return copy
+    return None
+
+
+def workspace_unlocked():
+    for title in ("Business name", "Search items for sale", "Saved invoice ID"):
+        if window.child_window(title=title, control_type="Edit", visible_only=False).exists(timeout=0.1):
+            return True
+    return False
+
+
+def submit_unlock_via_password():
+    # The genuine implicit-submission gesture: Enter in the password field. Used
+    # only when the button press demonstrably did not start a submission.
+    focus_control("Local password", "Edit")
+    send_keys("{ENTER}", pause=0.1)
+
+
+def poll(timeout, interval, predicate):
+    try:
+        wait_until(timeout, interval, predicate)
+        return True
+    except Exception:
+        return False
+
+
+def refuse_wrong_password():
+    native_auth.expect_wrong_password_refusal(
+        account="owner",
+        wrong_password="WrongReviewPassword",
+        read_account=account_name_value,
+        fill_password=lambda text: fill("Local password", text),
+        button_state=unlock_button_state,
+        activate_button=lambda: activate("Unlock workspace"),
+        submit_via_password=submit_unlock_via_password,
+        refusal_visible=lambda: message_visible(native_auth.REFUSAL),
+        alert_text=access_alert_text,
+        unlocked=workspace_unlocked,
+        poll=poll,
+        record=lambda diagnostic: (OUTPUT / "native-auth-diagnostic.json").write_text(
+            json.dumps(diagnostic, indent=2, default=str) + "\n", encoding="utf-8"),
+    )
+
+
 def launch(setup=False):
     global app, window
     app = Application(backend="uia").start(str(EXE), timeout=60)
@@ -297,9 +378,11 @@ def launch(setup=False):
     assert_locked()
     window.capture_as_image().save(OUTPUT / ("windows-first-setup.png" if setup else "windows-unlock.png"))
     if not setup:
-        fill("Local password", "WrongReviewPassword")
-        activate("Unlock workspace")
-        wait_until(30, 0.5, lambda: message_visible("That password did not unlock this workspace."))
+        # Deterministic, self-diagnosing wrong-password refusal. A dropped submit
+        # keypress on the first post-restart interaction is recovered with one
+        # verified Enter-in-password gesture; every other outcome is named and
+        # recorded rather than hidden behind a single opaque timeout.
+        refuse_wrong_password()
         assert_locked()
     enter_password(setup=setup)
     return focus_control("Business name", "Edit")

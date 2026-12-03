@@ -120,9 +120,25 @@ def audit(args, result):
         equal(len(cost_events), 1, "supplier return costing event count")
         equal(cost_events[0]["quantityMilli"], -500, "supplier return costing quantity")
         for name in ("settings", "reviewed-sale", "sale-receipt", "sales-return",
-                     "supplier-tax-pending", "supplier-return"):
+                     "supplier-tax-pending", "supplier-return",
+                     "sale-a4", "sale-58mm", "sale-80mm", "sale-punjabi",
+                     "return-58mm", "return-80mm", "return-a4", "return-punjabi",
+                     "historical-sale-a4", "historical-sale-58mm", "historical-sale-80mm",
+                     "historical-sale-punjabi"):
             if not (args.evidence / f"windows-gst-{name}.png").is_file():
                 raise AssertionError(f"Missing installed GST screenshot: {name}")
+        # The original sales receipt was reopened through the installed app after
+        # the current P1 rate changed to 18%; its rendered content must still carry
+        # the original invoice-time total and components (immutability evidence).
+        historical = json.loads((args.evidence / "gst-historical-receipt.json").read_text(encoding="utf-8"))
+        equal(historical["saleId"], ids["saleId"], "historical receipt identity")
+        equal(historical["currentP1RateBps"], 1800, "historical receipt reopened after rate change")
+        equal(historical["assertedOriginalValues"]["totalPaise"], fixture["sale_total_paise"], "historical receipt total")
+        equal(historical["assertedOriginalValues"]["taxablePaise"], fixture["taxable_paise"], "historical receipt taxable")
+        equal(historical["assertedOriginalValues"]["cgstPaise"], fixture["cgst_paise"], "historical receipt CGST")
+        equal(historical["assertedOriginalValues"]["sgstPaise"], fixture["sgst_paise"], "historical receipt SGST")
+        if "₹318.78" not in historical["renderedReceiptText"]:
+            raise AssertionError("Historical receipt rendered content lost the original total")
         comparisons = {
             "subtotal_paise": sum(row["shelfPaise"] for row in sale["lines"]),
             "discount_paise": sale["discountPaise"],

@@ -117,6 +117,51 @@ def run(ui):
     fill("GST rate (%)", "18")
     activate("Save GST details")
     wait("GST details saved")
+
+    # --- Historical receipt immutability (R23 #10) ---------------------------
+    # Reopen the ORIGINAL saved sales receipt through the installed app AFTER the
+    # current P1 rate changed to 18%. The invoice-time GST snapshot, line
+    # discounts, tenders and total must be unchanged — never recomputed at the new
+    # rate. Capture the rendered receipt content (not just dropdown values) across
+    # English/Punjabi and the 58 mm / 80 mm / A4 layouts.
+    activate("Find saved receipt")
+    fill("Receipt ID to reopen", sale)
+    activate("Open saved receipt")
+    wait("₹318.78")
+    wait("₹297.00")  # the GST summary has loaded from the persisted snapshot
+
+    def historical_receipt_text():
+        group = ui.window.child_window(title="Sale saved on this PC", control_type="Group", visible_only=False)
+        return "".join(control.window_text() for control in group.descendants(control_type="Text"))
+
+    rendered = historical_receipt_text()
+    # Original total, taxable base, CGST/SGST, invoice and line discounts, and the
+    # three tenders. The post-run audit independently pins the exact line amounts.
+    for needle in ("₹318.78", "₹297.00", "₹10.89", "₹3.00", "₹1.00", "₹2.00",
+                   "₹120.00", "₹100.00", "₹98.78"):
+        if needle not in rendered:
+            raise AssertionError(f"Historical receipt lost original value {needle}: {rendered[:1500]}")
+    (Path(ui.OUTPUT) / "gst-historical-receipt.json").write_text(json.dumps({
+        "saleId": sale,
+        "currentP1RateBps": 1800,
+        "renderedReceiptText": rendered,
+        "assertedOriginalValues": {
+            "totalPaise": 31878, "taxablePaise": 29700, "cgstPaise": 1089, "sgstPaise": 1089,
+            "discountPaise": 300, "p1DiscountPaise": 100, "p2DiscountPaise": 200,
+            "cashPaise": 12000, "upiPaise": 10000, "creditPaise": 9878,
+        },
+        "note": "Rendered installed-app receipt after the current P1 rate changed to 18%; the original invoice-time snapshot is unchanged.",
+    }, indent=2) + "\n", encoding="utf-8")
+    for key, layout in [("{HOME}", "a4"), ("{HOME}{DOWN}", "58mm"), ("{END}", "80mm")]:
+        select("Paper layout", key)
+        screenshot(f"historical-sale-{layout}")
+    select("Paper layout", "{END}")
+    select("Receipt language / ਰਸੀਦ ਦੀ ਭਾਸ਼ਾ", "{END}")
+    wait("ਸੰਭਾਲਿਆ ਕੁੱਲ:")
+    screenshot("historical-sale-punjabi")
+    select("Receipt language / ਰਸੀਦ ਦੀ ਭਾਸ਼ਾ", "{HOME}")
+    activate("Back to checkout")
+
     ui.activate_link("Payments & closing")
     fill("Invoice ID for payment records", sale)
     fill("Return quantity for line 1: GST P1 sample (pcs)", "0.500")

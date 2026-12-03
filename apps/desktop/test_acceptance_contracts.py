@@ -193,6 +193,68 @@ class DialogDriverUse(unittest.TestCase):
         self.assertIn("dialog-regression-result.json", source)
 
 
+class WrongPasswordRefusalWiring(unittest.TestCase):
+    """The restart wrong-password refusal must stay deterministic and genuine."""
+
+    def test_launch_uses_the_diagnosing_refusal_helper(self):
+        source = module_source(NATIVE)
+        self.assertIn("import native_auth", source)
+        # launch() drives the shared state machine, not an opaque single timeout.
+        launch = source[source.index("def launch(setup=False):"):]
+        launch = launch[: launch.index("\ndef ", 1)]
+        self.assertIn("refuse_wrong_password()", launch)
+        self.assertNotIn('wait_until(30, 0.5, lambda: message_visible("That password did not unlock', launch)
+
+    def test_the_wrong_password_test_is_preserved(self):
+        source = module_source(NATIVE)
+        # The wrong-password attempt and the locked-state re-assertion remain.
+        self.assertIn('wrong_password="WrongReviewPassword"', source)
+        self.assertIn("refuse_wrong_password()", source)
+        self.assertIn("assert_locked()", source)
+
+    def test_refusal_helper_never_records_a_password_value(self):
+        helper = module_source(HERE / "native_auth.py")
+        # The diagnostic dict must not carry the password; only the account name,
+        # button state and product alert copy are recorded.
+        self.assertNotIn('"password":', helper)
+        self.assertNotIn("wrong_password,", helper.split("diagnostic = {")[1].split("}")[0])
+        self.assertIn('"expectedAccount": account', helper)
+
+    def test_the_refusal_contract_test_is_wired_into_ci(self):
+        workflow = (HERE.parent.parent / ".github/workflows/windows-local.yml").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("test_native_auth.py", workflow)
+
+
+class HistoricalReceiptCoverage(unittest.TestCase):
+    """The installed GST scenario must reopen the original receipt after the rate
+    change and prove the invoice-time snapshot is unchanged (#10)."""
+
+    def test_scenario_reopens_the_original_receipt_after_the_rate_change(self):
+        source = module_source(HERE / "native_gst_scenario.py")
+        rate_change = source.index('fill("GST rate (%)", "18")')
+        reopen = source.index('activate("Open saved receipt")')
+        self.assertLess(rate_change, reopen, "the original receipt must be reopened after the rate change")
+        self.assertIn('activate("Find saved receipt")', source)
+        self.assertIn('fill("Receipt ID to reopen", sale)', source)
+        # Original components, discounts and tenders are asserted on the rendered
+        # receipt, and the rendered content is captured as evidence.
+        for needle in ("₹318.78", "₹297.00", "₹10.89", "₹120.00", "₹100.00", "₹98.78"):
+            self.assertIn(needle, source)
+        self.assertIn("gst-historical-receipt.json", source)
+        self.assertIn("historical-sale-punjabi", source)
+        # The three layouts are captured via screenshot(f"historical-sale-{layout}").
+        self.assertIn('screenshot(f"historical-sale-{layout}")', source)
+        self.assertIn('[("{HOME}", "a4"), ("{HOME}{DOWN}", "58mm"), ("{END}", "80mm")]', source)
+
+    def test_audit_requires_the_historical_receipt_evidence(self):
+        source = module_source(HERE / "check-gst-store.py")
+        self.assertIn("gst-historical-receipt.json", source)
+        self.assertIn("historical-sale-punjabi", source)
+        self.assertIn("historical receipt reopened after rate change", source)
+
+
 class AuditScheduling(unittest.TestCase):
     def test_the_audit_step_runs_even_when_the_gui_stage_failed(self):
         workflow = (HERE.parent.parent / ".github/workflows/windows-local.yml").read_text(

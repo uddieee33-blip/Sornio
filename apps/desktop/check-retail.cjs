@@ -46,10 +46,15 @@ async function stopBridge() {
  try {
   const page = await browser.newPage({viewport:{width:1365,height:1000}});page.setDefaultTimeout(20000);
   const calls=[],errors=[];let loseSale=false,loseMatch=false,loseReturn=false,hold,release;
+  let failReturnGstRead=false,damagedReturnId=null;
   page.on('pageerror',e=>errors.push(e.message));
   await page.exposeFunction('retailReviewInvoke',async(command,args)=>{
    calls.push({command,args:structuredClone(args)});
    if(command==='post_local_retail'&&hold)await hold;
+   // A print-time native GST verification failure must refuse the print job,
+   // not render the receipt as if it had no GST snapshot. Scoped to the saved
+   // return being printed so unrelated reads are unaffected.
+   if(command==='read_gst_document'&&failReturnGstRead&&args.documentId===damagedReturnId)return {ok:false,error:{code:'unavailable',message:'Synthetic GST snapshot read refusal'}};
    const r=await rpc(command,args);
    if(command==='post_local_retail'&&r.ok){const kind=args.r.action.kind;if(kind==='sale'&&loseSale){loseSale=false;return {ok:false,error:{code:'unavailable',message:'Lost retail sale reply. Retry the same sale.'}};}if(kind==='match'&&loseMatch){loseMatch=false;return {ok:false,error:{code:'unavailable',message:'Lost manual match reply. Retry this exact operation.'}};}if(kind==='return'&&loseReturn){loseReturn=false;return {ok:false,error:{code:'unavailable',message:'Lost return reply. Recover the same operation.'}};}}
    return r;
@@ -92,7 +97,7 @@ async function stopBridge() {
   const request=calls.filter(c=>c.command==='post_local_retail'&&c.args.r.action.kind==='return').at(-1).args.r;
   await stopBridge();startBridge();await page.reload();await label('Local password').fill(password);await button('Unlock workspace').click();assert.equal(await saved(),request.operationId);await ack();
   assert.deepEqual((await native('read_cashier_state')).balances,{cashPaise:'250',creditPaise:'0'});assert.equal((await native('list_local_products'))[0].stockMilli,8500);
-  await label('Invoice ID for payment records').fill(invoice);await label('Return quantity for line 1: Rice (kg)').fill('0.500');await label('Return or correction reason').fill('Remaining goods returned damaged');await label('Condition for returned line 1').selectOption('damaged');await button('Calculate native return').click();await panel.getByText('Cash out ₹2.50 · Credit reduction ₹0.00 · Digital refund pending ₹50.00 · Pending payment canceled ₹0.00',{exact:true}).waitFor();await button('Review invoice return').click();await button('Confirm retail operation').click();await saved();
+  await label('Invoice ID for payment records').fill(invoice);await label('Return quantity for line 1: Rice (kg)').fill('0.500');await label('Return or correction reason').fill('Remaining goods returned damaged');await label('Condition for returned line 1').selectOption('damaged');await button('Calculate native return').click();await panel.getByText('Cash out ₹2.50 · Credit reduction ₹0.00 · Digital refund pending ₹50.00 · Pending payment canceled ₹0.00',{exact:true}).waitFor();await button('Review invoice return').click();await button('Confirm retail operation').click();damagedReturnId=await saved();
   // Verify printable return receipt from persisted reversal record (EN + PA, 58mm/80mm/A4, no extra financial post).
   await panel.getByRole('heading',{name:'Sales return receipt',exact:true}).waitFor();
   const returnReceiptText=await panel.locator('.saved-return-receipt').innerText();
@@ -103,10 +108,39 @@ async function stopBridge() {
   await panel.locator('#return-receipt-layout').selectOption('58mm');
   await panel.locator('#return-receipt-language').selectOption('pa');
   await button('ਵਾਪਸੀ ਰਸੀਦ ਛਾਪੋ').click();
-  await page.waitForFunction(()=>{const t=document.querySelector('[data-sornio-print-root]')?.textContent||'';return t.includes('ਵਿਕਰੀ ਵਾਪਸੀ ਰਸੀਦ')&&t.includes('₹52.50')&&t.includes('₹2.50');});
+  // The print root is appended after the FIRST native authorization, but the
+  // shared print job still awaits font readiness and a SECOND native
+  // authorization before it registers afterprint and calls window.print().
+  // Waiting for DOM content alone races that async tail (the observed 0 !== 1
+  // failure). Synchronize on the actual print invocation instead — the same
+  // deterministic contract check-receipts.cjs and check-statement-print.cjs use.
+  await page.waitForFunction(()=>window.__printCalls===1);
+  const printedReturnRoot=page.locator('[data-sornio-print-root]');
+  assert.equal(await printedReturnRoot.count(),1,'exactly one print job may be open');
+  const printedReturnText=await printedReturnRoot.innerText();
+  assert.ok(printedReturnText.includes('ਵਿਕਰੀ ਵਾਪਸੀ ਰਸੀਦ'),'Punjabi heading at print time');
+  assert.ok(printedReturnText.includes('₹52.50')&&printedReturnText.includes('₹2.50'),'persisted return values at print time');
   await page.evaluate(()=>window.dispatchEvent(new Event('afterprint')));
+  await page.waitForFunction(()=>!document.querySelector('[data-sornio-print-root]'));
   assert.equal(await page.evaluate(()=>window.__printCalls),1);
   assert.equal(calls.filter(c=>c.command.startsWith('post_')).length,postsBeforeReturnPrint);
+  // Refusal when print-time native GST verification fails: no print invocation,
+  // no print root, and the persisted return is untouched.
+  failReturnGstRead=true;
+  await button('ਵਾਪਸੀ ਰਸੀਦ ਛਾਪੋ').click();
+  await panel.getByText('Saved GST details could not be read. Check access, then reopen this receipt before printing.',{exact:true}).waitFor();
+  assert.equal(await page.evaluate(()=>window.__printCalls),1,'a refused verification must not print');
+  assert.equal(await page.locator('[data-sornio-print-root]').count(),0);
+  assert.equal(calls.filter(c=>c.command.startsWith('post_')).length,postsBeforeReturnPrint);
+  failReturnGstRead=false;
+  // Recovery: the same saved return prints again once verification succeeds.
+  await button('ਵਾਪਸੀ ਰਸੀਦ ਛਾਪੋ').click();
+  await page.waitForFunction(()=>window.__printCalls===2);
+  assert.equal(await page.locator('[data-sornio-print-root]').count(),1);
+  await page.evaluate(()=>window.dispatchEvent(new Event('afterprint')));
+  await page.waitForFunction(()=>!document.querySelector('[data-sornio-print-root]'));
+  assert.equal(await page.evaluate(()=>window.__printCalls),2);
+  assert.equal(calls.filter(c=>c.command.startsWith('post_')).length,postsBeforeReturnPrint,'printing never posts a financial operation');
   await ack();
   v=await view(invoice);assert.equal(v.refunds.length,1);assert.equal(v.refunds[0].status,'pending');assert.equal(v.payments.find(p=>p.id===upi.id).status,'refund_pending');assert.equal((await native('read_cashier_state')).balances.cashPaise,'0');assert.equal((await native('list_local_products'))[0].stockMilli,8500);const damaged=calls.filter(c=>c.command==='post_local_retail'&&c.args.r.action.kind==='return').at(-1).args.r;assert.equal(damaged.action.lines[0].disposition,'damaged');
   await fillMatch('50','REFUND123456');await button(`Review refund statement match ${v.refunds[0].id}`).click();await button('Confirm retail operation').click();await saved();await ack();assert.equal((await view(invoice)).refunds[0].status,'manually_reconciled');

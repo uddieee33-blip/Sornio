@@ -236,17 +236,21 @@ jobs:
             -OutputManifestPath 'dist/native-review/phase23-release-manifest.json' `
             -VerifyManifest
       - name: Record installer identity for the isolated GST job
+        # The expected installed executable identity is read from the GENUINE NSIS
+        # payload at packaging time (7-Zip extraction on this trusted build
+        # runner), not from the loose build output that job 144286892802 proved can
+        # differ from the installed bytes. The loose hash is kept only as a
+        # diagnostic. Fails closed if the payload cannot be extracted.
         shell: pwsh
         run: |
           $setup = @(Get-ChildItem 'apps/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe')
           if ($setup.Count -ne 1) { throw 'Expected one NSIS installer' }
-          $exe = 'apps/desktop/src-tauri/target/release/sornio-desktop.exe'
-          @{
-            commitSha = $env:SORNIO_ACCEPTANCE_SOURCE_SHA
-            mergeCommitSha = $env:GITHUB_SHA
-            installerSha256 = (Get-FileHash -LiteralPath $setup[0].FullName -Algorithm SHA256).Hash.ToLowerInvariant()
-            installedExeSha256 = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant()
-          } | ConvertTo-Json | Set-Content dist/native-review/gst-installer-manifest.json
+          ./scripts/record-gst-installer-identity.ps1 `
+            -InstallerPath $setup[0].FullName `
+            -LooseExePath 'apps/desktop/src-tauri/target/release/sornio-desktop.exe' `
+            -OutputManifestPath 'dist/native-review/gst-installer-manifest.json' `
+            -SourceSha $env:SORNIO_ACCEPTANCE_SOURCE_SHA `
+            -MergeSha $env:GITHUB_SHA
       - name: Stage installer input for the isolated GST job
         id: gst-input
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -289,6 +293,14 @@ jobs:
         run: python -m unittest discover -s apps/desktop -p test_native_focus.py
       - name: Test native-accessibility button invocation contract
         run: python -m unittest discover -s apps/desktop -p test_native_activation.py
+      - name: Test native wrong-password refusal contract
+        # The first post-restart wrong-password attempt previously timed out on a
+        # dropped submit keypress. The diagnosing state machine (refused / dropped
+        # press / readiness / native error / accepted) is exercised here without a
+        # product install, and pins that no password value reaches the evidence.
+        run: python -m unittest discover -s apps/desktop -p test_native_auth.py
+      - name: Test installer executable identity-chain contract
+        run: python -m unittest discover -s apps/desktop -p test_installer_identity.py
       - name: Test native-check argument forwarding (no product install needed)
         # Pins the Invoke-NativeCheck contract: the fixture stage passes zero
         # extra arguments and the preserved-reopen stage passes exactly
