@@ -64,6 +64,5 @@ jobs:
           summary='\n'.join(lines)[-10000:]
           escaped=summary.replace('%','%25').replace('\r','%0D').replace('\n','%0A')
           print('::notice title=Historical SQLCipher compatibility::'+escaped)
-          print('::notice title=Fixture integrity::sha256 before=AFTER_PLACEHOLDER after=AFTER_PLACEHOLDER')
           PY
           echo "::notice title=Fixture integrity::sha256=$before unchanged"
