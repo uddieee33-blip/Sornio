@@ -1764,7 +1764,7 @@ fn combined_gst_split_returns_purchasing_unknown_cost_and_backup_reconcile() {
 }
 
 #[test]
-fn purchase_return_gst_accounting_verifies_individual_ledgers_weighted_average_replay_and_restore() {
+fn purchase_return_gst_ledgers_weighted_avg_replay_and_restore() {
     use crate::purchasing::{
         CreatePurchaseOrder, DecidePurchaseOrder, GoodsReceiptLineInput, PostGoodsReceipt,
         PostPurchaseReturn, PostPurchaseReturnLine, PostSupplierInvoice, PostSupplierPayment,
