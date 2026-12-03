@@ -399,11 +399,14 @@ class KeystrokeReliability(unittest.TestCase):
         node = next(n for n in ast.walk(tree)
                     if isinstance(n, ast.FunctionDef) and n.name == "activate")
         body = ast.get_source_segment(source, node)
-        # A genuine UIA Invoke is attempted first; keyboard SPACE remains only as
-        # the fallback for controls that expose no Invoke pattern.
+        # An offscreen button is scrolled into view, then a genuine UIA Invoke is
+        # attempted; keyboard SPACE remains only as the fallback for controls that
+        # expose no Invoke pattern.
+        self.assertIn("control.iface_scroll_item.ScrollIntoView()", body)
         self.assertIn("native_activation.invoke_button(control)", body)
         self.assertIn("except native_activation.InvocationUnavailable:", body)
         self.assertIn('send_keys("{SPACE}", pause=0.1)', body)
+        self.assertLess(body.index("ScrollIntoView"), body.index("invoke_button"))
         self.assertLess(body.index("invoke_button"), body.index('send_keys("{SPACE}"'))
 
 

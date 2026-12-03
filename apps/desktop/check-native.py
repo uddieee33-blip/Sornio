@@ -97,8 +97,15 @@ def activate(title):
     target = window.child_window(title=title, control_type="Button", visible_only=False)
     target.wait("exists", timeout=45)
     control = target.wrapper_object()
-    if not control.is_visible() or not control.is_enabled():
-        control = focus_control(title, "Button")
+    # Bring an offscreen button into view through the real UIA ScrollItem action
+    # so Invoke can reach it; Tab cannot after a long page (the export and "Start
+    # next sale" actions sit below the fold). A genuinely hidden control stays
+    # invisible and Invoke still refuses it, preserving the fail-closed contract.
+    try:
+        control.iface_scroll_item.ScrollIntoView()
+        control = target.wrapper_object()
+    except Exception:
+        pass
     try:
         native_activation.invoke_button(control)
         return "UIA Invoke"
