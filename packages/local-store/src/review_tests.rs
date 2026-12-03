@@ -147,6 +147,9 @@ struct FinancialSnapshot {
     gst_documents: i64,
     gst_lines: i64,
     payments: i64,
+    returns: i64,
+    return_parts: i64,
+    refunds: i64,
     journals: i64,
     ledger: i64,
 }
@@ -167,6 +170,9 @@ fn snapshot(workspace: &Workspace) -> FinancialSnapshot {
         gst_documents: count("SELECT COUNT(*) FROM local_gst_documents"),
         gst_lines: count("SELECT COUNT(*) FROM local_gst_lines"),
         payments: count("SELECT COUNT(*) FROM local_retail_payments"),
+        returns: count("SELECT COUNT(*) FROM local_retail_returns"),
+        return_parts: count("SELECT COUNT(*) FROM local_retail_return_parts"),
+        refunds: count("SELECT COUNT(*) FROM local_retail_refunds"),
         journals: count("SELECT COUNT(*) FROM local_retail_journal"),
         ledger: count("SELECT COUNT(*) FROM local_billing_ledger"),
     }
@@ -646,7 +652,19 @@ fn reviewed_return_posts_once_and_exact_replay_returns_the_original_receipt() {
     workspace.prepare_reviewed_retail(request.clone()).unwrap();
     let receipt = workspace.post_retail(request.clone()).unwrap();
     assert_eq!(receipt.data["invoiceId"], "return-sale-a");
+    assert_eq!(
+        receipt.data["subtotalPaise"].as_i64(),
+        Some(quote.subtotal_paise)
+    );
+    assert_eq!(receipt.data["taxPaise"].as_i64(), Some(quote.tax_paise));
+    assert_eq!(receipt.data["totalPaise"].as_i64(), Some(quote.total_paise));
+    assert_eq!(
+        receipt.data["cashOutPaise"].as_i64(),
+        Some(quote.cash_out_paise)
+    );
     let after = snapshot(&workspace);
+    assert_eq!(after.returns, 1);
+    assert_eq!(after.return_parts, 1);
     assert_eq!(workspace.post_retail(request).unwrap(), receipt);
     assert_eq!(snapshot(&workspace), after);
     let document = workspace
