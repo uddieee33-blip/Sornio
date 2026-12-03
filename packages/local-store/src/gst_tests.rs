@@ -1774,18 +1774,16 @@ fn purchase_return_gst_ledgers_weighted_avg_replay_and_restore() {
     let (dir, mut w) = open();
     enable_gst(&mut w, "exclusive");
     w.add_product(AddProduct {
-        operation_id: "add-rice".into(),
-        id: "rice".into(),
+        operation_id: "rice".into(),
         name: "Basmati Rice".into(),
         sku: "RICE-1".into(),
         unit: "kg".into(),
-        price_paise: 5_000,
-        stock_milli: 0,
-        category: None,
-        purchase_price_paise: None,
-        tax: None,
+        unit_price_paise: 5_000,
+        opening_stock_milli: 0,
+        ..Default::default()
     })
     .unwrap();
+    w.acknowledge_inventory("rice").unwrap();
     w.save_supplier(SaveSupplier {
         operation_id: "save-va".into(),
         id: "vendor-a".into(),
