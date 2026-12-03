@@ -1248,10 +1248,10 @@ fn authorised_finance_operations_and_manager_separation_of_duties_hold() {
 
 #[test]
 fn ipc_prepare_boundaries_refuse_missing_review_digest() {
-    let dir = tempfile::tempdir().unwrap();
-    let mut w = Workspace::new(Store::open(&dir.path().join("review-digest.db"), KEY).unwrap());
-    let session = w.setup(PASSWORD).unwrap();
-    let scope = session.scope;
+    let d = tempfile::tempdir().unwrap();
+    let path = d.path().join("review-digest.db");
+    let mut w = owner(&path);
+    let scope = w.local_session().unwrap().scope;
     let unreviewed_invoice = json!({
         "operationId": "unreviewed-sale",
         "lines": [{"productId": "rice", "expectedRevision": 1, "quantityMilli": 1000}],
@@ -1280,7 +1280,7 @@ fn ipc_prepare_boundaries_refuse_missing_review_digest() {
                 "action": {
                     "kind": "sale",
                     "invoice": unreviewed_invoice,
-                    "payments": [{"method": "cash", "amountPaise": 1000, "reference": null}]
+                    "payments": [{"id": "p-1", "method": "cash", "amountPaise": 1000, "reference": ""}]
                 }
             }}),
         ),
@@ -1291,8 +1291,9 @@ fn ipc_prepare_boundaries_refuse_missing_review_digest() {
                 "action": {
                     "kind": "return",
                     "invoiceId": "inv-1",
-                    "lines": [{"productId": "rice", "quantityMilli": 1000, "disposition": "restock"}],
-                    "refundMethod": "cash",
+                    "expectedRevision": 1,
+                    "lines": [{"lineIndex": 0, "quantityMilli": 1000}],
+                    "refunds": [],
                     "reason": "Damaged"
                 }
             }}),
@@ -1307,7 +1308,7 @@ fn ipc_prepare_boundaries_refuse_missing_review_digest() {
         )
         .unwrap_err();
         assert!(
-            matches!(err, StoreError::StaleReview(_)),
+            matches!(err, StoreError::StaleReview),
             "{command} without reviewDigest must fail with StaleReview, got {err:?}"
         );
     }

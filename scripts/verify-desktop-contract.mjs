@@ -147,6 +147,10 @@ const punjabiCatalog = JSON.parse(readFileSync(join(RENDERER, 'locales/pa.json')
 const translatedLiterals = [...savedInvoiceSource.matchAll(/translate\(\s*'([^']+)'\s*\)/g)].map(m => m[1]);
 const missingPunjabi = translatedLiterals.filter(key => typeof punjabiCatalog[key] !== 'string' || !punjabiCatalog[key].trim());
 check(translatedLiterals.length >= 15 && missingPunjabi.length === 0, `all ${translatedLiterals.length} SavedInvoice receipt phrases exist in locales/pa.json`);
+const savedReturnSource = readFileSync(join(RENDERER, 'SavedReturnReceipt.tsx'), 'utf8');
+const returnTranslatedLiterals = [...savedReturnSource.matchAll(/translate\(\s*'([^']+)'\s*\)/g)].map(m => m[1]);
+const missingReturnPunjabi = returnTranslatedLiterals.filter(key => typeof punjabiCatalog[key] !== 'string' || !punjabiCatalog[key].trim());
+check(returnTranslatedLiterals.length >= 15 && missingReturnPunjabi.length === 0, `all ${returnTranslatedLiterals.length} SavedReturnReceipt phrases exist in locales/pa.json`);
 const checkoutSource = readFileSync(join(RENDERER, 'CheckoutPanel.tsx'), 'utf8');
 const { cashierNavigationKey } = await import('../apps/desktop/src/desktop-shortcuts.ts');
 assert.ok(checkoutSource.includes('const key = cashierNavigationKey(event)'), 'CheckoutPanel must use the tested shortcut dispatcher');
