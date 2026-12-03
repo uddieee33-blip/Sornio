@@ -246,8 +246,13 @@ jobs:
         run: cargo build --release --locked --manifest-path packages/local-store/Cargo.toml --example cashier_review_bridge --target-dir apps/desktop/src-tauri/target
       - name: Exercise purchasing audit with a disposable SQLCipher workspace
         run: python apps/desktop/check-purchasing-audit-regression.py --bridge apps/desktop/src-tauri/target/release/examples/cashier_review_bridge.exe
+      - name: Derive independent synthetic GST expected values (not statutory)
+        run: python apps/desktop/gst-acceptance-math.py --output dist/native-review/gst-expected.json
       - name: Test installed acceptance contracts
-        run: python -m unittest discover -s apps/desktop -p test_acceptance_contracts.py
+        run: |
+          python -m unittest discover -s apps/desktop -p test_acceptance_contracts.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m unittest apps/desktop/test_gst_acceptance_math.py
       - name: Verify native scale and damaged-return recovery
         run: python apps/desktop/check-native-scale.py --bridge apps/desktop/src-tauri/target/release/examples/cashier_review_bridge.exe --output dist/native-review/native-scale.json
       - name: Test the OS Save/Open dialog driver contract
