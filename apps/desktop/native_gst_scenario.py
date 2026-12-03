@@ -95,11 +95,16 @@ def run(ui):
     fill("Reason (required)", "Synthetic GST acceptance discount")
     activate("Add discount")
     select("Transaction type", "{HOME}{DOWN}")
-    fill("Find credit customer", "gst-review-customer")
-    activate("Use customer gst-review-customer")
+    # For a retail/split tender the credit-customer lookup only renders once a
+    # credit split amount is present (CheckoutPanel needsCreditCustomer requires
+    # allocation.creditPaise > 0). Enter the three tenders first, then search for
+    # and select the credit customer; selecting before the split exists timed out
+    # waiting for a "Find credit customer" field that was not yet on screen.
     fill("Split cash amount (₹)", "120")
     fill("Split UPI amount (₹)", "100")
     fill("Split customer credit amount (₹)", "98.78")
+    fill("Find credit customer", "gst-review-customer")
+    activate("Use customer gst-review-customer")
     ui.wait_enabled("Review sale")
     activate("Review sale")
     screenshot("reviewed-sale")

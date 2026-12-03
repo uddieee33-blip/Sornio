@@ -330,6 +330,23 @@ class CsvImportRow(unittest.TestCase):
         self.assertIn("name, sku, category, rawPurchasePrice, rawPrice, rawStock, rawUnit,", parser)
 
 
+class CreditSplitOrder(unittest.TestCase):
+    """For a retail/split tender the credit-customer lookup only renders after a
+    credit split amount is entered; selecting the customer first timed out on a
+    field that was not yet on screen."""
+
+    def test_the_credit_split_precedes_the_customer_lookup(self):
+        source = module_source(HERE / "native_gst_scenario.py")
+        split = source.index('fill("Split customer credit amount (₹)", "98.78")')
+        lookup = source.index('fill("Find credit customer", "gst-review-customer")')
+        self.assertLess(split, lookup, "the credit split must be entered before the customer lookup appears")
+        self.assertLess(source.index('select("Transaction type", "{HOME}{DOWN}")'), split)
+
+    def test_the_lookup_requires_a_positive_credit_split(self):
+        panel = (HERE / "src/CheckoutPanel.tsx").read_text(encoding="utf-8")
+        self.assertIn("tender === 'retail' && allocation.creditPaise > 0", panel)
+
+
 class AuditScheduling(unittest.TestCase):
     def test_the_audit_step_runs_even_when_the_gui_stage_failed(self):
         workflow = (HERE.parent.parent / ".github/workflows/windows-local.yml").read_text(
