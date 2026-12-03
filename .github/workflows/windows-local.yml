@@ -261,6 +261,8 @@ jobs:
         # a replace confirmation, and the evidence record are exercised here in
         # seconds instead of after 40 minutes of product installation.
         run: python -m unittest discover -s apps/desktop -p test_native_dialog.py
+      - name: Test native accessibility focus contract
+        run: python -m unittest discover -s apps/desktop -p test_native_focus.py
       - name: Test native-accessibility button invocation contract
         run: python -m unittest discover -s apps/desktop -p test_native_activation.py
       - name: Test native-check argument forwarding (no product install needed)

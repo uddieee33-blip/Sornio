@@ -555,3 +555,8 @@ The test-only continuation is deliberately not represented as completing install
 The R21 table above incorrectly reports 7,500 paise carrying value. With unverified input GST capitalized, the expected remaining value is **8,850 paise** (11,800 less 2,950). This is expected arithmetic only; no installed GST scenario was executed. Four worksheet unit tests passed locally.
 
 Windows run 47087440828 failed at installed lifecycle: keyboard focus did not reach Workspace note after 600 tabs; the following purchasing audit found no supplier because its fixture was not completed. Run 47099326866 and browser run 47099326685 were in progress at inspection. Installed GST acceptance, the GST settings and supplier tax interfaces, and qualification of this continuation remain NOT RUN or incomplete. The present environment had no repository checkout or Cargo; no native verification is claimed.
+
+
+## R22 follow-up: accessibility focus candidate
+
+The installed lifecycle run 47087440828 at 9610240 failed while focusing Workspace note after 600 Tabs. The log does not establish whether stale UIA wrappers or another focus condition caused it. A candidate helper re-resolves the target after attempts and Tab traversal, verifies name, control type, visibility, enabled state and keyboard focus, and reports target and foreground status without reading control values. Three local simulated tests passed. This is not a real Windows UIA execution; the root cause remains unproven and installed lifecycle/GST acceptance remain NOT RUN for this change. Shop-default GST editing and supplier GST recording are still incomplete.

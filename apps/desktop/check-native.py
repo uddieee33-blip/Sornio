@@ -26,6 +26,7 @@ from pywinauto.timings import wait_until
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import native_dialog  # noqa: E402
 import native_activation  # noqa: E402
+import native_focus  # noqa: E402
 
 EXE = Path(os.environ.get("SORNIO_REVIEW_EXE", "apps/desktop/src-tauri/target/release/sornio-desktop.exe")).resolve()
 OUTPUT = Path("dist/native-review")
@@ -44,59 +45,10 @@ window = None
 
 
 def focus_control(title, control_type):
-    """Tab until UIA confirms the target is visible, enabled and focused.
-
-    UIA SetFocus may return successfully without focusing WebView controls.
-    Resolving offscreen controls with visible_only=False plus actual Tab input
-    avoids relying on layout, scroll position, or a fixed number of Tab stops.
-
-    The 240 limit was set when the review screen had only draft, catalog and
-    checkout. Supplier purchasing adds dozens of buttons (supplier list, order
-    actions, receipt/invoice/payment/return forms, statement rows). The backup
-    panel sits at the bottom of that page, so the tab distance grows with every
-    purchasing interaction. A run at 9ee6c23 failed at `activate(\"Export
-    encrypted backup…\")` after tabbing past \"Save CA settlement CSV\" and
-    \"Suppliers & purchases\" — the target exists, enabled and visible, but 240
-    TAB presses did not reach it. Using 600 covers the worst-case purchasing
-    layout while still bounding the wait. If the target is still not focused,
-    the error now includes the visible product copy so the next failure can be
-    triaged without re-running the installed app.
-    """
-    target = window.child_window(title=title, control_type=control_type, visible_only=False)
-    target.wait("exists", timeout=45)
-    window.set_focus()
-    # Try direct native UIA SetFocus first and verify keyboard focus actually
-    # moved before falling back to Tab navigation. This avoids hundreds of
-    # redundant UIA tree walks on long pages while keeping verified focus.
-    try:
-        control = target.wrapper_object()
-        if control.is_visible() and control.is_enabled():
-            control.set_focus()
-            if control.has_keyboard_focus():
-                return control
-    except Exception:
-        control = None
-    for _ in range(600):
-        try:
-            if control is None:
-                control = target.wrapper_object()
-            if control.is_visible() and control.is_enabled() and control.has_keyboard_focus():
-                return control
-        except Exception:
-            control = None
-        send_keys("{TAB}", pause=0.05)
-    # Diagnostics: what was on screen when focus could not be reached.
-    try:
-        labels = visible_product_labels()
-        hint = " | ".join(labels[:80])
-        raise AssertionError(
-            f"Keyboard focus did not reach {control_type}: {title} after 600 tabs. "
-            f"Visible product copy (truncated): {hint[:2000]}"
-        )
-    except AssertionError:
-        raise
-    except Exception:
-        raise AssertionError(f"Keyboard focus did not reach {control_type}: {title}")
+    return native_focus.focus_control(
+        window, title, control_type,
+        lambda: send_keys("{TAB}", pause=0.05), visible_product_labels,
+    )
 
 
 def fill(title, text):
