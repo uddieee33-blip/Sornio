@@ -238,3 +238,91 @@ regression matrix require native compilation/execution before readiness. Open
 P0 follow-ups remain sales-return authoritative reversal receipts, native
 financial reconciliation, historical SQLCipher compatibility, backup
 hardening, Windows acceptance evidence and the manifest handoff.
+
+## R17 native verification, reconciliation and SQLCipher follow-up (2026-12-03)
+
+This follow-up continues from the same recovered candidate on
+`arena/2ebabd25-sornio`; it does not restart from `main`. The native work that
+was previously blocked is now executed by branch-scoped GitHub-hosted Ubuntu
+workflows. These runs are native compilation/tests, not Windows installed-app
+acceptance.
+
+### Additional implementation checkpoints
+
+- `5537334` binds native sales returns to an authoritative reversal review:
+  `ReturnQuote.reviewDigest` covers the original invoice financial lines,
+  requested return lines/dispositions, refund allocations, payment state and
+  the computed reversal including GST components. `prepare_reviewed_retail`
+  requires it for new production returns; historical requests without it keep
+  the legacy replay path. `2458a8a` retains authoritative totals after review
+  verification, `8ed44f9` keeps the one-pending-per-cashier test lifecycle
+  honest, and `26d8f82` asserts the persisted receipt/replay effects.
+- `0a238ac` adds native financial reconciliation evidence for a reviewed
+  GST-exclusive sale followed by an authoritative reversal: unbalanced
+  operations, cash difference, inventory difference and payables difference
+  are zero; cash, inventory and payables statuses are `reconciled`; output GST
+  is 2250 paise, return GST is 900 paise and net payable is 1350 paise.
+- `80ba39d` adds the genuine historical SQLCipher compatibility job. The
+  historical writer is built in a detached worktree of
+  `614bd29a565427e5c0588dbe9719f34a37ee403a`, whose manifest is checked for
+  the old rusqlite/SQLCipher dependency. The current writer must report the
+  current version. The current reader then opens the historical file and the
+  job asserts its SHA-256 is unchanged.
+- `032b4d4` makes the shared fixture writer source-compatible with both trees.
+  The historical `AddProduct` has only six fields and no `Default`; the writer
+  now deserializes those six historical fields through serde instead of using
+  a struct literal. This changes neither tree's schema nor any historical
+  record. Earlier runs failed at that compile step; those failures are not
+  counted as compatibility results.
+
+### Exact-head verification
+
+All native runs below used `cargo test --all-targets --locked` with
+`--test-threads=4`, both debug and release, after `cargo fmt --check` on the
+local-store and Tauri manifests. Counts are library tests unless stated.
+
+| Head | Workflow run | Result |
+| --- | --- | --- |
+| `26d8f82117ddfb4e28d940b0e853269ce06f8deb` | [47035460147](https://github.com/uddieee33-blip/Sornio/actions/runs/47035460147) | PASS. Debug 414 passed, 9 ignored; release 414 passed, 9 ignored. Two current-build SQLCipher integration tests passed and the nine-case review bridge passed in each profile. |
+| `032b4d4cbeed12c5723701b3edccad9b27f4bb47` | [47037521689](https://github.com/uddieee33-blip/Sornio/actions/runs/47037521689) | PASS. Debug 414 passed, 9 ignored; release 414 passed, 9 ignored; the same integration/security counts. |
+| `0a238ac48cef726f6c3d67efacb397e4e3b8cdd6` | [47038783079](https://github.com/uddieee33-blip/Sornio/actions/runs/47038783079) | PASS. Debug 415 passed, 9 ignored; release 415 passed, 9 ignored; two current-build SQLCipher integration tests and the nine-case review bridge passed in each profile. This is the first run including the native reconciliation regression. |
+
+The successful all-target runs include the existing backup/recovery cases,
+including valid-checksum unbalanced-journal refusal, finance identity and
+pending-work restoration, damaged-return restoration without duplicate
+refunds/restock, and restart replay. They do not replace physical Windows
+backup-media or power-loss acceptance.
+
+### Genuine historical-binary SQLCipher result
+
+[Run 47037522318](https://github.com/uddieee33-blip/Sornio/actions/runs/47037522318)
+at `032b4d4cbeed12c5723701b3edccad9b27f4bb47` passed all steps:
+
+- historical writer: commit `614bd29a565427e5c0588dbe9719f34a37ee403a`,
+  reported SQLCipher `4.6.1`;
+- current writer: reported SQLCipher `4.20.0`;
+- current reader against the historical-binary fixture: 2 passed, 0 failed
+  (`encrypted_store_survives_the_upgrade_with_its_financial_balances_intact`
+  and wrong-key/corruption refusal without destroying the file);
+- fixture SHA-256 before/after:
+  `f19a1b49e9128283aeee06e79295598bd8f6acb91194d8bbc156d350882848c7`,
+  unchanged.
+
+This is a real historical-binary fixture, not a current fixture with a
+downgraded `user_version`. It covers one synthetic historical store shape; it
+is not a claim about every released schema or every shop database.
+
+### Static, desktop and Windows evidence at this checkpoint
+
+| Check | Result |
+| --- | --- |
+| `npm run verify` at `032b4d4` | PASS, exit 0; includes 61 native-invoice fixtures, checkout display, desktop contract/copy, 43 Windows release-identity checks, mobile and replication static checks |
+| Native formatting at `0a238ac` | PASS in run 47038783079 for both Rust manifests |
+| Historical SQLCipher compatibility at `032b4d4` | PASS in run 47037522318 as itemized above |
+| Desktop TypeScript/build and split-payment tests | PASS at the earlier R17 checkpoint `1707248`; no desktop source changed in this follow-up |
+| Windows installed app, upgrade/offline/scale, physical printer/scanner/cash drawer, Authenticode and linguistic acceptance | NOT RUN. The temporary native and SQLCipher workflows are Ubuntu only; no Windows acceptance is inferred |
+
+The earlier R17 statement that no branch-push run was admitted is superseded
+for this branch by the runs above. No temporary CI pull request was created.
+Windows acceptance remains outstanding and requires the real installed
+application and physical devices.
