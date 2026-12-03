@@ -46,7 +46,7 @@ class Expected:
     purchase_return_goods_paise: int = 2_500
     purchase_return_gst_paise: int = 450
     supplier_closing_payable_paise: int = 4_850
-    inventory_carrying_paise: int = 7_500
+    inventory_carrying_paise: int = 8_850
     economic_purchase_variance_paise: int = 0
     financial_journal_imbalance_paise: int = 0
 
@@ -100,7 +100,9 @@ def expected_record() -> dict:
         purchase_return_gst_paise=returned_tax,
         supplier_closing_payable_paise=(purchase_goods + purchase_tax)
         - 4_000 - returned_goods - returned_tax,
-        inventory_carrying_paise=purchase_goods - returned_goods,
+        # Unverified input GST is capitalized into inventory cost.
+        inventory_carrying_paise=(purchase_goods + purchase_tax)
+        - returned_goods - returned_tax,
         economic_purchase_variance_paise=0,
         financial_journal_imbalance_paise=0,
     )

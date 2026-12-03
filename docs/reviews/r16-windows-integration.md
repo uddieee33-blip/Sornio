@@ -548,3 +548,10 @@ No actual failure was observed in the two in-progress runs at inspection; no rep
 ### R21 disposition
 
 The test-only continuation is deliberately not represented as completing installed GST acceptance or final installer qualification. The overall task remains **PARTIALLY COMPLETE — installed GST scenario and final installer qualification remain**. Do not use the earlier R18 artifact as an R21 pilot candidate. A follow-up must execute the real packaged-app GST scenario, inspect the quiescent installed workspace through the OS-credential-backed audit bridge, and record a qualified final artifact before consolidation. Commercial readiness remains blocked by physical peripherals, authorized Authenticode signing, Punjabi linguistic review, and qualified Indian GST/statutory review.
+
+
+## R22 worksheet correction and current qualification
+
+The R21 table above incorrectly reports 7,500 paise carrying value. With unverified input GST capitalized, the expected remaining value is **8,850 paise** (11,800 less 2,950). This is expected arithmetic only; no installed GST scenario was executed. Four worksheet unit tests passed locally.
+
+Windows run 47087440828 failed at installed lifecycle: keyboard focus did not reach Workspace note after 600 tabs; the following purchasing audit found no supplier because its fixture was not completed. Run 47099326866 and browser run 47099326685 were in progress at inspection. Installed GST acceptance, the GST settings and supplier tax interfaces, and qualification of this continuation remain NOT RUN or incomplete. The present environment had no repository checkout or Cargo; no native verification is claimed.

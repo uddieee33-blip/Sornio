@@ -37,7 +37,7 @@ class SyntheticGstExpectedValues(unittest.TestCase):
         self.assertEqual((values["purchase_return_goods_paise"], values["purchase_return_gst_paise"]),
                          (2_500, 450))
         self.assertEqual(values["supplier_closing_payable_paise"], 4_850)
-        self.assertEqual(values["inventory_carrying_paise"], 7_500)
+        self.assertEqual(values["inventory_carrying_paise"], 8_850)
         self.assertEqual(values["economic_purchase_variance_paise"], 0)
         self.assertEqual(values["financial_journal_imbalance_paise"], 0)
 
