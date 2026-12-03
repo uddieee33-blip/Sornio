@@ -54,7 +54,7 @@ def focus_control(title, control_type):
 def fill(title, text):
     control = focus_control(title, "Edit")
     send_keys("^a{BACKSPACE}", pause=0.1)
-    send_keys(text, with_spaces=True, pause=0.01)
+    send_keys(text, with_spaces=True, with_newlines=True, pause=0.01)
     return control
 
 

@@ -34,6 +34,19 @@ def focus_control(window, title, control_type, send_tab, labels, max_tabs=600):
         except Exception as error:
             errors.append(type(error).__name__)
 
+    # A native pointer click can bring an exposed WebView edit into focus.
+    # Limit this to edits: clicking a button here would run its action twice.
+    if control_type == "Edit":
+        try:
+            control = resolve()
+            if ready(control):
+                control.click_input()
+                control = resolve()
+                if ready(control) and control.has_keyboard_focus():
+                    return control
+        except Exception as error:
+            errors.append(type(error).__name__)
+
     for _ in range(max_tabs):
         try:
             control = resolve()

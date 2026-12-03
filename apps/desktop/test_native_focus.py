@@ -17,6 +17,7 @@ class Control:
 
     def is_enabled(self): return True
     def set_focus(self): pass
+    def click_input(self): pass
     def has_keyboard_focus(self): return self.focused
 
 
@@ -42,11 +43,21 @@ class FocusTests(unittest.TestCase):
 
     def test_does_not_treat_set_focus_as_success(self):
         unfocused, focused = Control(), Control(focused=True)
-        window = Window([unfocused] * 6 + [unfocused, focused])
+        window = Window([unfocused] * 9 + [focused])
         tabs = []
         result = native_focus.focus_control(window, "Workspace note", "Edit", lambda: tabs.append(1), lambda: [], max_tabs=2)
         self.assertIs(result, focused)
         self.assertEqual(tabs, [1])
+
+    def test_edit_pointer_fallback_verifies_focus(self):
+        unfocused = Control()
+        focused = Control(focused=True)
+        clicked = []
+        unfocused.click_input = lambda: clicked.append(True)
+        window = Window([unfocused] * 7 + [focused])
+        result = native_focus.focus_control(window, "Workspace note", "Edit", lambda: self.fail("unexpected Tab"), lambda: [])
+        self.assertIs(result, focused)
+        self.assertEqual(clicked, [True])
 
     def test_wrong_identity_fails_closed(self):
         wrong = Control(focused=True)
