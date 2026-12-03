@@ -1762,3 +1762,289 @@ fn combined_gst_split_returns_purchasing_unknown_cost_and_backup_reconcile() {
     assert_eq!(ret2_doc, gst_ret_2);
     assert_eq!(pret_doc, gst_pret);
 }
+
+#[test]
+fn purchase_return_gst_accounting_verifies_individual_ledgers_weighted_average_replay_and_restore() {
+    use crate::purchasing::{
+        CreatePurchaseOrder, DecidePurchaseOrder, GoodsReceiptLineInput, PostGoodsReceipt,
+        PostPurchaseReturn, PostPurchaseReturnLine, PostSupplierInvoice, PostSupplierPayment,
+        PurchaseOrderLineInput, SaveSupplier, TransitionPurchaseOrder,
+    };
+
+    let (dir, mut w) = open();
+    enable_gst(&mut w, "exclusive");
+    w.add_product(AddProduct {
+        operation_id: "add-rice".into(),
+        id: "rice".into(),
+        name: "Basmati Rice".into(),
+        sku: "RICE-1".into(),
+        unit: "kg".into(),
+        price_paise: 5_000,
+        stock_milli: 0,
+        category: None,
+        purchase_price_paise: None,
+        tax: None,
+    })
+    .unwrap();
+    w.save_supplier(SaveSupplier {
+        operation_id: "save-va".into(),
+        id: "vendor-a".into(),
+        name: "Vendor A".into(),
+        phone: None,
+        gstin: Some(INTER_SUPPLIER_GSTIN.into()),
+        address: None,
+        payment_terms_days: 15,
+        notes: String::new(),
+        archived: false,
+        expected_revision: None,
+    })
+    .unwrap();
+
+    // Receipt 1: 10 units @ 1,000 paise = 10,000 goods + 1,800 IGST = 11,800 total.
+    let po1 = w
+        .create_purchase_order(CreatePurchaseOrder {
+            operation_id: "va-po1".into(),
+            supplier_id: "vendor-a".into(),
+            note: "Batch 1".into(),
+            lines: vec![PurchaseOrderLineInput {
+                product_id: "rice".into(),
+                quantity_milli: 10_000,
+                unit_cost_paise: 1_000,
+                tax_bps: Some(0),
+            }],
+        })
+        .unwrap();
+    let po1 = w
+        .submit_purchase_order(TransitionPurchaseOrder {
+            operation_id: "va-po1-sub".into(),
+            id: po1.id,
+            expected_revision: po1.revision,
+            reason: None,
+        })
+        .unwrap();
+    w.decide_purchase_order(DecidePurchaseOrder {
+        operation_id: "va-po1-app".into(),
+        id: po1.id.clone(),
+        expected_revision: po1.revision,
+        decision: "approve".into(),
+        reason: None,
+    })
+    .unwrap();
+    let rcpt1 = w
+        .post_goods_receipt(PostGoodsReceipt {
+            operation_id: "va-rcpt1".into(),
+            order_id: po1.id,
+            reference: Some("R1".into()),
+            note: "Batch 1 receipt".into(),
+            lines: vec![GoodsReceiptLineInput {
+                line_index: 0,
+                product_id: "rice".into(),
+                quantity_milli: 10_000,
+                damaged_milli: None,
+                note: None,
+            }],
+        })
+        .unwrap();
+    w.post_supplier_invoice(PostSupplierInvoice {
+        operation_id: "va-inv1".into(),
+        supplier_id: "vendor-a".into(),
+        receipt_id: Some(rcpt1.id.clone()),
+        reference: "VA-INV-1".into(),
+        total_paise: 11_800,
+        due_on: None,
+    })
+    .unwrap();
+    w.record_supplier_tax(SupplierTaxInput {
+        invoice_id: "va-inv1".into(),
+        expected_revision: 1,
+        supplier_gstin: INTER_SUPPLIER_GSTIN.into(),
+        invoice_date: "2026-12-01".into(),
+        taxable_paise: 10_000,
+        cgst_paise: 0,
+        sgst_paise: 0,
+        igst_paise: 1_800,
+        cess_paise: 0,
+        exempt_paise: 0,
+        nil_paise: 0,
+        zero_rated_paise: 0,
+        non_gst_paise: 0,
+        itc_eligibility: "unverified".into(),
+        reason: "Batch 1 GST".into(),
+    })
+    .unwrap();
+
+    // Partial supplier payment of 5,000 paise before return.
+    w.post_supplier_payment(PostSupplierPayment {
+        operation_id: "va-pay1".into(),
+        supplier_id: "vendor-a".into(),
+        amount_paise: 5_000,
+        method: "cash".into(),
+        reference: Some("PAY-1".into()),
+        note: "Partial payment".into(),
+    })
+    .unwrap();
+
+    // First partial return: 4 units, supplier_credit -> 4,000 goods + 720 IGST = 4,720 relief.
+    // Carrying value relieved is also 4 * 1,180 = 4,720, so purchase_variance MUST be 0.
+    let ret1_req = PostPurchaseReturn {
+        operation_id: "va-ret1".into(),
+        receipt_id: rcpt1.id.clone(),
+        disposition: "supplier_credit".into(),
+        refund_method: None,
+        reason: "Partial credit return".into(),
+        lines: vec![PostPurchaseReturnLine {
+            receipt_line: 0,
+            product_id: "rice".into(),
+            quantity_milli: 4_000,
+        }],
+    };
+    let ret1 = w.post_purchase_return(ret1_req.clone()).unwrap();
+    // Exact operation replay must be idempotent and never duplicate tax relief or journal legs.
+    let ret1_replay = w.post_purchase_return(ret1_req).unwrap();
+    assert_eq!(ret1.id, ret1_replay.id);
+    assert_eq!(ret1.total_paise, ret1_replay.total_paise);
+
+    let from = "2000-01-01";
+    let to = "2099-12-31";
+    let profit1 = w.finance_profit(from, to).unwrap();
+    assert_eq!(profit1.operating_profit_paise, "0");
+    assert_eq!(profit1.other_income_paise, "0");
+    assert_eq!(profit1.other_expenses_paise, "0");
+    assert_eq!(profit1.net_profit_paise, "0");
+    let rec1 = w.finance_reconciliation(from, to).unwrap();
+    assert_eq!(rec1.unbalanced_operations, 0);
+    assert_eq!(rec1.inventory_difference_paise, "0");
+    assert_eq!(rec1.payables_difference_paise, "0");
+    assert_eq!(rec1.cash_difference_paise, "0");
+    assert_eq!(rec1.inventory_subledger_paise, "7080");
+    assert_eq!(rec1.supplier_balances_paise, "2080");
+    let gst_ret1 = w.read_gst_document("va-ret1").unwrap().unwrap();
+    assert_eq!(gst_ret1.taxable_paise, 4_000);
+    assert_eq!(gst_ret1.igst_paise, 720);
+
+    // Batch 2 at a higher unit cost (6 units @ 2,000 + 18% IGST = 14,160) so weighted-average
+    // carrying cost becomes (7,080 + 14,160) / 12 = 1,770 paise/unit.
+    let po2 = w
+        .create_purchase_order(CreatePurchaseOrder {
+            operation_id: "va-po2".into(),
+            supplier_id: "vendor-a".into(),
+            note: "Batch 2".into(),
+            lines: vec![PurchaseOrderLineInput {
+                product_id: "rice".into(),
+                quantity_milli: 6_000,
+                unit_cost_paise: 2_000,
+                tax_bps: Some(0),
+            }],
+        })
+        .unwrap();
+    let po2 = w
+        .submit_purchase_order(TransitionPurchaseOrder {
+            operation_id: "va-po2-sub".into(),
+            id: po2.id,
+            expected_revision: po2.revision,
+            reason: None,
+        })
+        .unwrap();
+    w.decide_purchase_order(DecidePurchaseOrder {
+        operation_id: "va-po2-app".into(),
+        id: po2.id.clone(),
+        expected_revision: po2.revision,
+        decision: "approve".into(),
+        reason: None,
+    })
+    .unwrap();
+    let rcpt2 = w
+        .post_goods_receipt(PostGoodsReceipt {
+            operation_id: "va-rcpt2".into(),
+            order_id: po2.id,
+            reference: Some("R2".into()),
+            note: "Batch 2 receipt".into(),
+            lines: vec![GoodsReceiptLineInput {
+                line_index: 0,
+                product_id: "rice".into(),
+                quantity_milli: 6_000,
+                damaged_milli: None,
+                note: None,
+            }],
+        })
+        .unwrap();
+    w.post_supplier_invoice(PostSupplierInvoice {
+        operation_id: "va-inv2".into(),
+        supplier_id: "vendor-a".into(),
+        receipt_id: Some(rcpt2.id),
+        reference: "VA-INV-2".into(),
+        total_paise: 14_160,
+        due_on: None,
+    })
+    .unwrap();
+    w.record_supplier_tax(SupplierTaxInput {
+        invoice_id: "va-inv2".into(),
+        expected_revision: 1,
+        supplier_gstin: INTER_SUPPLIER_GSTIN.into(),
+        invoice_date: "2026-12-02".into(),
+        taxable_paise: 12_000,
+        cgst_paise: 0,
+        sgst_paise: 0,
+        igst_paise: 2_160,
+        cess_paise: 0,
+        exempt_paise: 0,
+        nil_paise: 0,
+        zero_rated_paise: 0,
+        non_gst_paise: 0,
+        itc_eligibility: "unverified".into(),
+        reason: "Batch 2 GST".into(),
+    })
+    .unwrap();
+
+    // Second partial return from Receipt 1 (2 units, cash refund):
+    // Supplier refund = 2,000 goods + 360 IGST = 2,360.
+    // Weighted-average carrying value relieved = 2 * 1,770 = 3,540.
+    // Economic purchase variance = 3,540 - 2,360 = 1,180 unfavorable (other_expenses).
+    w.post_purchase_return(PostPurchaseReturn {
+        operation_id: "va-ret2".into(),
+        receipt_id: rcpt1.id,
+        disposition: "refund".into(),
+        refund_method: Some("cash".into()),
+        reason: "Cash refund at weighted average".into(),
+        lines: vec![PostPurchaseReturnLine {
+            receipt_line: 0,
+            product_id: "rice".into(),
+            quantity_milli: 2_000,
+        }],
+    })
+    .unwrap();
+
+    let profit2 = w.finance_profit(from, to).unwrap();
+    assert_eq!(profit2.operating_profit_paise, "0");
+    assert_eq!(profit2.other_income_paise, "0");
+    assert_eq!(profit2.other_expenses_paise, "1180");
+    assert_eq!(profit2.net_profit_paise, "-1180");
+    let rec2 = w.finance_reconciliation(from, to).unwrap();
+    assert_eq!(rec2.unbalanced_operations, 0);
+    assert_eq!(rec2.inventory_difference_paise, "0");
+    assert_eq!(rec2.payables_difference_paise, "0");
+    assert_eq!(rec2.cash_difference_paise, "0");
+    assert_eq!(rec2.inventory_subledger_paise, "17700");
+
+    // Backup and restore must preserve exact ledger balances and reconciliation.
+    let backup = dir.path().join("pret-accounting.sornio-backup");
+    let safety = dir.path().join("pret-safety");
+    std::fs::create_dir_all(&safety).unwrap();
+    let recovery = "Purchase return accounting recovery 2026";
+    w.export_backup(&backup, LOGIN, recovery).unwrap();
+    let preview = w.preview_backup(&backup, LOGIN, recovery, LOGIN).unwrap();
+    let confirm = preview.confirmation.clone();
+    w.restore_backup(&backup, &safety, LOGIN, recovery, LOGIN, &preview, &confirm)
+        .unwrap();
+    w.login("owner", LOGIN).unwrap();
+
+    let profit_after = w.finance_profit(from, to).unwrap();
+    let rec_after = w.finance_reconciliation(from, to).unwrap();
+    assert_eq!(profit_after.other_expenses_paise, "1180");
+    assert_eq!(profit_after.net_profit_paise, "-1180");
+    assert_eq!(rec_after.unbalanced_operations, 0);
+    assert_eq!(rec_after.inventory_difference_paise, "0");
+    assert_eq!(rec_after.inventory_subledger_paise, "17700");
+    assert_eq!(rec_after.payables_difference_paise, "0");
+    assert_eq!(rec_after.cash_difference_paise, "0");
+}
