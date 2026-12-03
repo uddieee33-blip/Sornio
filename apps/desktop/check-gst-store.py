@@ -123,6 +123,19 @@ def audit(args, result):
                      "supplier-tax-pending", "supplier-return"):
             if not (args.evidence / f"windows-gst-{name}.png").is_file():
                 raise AssertionError(f"Missing installed GST screenshot: {name}")
+        receipt_evidence = ids["receiptEvidence"]
+        for kind in ("sale", "return"):
+            captures = [f"{kind}-{layout}" for layout in ("58mm", "80mm", "a4", "punjabi")]
+            for capture in captures:
+                width = receipt_evidence[capture]["widthPx"]
+                if type(width) is not int or width <= 0:
+                    raise AssertionError(f"No measured receipt width: {capture}")
+                if not (args.evidence / f"windows-gst-{capture}.png").is_file():
+                    raise AssertionError(f"Missing rendered receipt capture: {capture}")
+            widths = [receipt_evidence[capture]["widthPx"] for capture in captures[:3]]
+            if not widths[0] + 5 < widths[1] or not widths[1] + 5 < widths[2]:
+                raise AssertionError(f"Receipt preview widths did not grow with layout: {kind} {widths}")
+        result["renderedReceiptEvidence"] = receipt_evidence
         comparisons = {
             "subtotal_paise": sum(row["shelfPaise"] for row in sale["lines"]),
             "discount_paise": sale["discountPaise"],

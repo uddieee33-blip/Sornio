@@ -23,6 +23,58 @@ def run(ui):
     def screenshot(name):
         ui.window.capture_as_image().save(ui.OUTPUT / f"windows-gst-{name}.png")
 
+    receipt_evidence = {}
+
+    def capture_receipt(name, heading, expected, previous_width=None):
+        # Use the nearest receipt article in the WebView accessibility tree.
+        # Looking at the whole window could match a total in another panel.
+        result = {}
+        diagnostic = {"stage": "locating heading"}
+
+        def ready():
+            try:
+                header = ui.window.child_window(title=heading, control_type="Header", visible_only=False)
+                control = header.wrapper_object()
+                diagnostic["ancestorTypes"] = []
+                for _ in range(5):
+                    control = control.parent()
+                    element = control.element_info.element
+                    roles = (element.CurrentLocalizedControlType.lower(), (element.CurrentAriaRole or "").lower())
+                    diagnostic["ancestorTypes"].append(roles)
+                    if "article" in roles:
+                        break
+                else:
+                    return False
+                nodes = [node.window_text() for node in control.descendants(control_type="Text")]
+                content = " ".join(" ".join(nodes).split())
+                bounds = control.rectangle()
+                width = bounds.width()
+                diagnostic.update(widthPx=width, missingFragments=[value for value in expected if value not in content])
+                if diagnostic["missingFragments"] or width <= 0:
+                    return False
+                if previous_width is not None and width <= previous_width + 5:
+                    return False
+                result.update(control=control, width=width)
+                return True
+            except Exception as error:
+                diagnostic["uiaError"] = type(error).__name__
+                return False
+
+        try:
+            ui.wait_until(30, 0.25, ready)
+        except Exception as error:
+            raise AssertionError(f"Receipt preview {name} did not qualify: {diagnostic}") from error
+        result["control"].capture_as_image().save(ui.OUTPUT / f"windows-gst-{name}.png")
+        receipt_evidence[name] = {"heading": heading, "widthPx": result["width"]}
+        return result["width"]
+
+    def preview_layouts(kind, label, heading, values, order):
+        activate("Show print preview")
+        width = None
+        for layout, key in order:
+            select(label, key)
+            width = capture_receipt(f"{kind}-{layout}", heading, values, width)
+
     def add_item(name, sku, price, stock, cost, override=False):
         fill("Item name", name)
         fill("Item code (optional)", sku)
@@ -102,12 +154,6 @@ def run(ui):
     sale = ui.saved_invoice_id()
     ui.assert_saved_total("318.78")
     screenshot("sale-receipt")
-    for key, layout in [("{HOME}", "a4"), ("{HOME}{DOWN}", "58mm"), ("{END}", "80mm")]:
-        select("Paper layout", key)
-        screenshot(f"sale-{layout}")
-    select("Receipt language / ਰਸੀਦ ਦੀ ਭਾਸ਼ਾ", "{END}")
-    screenshot("sale-punjabi")
-    select("Receipt language / ਰਸੀਦ ਦੀ ਭਾਸ਼ਾ", "{HOME}")
     activate("Start next sale")
 
     # Change the current rate through the item settings before opening its return.
@@ -117,6 +163,23 @@ def run(ui):
     fill("GST rate (%)", "18")
     activate("Save GST details")
     wait("GST details saved")
+    ui.activate_link("Counter")
+    activate("Find saved receipt")
+    fill("Receipt ID to reopen", sale)
+    activate("Open saved receipt")
+    assert ui.saved_invoice_id() == sale, "Historical receipt must reopen the original sale"
+    ui.assert_saved_total("318.78")
+    historical_sale = ("REPRINT — Copy of original saved receipt", "GST P1 sample",
+                       "GST P2 sample", "Taxable value: ₹297.00", "CGST: ₹10.89",
+                       "SGST: ₹10.89", "₹318.78",
+                       "₹120.00", "₹100.00", "₹98.78")
+    preview_layouts("sale", "Paper layout", "Sale saved on this PC", historical_sale,
+                    [("58mm", "{HOME}{DOWN}"), ("80mm", "{END}"), ("a4", "{HOME}")])
+    select("Receipt language / ਰਸੀਦ ਦੀ ਭਾਸ਼ਾ", "{END}")
+    capture_receipt("sale-punjabi", "ਵਿਕਰੀ ਇਸ ਕੰਪਿਊਟਰ ਉੱਤੇ ਸੰਭਾਲੀ ਗਈ",
+                    ("ਦੁਬਾਰਾ ਛਪਾਈ", "ਸੰਭਾਲਿਆ ਕੁੱਲ:", "₹318.78", "₹10.89"))
+    select("Receipt language / ਰਸੀਦ ਦੀ ਭਾਸ਼ਾ", "{HOME}")
+    activate("Back to checkout")
     ui.activate_link("Payments & closing")
     fill("Invoice ID for payment records", sale)
     fill("Return quantity for line 1: GST P1 sample (pcs)", "0.500")
@@ -127,11 +190,12 @@ def run(ui):
     activate("Confirm retail operation")
     sales_return = ui.focus_control("Saved retail operation ID", "Edit").get_value()
     screenshot("sales-return")
-    for key, layout in [("{HOME}", "58mm"), ("{HOME}{DOWN}", "80mm"), ("{END}", "a4")]:
-        select("Paper size", key)
-        screenshot(f"return-{layout}")
+    preview_layouts("return", "Paper size", "Sales return / Credit note",
+                    ("GST P1 sample", "Total return value: ₹55.44", "CGST: ₹2.97", "SGST: ₹2.97"),
+                    [("58mm", "{HOME}"), ("80mm", "{HOME}{DOWN}"), ("a4", "{END}")])
     select("Receipt language / ਰਸੀਦ ਦੀ ਭਾਸ਼ਾ", "{END}")
-    screenshot("return-punjabi")
+    capture_receipt("return-punjabi", "ਵਿਕਰੀ ਵਾਪਸੀ / ਕ੍ਰੈਡਿਟ ਨੋਟ",
+                    ("ਕੁੱਲ ਵਾਪਸੀ ਰਕਮ:", "₹55.44", "₹2.97"))
     select("Receipt language / ਰਸੀਦ ਦੀ ਭਾਸ਼ਾ", "{HOME}")
 
     ui.activate_link("Suppliers & purchases")
@@ -187,5 +251,5 @@ def run(ui):
     ui.assert_closing_balance(4850)
     ui.stop()
     (Path(ui.OUTPUT) / "gst-ui-ids.json").write_text(json.dumps({
-        "saleId": sale, "salesReturnId": sales_return,
+        "saleId": sale, "salesReturnId": sales_return, "receiptEvidence": receipt_evidence,
     }) + "\n", encoding="utf-8")

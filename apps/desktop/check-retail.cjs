@@ -104,8 +104,12 @@ async function stopBridge() {
   await panel.locator('#return-receipt-language').selectOption('pa');
   await button('ਵਾਪਸੀ ਰਸੀਦ ਛਾਪੋ').click();
   await page.waitForFunction(()=>{const t=document.querySelector('[data-sornio-print-root]')?.textContent||'';return t.includes('ਵਿਕਰੀ ਵਾਪਸੀ ਰਸੀਦ')&&t.includes('₹52.50')&&t.includes('₹2.50');});
-  await page.evaluate(()=>window.dispatchEvent(new Event('afterprint')));
+  // The DOM is mounted before the final native authorization and print call.
+  // A real afterprint can only occur after print opens. Preserve that ordering.
+  await page.waitForFunction(()=>window.__printCalls > 0);
   assert.equal(await page.evaluate(()=>window.__printCalls),1);
+  await page.evaluate(()=>window.dispatchEvent(new Event('afterprint')));
+  assert.equal(await page.locator('[data-sornio-print-root]').count(),0);
   assert.equal(calls.filter(c=>c.command.startsWith('post_')).length,postsBeforeReturnPrint);
   await ack();
   v=await view(invoice);assert.equal(v.refunds.length,1);assert.equal(v.refunds[0].status,'pending');assert.equal(v.payments.find(p=>p.id===upi.id).status,'refund_pending');assert.equal((await native('read_cashier_state')).balances.cashPaise,'0');assert.equal((await native('list_local_products'))[0].stockMilli,8500);const damaged=calls.filter(c=>c.command==='post_local_retail'&&c.args.r.action.kind==='return').at(-1).args.r;assert.equal(damaged.action.lines[0].disposition,'damaged');
