@@ -145,6 +145,7 @@ try {
     buildCompanionSnapshot,
     ingestDurable,
     hydrateFromPostgres,
+    snapshotFromPostgres,
     enrollPrivileged,
     revokePrivileged,
     issueStagingToken,
@@ -442,6 +443,34 @@ try {
     await admin.query('ROLLBACK');
   }
   check(cashierBlocked, 'cashier role cannot read customer ledger on server PostgreSQL');
+
+  // Use a privileged connection to verify the application projection itself
+  // never reads customer PII or journal payloads for a cashier. The separate
+  // least-privilege role gate above remains unchanged.
+  const cashier = actor('cashier');
+  await enrollPrivileged(db, cashier);
+  await admin.query(
+    `INSERT INTO native_replication.customers (business_id, customer_id, name, phone, outstanding_paise)
+     VALUES ($1, 'cust-private-check', 'Synthetic', '9876543210', 0)`,
+    [pub.businessId],
+  );
+  const readerSql = [];
+  const observedDb = {
+    query: async (query, params = []) => { readerSql.push(query); return asDb(admin).query(query, params); },
+    exec: async (query) => asDb(admin).exec(query),
+  };
+  let cashierStore;
+  const cashierResult = await snapshotFromPostgres(observedDb, cashier, ISO, NOW, (store, principal, iso, now) => {
+    cashierStore = store;
+    return buildCompanionSnapshot(store, principal, iso, now);
+  });
+  check(cashierStore.customerDataRestricted, 'cashier hydration is marked restricted');
+  check(cashierStore.customers.get(`${pub.businessId}|cust-private-check`)?.phone === null, 'cashier projection never loads customer phone');
+  check(!readerSql.some((q) => /native_replication\.events|native_replication\.customer_statements/i.test(q)), 'cashier skips event and statement queries');
+  check(!readerSql.some((q) => /select[^;]*\bphone\b[^;]*from\s+native_replication\.customers/is.test(q)), 'cashier SQL excludes phone');
+  check(!JSON.stringify(cashierResult).includes('9876543210'), 'cashier snapshot excludes seeded phone');
+  const fullProjection = await hydrateFromPostgres(asDb(admin), pub.businessId);
+  check(fullProjection.customers.get(`${pub.businessId}|cust-private-check`)?.phone === '9876543210', 'full hydration retains phone');
 
   await workerA.end();
   await workerB.end();

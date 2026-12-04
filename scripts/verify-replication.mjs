@@ -105,6 +105,7 @@ try {
     setJwtClaims,
     ingestDurable,
     hydrateFromPostgres,
+    snapshotFromPostgres,
     issueStagingToken,
     verifyStagingToken,
     listenStagingIngest,
@@ -759,6 +760,27 @@ try {
   check(restartedSnap.overview.todaySales.cashPaise === '100000', 'projections survive a process restart from PostgreSQL');
   check(restartedSnap.inventory.some((item) => item.id === 'atta-001'), 'inventory survives restart');
   check(restartedSnap.projectionComplete === true, 'restarted projection is complete');
+
+  // Exercise a privileged connection deliberately: the reader projection must
+  // not fetch restricted data even when database grants would allow it.
+  const cashierSql = [];
+  const observedDb = {
+    query: async (sql, params) => { cashierSql.push(sql); return pg.query(sql, params); },
+    exec: async (sql) => pg.exec(sql),
+  };
+  let restrictedStore;
+  const cashierSnapshot = await snapshotFromPostgres(observedDb, durableCash, ISO, NOW, (store, principal, iso, now) => {
+    restrictedStore = store;
+    return buildCompanionSnapshot(store, principal, iso, now);
+  });
+  check(restrictedStore.customerDataRestricted === true, 'cashier projection is marked restricted');
+  check(restrictedStore.clone().customerDataRestricted === true, 'cloning cannot discard restricted projection marker');
+  check(restrictedStore.customers.get(`${durablePub.businessId}|cust-ravi`)?.phone === null, 'cashier hydration omits customer phone');
+  check(restrictedStore.events.length === 0 && restrictedStore.statements.size === 0, 'cashier hydration omits raw events and statements');
+  check(!cashierSql.some((q) => /native_replication\.events|native_replication\.customer_statements/i.test(q)), 'cashier does not query raw events or customer statements');
+  check(!cashierSql.some((q) => /select[^;]*\bphone\b[^;]*from\s+native_replication\.customers/is.test(q)), 'cashier customer query does not request phone');
+  check(!JSON.stringify(cashierSnapshot).includes('9876543210'), 'cashier snapshot never contains seeded phone');
+  check(restarted.customers.get(`${durablePub.businessId}|cust-ravi`)?.phone === '9876543210', 'full publisher hydration retains customer phone');
 
   const tlsDir = mkdtempSync(join(tmpdir(), 'sornio-tls-'));
   const keyPath = join(tlsDir, 'key.pem');
