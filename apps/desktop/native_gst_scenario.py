@@ -198,9 +198,14 @@ def run(ui):
         return "".join(control.window_text() for control in group.descendants(control_type="Text"))
 
     rendered = historical_receipt_text()
-    # Original total, taxable base, CGST/SGST, invoice and line discounts, and the
-    # three tenders. The post-run audit independently pins the exact line amounts.
-    for needle in ("₹318.78", "₹297.00", "₹10.89", "₹3.00", "₹1.00", "₹2.00",
+    # Original total, taxable base, CGST/SGST (the invoice-time 12%/5% rates, not
+    # the new 18%), the aggregate discount, the net line totals that embed the
+    # invoice-time line discounts (P1 ₹100−₹1=₹99.00; P2 ₹200−₹2=₹198.00), and the
+    # three tenders. The per-line discount breakdown renders inside a line <span>
+    # that UIA exposes as a Group rather than a Text node, so it is not in this
+    # Text-only capture; the post-run audit independently pins the exact per-line
+    # discount paise ([100, 200]) and historical rates ([1200, 500]) from storage.
+    for needle in ("₹318.78", "₹297.00", "₹10.89", "₹3.00", "₹99.00", "₹198.00",
                    "₹120.00", "₹100.00", "₹98.78"):
         if needle not in rendered:
             raise AssertionError(f"Historical receipt lost original value {needle}: {rendered[:1500]}")

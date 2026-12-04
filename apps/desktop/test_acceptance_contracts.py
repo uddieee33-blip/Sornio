@@ -267,9 +267,13 @@ class HistoricalReceiptCoverage(unittest.TestCase):
         self.assertLess(rate_change, reopen, "the original receipt must be reopened after the rate change")
         self.assertIn('activate("Find saved receipt")', source)
         self.assertIn('fill("Receipt ID to reopen", sale)', source)
-        # Original components, discounts and tenders are asserted on the rendered
-        # receipt, and the rendered content is captured as evidence.
-        for needle in ("₹318.78", "₹297.00", "₹10.89", "₹120.00", "₹100.00", "₹98.78"):
+        # Original components, the aggregate discount, the net line totals that
+        # embed the invoice-time line discounts, and tenders are asserted on the
+        # rendered receipt; the rendered content is captured as evidence. The
+        # per-line discount paise are pinned by the post-run audit, not this
+        # Text-only capture (the line <span> is a UIA Group, not a Text node).
+        for needle in ("₹318.78", "₹297.00", "₹10.89", "₹3.00", "₹99.00", "₹198.00",
+                       "₹120.00", "₹100.00", "₹98.78"):
             self.assertIn(needle, source)
         self.assertIn("gst-historical-receipt.json", source)
         self.assertIn("historical-sale-punjabi", source)
