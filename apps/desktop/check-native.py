@@ -346,9 +346,50 @@ AS_LOCAL_PASSWORD = "স্থানীয় পাছৱৰ্ড"
 AS_UNLOCK = "কৰ্মস্থান আনলক কৰক"
 
 
+def focus_ui_language_picker():
+    """Focus the UI language picker by its unique AutomationId (ui-language).
+
+    The Finance panel's report-language select is ALSO named "Language" (a
+    hardcoded label) and is always mounted for owners, so a title lookup for
+    "Language" is ambiguous (two ComboBoxes). The ui-language id is unique to the
+    picker; Chromium/WebView2 exposes the DOM id as the UIA AutomationId. This
+    mirrors native_focus's SetFocus + bounded-Tab fallback, keyed on the id.
+    """
+    def resolve():
+        return window.child_window(auto_id="ui-language", control_type="ComboBox",
+                                   visible_only=False).wrapper_object()
+
+    window.child_window(auto_id="ui-language", control_type="ComboBox",
+                        visible_only=False).wait("exists", timeout=45)
+    window.set_focus()
+    try:
+        resolve().iface_scroll_item.ScrollIntoView()
+    except Exception:
+        pass
+    for _ in range(3):
+        try:
+            control = resolve()
+            if control.is_visible() and control.is_enabled():
+                control.set_focus()
+                control = resolve()
+                if control.is_visible() and control.is_enabled() and control.has_keyboard_focus():
+                    return control
+        except Exception:
+            pass
+    for _ in range(600):
+        try:
+            control = resolve()
+            if control.is_visible() and control.is_enabled() and control.has_keyboard_focus():
+                return control
+        except Exception:
+            pass
+        send_keys("{TAB}", pause=0.05)
+    raise AssertionError("Keyboard focus did not reach the UI language picker (ui-language)")
+
+
 def select_assamese():
     """Drive the real LanguagePicker to Assamese (the last bundled option)."""
-    focus_control("Language", "ComboBox")
+    focus_ui_language_picker()
     send_keys("{END}{ENTER}", pause=0.2)
     wait_until(30, 0.5, lambda: message_visible(AS_SAVED_NOTICE))
     wait_until(30, 0.5, lambda: message_visible(AS_BUSINESS_NAME))
@@ -356,7 +397,7 @@ def select_assamese():
 
 def select_english():
     """Restore English so the surrounding acceptance runs against English copy."""
-    focus_control(AS_LANGUAGE_LABEL, "ComboBox")
+    focus_ui_language_picker()
     send_keys("{HOME}{ENTER}", pause=0.2)
     wait_until(30, 0.5, lambda: message_visible("Business name"))
 
