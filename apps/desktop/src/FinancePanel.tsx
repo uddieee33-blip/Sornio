@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { invoke } from './native';
 import punjabi from './locales/pa.json';
+import assamese from './locales/as.json';
+import { getActiveLanguage } from './i18n/state';
 import type { LocalSession } from './native';
 import { errorCode, errorMessage } from './access';
 import { formatPaiseInput, money, quantity } from './billing-types';
@@ -109,8 +111,8 @@ export function FinancePanel({ session, disabled, onLocked, onBusyChange, onDirt
   const manager = owner || session.principal.role === 'manager';
   const today = indianDay();
   const [tab, setTab] = useState<Tab>('overview');
-  const [language, setLanguage] = useState<'en' | 'pa'>('en');
-  const translate = (text: string) => language === 'pa' ? (punjabi as Record<string, string>)[text] ?? text : text;
+  const [language, setLanguage] = useState<'en' | 'pa' | 'as'>(() => getActiveLanguage() === 'as' ? 'as' : 'en');
+  const translate = (text: string) => language === 'pa' ? (punjabi as Record<string, string>)[text] ?? text : language === 'as' ? (assamese as Record<string, string>)[text] ?? text : text;
   const [from, setFrom] = useState(`${today.slice(0, 8)}01`);
   const [to, setTo] = useState(today);
   const [grain, setGrain] = useState<Grain>('day');
@@ -389,9 +391,10 @@ export function FinancePanel({ session, disabled, onLocked, onBusyChange, onDirt
     <p>Every figure is derived from the journals already posted on this PC. Nothing here is an estimate from outside the workspace, and no figure leaves this device.</p>
     <p role={failed ? 'alert' : 'status'} aria-live="polite">{message}</p>
     <label htmlFor="finance-language">Language</label>
-    <select id="finance-language" value={language} onChange={event => setLanguage(event.target.value as 'en' | 'pa')}>
+    <select id="finance-language" value={language} onChange={event => setLanguage(event.target.value as 'en' | 'pa' | 'as')}>
       <option value="en">English</option>
       <option value="pa">ਪੰਜਾਬੀ</option>
+      <option value="as">অসমীয়া</option>
     </select>
     <div className="finance-tabs" role="tablist" aria-label="Financial reports">
       {TABS.map(id => <button key={id} type="button" role="tab" aria-selected={tab === id} className={tab === id ? 'selected' : undefined}

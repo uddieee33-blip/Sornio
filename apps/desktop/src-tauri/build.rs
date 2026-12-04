@@ -11,6 +11,7 @@ fn main() {
             "choose_backup_destination",
             "read_workstation_settings",
             "save_workstation_settings",
+            "set_ui_language",
             "list_local_printers",
             "restaurant_live",
             "hub_live",

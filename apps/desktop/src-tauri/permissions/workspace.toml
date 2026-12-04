@@ -4,6 +4,11 @@ description = "Set up/unlock local review access and operate bounded drafts thro
 commands.allow = ["workspace_access_status", "setup_local_access", "unlock_workspace", "lock_workspace", "load_workspace", "save_workspace", "list_workspace_copies", "restore_workspace", "read_workstation_settings", "save_workstation_settings", "list_local_printers", "read_shop_profile", "save_shop_profile"]
 
 [[permission]]
+identifier = "local-preferences"
+description = "Persist the non-financial interface language to a single validated sidecar file in the app data directory through native authorization. No arbitrary paths, SQL, keys, shell or remote access; never touches financial data."
+commands.allow = ["set_ui_language"]
+
+[[permission]]
 identifier = "local-stock"
 description = "Read and mutate bounded review stock through native authorization. No SQL, path, filesystem or network access."
 commands.allow = ["list_local_products", "add_local_product", "adjust_local_stock", "pending_local_inventory", "acknowledge_local_inventory", "list_local_product_details", "save_local_product_details", "import_local_products"]

@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { invoke } from './native';
 import punjabi from './locales/pa.json';
+import assamese from './locales/as.json';
+import { getActiveLanguage } from './i18n/state';
 import { allocateNativeDiscounts, calculateNativeInvoice, validateNativeInvoiceRequest } from '../../../packages/business-domain/src/native-invoice';
 import type { NativeDiscount } from '../../../packages/business-domain/src/native-invoice';
 import { indianDay } from './retail-types';
@@ -36,7 +38,13 @@ import type {
 } from './checkout-review';
 
 type InvoicePreview = NativeQuotePreview;
-const translate = (label: keyof typeof punjabi) => navigator.language.toLowerCase().startsWith('pa') ? punjabi[label] : label;
+const translate = (label: keyof typeof punjabi) => {
+  const active = getActiveLanguage();
+  if (active === 'as' || (active === 'en' && navigator.language.toLowerCase().startsWith('as'))) {
+    return (assamese as Record<string, string>)[label] ?? label;
+  }
+  return navigator.language.toLowerCase().startsWith('pa') ? punjabi[label] : label;
+};
 
 type CartLine = { productId: string; typedQuantity: string };
 type FocusTarget =

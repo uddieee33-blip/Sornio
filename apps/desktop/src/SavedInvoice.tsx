@@ -7,6 +7,8 @@ import type { Invoice } from './billing-types';
 import { indianDay } from './retail-types';
 import type { RetailView } from './retail-types';
 import punjabi from './locales/pa.json';
+import assamese from './locales/as.json';
+import { getActiveLanguage } from './i18n/state';
 import { originalCreditDue } from './payment-allocation';
 import type { LocalPrinterInfo, WorkstationSettings } from './workstation-types';
 import type { ShopProfile } from './shop-types';
@@ -39,7 +41,7 @@ export function SavedInvoice({ invoice, payments, username, workstationSettings,
   const creditDue = originalCreditDue(invoice.tender, invoice.totalPaise, invoice.customerId, payments);
   const paper = useRef<HTMLElement>(null), heading = useRef<HTMLHeadingElement>(null), printing = useRef(false);
   const [layout, setLayout] = useState<ReceiptLayout>(workstationSettings?.receiptLayout ?? '80mm');
-  const [language, setLanguage] = useState<'en' | 'pa'>(workstationSettings?.receiptLanguage ?? 'en');
+  const [language, setLanguage] = useState<'en' | 'pa' | 'as'>(() => getActiveLanguage() === 'as' ? 'as' : (workstationSettings?.receiptLanguage ?? 'en'));
   const [gst, setGst] = useState<{ invoiceId: string; state: ReceiptGstState }>({ invoiceId: invoice.id, state: { status: 'loading' } });
   const gstState: ReceiptGstState = gst.invoiceId === invoice.id ? gst.state : { status: 'loading' };
   const gstLoading = gstState.status === 'loading';
@@ -50,7 +52,7 @@ export function SavedInvoice({ invoice, payments, username, workstationSettings,
   const [busy, setBusy] = useState(false);
   const [livePrinters, setLivePrinters] = useState<readonly LocalPrinterInfo[] | null>(null);
   const [notice, setNotice] = useState('Printing does not change the saved sale.');
-  const translate = (text: string) => language === 'pa' ? (punjabi as Record<string, string>)[text] ?? text : text;
+  const translate = (text: string) => language === 'pa' ? (punjabi as Record<string, string>)[text] ?? text : language === 'as' ? (assamese as Record<string, string>)[text] ?? text : text;
   const showReprintBadge = isReprint || printCount > 0;
   const activePrinters = livePrinters ?? printers;
   const preferredPrinter = workstationSettings?.printerName?.trim() ?? '';
@@ -128,7 +130,7 @@ export function SavedInvoice({ invoice, payments, username, workstationSettings,
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'p') { event.preventDefault(); if (!event.repeat) void print(); }
   }} className="saved-invoice" aria-labelledby="saved-invoice-heading">
     <div className="receipt-controls">
-      <label>Receipt language / ਰਸੀਦ ਦੀ ਭਾਸ਼ਾ <select aria-label="Receipt language / ਰਸੀਦ ਦੀ ਭਾਸ਼ਾ" disabled={busy} value={language} onChange={e => { clearPrintReceipt(paper.current); setLanguage(e.target.value as 'en' | 'pa'); }}><option value="en">English</option><option value="pa">ਪੰਜਾਬੀ</option></select></label>
+      <label>Receipt language / ਰਸੀਦ ਦੀ ਭਾਸ਼ਾ <select aria-label="Receipt language / ਰਸੀਦ ਦੀ ਭਾਸ਼ਾ" disabled={busy} value={language} onChange={e => { clearPrintReceipt(paper.current); setLanguage(e.target.value as 'en' | 'pa' | 'as'); }}><option value="en">English</option><option value="pa">ਪੰਜਾਬੀ</option><option value="as">অসমীয়া</option></select></label>
       <label>{translate('Paper layout')} <select aria-label="Paper layout" disabled={busy} value={layout} onChange={e => { clearPrintReceipt(paper.current); setLayout(e.target.value as ReceiptLayout); }}><option value="a4">A4</option><option value="58mm">58 mm</option><option value="80mm">80 mm</option></select></label>
       <button type="button" disabled={busy || gstLoading || gstUnverified || creditDue === null || (invoice.tender === 'retail' && !username)} onClick={() => void print()}>
         {busy ? translate('Opening print…') : translate('Print saved receipt')}
@@ -140,7 +142,7 @@ export function SavedInvoice({ invoice, payments, username, workstationSettings,
       {printerUnavailable ? <p className="printer-warning" role="alert">{translate('Selected printer appears offline or stopped in Windows. The sale is already saved — do not re-bill. Check paper/power and use Reprint.')}</p> : null}
       <p role="status">{translate(notice)}</p><p>{translate('Choose matching paper in the Windows printer dialog. Margins and roll length depend on the driver.')}</p>
     </div>
-    <article ref={paper} lang={language === 'pa' ? 'pa-IN' : 'en-IN'} className={`receipt-paper${previewOpen ? ` receipt-preview receipt-preview-${layout}` : ''}`}>
+    <article ref={paper} lang={language === 'pa' ? 'pa-IN' : language === 'as' ? 'as-IN' : 'en-IN'} className={`receipt-paper${previewOpen ? ` receipt-preview receipt-preview-${layout}` : ''}`}>
       {showReprintBadge ? <p className="reprint-banner"><strong>{translate('REPRINT — Copy of original saved receipt')}</strong></p> : null}
       <h3 id="saved-invoice-heading" ref={heading} tabIndex={-1}>{translate('Sale saved on this PC')}</h3>
       <p><strong>{invoice.businessName ?? translate('Legacy receipt — shop name was not stored')}</strong></p>

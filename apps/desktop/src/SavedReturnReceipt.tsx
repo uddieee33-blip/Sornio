@@ -9,6 +9,8 @@ import type { ReceiptGstDocument, ReceiptGstState } from './receipt-gst';
 import { classifyReturnGst, returnDispositionLabel } from './return-receipt-helpers';
 import type { SavedReturnData } from './return-receipt-helpers';
 import punjabi from './locales/pa.json';
+import assamese from './locales/as.json';
+import { getActiveLanguage } from './i18n/state';
 import type { WorkstationSettings } from './workstation-types';
 import type { ShopProfile } from './shop-types';
 
@@ -30,7 +32,7 @@ export function SavedReturnReceipt({
   const paper = useRef<HTMLElement>(null);
   const printing = useRef(false);
   const [layout, setLayout] = useState<ReceiptLayout>(workstationSettings?.receiptLayout ?? '80mm');
-  const [language, setLanguage] = useState<'en' | 'pa'>(workstationSettings?.receiptLanguage ?? 'en');
+  const [language, setLanguage] = useState<'en' | 'pa' | 'as'>(() => getActiveLanguage() === 'as' ? 'as' : (workstationSettings?.receiptLanguage ?? 'en'));
   const [previewOpen, setPreviewOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('Printing does not change the saved return.');
@@ -50,7 +52,7 @@ export function SavedReturnReceipt({
   const gstLoading = gstState.status === 'loading';
   const gstBlocked = receiptGstBlocked(gstState);
   const gstDocument = gstState.status === 'valid' ? gstState.document : null;
-  const translate = (text: string) => language === 'pa' ? (punjabi as Record<string, string>)[text] ?? text : text;
+  const translate = (text: string) => language === 'pa' ? (punjabi as Record<string, string>)[text] ?? text : language === 'as' ? (assamese as Record<string, string>)[text] ?? text : text;
 
   useEffect(() => {
     const source = paper.current;
@@ -140,10 +142,11 @@ export function SavedReturnReceipt({
           id="return-receipt-language"
           disabled={busy}
           value={language}
-          onChange={e => setLanguage(e.target.value as 'en' | 'pa')}
+          onChange={e => setLanguage(e.target.value as 'en' | 'pa' | 'as')}
         >
           <option value="en">English</option>
           <option value="pa">ਪੰਜਾਬੀ (Punjabi)</option>
+          <option value="as">অসমীয়া (Assamese)</option>
         </select>
         <button
           type="button"
@@ -173,7 +176,7 @@ export function SavedReturnReceipt({
 
       <article
         className={`receipt-paper${previewOpen ? ` receipt-preview receipt-preview-${layout}` : ''}`}
-        lang={language}
+        lang={language === 'pa' ? 'pa-IN' : language === 'as' ? 'as-IN' : 'en-IN'}
         ref={paper}
       >
         <h4>{documentHeading}</h4>

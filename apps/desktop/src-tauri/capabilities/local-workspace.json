@@ -7,6 +7,7 @@
   ],
   "permissions": [
     "workspace-drafts",
+    "local-preferences",
     "local-stock",
     "local-billing",
     "local-identity",
