@@ -98,17 +98,34 @@ export async function revokePrivileged(db: SqlDatabase, deviceId: string): Promi
 }
 
 export async function rotatePublisherGeneration(db: SqlDatabase, businessId: string, generation: string): Promise<void> {
-  await db.query(
-    `UPDATE native_replication.devices
-     SET restore_generation = $2
-     WHERE business_id = $1 AND role = 'publisher' AND revoked = FALSE`,
-    [businessId, generation],
-  );
+  await db.exec('BEGIN');
+  try {
+    const locked = await db.query<{ business_id: string }>(
+      `SELECT business_id FROM native_replication.businesses WHERE business_id = $1 FOR UPDATE`,
+      [businessId],
+    );
+    if (!locked.rows[0]) throw new ReplicationError('UNAUTHENTICATED', 'This business is not enrolled.');
+    await db.query(
+      `UPDATE native_replication.devices
+       SET restore_generation = $2
+       WHERE business_id = $1 AND role = 'publisher' AND revoked = FALSE`,
+      [businessId, generation],
+    );
+    await db.exec('COMMIT');
+  } catch (error) {
+    try {
+      await db.exec('ROLLBACK');
+    } catch {
+      // already aborted
+    }
+    throw error;
+  }
 }
 
 export async function hydrateFromPostgres(db: SqlDatabase, businessId: string, options?: { role: DeviceRole }): Promise<CloudStore> {
   const store = new CloudStore();
   const restricted = options?.role === 'cashier';
+  const canReadPendingRetail = !options?.role || options.role === 'owner' || options.role === 'auditor';
   store.customerDataRestricted = restricted;
   const businesses = await db.query<BusinessRow>(
     `SELECT business_id, business_name, portal_id FROM native_replication.businesses WHERE business_id = $1`,
@@ -209,19 +226,21 @@ export async function hydrateFromPostgres(db: SqlDatabase, businessId: string, o
       allocation: row.allocation_status === 'posted' ? 'posted' : 'pending',
     });
   }
-  const pending = await db.query<Record<string, unknown>>(
-    `SELECT invoice_id, retail_operation_id, payload, payload_sha256, occurred_at::text
-     FROM native_replication.pending_retail WHERE business_id = $1`,
-    [businessId],
-  );
-  for (const row of pending.rows) {
-    store.pendingRetail.set(tenantKey(businessId, String(row.invoice_id)), {
-      retailOperationId: String(row.retail_operation_id),
-      invoiceId: String(row.invoice_id),
-      occurredAtIso: asIso(row.occurred_at),
-      payloadSha256: String(row.payload_sha256),
-      payments: typeof row.payload === 'string' ? JSON.parse(row.payload) : row.payload,
-    });
+  if (canReadPendingRetail) {
+    const pending = await db.query<Record<string, unknown>>(
+      `SELECT invoice_id, retail_operation_id, payload, payload_sha256, occurred_at::text
+       FROM native_replication.pending_retail WHERE business_id = $1`,
+      [businessId],
+    );
+    for (const row of pending.rows) {
+      store.pendingRetail.set(tenantKey(businessId, String(row.invoice_id)), {
+        retailOperationId: String(row.retail_operation_id),
+        invoiceId: String(row.invoice_id),
+        occurredAtIso: asIso(row.occurred_at),
+        payloadSha256: String(row.payload_sha256),
+        payments: typeof row.payload === 'string' ? JSON.parse(row.payload) : row.payload,
+      });
+    }
   }
   const inventory = await db.query<Record<string, unknown>>(
     `SELECT product_id, name, sku, quantity_milli, reorder_milli, updated_at::text
@@ -238,25 +257,22 @@ export async function hydrateFromPostgres(db: SqlDatabase, businessId: string, o
       updatedAtIso: asIso(row.updated_at),
     });
   }
-  const customers = await db.query<Record<string, unknown>>(
-    restricted
-      ? `SELECT customer_id, name, outstanding_paise, credit_limit_paise, last_activity_at::text
-         FROM native_replication.customers WHERE business_id = $1`
-      : `SELECT customer_id, name, phone, outstanding_paise, credit_limit_paise, last_activity_at::text
-         FROM native_replication.customers WHERE business_id = $1`,
-    [businessId],
-  );
-  for (const row of customers.rows) {
-    store.customers.set(tenantKey(businessId, String(row.customer_id)), {
-      customerId: String(row.customer_id),
-      name: String(row.name),
-      phone: row.phone == null ? null : String(row.phone),
-      outstandingPaise: asBigInt(row.outstanding_paise),
-      creditLimitPaise: row.credit_limit_paise == null ? null : asBigInt(row.credit_limit_paise),
-      lastActivityIso: row.last_activity_at == null ? null : asIso(row.last_activity_at),
-    });
-  }
   if (!restricted) {
+    const customers = await db.query<Record<string, unknown>>(
+      `SELECT customer_id, name, phone, outstanding_paise, credit_limit_paise, last_activity_at::text
+       FROM native_replication.customers WHERE business_id = $1`,
+      [businessId],
+    );
+    for (const row of customers.rows) {
+      store.customers.set(tenantKey(businessId, String(row.customer_id)), {
+        customerId: String(row.customer_id),
+        name: String(row.name),
+        phone: row.phone == null ? null : String(row.phone),
+        outstandingPaise: asBigInt(row.outstanding_paise),
+        creditLimitPaise: row.credit_limit_paise == null ? null : asBigInt(row.credit_limit_paise),
+        lastActivityIso: row.last_activity_at == null ? null : asIso(row.last_activity_at),
+      });
+    }
     const statements = await db.query<Record<string, unknown>>(
       `SELECT customer_id, line_id, occurred_at::text, narrative, amount_paise, direction
        FROM native_replication.customer_statements WHERE business_id = $1`,

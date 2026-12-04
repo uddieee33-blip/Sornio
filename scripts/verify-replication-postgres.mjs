@@ -496,12 +496,42 @@ try {
     return buildCompanionSnapshot(store, principal, iso, now);
   });
   check(cashierStore.customerDataRestricted, 'cashier hydration is marked restricted');
-  check(cashierStore.customers.get(`${pub.businessId}|cust-private-check`)?.phone === null, 'cashier projection never loads customer phone');
-  check(!readerSql.some((q) => /native_replication\.events|native_replication\.customer_statements/i.test(q)), 'cashier skips event and statement queries');
-  check(!readerSql.some((q) => /select[^;]*\bphone\b[^;]*from\s+native_replication\.customers/is.test(q)), 'cashier SQL excludes phone');
+  check(cashierStore.customers.size === 0, 'cashier projection never loads restricted customer ledger');
+  check(!readerSql.some((q) => /native_replication\.(events|customers|customer_statements|pending_retail)/i.test(q)), 'cashier skips restricted customer, event, and pending retail queries');
   check(!JSON.stringify(cashierResult).includes('9876543210'), 'cashier snapshot excludes seeded phone');
   const fullProjection = await hydrateFromPostgres(asDb(admin), pub.businessId);
   check(fullProjection.customers.get(`${pub.businessId}|cust-private-check`)?.phone === '9876543210', 'full hydration retains phone');
+
+  // Execute snapshotFromPostgres under real restricted PostgreSQL roles.
+  const manager = actor('manager');
+  const auditor = actor('auditor');
+  await enrollPrivileged(db, manager);
+  await enrollPrivileged(db, auditor);
+  for (const [rolePrincipal, pgRole] of [
+    [cashier, 'sornio_cashier'],
+    [manager, 'sornio_manager'],
+    [owner, 'sornio_owner'],
+    [auditor, 'sornio_auditor'],
+  ]) {
+    await admin.query('BEGIN');
+    try {
+      await admin.query(`SELECT set_config('request.jwt.claims', $1, true)`, [
+        JSON.stringify({ business_id: pub.businessId, role: rolePrincipal.role }),
+      ]);
+      await admin.query(`SET LOCAL ROLE ${pgRole}`);
+      const snap = parseCompanionSnapshot(
+        await snapshotFromPostgres(asDb(admin), rolePrincipal, ISO, NOW, buildCompanionSnapshot),
+      );
+      check(snap.businessId === pub.businessId, `real ${pgRole} executes snapshotFromPostgres on server PostgreSQL`);
+      if (pgRole === 'sornio_cashier') {
+        check(snap.customers.length === 0 && !JSON.stringify(snap).includes('9876543210'), 'real sornio_cashier snapshot omits customers and phone');
+      } else {
+        check(snap.customers.some((c) => c.phone === '9876543210'), `real ${pgRole} snapshot retains customer phone`);
+      }
+    } finally {
+      await admin.query('ROLLBACK');
+    }
+  }
 
   await workerA.end();
   await workerB.end();

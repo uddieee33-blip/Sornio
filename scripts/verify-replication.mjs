@@ -775,12 +775,65 @@ try {
   });
   check(restrictedStore.customerDataRestricted === true, 'cashier projection is marked restricted');
   check(restrictedStore.clone().customerDataRestricted === true, 'cloning cannot discard restricted projection marker');
-  check(restrictedStore.customers.get(`${durablePub.businessId}|cust-ravi`)?.phone === null, 'cashier hydration omits customer phone');
+  check(restrictedStore.customers.size === 0, 'cashier hydration omits restricted customer ledger');
   check(restrictedStore.events.length === 0 && restrictedStore.statements.size === 0, 'cashier hydration omits raw events and statements');
-  check(!cashierSql.some((q) => /native_replication\.events|native_replication\.customer_statements/i.test(q)), 'cashier does not query raw events or customer statements');
-  check(!cashierSql.some((q) => /select[^;]*\bphone\b[^;]*from\s+native_replication\.customers/is.test(q)), 'cashier customer query does not request phone');
+  check(!cashierSql.some((q) => /native_replication\.(events|customers|customer_statements|pending_retail)/i.test(q)), 'cashier does not query restricted customer, event, or pending retail tables');
   check(!JSON.stringify(cashierSnapshot).includes('9876543210'), 'cashier snapshot never contains seeded phone');
   check(restarted.customers.get(`${durablePub.businessId}|cust-ravi`)?.phone === '9876543210', 'full publisher hydration retains customer phone');
+
+  // Also execute snapshotFromPostgres under actual restricted PostgreSQL roles
+  // (not only a privileged connection) and confirm 42501 denials remain intact.
+  const durableMgr = actor('manager', { businessId: durablePub.businessId, deviceId: 'device-manager-dur' });
+  const durableAud = actor('auditor', { businessId: durablePub.businessId, deviceId: 'device-auditor-dur' });
+  await enrollPrivileged(pg, durableMgr);
+  await enrollPrivileged(pg, durableAud);
+  for (const [rolePrincipal, pgRole] of [
+    [durableCash, 'sornio_cashier'],
+    [durableMgr, 'sornio_manager'],
+    [durableOwn, 'sornio_owner'],
+    [durableAud, 'sornio_auditor'],
+  ]) {
+    await pg.exec('BEGIN');
+    try {
+      await setJwtClaims(pg, { business_id: durablePub.businessId, role: rolePrincipal.role });
+      await pg.exec(`SET LOCAL ROLE ${pgRole}`);
+      const snap = parseCompanionSnapshot(
+        await snapshotFromPostgres(pg, rolePrincipal, ISO, NOW, buildCompanionSnapshot),
+      );
+      check(snap.businessId === durablePub.businessId, `${pgRole} reads snapshotFromPostgres under real DB role`);
+      if (pgRole === 'sornio_cashier') {
+        check(snap.customers.length === 0 && !JSON.stringify(snap).includes('9876543210'), 'real sornio_cashier snapshot excludes customers and phone');
+      } else {
+        check(snap.customers.some((c) => c.phone === '9876543210'), `real ${pgRole} snapshot includes customer phone`);
+      }
+    } finally {
+      await pg.exec('ROLLBACK');
+    }
+  }
+  for (const [label, sql] of [
+    ['customers *', 'SELECT * FROM native_replication.customers'],
+    ['customers.customer_id', 'SELECT customer_id FROM native_replication.customers'],
+    ['customers.phone', 'SELECT phone FROM native_replication.customers'],
+    ['customer_statements', 'SELECT * FROM native_replication.customer_statements'],
+    ['events.payload', 'SELECT payload FROM native_replication.events'],
+    ['acks', 'SELECT * FROM native_replication.acks'],
+    ['pending_retail', 'SELECT * FROM native_replication.pending_retail'],
+  ]) {
+    await pg.exec('BEGIN');
+    let denied = false;
+    try {
+      await setJwtClaims(pg, { business_id: durablePub.businessId, role: 'cashier' });
+      await pg.exec('SET LOCAL ROLE sornio_cashier');
+      try {
+        await pg.query(sql);
+      } catch (err) {
+        denied = err && typeof err === 'object' && err.code === '42501';
+      }
+    } finally {
+      await pg.exec('ROLLBACK');
+    }
+    check(denied, `real sornio_cashier gets 42501 on ${label}`);
+  }
 
   const tlsDir = mkdtempSync(join(tmpdir(), 'sornio-tls-'));
   const keyPath = join(tlsDir, 'key.pem');
