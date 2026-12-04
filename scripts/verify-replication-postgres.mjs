@@ -444,6 +444,37 @@ try {
   }
   check(cashierBlocked, 'cashier role cannot read customer ledger on server PostgreSQL');
 
+  // Each denial has a separate transaction: PostgreSQL aborts the current
+  // transaction after an expected permission error. Test the real cashier role,
+  // not the superuser connection used for migration setup.
+  for (const [label, query] of [
+    ['customer phone', 'SELECT phone FROM native_replication.customers'],
+    ['customer statements', 'SELECT * FROM native_replication.customer_statements'],
+    ['raw event payloads', 'SELECT payload FROM native_replication.events'],
+  ]) {
+    await admin.query('BEGIN');
+    let denied = false;
+    try {
+      await admin.query(`SELECT set_config('request.jwt.claims', $1, true)`, [
+        JSON.stringify({ business_id: pub.businessId, role: 'cashier' }),
+      ]);
+      await admin.query('SET LOCAL ROLE sornio_cashier');
+      try { await admin.query(query); }
+      catch (error) { denied = error?.code === '42501'; }
+    } finally { await admin.query('ROLLBACK'); }
+    check(denied, `cashier database role is denied ${label}`);
+  }
+  await admin.query('BEGIN');
+  try {
+    await admin.query(`SELECT set_config('request.jwt.claims', $1, true)`, [
+      JSON.stringify({ business_id: pub.businessId, role: 'cashier' }),
+    ]);
+    await admin.query('SET LOCAL ROLE sornio_cashier');
+    const own = await admin.query(`SELECT invoice_id FROM native_replication.invoices WHERE invoice_id = 'bill-kirana-iso'`);
+    const foreign = await admin.query(`SELECT invoice_id FROM native_replication.invoices WHERE invoice_id = 'bill-salon-iso'`);
+    check(own.rows.length === 1 && foreign.rows.length === 0, 'cashier invoice RLS permits own business and hides other business');
+  } finally { await admin.query('ROLLBACK'); }
+
   // Use a privileged connection to verify the application projection itself
   // never reads customer PII or journal payloads for a cashier. The separate
   // least-privilege role gate above remains unchanged.
