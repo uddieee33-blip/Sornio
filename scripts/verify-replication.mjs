@@ -586,6 +586,8 @@ try {
 
   const sqlPath = join(root, 'packages/replication-cloud/sql/20261103000000_native_financial_replication.sql');
   const sql = readFileSync(sqlPath, 'utf8');
+  const hardeningPath = join(root, 'packages/replication-cloud/sql/20261204000000_replication_rls_hardening.sql');
+  const hardeningSql = readFileSync(hardeningPath, 'utf8');
   check(sql.includes('REVIEW ONLY'), 'SQL migration is review-only');
   check(sql.includes('digital_paise'), 'schema stores digital tenders separately');
   check(sql.includes("allocation_status = 'pending'"), 'incomplete invoices are explicit');
@@ -593,6 +595,12 @@ try {
   check(!sql.includes('GRANT SELECT ON native_replication.customers TO sornio_cashier'), 'cashier is not granted customer ledger');
   check(sql.includes('security_invoker'), 'posted invoice view uses invoker rights');
   check(sql.includes('customer_statements'), 'customer statements persist in SQL');
+  // The base migration stays the historically applied version; the RLS hardening
+  // ships as a forward migration so it reaches already-provisioned databases.
+  check(!sql.includes('businesses_readers'), 'base migration is not edited in place with hardening');
+  check(hardeningSql.includes('REVIEW ONLY'), 'RLS hardening migration is review-only');
+  check(hardeningSql.includes('DROP POLICY IF EXISTS'), 'RLS hardening migration is idempotent for upgrades');
+  check(hardeningSql.includes('businesses_readers') && hardeningSql.includes('acks_readers'), 'forward migration carries the reader-policy hardening');
   const postgresSrc = readFileSync(join(root, 'packages/replication-cloud/src/postgres.ts'), 'utf8');
   check(postgresSrc.includes("set_config('request.jwt.claims'"), 'JWT claims are set through set_config');
   check(postgresSrc.includes(', true)'), 'JWT claims are transaction-local');
@@ -601,12 +609,96 @@ try {
 
   const { PGlite } = await import('@electric-sql/pglite');
   const pg = new PGlite();
-  await applyReplicationMigration(pg, sql);
+  // Fresh installation: base migration followed by the forward RLS hardening.
+  await applyReplicationMigration(pg, sql + '\n' + hardeningSql);
   const tables = await pg.query(
     `SELECT table_name FROM information_schema.tables WHERE table_schema = 'native_replication' ORDER BY table_name`,
   );
   check(tables.rows.some((row) => row.table_name === 'invoices'), 'migration created invoices');
   check(tables.rows.some((row) => row.table_name === 'events'), 'migration created events');
+
+  // Upgrade path: a database provisioned with the ORIGINAL base migration (before
+  // the reader-policy hardening) must reach the same hardened state when only the
+  // forward migration is applied — the already-applied base is never re-run.
+  {
+    const rlsState = async (db) => {
+      const res = await db.query(
+        `SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity
+         FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+         WHERE n.nspname = 'native_replication'
+           AND c.relname IN ('businesses','devices','stream_heads','acks')
+         ORDER BY c.relname`,
+      );
+      return Object.fromEntries(res.rows.map((r) => [r.relname, r]));
+    };
+    const readerPolicies = async (db) =>
+      (await db.query(
+        `SELECT policyname FROM pg_policies
+         WHERE schemaname = 'native_replication'
+           AND policyname IN ('businesses_readers','devices_readers','stream_heads_readers','events_readers','acks_readers')`,
+      )).rows.length;
+
+    const upgraded = new PGlite();
+    await applyReplicationMigration(upgraded, sql);
+    const before = await rlsState(upgraded);
+    check(before.businesses.relrowsecurity === false, 'pre-hardening base leaves businesses without RLS');
+    check(before.devices.relrowsecurity === false, 'pre-hardening base leaves devices without RLS');
+    check(before.stream_heads.relrowsecurity === false, 'pre-hardening base leaves stream_heads without RLS');
+    check(before.acks.relforcerowsecurity === false, 'pre-hardening base does not force RLS on acks');
+    check((await readerPolicies(upgraded)) === 0, 'pre-hardening base has no companion reader policies');
+
+    // Apply ONLY the forward migration, as the migration runner would on upgrade.
+    await applyReplicationMigration(upgraded, hardeningSql);
+    const after = await rlsState(upgraded);
+    for (const t of ['businesses', 'devices', 'stream_heads']) {
+      check(after[t].relrowsecurity === true && after[t].relforcerowsecurity === true, `forward migration enables and forces RLS on ${t}`);
+    }
+    check(after.acks.relforcerowsecurity === true, 'forward migration forces RLS on acks');
+    check((await readerPolicies(upgraded)) === 5, 'forward migration creates all five companion reader policies');
+
+    // Idempotency: re-applying the forward migration must succeed (safe on fresh
+    // installations that already ran the hardened base, and on retry).
+    await applyReplicationMigration(upgraded, hardeningSql);
+    check((await readerPolicies(upgraded)) === 5, 'forward migration is idempotent on re-application');
+
+    // Legitimate publisher operations and tenant isolation on the upgraded database.
+    const upPub = actor('publisher', { businessId: 'biz-upgrade-01', deviceId: 'device-upgrade-pub' });
+    const upOwn = actor('owner', { businessId: 'biz-upgrade-01', deviceId: 'device-upgrade-own' });
+    const upOther = actor('owner', { businessId: 'biz-upgrade-99', deviceId: 'device-upgrade-other' });
+    await enrollPrivileged(upgraded, upPub);
+    await enrollPrivileged(upgraded, upOwn);
+    await enrollPrivileged(upgraded, upOther);
+    const upAck = await ingestDurable(
+      upgraded,
+      upPub,
+      buildEnvelope(upPub, invoiceRow(1, { id: 'bill-upgrade', tender: 'cash', customerId: null, lines: [] }), digest),
+      digest,
+      NOW,
+    );
+    check(!upAck.duplicate, 'upgraded database still accepts legitimate publisher writes');
+    // Count rows belonging to biz-upgrade-01 that are visible while acting as the
+    // given JWT business. The reader policy must expose them only to their owner.
+    const visibleTargetRows = async (db, jwtBusiness, table) => {
+      await db.exec('BEGIN');
+      try {
+        await setJwtClaims(db, { business_id: jwtBusiness, role: 'owner' });
+        await db.exec('SET LOCAL ROLE sornio_owner');
+        const res = await db.query(
+          `SELECT COUNT(*)::int AS n FROM native_replication.${table} WHERE business_id = 'biz-upgrade-01'`,
+        );
+        return res.rows[0].n;
+      } finally {
+        await db.exec('ROLLBACK');
+      }
+    };
+    for (const table of ['businesses', 'devices', 'stream_heads', 'events', 'acks']) {
+      const own = await visibleTargetRows(upgraded, 'biz-upgrade-01', table);
+      const other = await visibleTargetRows(upgraded, 'biz-upgrade-99', table);
+      check(own >= 1, `upgraded owner reads own ${table} through the forward reader policy`);
+      check(other === 0, `upgraded RLS isolates ${table} from another business`);
+    }
+    await upgraded.close();
+  }
 
   await enrollSql(pg, publisher);
   await setJwtClaims(pg, { business_id: 'biz-kirana-01', role: 'owner' });

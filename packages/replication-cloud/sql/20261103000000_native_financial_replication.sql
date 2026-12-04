@@ -150,9 +150,6 @@ CREATE VIEW native_replication.posted_invoices
   WITH (security_invoker = true) AS
   SELECT * FROM native_replication.invoices WHERE allocation_status = 'posted';
 
-ALTER TABLE native_replication.businesses ENABLE ROW LEVEL SECURITY;
-ALTER TABLE native_replication.devices ENABLE ROW LEVEL SECURITY;
-ALTER TABLE native_replication.stream_heads ENABLE ROW LEVEL SECURITY;
 ALTER TABLE native_replication.events ENABLE ROW LEVEL SECURITY;
 ALTER TABLE native_replication.invoices ENABLE ROW LEVEL SECURITY;
 ALTER TABLE native_replication.pending_retail ENABLE ROW LEVEL SECURITY;
@@ -161,29 +158,13 @@ ALTER TABLE native_replication.customers ENABLE ROW LEVEL SECURITY;
 ALTER TABLE native_replication.projection_cursor ENABLE ROW LEVEL SECURITY;
 ALTER TABLE native_replication.acks ENABLE ROW LEVEL SECURITY;
 ALTER TABLE native_replication.customer_statements ENABLE ROW LEVEL SECURITY;
-ALTER TABLE native_replication.businesses FORCE ROW LEVEL SECURITY;
-ALTER TABLE native_replication.devices FORCE ROW LEVEL SECURITY;
-ALTER TABLE native_replication.stream_heads FORCE ROW LEVEL SECURITY;
 ALTER TABLE native_replication.events FORCE ROW LEVEL SECURITY;
 ALTER TABLE native_replication.invoices FORCE ROW LEVEL SECURITY;
 ALTER TABLE native_replication.pending_retail FORCE ROW LEVEL SECURITY;
 ALTER TABLE native_replication.inventory FORCE ROW LEVEL SECURITY;
 ALTER TABLE native_replication.customers FORCE ROW LEVEL SECURITY;
 ALTER TABLE native_replication.projection_cursor FORCE ROW LEVEL SECURITY;
-ALTER TABLE native_replication.acks FORCE ROW LEVEL SECURITY;
 ALTER TABLE native_replication.customer_statements FORCE ROW LEVEL SECURITY;
-
-CREATE POLICY businesses_readers ON native_replication.businesses
-  FOR SELECT TO sornio_owner, sornio_manager, sornio_cashier, sornio_auditor
-  USING (business_id = native_replication.jwt_claim('business_id'));
-
-CREATE POLICY devices_readers ON native_replication.devices
-  FOR SELECT TO sornio_owner, sornio_manager, sornio_cashier, sornio_auditor
-  USING (business_id = native_replication.jwt_claim('business_id'));
-
-CREATE POLICY stream_heads_readers ON native_replication.stream_heads
-  FOR SELECT TO sornio_owner, sornio_manager, sornio_cashier, sornio_auditor
-  USING (business_id = native_replication.jwt_claim('business_id'));
 
 CREATE POLICY events_publisher_insert ON native_replication.events
   FOR INSERT TO sornio_publisher
@@ -191,14 +172,6 @@ CREATE POLICY events_publisher_insert ON native_replication.events
     business_id = native_replication.jwt_claim('business_id')
     AND native_replication.jwt_claim('role') = 'publisher'
   );
-
-CREATE POLICY events_readers ON native_replication.events
-  FOR SELECT TO sornio_owner, sornio_manager, sornio_auditor
-  USING (business_id = native_replication.jwt_claim('business_id'));
-
-CREATE POLICY acks_readers ON native_replication.acks
-  FOR SELECT TO sornio_owner, sornio_manager, sornio_auditor
-  USING (business_id = native_replication.jwt_claim('business_id'));
 
 CREATE POLICY invoices_readers ON native_replication.invoices
   FOR SELECT TO sornio_owner, sornio_manager, sornio_cashier, sornio_auditor
@@ -230,7 +203,7 @@ CREATE POLICY pending_retail_hidden ON native_replication.pending_retail
 REVOKE ALL ON SCHEMA native_replication FROM PUBLIC;
 GRANT USAGE ON SCHEMA native_replication TO sornio_publisher, sornio_owner, sornio_manager, sornio_cashier, sornio_auditor;
 GRANT INSERT ON native_replication.events TO sornio_publisher;
-GRANT SELECT ON native_replication.businesses, native_replication.devices, native_replication.stream_heads, native_replication.invoices, native_replication.posted_invoices, native_replication.inventory, native_replication.projection_cursor TO sornio_owner, sornio_manager, sornio_cashier, sornio_auditor;
-GRANT SELECT ON native_replication.events, native_replication.acks, native_replication.customers, native_replication.customer_statements TO sornio_owner, sornio_manager, sornio_auditor;
+GRANT SELECT ON native_replication.invoices, native_replication.posted_invoices, native_replication.inventory, native_replication.projection_cursor TO sornio_owner, sornio_manager, sornio_cashier, sornio_auditor;
+GRANT SELECT ON native_replication.customers, native_replication.customer_statements TO sornio_owner, sornio_manager, sornio_auditor;
 GRANT SELECT ON native_replication.pending_retail TO sornio_owner, sornio_auditor;
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA native_replication TO sornio_publisher;

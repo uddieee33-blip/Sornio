@@ -169,4 +169,100 @@ const asPlural = messages.formatMessage(en['{0, plural, one {# item} other {# it
 assert.ok(/[০-৯]/.test(asPlural), 'Assamese plural count must use Bengali digits');
 ok(`Assamese display uses Bengali digits (e.g. ${asMoney}); plural count localized too`);
 
+// --- 6. Bundled font availability: the offline Bengali font actually covers the
+//        Assamese catalogue. Parity of keys is not enough if the glyphs are absent
+//        (the installed app would show tofu). Parse the woff2 cmap in pure Node
+//        (brotli is built in) and require every Bengali-script codepoint used by
+//        the catalogue, the native language name and the localized digits/rupee.
+import { brotliDecompressSync } from 'node:zlib';
+
+function woff2Codepoints(rel) {
+  const buf = readFileSync(new URL(rel, root));
+  assert.equal(buf.readUInt32BE(0), 0x774f4632, `${rel} is not a WOFF2 file`);
+  const numTables = buf.readUInt16BE(12);
+  const totalSfntSize = buf.readUInt32BE(16);
+  const totalCompressedSize = buf.readUInt32BE(20);
+  let offset = 48;
+  const read128 = () => {
+    let value = 0;
+    for (let i = 0; i < 5; i += 1) {
+      const byte = buf[offset++];
+      value = (value << 7) | (byte & 0x7f);
+      if ((byte & 0x80) === 0) return value >>> 0;
+    }
+    throw new Error('bad UIntBase128');
+  };
+  const knownTags = ['cmap','head','hhea','hmtx','maxp','name','OS/2','post','cvt ','fpgm','glyf','loca','prep','CFF ','VORG','EBDT','EBLC','gasp','hdmx','kern','LTSH','PCLT','VDMX','vhea','vmtx','BASE','GDEF','GPOS','GSUB','EBSC','JSTF','MATH','CBDT','CBLC','COLR','CPAL','SVG ','sbix','acnt','avar','bdat','bloc','bsln','cvar','fdsc','feat','fmtx','fvar','gvar','hsty','just','lcar','mort','morx','opbd','prop','trak','Zapf','Silf','Glat','Gloc','Feat','Sill'];
+  const tables = [];
+  for (let i = 0; i < numTables; i += 1) {
+    const flags = buf[offset++];
+    const tagIndex = flags & 0x3f;
+    const tag = tagIndex === 0x3f ? buf.toString('latin1', offset, offset + 4) : knownTags[tagIndex];
+    if (tagIndex === 0x3f) offset += 4;
+    const origLength = read128();
+    const transformVersion = (flags >> 6) & 0x03;
+    const transformLength = (tag === 'glyf' || tag === 'loca') && transformVersion === 0 ? read128() : origLength;
+    tables.push({ tag, origLength, transformLength });
+  }
+  const sfnt = brotliDecompressSync(buf.subarray(offset, offset + totalCompressedSize));
+  assert.equal(sfnt.length, tables.reduce((sum, t) => sum + t.transformLength, 0), 'woff2 stream length mismatch');
+  // Reconstruct the sfnt table directory to find cmap's offset (transformed
+  // glyf/loca are irrelevant: only cmap is read, and it is never transformed).
+  let cursor = 0;
+  let cmapOffset = -1, cmapLength = 0;
+  for (const t of tables) {
+    if (t.tag === 'cmap') { cmapOffset = cursor; cmapLength = t.origLength; }
+    cursor += t.transformLength;
+  }
+  assert.ok(cmapOffset >= 0, `${rel} has no cmap table`);
+  const cmap = sfnt.subarray(cmapOffset, cmapOffset + cmapLength);
+  const codepoints = new Set();
+  const subtableCount = cmap.readUInt16BE(2);
+  for (let i = 0; i < subtableCount; i += 1) {
+    const rec = 4 + i * 8;
+    const subOffset = cmap.readUInt32BE(rec + 4);
+    const format = cmap.readUInt16BE(subOffset);
+    if (format === 4) {
+      const segCount = cmap.readUInt16BE(subOffset + 6) / 2;
+      const endBase = subOffset + 14, startBase = endBase + segCount * 2 + 2;
+      const deltaBase = startBase + segCount * 2, rangeBase = deltaBase + segCount * 2;
+      for (let s = 0; s < segCount; s += 1) {
+        const end = cmap.readUInt16BE(endBase + s * 2), start = cmap.readUInt16BE(startBase + s * 2);
+        const delta = cmap.readInt16BE(deltaBase + s * 2), rangeOffset = cmap.readUInt16BE(rangeBase + s * 2);
+        for (let c = start; c <= end && c !== 0xffff; c += 1) {
+          let glyph;
+          if (rangeOffset === 0) glyph = (c + delta) & 0xffff;
+          else {
+            const gi = rangeBase + s * 2 + rangeOffset + (c - start) * 2;
+            glyph = cmap.readUInt16BE(gi);
+            if (glyph !== 0) glyph = (glyph + delta) & 0xffff;
+          }
+          if (glyph !== 0) codepoints.add(c);
+        }
+      }
+    } else if (format === 12) {
+      const nGroups = cmap.readUInt32BE(subOffset + 12);
+      for (let g = 0; g < nGroups; g += 1) {
+        const base = subOffset + 16 + g * 12;
+        const start = cmap.readUInt32BE(base), end = cmap.readUInt32BE(base + 4), startGlyph = cmap.readUInt32BE(base + 8);
+        for (let c = start; c <= end; c += 1) if (startGlyph + (c - start) !== 0) codepoints.add(c);
+      }
+    }
+  }
+  void totalSfntSize;
+  return codepoints;
+}
+
+const asCatalogue = JSON.parse(read('apps/desktop/src/locales/as.json'));
+const asChars = new Set([...Object.keys(asCatalogue).join(''), ...Object.values(asCatalogue).join(''), 'অসমীয়া', '০১২৪৫৬৭৮৯₹']);
+const isBengaliScript = (cp) => (cp >= 0x0980 && cp <= 0x09ff) || (cp >= 0x0951 && cp <= 0x0952)
+  || (cp >= 0x0964 && cp <= 0x0965) || cp === 0x20b9 || cp === 0x200c || cp === 0x200d || cp === 0x25cc;
+const required = [...asChars].map((c) => c.codePointAt(0)).filter(isBengaliScript);
+for (const weight of ['400', '700']) {
+  const covered = woff2Codepoints(`apps/desktop/public/fonts/noto-sans-bengali-${weight}.woff2`);
+  const missing = required.filter((cp) => !covered.has(cp));
+  assert.equal(missing.length, 0, `Bengali font ${weight} missing Assamese glyphs: ${missing.map((cp) => String.fromCodePoint(cp)).join('')}`);
+}
+ok(`bundled Bengali fonts (400/700) cover all ${required.length} Assamese codepoints used by the catalogue`);
+
 console.log(`\n${checks} desktop i18n checks passed`);

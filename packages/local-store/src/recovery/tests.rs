@@ -1443,9 +1443,17 @@ fn unbalanced_finance_journal_is_refused_and_preserves_live_store() {
     })
     .unwrap();
     let mut source = w.into_recovery_store();
-    let live_digest = digest(&source.0).unwrap();
     let archive = d.path().join("archive-finance");
     export(&mut source, &archive, SECRET).unwrap();
+    // Export appends legitimate `backup_prepared`/`backup_exported` audit rows to
+    // the live store, so the preservation baseline is captured only after a
+    // successful export and before the malformed archive is examined.
+    let live_digest = digest(&source.0).unwrap();
+    let live_generation = generation(&source.0).unwrap();
+    let finance_rows = count(&source.0, "local_finance_journal");
+    let inventory_rows = count(&source.0, "local_inventory_events");
+    let product_rows = count(&source.0, "local_products");
+    let principal_rows = count(&source.0, "local_principals");
 
     let db = crate::open_sqlite(&archive).unwrap();
     db.pragma_update(None, "key", SECRET).unwrap();
@@ -1484,20 +1492,46 @@ fn unbalanced_finance_journal_is_refused_and_preserves_live_store() {
         preview(&mut source, &archive, SECRET, LOGIN),
         Err(StoreError::InvalidBackup)
     ));
+    // Rejecting the malformed archive must preserve every live financial,
+    // inventory and credential record as well as the recovery generation.
     assert_eq!(digest(&source.0).unwrap(), live_digest);
+    assert_eq!(generation(&source.0).unwrap(), live_generation);
+    assert_eq!(count(&source.0, "local_finance_journal"), finance_rows);
+    assert_eq!(count(&source.0, "local_inventory_events"), inventory_rows);
+    assert_eq!(count(&source.0, "local_products"), product_rows);
+    assert_eq!(count(&source.0, "local_principals"), principal_rows);
 }
 
 #[test]
 fn tampered_invoice_total_is_refused_fail_closed() {
     let d = tempfile::tempdir().unwrap();
     let mut source = seeded(&d.path().join("live"));
-    let invoice = source.post_invoice(sale("invoice-tamper-check", 1)).unwrap();
-    let live_digest = digest(&source.0).unwrap();
+    let invoice = source
+        .post_invoice(sale("invoice-tamper-check", 1))
+        .unwrap();
     let archive = d.path().join("archive-invoice");
     export(&mut source, &archive, SECRET).unwrap();
+    // Capture the baseline after export (which appends legitimate audit rows)
+    // and before the disposable archive is deliberately corrupted.
+    let live_digest = digest(&source.0).unwrap();
+    let live_generation = generation(&source.0).unwrap();
 
     let db = crate::open_sqlite(&archive).unwrap();
     db.pragma_update(None, "key", SECRET).unwrap();
+    // The posted-billing immutability trigger correctly refuses to modify a
+    // posted invoice. Corrupt only the disposable archive copy by temporarily
+    // lifting that trigger, then restore it verbatim so the archive schema still
+    // matches the canonical schema and verification reaches the financial total
+    // reconciliation rather than failing on a schema mismatch.
+    let trigger: String = db
+        .query_row(
+            "SELECT sql FROM sqlite_schema WHERE lower(name)='local_invoices_no_update'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    db.execute_batch("DROP TRIGGER local_invoices_no_update")
+        .unwrap();
     let mut tampered = invoice.clone();
     tampered.total_paise += 1;
     db.execute(
@@ -1505,6 +1539,7 @@ fn tampered_invoice_total_is_refused_fail_closed() {
         params![serde_json::to_string(&tampered).unwrap(), invoice.id],
     )
     .unwrap();
+    db.execute_batch(&trigger).unwrap();
     let payload: String = db
         .query_row(
             "SELECT payload FROM sornio_backup_manifest WHERE singleton=1",
@@ -1526,6 +1561,7 @@ fn tampered_invoice_total_is_refused_fail_closed() {
         Err(StoreError::InvalidBackup)
     ));
     assert_eq!(digest(&source.0).unwrap(), live_digest);
+    assert_eq!(generation(&source.0).unwrap(), live_generation);
 }
 
 #[test]
@@ -1542,4 +1578,3 @@ fn canonical_schema_normalizes_crlf_line_endings() {
     )];
     assert_eq!(canonical_schema(lf), canonical_schema(crlf));
 }
-

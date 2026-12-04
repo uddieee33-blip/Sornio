@@ -335,6 +335,82 @@ def assert_saved_total(value):
     ))
 
 
+# Assamese copy read back from the installed binary (never fabricated approval).
+AS_SAVED_NOTICE = "ভাষা এই কম্পিউটাৰত সংৰক্ষিত হ'ল।"
+AS_BUSINESS_NAME = "ব্যৱসায়ৰ নাম"
+AS_RECEIPT_HEADING = "বিক্ৰী এই কম্পিউটাৰত সংৰক্ষিত হ'ল"
+AS_SAVED_TOTAL = "সংৰক্ষিত মুঠ:"
+AS_LANGUAGE_LABEL = "ভাষা"
+
+
+def select_assamese():
+    """Drive the real LanguagePicker to Assamese (the last bundled option)."""
+    focus_control("Language", "ComboBox")
+    send_keys("{END}{ENTER}", pause=0.2)
+    wait_until(30, 0.5, lambda: message_visible(AS_SAVED_NOTICE))
+    wait_until(30, 0.5, lambda: message_visible(AS_BUSINESS_NAME))
+
+
+def select_english():
+    """Restore English so the surrounding acceptance runs against English copy."""
+    focus_control(AS_LANGUAGE_LABEL, "ComboBox")
+    send_keys("{HOME}{ENTER}", pause=0.2)
+    wait_until(30, 0.5, lambda: message_visible("Business name"))
+
+
+def verify_assamese_receipt():
+    """Installed-desktop Assamese: language selection, native restart persistence
+    and receipt rendering with Bengali digits. Runs while a saved receipt is on
+    screen and leaves the workspace exactly as it found it (receipt shown,
+    English), so the following 'Start next sale' step is unaffected.
+
+    Key parity is insufficient: this reads the Assamese copy back through
+    accessibility from the installed binary and forces a restart to prove the
+    choice was persisted natively (the sidecar read back through
+    workspace_access_status). The receipt renders Assamese only after the remount,
+    because SavedInvoice seeds its language from the active UI language on mount.
+    The bundled Bengali font's glyph coverage is verified by verify-desktop-i18n.mjs.
+    """
+    select_assamese()
+    window.capture_as_image().save(OUTPUT / "windows-assamese-selected.png")
+    stop()
+    launch()
+    # Persistence: the native sidecar is read back on launch without a re-select.
+    wait_until(30, 0.5, lambda: message_visible(AS_BUSINESS_NAME))
+    # The remounted receipt renders in Assamese with Bengali digits (₹৩১.৮৮).
+    wait_until(30, 0.5, lambda: message_visible(AS_RECEIPT_HEADING))
+    wait_until(30, 0.5, lambda: message_visible(AS_SAVED_TOTAL))
+    assert message_visible("৩১.৮৮"), "Assamese receipt total must use Bengali digits"
+    window.capture_as_image().save(OUTPUT / "windows-assamese-restarted.png")
+    select_english()
+    print("Installed-desktop Assamese passed: language selection, native restart persistence, "
+          "and a saved receipt rendered in Assamese with Bengali digits.")
+
+
+def verify_assamese_quantity():
+    """Installed-desktop Assamese: an editable quantity stays Latin ASCII (parser
+    safe) while the UI is Assamese. Runs with the checkout enabled and an empty
+    cart; the forced restart both proves persistence again and discards the
+    uncommitted cart, leaving the workspace empty and English for the backup
+    stage that follows. Display localization must never reach the quantity parser.
+    """
+    select_assamese()
+    # The search and quantity labels are stable English copy; only the surrounding
+    # chrome and the receipt localize, so these locators work under Assamese.
+    fill("Search items for sale", "NATIVE-RICE")
+    send_keys("{ENTER}", pause=0.2)
+    qty = focus_control("Quantity for Sample native rice (pcs)", "Edit")
+    fill("Quantity for Sample native rice (pcs)", "1.250")
+    assert qty.get_value() == "1.250", "Editable quantity must stay Latin ASCII under Assamese UI"
+    window.capture_as_image().save(OUTPUT / "windows-assamese-quantity.png")
+    stop()
+    launch()
+    wait_until(30, 0.5, lambda: message_visible(AS_BUSINESS_NAME))
+    select_english()
+    print("Installed-desktop Assamese passed: an editable quantity accepted Latin input (1.250) "
+          "under the Assamese UI and the choice persisted across a second restart.")
+
+
 def enter_password(setup=False, account="owner"):
     if setup:
         fill("Business name for setup", "Sample local store")
@@ -641,6 +717,9 @@ try:
     assert_balances("53.13", "31.88", "2")
     window.capture_as_image().save(OUTPUT / "windows-local-reopened.png")
 
+    # Installed-desktop Assamese acceptance while the saved receipt is on screen.
+    verify_assamese_receipt()
+
     # Acknowledgement clears the checkpoint, not the committed financial data.
     activate("Start next sale")
     assert_no_receipt()
@@ -654,6 +733,12 @@ try:
     ).exists(timeout=0.1), "Acknowledged checkout returned after restart"
     assert_balances("53.13", "31.88", "2")
     window.capture_as_image().save(OUTPUT / "windows-local-next-sale-reopened.png")
+
+    # Installed-desktop Assamese: editable quantities stay Latin under the
+    # Assamese UI. The checkout is enabled here; the section restores an empty,
+    # English workspace before the backup stage.
+    verify_assamese_quantity()
+
     # Real OS file picker, actual encrypted file, wrong-passphrase refusal and full restore.
     recovery_secret = "IndependentBackupPassphrase2026"
     chosen = Path(os.environ["TEMP"]) / ("sornio-native-" + str(uuid4()) + ".sorniobackup")
@@ -1279,6 +1364,7 @@ try:
             "full receiving completing the order",
             "order close",
             "payable settled to exactly zero and then restored from the encrypted backup",
+            "Assamese UI localization: language selection, native restart persistence, Bengali-digit receipt rendering, Latin editable quantities",
         ],
         "financial_reconciliation": "7500 receipt + 500 invoice variance - 3000 bank payment - 2500 return + 10000 receipt = 12500 paise; preserved after a forced restart in the middle of the lifecycle; then 2000 paid (10500) and a further 10500 settled it to 0, and the encrypted backup restored 12500",
         "inventory_reconciliation": "1.5 pcs + 0.75 accepted of a 1.0 receipt (0.25 damaged) - 0.25 returned + 1.0 remainder = 3 pcs, checked by the independent persisted-store audit",

@@ -162,6 +162,12 @@ try {
     join(root, 'packages/replication-cloud/sql/20261103000000_native_financial_replication.sql'),
     'utf8',
   );
+  // Fresh installation applies the base migration plus the forward RLS hardening.
+  const hardeningSql = readFileSync(
+    join(root, 'packages/replication-cloud/sql/20261204000000_replication_rls_hardening.sql'),
+    'utf8',
+  );
+  const migrationSql = sql + '\n' + hardeningSql;
 
   const actor = (role, extra = {}) => ({
     businessId: extra.businessId || 'biz-pg-worker1',
@@ -223,7 +229,7 @@ try {
   const admin = new pg.Client({ connectionString: url });
   await admin.connect();
   const db = asDb(admin);
-  for (const stmt of statements(sql)) {
+  for (const stmt of statements(migrationSql)) {
     await admin.query(stmt);
   }
   check(true, 'migration applied on server PostgreSQL');
