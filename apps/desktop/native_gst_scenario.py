@@ -43,6 +43,38 @@ def run(ui):
         if not ui.poll(15, 0.2, selected):
             raise AssertionError(f"Could not select {name!r} in {label!r}")
 
+    def tax_editor_status():
+        # The config form's own status line and conflict action, named so a
+        # refused save is decisive rather than an opaque timeout. The failure
+        # annotation is only a log slice, so the reason must ride in the raised
+        # error itself. No input value is read — these are product paragraphs.
+        markers = ("GST details", "revision", "Retry loading", "changed elsewhere",
+                   "percentages", "not saved", "cannot change GST", "Saving GST")
+        return " | ".join(t for t in ui.ui_texts()
+                          if any(k in t for k in markers))[:1200]
+
+    def save_tax_details():
+        # A genuine activation, then verify the durable confirmation. The WebView
+        # wiring race can drop a submit (the GST-details save was a named victim
+        # of the dropped-SPACE defect); one re-activation recovers a dropped
+        # submit, while a terminal refusal is named and never retried into a
+        # revision conflict. The success assertion stays mandatory.
+        activate("Save GST details")
+        if ui.poll(10, 0.25, lambda: ui.message_visible("GST details saved")):
+            return
+        status = tax_editor_status()
+        if any(k in status for k in ("changed elsewhere", "Retry loading", "not saved",
+                                     "cannot change GST", "percentages")):
+            raise AssertionError("GST details save was refused: " + status)
+        if "Saving GST" not in status:
+            # No confirmation and no in-flight save: the submit was dropped.
+            # Re-activate once. (An in-flight save disables the button, so it is
+            # waited out below instead of re-invoked.)
+            activate("Save GST details")
+        if not ui.poll(30, 0.25, lambda: ui.message_visible("GST details saved")):
+            raise AssertionError("GST details save did not confirm. Editor status: "
+                                 + tax_editor_status())
+
     def screenshot(name):
         ui.window.capture_as_image().save(ui.OUTPUT / f"windows-gst-{name}.png")
 
@@ -147,8 +179,7 @@ def run(ui):
     choose_item("Item to configure", "GST P1 sample")
     # HSN and rate assertions in the post-run audit ensure the selected item was P1.
     fill("GST rate (%)", "18")
-    activate("Save GST details")
-    wait("GST details saved")
+    save_tax_details()
 
     # --- Historical receipt immutability (R23 #10) ---------------------------
     # Reopen the ORIGINAL saved sales receipt through the installed app AFTER the

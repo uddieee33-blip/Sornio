@@ -422,6 +422,38 @@ class KeystrokeReliability(unittest.TestCase):
         self.assertIn("native_focus.focus_control(", body)
         self.assertLess(body.index("ScrollIntoView"), body.index("native_focus.focus_control"))
 
+    def test_tax_save_is_verified_and_names_a_refusal(self):
+        # The rate-change save timed out on every hosted round with the form
+        # present: a dropped submit left no message, and the log-slice annotation
+        # hid the editor status. The save now confirms the durable message, names
+        # a terminal refusal, and re-activates once only for a dropped submit.
+        source = module_source(HERE / "native_gst_scenario.py")
+        tree = ast.parse(source)
+        node = next(n for n in ast.walk(tree)
+                    if isinstance(n, ast.FunctionDef) and n.name == "save_tax_details")
+        body = ast.get_source_segment(source, node)
+        self.assertIn('activate("Save GST details")', body)
+        self.assertIn('ui.message_visible("GST details saved")', body)
+        self.assertIn("GST details save was refused:", body)
+        self.assertIn("GST details save did not confirm.", body)
+        # Exactly two activations: the original and one dropped-submit recovery.
+        self.assertEqual(body.count('activate("Save GST details")'), 2)
+        # A refusal is raised before any retry, never retried into a conflict.
+        self.assertLess(body.index("was refused"), body.rindex('activate("Save GST details")'))
+        self.assertIn("save_tax_details()", source)
+        self.assertNotIn('wait("GST details saved")', source)
+
+    def test_failure_annotation_keeps_the_full_dump_in_order(self):
+        # Block-buffered stdout flushed after the stderr traceback, so the old
+        # 40-line tail captured a reordered middle slice and hid the editor
+        # status. Unbuffered output plus a 200-line tail keeps the full dump.
+        runner = (HERE / "lib" / "invoke-native-check.ps1").read_text(encoding="utf-8")
+        self.assertIn("$env:PYTHONUNBUFFERED = '1'", runner)
+        self.assertIn("Select-Object -Last 200", runner)
+        self.assertNotIn("Select-Object -Last 40", runner)
+        # The interpreter flag must not change the forwarded argv contract.
+        self.assertIn("$cmd = @('apps/desktop/check-native.py') + $stageArgs", runner)
+
 
 class AuditScheduling(unittest.TestCase):
     def test_the_audit_step_runs_even_when_the_gui_stage_failed(self):

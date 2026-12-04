@@ -16,13 +16,21 @@ function Invoke-NativeCheck([string] $stage, [string[]] $stageArgs) {
   Write-Stage $stage
   # Build the command explicitly and splat a plain array via the call operator.
   $cmd = @('apps/desktop/check-native.py') + $stageArgs
+  # Unbuffered child stdout keeps the failure dump in program order: block-buffered
+  # stdout flushed after the unbuffered stderr traceback, so the annotation tail
+  # captured a reordered middle slice of the product copy and hid the editor's
+  # actual status (this misled the round-6 GST diagnosis). The argv is unchanged,
+  # so the argument-forwarding contract still holds.
+  $env:PYTHONUNBUFFERED = '1'
   # No output-consuming assignment: the child's merged stdout/stderr must stay
   # observable by the caller, while Tee-Object still captures it into
   # $nativeOut for the ::error:: annotation tail. $LASTEXITCODE is still set
   # by the native command, so a nonzero exit keeps failing the stage.
   & python @cmd 2>&1 | Tee-Object -Variable nativeOut
   if ($LASTEXITCODE -ne 0) {
-    $tail = (($nativeOut | Select-Object -Last 40) -join "`n") -replace '%','%25' -replace "`r",'%0D' -replace "`n",'%0A'
+    # 200 lines covers the full label dump (<=160) plus the traceback, so the
+    # editor status that names a refused save survives in the annotation.
+    $tail = (($nativeOut | Select-Object -Last 200) -join "`n") -replace '%','%25' -replace "`r",'%0D' -replace "`n",'%0A'
     Write-Output ("::error::check-native failed at '$stage': $tail")
     throw "Native acceptance failed: $stage"
   }
