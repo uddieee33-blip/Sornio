@@ -72,7 +72,14 @@ export function SupplierPanel({ role, disabled, refreshToken, onChanged, onBusyC
   useEffect(() => { onDirtyChange(profileDirty || orderDirty || actionDirty || taxInvoice !== null); }, [profileDirty, orderDirty, actionDirty, taxInvoice, onDirtyChange]);
 
   const loadProducts = useCallback(async () => { const rows = await invoke<Product[]>('list_local_products'); if (mounted.current) setProducts(rows); }, []);
-  useEffect(() => { if (!canRead) return; void loadProducts().catch(() => { /* Products are only needed for new purchase orders. */ }); }, [canRead, loadProducts]);
+  // Reload the order-item catalogue whenever the panel refreshes, not only on
+  // mount. Every panel stays mounted in the single-page workspace, so a mount-only
+  // load captured the empty startup catalogue and the new-PO form (gated on
+  // products.length > 0) never appeared after items were added in-session — an
+  // operator could not raise a purchase order until restarting. refreshToken bumps
+  // on inventory changes (refreshInventory after a posted sale), so the dropdown
+  // reflects the current catalogue.
+  useEffect(() => { if (!canRead) return; void loadProducts().catch(() => { /* Products are only needed for new purchase orders. */ }); }, [canRead, loadProducts, refreshToken]);
 
   // quiet keeps an action's own result message ("Goods received…") on screen;
   // the trailing refresh must not stomp it with the generic line.

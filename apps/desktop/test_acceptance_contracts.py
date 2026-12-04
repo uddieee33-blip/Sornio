@@ -488,6 +488,18 @@ class KeystrokeReliability(unittest.TestCase):
         self.assertIn("formatPaiseInput(row.cessFixedPaise, '0')", source)
         self.assertNotIn("cessFixedRupees: row ? formatPaiseInput(row.cessFixedPaise) :", source)
 
+    def test_supplier_order_catalogue_refreshes_with_the_panel(self):
+        # R23 round 12: the new-PO "Item" select never appeared because SupplierPanel
+        # loaded products only on mount. Every panel stays mounted in the single-page
+        # workspace, so the mount-only load captured the empty startup catalogue and
+        # the form (gated on products.length > 0) never rendered after items were
+        # added in-session. The products effect must refresh with refreshToken.
+        source = (HERE / "src" / "SupplierPanel.tsx").read_text(encoding="utf-8")
+        effect = next(line for line in source.splitlines()
+                      if "void loadProducts()" in line)
+        self.assertIn("[canRead, loadProducts, refreshToken]", effect)
+        self.assertIn("manageOrder && products.length > 0", source)
+
 
 class AuditScheduling(unittest.TestCase):
     def test_the_audit_step_runs_even_when_the_gui_stage_failed(self):
