@@ -395,7 +395,14 @@ def workspace_unlocked():
 
 def submit_unlock_via_password():
     # The genuine implicit-submission gesture: Enter in the password field. Used
-    # only when the button press demonstrably did not start a submission.
+    # only when the button press demonstrably did not start a submission. If the
+    # workspace already opened (or is still decrypting), the field is gone and
+    # there is nothing to submit — focusing a missing field would time out.
+    if workspace_unlocked():
+        return
+    if not window.child_window(title="Local password", control_type="Edit",
+                               visible_only=False).exists(timeout=2):
+        return
     focus_control("Local password", "Edit")
     send_keys("{ENTER}", pause=0.1)
 
@@ -446,8 +453,16 @@ def launch(setup=False):
     # but if the gate is still locked after it, recover one dropped submit with
     # the implicit Enter-in-password gesture before the final focus assertion.
     if not setup and not poll(20, 0.25, workspace_unlocked):
-        submit_unlock_via_password()
-        poll(20, 0.25, workspace_unlocked)
+        # Recover a dropped submit only while the gate is still locked. A
+        # workspace that already opened — or is still decrypting a large
+        # SQLCipher database after the purchasing/retail lifecycle — has no
+        # "Local password" field; blindly focusing it timed out the installed
+        # offline fixture (round 10). Guard on the field's presence and give the
+        # unlock a longer window before the final Business-name assertion.
+        if window.child_window(title="Local password", control_type="Edit",
+                               visible_only=False).exists(timeout=2):
+            submit_unlock_via_password()
+        poll(40, 0.25, workspace_unlocked)
     return focus_control("Business name", "Edit")
 
 

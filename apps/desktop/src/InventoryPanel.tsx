@@ -67,7 +67,12 @@ function draftFromRow(productId: string, row: ProductTax | undefined): TaxDraft 
     classification: row?.classification ?? 'taxable',
     ratePercent: row ? String(row.rateBps / 100) : '',
     cessPercent: row ? String(row.cessBps / 100) : '',
-    cessFixedRupees: row ? formatPaiseInput(row.cessFixedPaise) : '',
+    // Pre-populate an explicit zero, not a blank: saveTax requires a parseable
+    // explicit zero (parseFixedDecimal('') is null), so a saved row whose fixed
+    // cess is 0 must round-trip through the editor without the operator re-typing
+    // "0". rate/cess already render "0" via String(.../100); fixed cess used
+    // formatPaiseInput's blank-for-zero default and failed its own validation.
+    cessFixedRupees: row ? formatPaiseInput(row.cessFixedPaise, '0') : '',
     revision: row?.revision ?? 0,
   };
 }

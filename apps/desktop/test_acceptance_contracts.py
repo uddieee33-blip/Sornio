@@ -234,6 +234,26 @@ class WrongPasswordRefusalWiring(unittest.TestCase):
         # dropped submit cannot leave the gate locked behind an opaque timeout.
         self.assertIn("if not setup and not poll(20, 0.25, workspace_unlocked):", launch)
         self.assertIn("submit_unlock_via_password()", launch)
+        # The recovery is guarded: it fires only while the password field still
+        # exists, so an already-open (or still-decrypting) workspace is never
+        # asked for a missing field (the round-10 offline-fixture timeout), and
+        # the unlock gets a longer window before the Business-name assertion.
+        self.assertIn('title="Local password", control_type="Edit"', launch)
+        self.assertIn(".exists(timeout=2)", launch)
+        self.assertLess(launch.index(".exists(timeout=2)"),
+                        launch.index("submit_unlock_via_password()"))
+        self.assertIn("poll(40, 0.25, workspace_unlocked)", launch)
+
+    def test_unlock_recovery_no_ops_when_the_gate_already_opened(self):
+        source = module_source(NATIVE)
+        tree = ast.parse(source)
+        node = next(n for n in ast.walk(tree)
+                    if isinstance(n, ast.FunctionDef) and n.name == "submit_unlock_via_password")
+        body = ast.get_source_segment(source, node)
+        self.assertIn("if workspace_unlocked():", body)
+        self.assertIn('title="Local password", control_type="Edit"', body)
+        self.assertLess(body.index("if workspace_unlocked():"), body.index('focus_control("Local password"'))
+        self.assertLess(body.index(".exists(timeout=2)"), body.index('focus_control("Local password"'))
 
 
 class HistoricalReceiptCoverage(unittest.TestCase):
@@ -453,6 +473,16 @@ class KeystrokeReliability(unittest.TestCase):
         self.assertNotIn("Select-Object -Last 40", runner)
         # The interpreter flag must not change the forwarded argv contract.
         self.assertIn("$cmd = @('apps/desktop/check-native.py') + $stageArgs", runner)
+
+    def test_tax_editor_prepopulates_an_explicit_zero_fixed_cess(self):
+        # R23 round 10 named the refusal: "Enter percentages to 2 decimals … Use 0
+        # for an explicit zero." draftFromRow rendered a saved zero fixed cess as
+        # blank (formatPaiseInput's default), but saveTax requires a parseable
+        # explicit zero, so loading a saved row and pressing Save failed its own
+        # validation. The editor must pre-populate '0' so the row round-trips.
+        source = (HERE / "src" / "InventoryPanel.tsx").read_text(encoding="utf-8")
+        self.assertIn("formatPaiseInput(row.cessFixedPaise, '0')", source)
+        self.assertNotIn("cessFixedRupees: row ? formatPaiseInput(row.cessFixedPaise) :", source)
 
 
 class AuditScheduling(unittest.TestCase):
