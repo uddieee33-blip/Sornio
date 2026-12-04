@@ -20,6 +20,28 @@ def equal(observed, expected, label):
         raise AssertionError(f"{label}: observed {observed!r}, expected {expected!r}")
 
 
+def verify_reconciliation(reconciliation, fixture):
+    """Check the fixture and explain the receivables difference, not erase it."""
+    digital = int(reconciliation["digitalPendingPaise"])
+    refunds = int(reconciliation["refundsPendingPaise"])
+    difference = int(reconciliation["receivablesDifferencePaise"])
+    equal(digital, fixture["upi_tender_paise"], "digital pending")
+    equal(refunds, fixture["return_refund_paise"], "refunds pending")
+    equal(difference, digital - refunds, "receivables difference versus pending settlements")
+    equal(difference, fixture["upi_tender_paise"] - fixture["return_refund_paise"],
+          "fixture receivables difference")
+    for key in ("cashDifferencePaise", "inventoryDifferencePaise", "payablesDifferencePaise"):
+        equal(reconciliation[key], "0", key)
+    for key in ("cashStatus", "inventoryStatus", "receivablesStatus", "payablesStatus"):
+        equal(reconciliation[key], "reconciled", key)
+    print("::notice::GST reconciliation verified: " + json.dumps({
+        key: reconciliation[key] for key in (
+            "digitalPendingPaise", "refundsPendingPaise", "receivablesDifferencePaise",
+            "cashDifferencePaise", "inventoryDifferencePaise", "payablesDifferencePaise",
+            "cashStatus", "inventoryStatus", "receivablesStatus", "payablesStatus")
+    }, separators=(",", ":")))
+
+
 def audit(args, result):
     ids = json.loads((args.evidence / "gst-ui-ids.json").read_text(encoding="utf-8"))
     manifest = json.loads(args.manifest.read_text(encoding="utf-8-sig"))
@@ -112,8 +134,7 @@ def audit(args, result):
         equal(purchase_return["grossPaise"], 2950, "supplier return gross relief")
         payment_entries = [int(row["amountPaise"]) for row in statement["entries"] if row["kind"] == "payment"]
         equal(payment_entries, [-fixture["supplier_payment_paise"]], "supplier payment")
-        for key in ("cashDifferencePaise", "inventoryDifferencePaise", "receivablesDifferencePaise", "payablesDifferencePaise"):
-            equal(reconciliation[key], "0", key)
+        verify_reconciliation(reconciliation, fixture)
 
         cost_events = [event for event in history
                        if event["operationId"] == "purchase-return:" + returns[0]["id"]]

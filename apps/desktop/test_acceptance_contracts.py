@@ -12,6 +12,7 @@ turned into checks that run in seconds. Each one is here because it cost a run:
     python -m unittest discover -s apps/desktop -p test_acceptance_contracts.py
 """
 import ast
+import importlib.util
 import re
 import unittest
 from pathlib import Path
@@ -53,6 +54,46 @@ def module_assignments(path):
 
 def module_source(path):
     return path.read_text(encoding="utf-8")
+
+
+class GstReconciliationAudit(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        spec = importlib.util.spec_from_file_location("gst_store_audit", HERE / "check-gst-store.py")
+        cls.audit_module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cls.audit_module)
+        cls.fixture = cls.audit_module.MATH.expected_record()
+
+    def setUp(self):
+        self.row = {
+            "digitalPendingPaise": "10000", "refundsPendingPaise": "5544",
+            "receivablesDifferencePaise": "4456", "cashDifferencePaise": "0",
+            "inventoryDifferencePaise": "0", "payablesDifferencePaise": "0",
+            "cashStatus": "reconciled", "inventoryStatus": "reconciled",
+            "receivablesStatus": "reconciled", "payablesStatus": "reconciled",
+        }
+
+    def test_explained_nonzero_receivables_difference_passes(self):
+        self.audit_module.verify_reconciliation(self.row, self.fixture)
+        self.assertEqual(self.fixture["upi_tender_paise"] - self.fixture["return_refund_paise"], 4456)
+
+    def test_each_invariant_is_enforced(self):
+        for key in self.row:
+            with self.subTest(key=key):
+                altered = dict(self.row)
+                altered[key] = "difference" if key.endswith("Status") else "1"
+                with self.assertRaises(AssertionError):
+                    self.audit_module.verify_reconciliation(altered, self.fixture)
+
+    def test_consistent_but_wrong_pending_amounts_are_rejected(self):
+        self.row.update(digitalPendingPaise="10001", receivablesDifferencePaise="4457")
+        with self.assertRaisesRegex(AssertionError, "digital pending"):
+            self.audit_module.verify_reconciliation(self.row, self.fixture)
+
+    def test_zero_difference_is_not_accepted_when_settlements_are_pending(self):
+        self.row["receivablesDifferencePaise"] = "0"
+        with self.assertRaisesRegex(AssertionError, "receivables difference"):
+            self.audit_module.verify_reconciliation(self.row, self.fixture)
 
 
 class StockArithmetic(unittest.TestCase):
