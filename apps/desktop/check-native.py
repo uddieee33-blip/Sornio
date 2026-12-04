@@ -46,6 +46,18 @@ window = None
 
 
 def focus_control(title, control_type):
+    # Bring an offscreen target into view through the real UIA ScrollItem action
+    # before focusing. WebView forms place fields below the fold (the setup
+    # "Confirm password" edit and long-receipt actions reported visible=False,
+    # enabled=True), and native_focus only acts on a visible control, so without
+    # scrolling neither SetFocus, the pointer fallback nor Tab can reach it. A
+    # genuinely hidden control stays invisible and focus still fails closed.
+    try:
+        target = window.child_window(title=title, control_type=control_type, visible_only=False)
+        target.wait("exists", timeout=45)
+        target.wrapper_object().iface_scroll_item.ScrollIntoView()
+    except Exception:
+        pass
     return native_focus.focus_control(
         window, title, control_type,
         lambda: send_keys("{TAB}", pause=0.05), visible_product_labels,

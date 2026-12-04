@@ -409,6 +409,19 @@ class KeystrokeReliability(unittest.TestCase):
         self.assertLess(body.index("ScrollIntoView"), body.index("invoke_button"))
         self.assertLess(body.index("invoke_button"), body.index('send_keys("{SPACE}"'))
 
+    def test_focus_scrolls_an_offscreen_target_into_view_before_focusing(self):
+        source = module_source(NATIVE)
+        tree = ast.parse(source)
+        node = next(n for n in ast.walk(tree)
+                    if isinstance(n, ast.FunctionDef) and n.name == "focus_control")
+        body = ast.get_source_segment(source, node)
+        # An offscreen field (the setup "Confirm password" edit, long-receipt
+        # actions) is scrolled into view before native_focus runs: native_focus
+        # only acts on a visible control and Tab cannot reach an offscreen target.
+        self.assertIn("iface_scroll_item.ScrollIntoView()", body)
+        self.assertIn("native_focus.focus_control(", body)
+        self.assertLess(body.index("ScrollIntoView"), body.index("native_focus.focus_control"))
+
 
 class AuditScheduling(unittest.TestCase):
     def test_the_audit_step_runs_even_when_the_gui_stage_failed(self):
