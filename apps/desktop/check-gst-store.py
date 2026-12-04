@@ -186,6 +186,11 @@ if __name__ == "__main__":
         report.update(status="PASS", testExitStatus=0)
     except Exception as exc:
         report["failure"] = str(exc)
+        # Surface the exact failed comparison in the check record. The structured
+        # report only lives in the uploaded artifact, which expires; without this
+        # annotation a persisted-audit failure is an opaque "exit code 1" and the
+        # observed-vs-expected reason is invisible (R23 round 13).
+        print(f"::error::GST persisted audit failed: {exc}")
         raise
     finally:
         report["finishedAt"] = datetime.now(timezone.utc).isoformat()
