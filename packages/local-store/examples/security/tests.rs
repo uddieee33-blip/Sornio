@@ -436,6 +436,11 @@ fn cases() -> Vec<Case> {
 
     // Workstation hardware settings and local printer discovery.
     c!("read_workstation_settings", json!({}), ALL);
+    // The Assamese UI language preference is a non-financial, per-PC sidecar write.
+    // It is scope-enforced (with_scoped_workspace -> run_scoped) but carries no
+    // extra role gate, so every unlocked role may set it; locked, wrong-business
+    // and disabled-staff callers are still refused by the scope check.
+    c!("set_ui_language", json!({"language":"as"}), ALL);
     c!("list_local_printers", json!({}), ALL);
     c!(
         "save_workstation_settings",
@@ -761,6 +766,7 @@ fn capability_is_local_only_and_no_generic_database_or_reset_command_exists() {
         capability["permissions"],
         json!([
             "workspace-drafts",
+            "local-preferences",
             "local-stock",
             "local-billing",
             "local-identity",
