@@ -533,7 +533,7 @@ fn frozen_pr120_v4_migration_preserves_all_existing_rows_and_idempotency() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("legacy.db");
     // Create v4 independently; current v5 migration is never used to seed this DB.
-    let db = Connection::open(&path).unwrap();
+    let db = crate::open_sqlite(&path).unwrap();
     db.pragma_update(None, "key", KEY).unwrap();
     db.execute_batch(include_str!("../fixtures/pr120-v4-schema.sql"))
         .unwrap();

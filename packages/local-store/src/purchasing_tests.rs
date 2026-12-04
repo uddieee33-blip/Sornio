@@ -849,7 +849,7 @@ fn experimental_v13_purchasing_database_is_adopted_on_upgrade() {
     // row written by the preview itself.
     {
         let _ = Store::open(&path, KEY).unwrap();
-        let db = rusqlite::Connection::open(&path).unwrap();
+        let db = crate::open_sqlite(&path).unwrap();
         db.pragma_update(None, "key", KEY).unwrap();
         crate::schema_rollback::drop_post_v11_tables(&db);
         db.pragma_update(None, "user_version", 12).unwrap();
@@ -871,7 +871,7 @@ fn experimental_v13_purchasing_database_is_adopted_on_upgrade() {
     assert_eq!(suppliers[0].id, "sup-exp");
     assert_eq!(suppliers[0].name, "Experimental Supplier");
     drop(store);
-    let db = rusqlite::Connection::open(&path).unwrap();
+    let db = crate::open_sqlite(&path).unwrap();
     db.pragma_update(None, "key", KEY).unwrap();
     assert_eq!(
         db.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))
@@ -895,7 +895,7 @@ fn experimental_database_with_drifted_purchasing_fails_closed() {
     let path = d.path().join("drifted.db");
     {
         let _ = Store::open(&path, KEY).unwrap();
-        let db = rusqlite::Connection::open(&path).unwrap();
+        let db = crate::open_sqlite(&path).unwrap();
         db.pragma_update(None, "key", KEY).unwrap();
         crate::schema_rollback::drop_post_v11_tables(&db);
         db.pragma_update(None, "user_version", 12).unwrap();
@@ -917,7 +917,7 @@ fn experimental_database_with_drifted_purchasing_fails_closed() {
         Err(other) => panic!("expected ExperimentalSchema, got {other}"),
     }
     // Fail closed: still v13, the preview's row intact, held_bills absent.
-    let db = rusqlite::Connection::open(&path).unwrap();
+    let db = crate::open_sqlite(&path).unwrap();
     db.pragma_update(None, "key", KEY).unwrap();
     assert_eq!(
         db.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))

@@ -8,7 +8,6 @@ use crate::{
     catalog::{AddProduct, AdjustStock},
     identity::{Role, StaffDetails},
 };
-use rusqlite::Connection;
 
 const KEY: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 const PASSWORD: &str = "Synthetic finance review password";
@@ -1081,7 +1080,7 @@ fn a_raw_connection_cannot_rewrite_finance_history() {
     // A raw connection bypasses the store entirely. The guards must still hold,
     // which is what makes "append only" a property of the database rather than
     // a habit of this build.
-    let raw = Connection::open(&path).unwrap();
+    let raw = crate::open_sqlite(&path).unwrap();
     raw.pragma_update(None, "key", KEY).unwrap();
     let journal: i64 = raw
         .query_row("SELECT COUNT(*) FROM local_finance_journal", [], |r| {
@@ -1401,7 +1400,7 @@ fn v25_upgrade_preserves_records_is_idempotent_and_guards_pre_v26_variance_rever
     // supplier invoice variance in place so Store::open runs the real v25->v26
     // migration and backfill.
     {
-        let raw = Connection::open(&path).unwrap();
+        let raw = crate::open_sqlite(&path).unwrap();
         raw.pragma_update(None, "key", KEY).unwrap();
         crate::schema_rollback::drop_post_v25_tables(&raw);
         raw.execute_batch("PRAGMA user_version = 25").unwrap();

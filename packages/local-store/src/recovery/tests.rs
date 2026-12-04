@@ -17,7 +17,7 @@ fn version_eleven_backup_remains_verifiable_and_restorable_after_lan_migration()
     export(&mut source, &archive, SECRET).unwrap();
     // Manufacture an old encrypted fixture using a writable test connection;
     // production archive verification deliberately opens read-only.
-    let db = Connection::open(&archive).unwrap();
+    let db = crate::open_sqlite(&archive).unwrap();
     db.pragma_update(None, "key", SECRET).unwrap();
     crate::lan_authority::remove_fixture_tables(&db);
     crate::schema_rollback::drop_post_v11_tables(&db);
@@ -67,7 +67,7 @@ fn legacy_v22_archive_remains_verifiable_and_restorable_after_purchasing_migrati
     export(&mut source, &archive, SECRET).unwrap();
     // Manufacture the exact archive Phase 20 would have produced: the current
     // database with the purchasing phase dropped and the version stamp lowered.
-    let db = Connection::open(&archive).unwrap();
+    let db = crate::open_sqlite(&archive).unwrap();
     db.pragma_update(None, "key", SECRET).unwrap();
     crate::schema_rollback::drop_post_v22_tables(&db);
     db.pragma_update(None, "user_version", 22).unwrap();
@@ -118,7 +118,7 @@ fn legacy_v23_archive_remains_verifiable_and_restorable_after_workstation_settin
     let invoice = source.post_invoice(sale("v23-sale", 1)).unwrap();
     let archive = d.path().join("v23-backup");
     export(&mut source, &archive, SECRET).unwrap();
-    let db = Connection::open(&archive).unwrap();
+    let db = crate::open_sqlite(&archive).unwrap();
     db.pragma_update(None, "key", SECRET).unwrap();
     crate::schema_rollback::drop_post_v23_tables(&db);
     db.pragma_update(None, "user_version", 23).unwrap();
@@ -169,7 +169,7 @@ fn legacy_v24_archive_remains_verifiable_and_restorable_after_retail_operations_
     let invoice = source.post_invoice(sale("v24-sale", 1)).unwrap();
     let archive = d.path().join("v24-backup");
     export(&mut source, &archive, SECRET).unwrap();
-    let db = Connection::open(&archive).unwrap();
+    let db = crate::open_sqlite(&archive).unwrap();
     db.pragma_update(None, "key", SECRET).unwrap();
     crate::schema_rollback::drop_post_v24_tables(&db);
     db.pragma_update(None, "user_version", 24).unwrap();
@@ -222,7 +222,7 @@ fn legacy_v26_archive_remains_verifiable_and_restores_onto_gst_schema() {
     let invoice = source.post_invoice(sale("v26-sale", 1)).unwrap();
     let archive = d.path().join("v26-backup");
     export(&mut source, &archive, SECRET).unwrap();
-    let db = Connection::open(&archive).unwrap();
+    let db = crate::open_sqlite(&archive).unwrap();
     db.pragma_update(None, "key", SECRET).unwrap();
     crate::schema_rollback::drop_post_v26_tables(&db);
     db.pragma_update(None, "user_version", 26).unwrap();
@@ -276,7 +276,7 @@ fn a_backup_with_valid_checksum_but_unbalanced_journal_is_refused() {
     let archive = d.path().join("archive");
     export(&mut source, &archive, SECRET).unwrap();
 
-    let db = Connection::open(&archive).unwrap();
+    let db = crate::open_sqlite(&archive).unwrap();
     db.pragma_update(None, "key", SECRET).unwrap();
     let original_schema = schema(&db).unwrap();
     let trigger: String = db
@@ -587,7 +587,7 @@ fn wrong_passwords_corruption_truncation_newer_schema_and_unknown_sql_fail_close
         fs::write(d.path().join("bad"), bytes).unwrap();
         assert!(preview(&mut s, &d.path().join("bad"), SECRET, LOGIN).is_err());
     }
-    let db = Connection::open(&p).unwrap();
+    let db = crate::open_sqlite(&p).unwrap();
     db.pragma_update(None, "key", SECRET).unwrap();
     db.pragma_update(None, "user_version", 999).unwrap();
     drop(db);
@@ -596,7 +596,7 @@ fn wrong_passwords_corruption_truncation_newer_schema_and_unknown_sql_fail_close
         Err(StoreError::NewerSchema)
     ));
     fs::write(&p, original).unwrap();
-    let db = Connection::open(&p).unwrap();
+    let db = crate::open_sqlite(&p).unwrap();
     db.pragma_update(None, "key", SECRET).unwrap();
     db.execute_batch("CREATE TRIGGER hostile AFTER UPDATE ON workspace_access BEGIN DELETE FROM workspace_draft; END;").unwrap();
     drop(db);
@@ -838,7 +838,7 @@ fn internal_name_lookalikes_and_manifest_named_triggers_are_not_trusted() {
     let mut source = seeded(&d.path().join("source"));
     for (index,sql) in ["CREATE TABLE sqliteXhidden(secret TEXT)","CREATE TRIGGER sornio_backup_manifest AFTER UPDATE ON workspace_access BEGIN DELETE FROM workspace_draft; END;"].iter().enumerate() {
   let p=d.path().join(format!("archive-{index}"));export(&mut source,&p,SECRET).unwrap();
-  let db=Connection::open(&p).unwrap();db.pragma_update(None,"key",SECRET).unwrap();db.execute_batch(sql).unwrap();drop(db);
+  let db=crate::open_sqlite(&p).unwrap();db.pragma_update(None,"key",SECRET).unwrap();db.execute_batch(sql).unwrap();drop(db);
   assert!(preview(&mut source,&p,SECRET,LOGIN).is_err());assert!(source.load().unwrap().draft.is_some());
  }
     let mut legacy = Store::open(&d.path().join("legacy"), KEY).unwrap();
@@ -863,7 +863,7 @@ fn internal_name_lookalikes_and_manifest_named_triggers_are_not_trusted() {
 // Recreate the exact schema accepted by PR #125, rather than relabeling a
 // schema-9 store as legacy. Copy only the columns that existed in that format.
 fn legacy_archive(source: &Store, path: &Path, version: i64) {
-    let db = Connection::open(path).unwrap();
+    let db = crate::open_sqlite(path).unwrap();
     db.pragma_update(None, "key", SECRET).unwrap();
     db.pragma_update(None, "foreign_keys", false).unwrap();
     let objects: Vec<(String, String, String)> =
@@ -1120,12 +1120,12 @@ fn recovery_migration_preserves_schema_ten_financial_rows_and_rolls_back_on_erro
     );
     assert_eq!(generation(&migrated.0).unwrap().len(), 64);
     drop(migrated);
-    let db = Connection::open(&path).unwrap();
+    let db = crate::open_sqlite(&path).unwrap();
     db.pragma_update(None, "key", KEY).unwrap();
     db.execute_batch("DROP TABLE local_recovery_audit; DROP TABLE local_recovery_identity; CREATE TABLE local_recovery_identity(incorrect TEXT); PRAGMA user_version=10;").unwrap();
     drop(db);
     assert!(Store::open(&path, KEY).is_err());
-    let db = Connection::open(&path).unwrap();
+    let db = crate::open_sqlite(&path).unwrap();
     db.pragma_update(None, "key", KEY).unwrap();
     assert_eq!(
         db.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))

@@ -529,7 +529,7 @@ fn malformed_hash_and_failed_auth_writes_never_unlock() {
 fn v6_migration_preserves_data_and_requires_the_existing_owners_password() {
     let d = tempfile::tempdir().unwrap();
     let path = d.path().join("legacy.db");
-    let db = rusqlite::Connection::open(&path).unwrap();
+    let db = crate::open_sqlite(&path).unwrap();
     db.pragma_update(None, "key", KEY).unwrap();
     db.execute_batch(include_str!("../fixtures/pr120-v4-schema.sql"))
         .unwrap();
@@ -703,7 +703,7 @@ fn encrypted_storage_and_temporary_data_policy_are_explicit_after_reopen() {
             );
         }
     }
-    let plain = rusqlite::Connection::open(&path).unwrap();
+    let plain = crate::open_sqlite(&path).unwrap();
     assert!(plain
         .query_row("SELECT COUNT(*) FROM sqlite_schema", [], |r| r
             .get::<_, i64>(0))

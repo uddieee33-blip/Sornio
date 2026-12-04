@@ -547,7 +547,7 @@ fn migration_from_frozen_v11_preserves_records_and_rejects_partial_schema_collis
         .unwrap();
     drop(migrated);
     assert!(Store::open(&path, KEY).is_err());
-    let db = Connection::open(path).unwrap();
+    let db = crate::open_sqlite(path).unwrap();
     db.pragma_update(None, "key", KEY).unwrap();
     assert_eq!(
         db.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))

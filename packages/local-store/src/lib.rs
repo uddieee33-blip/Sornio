@@ -5,6 +5,38 @@ use serde::{Deserialize, Serialize};
 use std::{path::Path, time::Duration};
 use thiserror::Error;
 
+// SQLCipher's extra initialization occurs after SQLite marks itself initialized.
+// Serialize our first connection across threads until the extra hook completes.
+// Keep failures fail-closed: callers must never open or create a plaintext store.
+fn initialize_sqlcipher() -> rusqlite::Result<()> {
+    static RESULT: std::sync::OnceLock<i32> = std::sync::OnceLock::new();
+    let rc = *RESULT.get_or_init(|| unsafe { rusqlite::ffi::sqlite3_initialize() });
+    if rc == rusqlite::ffi::SQLITE_OK {
+        Ok(())
+    } else {
+        Err(rusqlite::Error::SqliteFailure(
+            rusqlite::ffi::Error::new(rc),
+            None,
+        ))
+    }
+}
+fn open_sqlite<P: AsRef<Path>>(path: P) -> rusqlite::Result<Connection> {
+    initialize_sqlcipher()?;
+    Connection::open(path)
+}
+fn open_sqlite_with_flags<P: AsRef<Path>>(
+    path: P,
+    flags: rusqlite::OpenFlags,
+) -> rusqlite::Result<Connection> {
+    initialize_sqlcipher()?;
+    Connection::open_with_flags(path, flags)
+}
+#[cfg(test)]
+fn open_sqlite_memory() -> rusqlite::Result<Connection> {
+    initialize_sqlcipher()?;
+    Connection::open_in_memory()
+}
+
 pub mod access;
 pub mod assignment_recovery;
 pub mod billing;
@@ -317,7 +349,7 @@ impl Store {
             return Err(StoreError::InvalidKey);
         }
         if path != Path::new(":memory:") && path.is_file() {
-            let probe = Connection::open(path)?;
+            let probe = crate::open_sqlite(path)?;
             probe.busy_timeout(Duration::from_secs(5))?;
             probe.pragma_update(None, "key", key)?;
             let cipher: Option<String> = probe
@@ -365,7 +397,7 @@ impl Store {
 
     // Only validated encrypted staging archives may use a recovery passphrase.
     pub(crate) fn open_secret(path: &Path, key: &str) -> Result<Self, StoreError> {
-        let mut db = Connection::open(path)?;
+        let mut db = crate::open_sqlite(path)?;
         db.busy_timeout(Duration::from_secs(5))?;
         db.pragma_update(None, "key", key)?;
         let cipher: Option<String> = db
@@ -693,7 +725,7 @@ mod tests {
                 .windows(b"Private sample shop".len())
                 .any(|w| w == b"Private sample shop"));
         }
-        let plain = Connection::open(&path).unwrap();
+        let plain = crate::open_sqlite(&path).unwrap();
         assert!(plain
             .query_row("SELECT name FROM sqlite_master", [], |r| r
                 .get::<_, String>(0))

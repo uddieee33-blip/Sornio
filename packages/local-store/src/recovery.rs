@@ -346,7 +346,7 @@ fn details(db: &Connection, manifest: &Manifest, sha: String) -> Result<BackupPr
     })
 }
 fn encrypted(path: &Path, secret: &str) -> Result<Connection, StoreError> {
-    let db = Connection::open_with_flags(
+    let db = crate::open_sqlite_with_flags(
         path,
         OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
     )?;
@@ -560,7 +560,7 @@ pub(crate) fn export(
     let detached = store.0.execute_batch("DETACH DATABASE recovery_export;");
     let id = result?;
     detached?;
-    let db = Connection::open(temp.path())?;
+    let db = crate::open_sqlite(temp.path())?;
     db.pragma_update(None, "key", secret)?;
     db.pragma_update(None, "cipher_memory_security", "ON")?;
     let manifest = Manifest {
