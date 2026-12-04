@@ -341,6 +341,9 @@ AS_BUSINESS_NAME = "ব্যৱসায়ৰ নাম"
 AS_RECEIPT_HEADING = "বিক্ৰী এই কম্পিউটাৰত সংৰক্ষিত হ'ল"
 AS_SAVED_TOTAL = "সংৰক্ষিত মুঠ:"
 AS_LANGUAGE_LABEL = "ভাষা"
+AS_ACCOUNT_NAME = "একাউণ্টৰ নাম"
+AS_LOCAL_PASSWORD = "স্থানীয় পাছৱৰ্ড"
+AS_UNLOCK = "কৰ্মস্থান আনলক কৰক"
 
 
 def select_assamese():
@@ -356,6 +359,41 @@ def select_english():
     focus_control(AS_LANGUAGE_LABEL, "ComboBox")
     send_keys("{HOME}{ENTER}", pause=0.2)
     wait_until(30, 0.5, lambda: message_visible("Business name"))
+
+
+def launch_assamese():
+    """Restart into the persisted Assamese UI and unlock through the LOCALIZED
+    gate. The sidecar language is read back through workspace_access_status
+    before unlock, so the gate itself must already render Assamese — that is the
+    restart-persistence proof, and the English launch() helpers cannot be used
+    here because their gate labels are English. Mirrors launch()'s unlock and
+    one dropped-submit recovery with the Assamese labels; the wrong-password
+    refusal state machine is exercised by the English flow and not repeated.
+    workspace_unlocked() still applies: the checkout search label is stable
+    English copy even under the Assamese UI.
+    """
+    global app, window
+    app = Application(backend="uia").start(str(EXE), timeout=60)
+    window = Desktop(backend="uia").window(title_re="Sornio.*Local workspace review")
+    window.wait("visible", timeout=60)
+    window.set_focus()
+    window.child_window(title=AS_LOCAL_PASSWORD, control_type="Edit").wait("visible enabled", timeout=60)
+    assert not window.child_window(title="Local password", control_type="Edit",
+                                   visible_only=False).exists(timeout=0.1), \
+        "Access gate did not persist Assamese across restart"
+    window.capture_as_image().save(OUTPUT / "windows-assamese-gate.png")
+    fill(AS_ACCOUNT_NAME, "owner")
+    fill(AS_LOCAL_PASSWORD, PASSWORD)
+    activate(AS_UNLOCK)
+    if not poll(20, 0.25, workspace_unlocked):
+        # Recover one dropped submit exactly like the English launch(): the
+        # genuine implicit-submission gesture is Enter in the password field.
+        if window.child_window(title=AS_LOCAL_PASSWORD, control_type="Edit",
+                               visible_only=False).exists(timeout=2):
+            focus_control(AS_LOCAL_PASSWORD, "Edit")
+            send_keys("{ENTER}", pause=0.1)
+        poll(40, 0.25, workspace_unlocked)
+    return focus_control(AS_BUSINESS_NAME, "Edit")
 
 
 def verify_assamese_receipt():
@@ -374,8 +412,9 @@ def verify_assamese_receipt():
     select_assamese()
     window.capture_as_image().save(OUTPUT / "windows-assamese-selected.png")
     stop()
-    launch()
-    # Persistence: the native sidecar is read back on launch without a re-select.
+    # Persistence: the gate itself must already be Assamese before unlock (the
+    # native sidecar is read back through workspace_access_status on launch).
+    launch_assamese()
     wait_until(30, 0.5, lambda: message_visible(AS_BUSINESS_NAME))
     # The remounted receipt renders in Assamese with Bengali digits (₹৩১.৮৮).
     wait_until(30, 0.5, lambda: message_visible(AS_RECEIPT_HEADING))
@@ -404,7 +443,7 @@ def verify_assamese_quantity():
     assert qty.get_value() == "1.250", "Editable quantity must stay Latin ASCII under Assamese UI"
     window.capture_as_image().save(OUTPUT / "windows-assamese-quantity.png")
     stop()
-    launch()
+    launch_assamese()
     wait_until(30, 0.5, lambda: message_visible(AS_BUSINESS_NAME))
     select_english()
     print("Installed-desktop Assamese passed: an editable quantity accepted Latin input (1.250) "
