@@ -357,12 +357,22 @@ fn encrypted(path: &Path, secret: &str) -> Result<Connection, StoreError> {
     Ok(db)
 }
 /// Archive schema and digest checks establish structural integrity. Verify the
-/// accounting balances independently before an archive can replace live data.
+/// accounting balances, referential consistency, stock arithmetic, and invoice
+/// totals independently before an archive can replace live data.
 fn verify_archive_journals(db: &Connection, version: i64) -> Result<(), StoreError> {
     for (introduced, table, key, amount) in [
         (5, "local_billing_ledger", "invoice_id", "amount_paise"),
         (8, "local_customer_journal", "operation_id", "amount_paise"),
         (9, "local_retail_journal", "operation_id", "amount"),
+        (23, "local_supplier_journal", "operation_id", "amount_paise"),
+        (
+            25,
+            "local_cash_adjustment_journal",
+            "operation_id",
+            "amount_paise",
+        ),
+        (26, "local_finance_journal", "operation_id", "amount_paise"),
+        (26, "local_cost_journal", "operation_id", "amount_paise"),
     ] {
         if version < introduced {
             continue;
@@ -374,7 +384,147 @@ fn verify_archive_journals(db: &Connection, version: i64) -> Result<(), StoreErr
             return Err(StoreError::InvalidBackup);
         }
     }
+    if version >= 27
+        && db.query_row(
+            "SELECT EXISTS(
+                SELECT 1 FROM local_gst_journal
+                WHERE account IN ('sales_discount', 'discount_contra')
+                GROUP BY operation_id
+                HAVING SUM(amount_paise) <> 0
+            )",
+            [],
+            |row| row.get::<_, bool>(0),
+        )?
+    {
+        return Err(StoreError::InvalidBackup);
+    }
+
+    // Stock, product, and ledger numeric bounds.
+    if db.query_row(
+        "SELECT EXISTS(
+            SELECT 1 FROM local_products
+            WHERE typeof(unit_price_paise) <> 'integer'
+               OR unit_price_paise NOT BETWEEN 0 AND 9000000000000
+               OR typeof(stock_milli) <> 'integer'
+               OR stock_milli NOT BETWEEN 0 AND 9000000000000
+               OR typeof(revision) <> 'integer'
+               OR revision < 1
+        ) OR EXISTS(
+            SELECT 1 FROM local_invoice_stock
+            WHERE typeof(quantity_milli) <> 'integer'
+               OR quantity_milli <= 0
+               OR typeof(before_milli) <> 'integer'
+               OR before_milli < quantity_milli
+               OR typeof(after_milli) <> 'integer'
+               OR after_milli <> before_milli - quantity_milli
+        ) OR EXISTS(
+            SELECT 1 FROM local_billing_ledger
+            WHERE typeof(amount_paise) <> 'integer'
+               OR amount_paise = 0
+               OR amount_paise NOT BETWEEN -9000000000000 AND 9000000000000
+        )",
+        [],
+        |row| row.get::<_, bool>(0),
+    )? {
+        return Err(StoreError::InvalidBackup);
+    }
+
+    // Referential checks across invoices, stock deductions, audit/outbox, credit, and retail payments.
+    if db.query_row(
+        "SELECT EXISTS(
+            SELECT 1 FROM local_invoice_stock s
+            WHERE NOT EXISTS(SELECT 1 FROM local_invoices i WHERE i.id = s.invoice_id)
+               OR NOT EXISTS(SELECT 1 FROM local_products p WHERE p.id = s.product_id)
+        ) OR EXISTS(
+            SELECT 1 FROM local_billing_ledger l
+            WHERE NOT EXISTS(SELECT 1 FROM local_invoices i WHERE i.id = l.invoice_id)
+        ) OR EXISTS(
+            SELECT 1 FROM local_billing_audit a
+            WHERE NOT EXISTS(SELECT 1 FROM local_invoices i WHERE i.id = a.invoice_id)
+        ) OR EXISTS(
+            SELECT 1 FROM local_billing_outbox o
+            WHERE NOT EXISTS(SELECT 1 FROM local_invoices i WHERE i.id = o.invoice_id)
+        ) OR EXISTS(
+            SELECT 1 FROM local_invoices i
+            WHERE NOT EXISTS(SELECT 1 FROM local_billing_audit a WHERE a.invoice_id = i.id)
+               OR NOT EXISTS(SELECT 1 FROM local_billing_outbox o WHERE o.invoice_id = i.id)
+        )",
+        [],
+        |row| row.get::<_, bool>(0),
+    )? {
+        return Err(StoreError::InvalidBackup);
+    }
+    if version >= 8
+        && db.query_row(
+            "SELECT EXISTS(
+                SELECT 1 FROM local_billing_ledger l
+                WHERE l.customer_id IS NOT NULL
+                  AND NOT EXISTS(SELECT 1 FROM local_customers c WHERE c.id = l.customer_id)
+            ) OR EXISTS(
+                SELECT 1 FROM local_credit_entries e
+                WHERE NOT EXISTS(SELECT 1 FROM local_customers c WHERE c.id = e.customer_id)
+                   OR (e.invoice_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM local_invoices i WHERE i.id = e.invoice_id))
+            )",
+            [],
+            |row| row.get::<_, bool>(0),
+        )?
+    {
+        return Err(StoreError::InvalidBackup);
+    }
+    if version >= 9
+        && db.query_row(
+            "SELECT EXISTS(
+                SELECT 1 FROM local_retail_payments p
+                WHERE NOT EXISTS(SELECT 1 FROM local_invoices i WHERE i.id = p.invoice_id)
+            ) OR EXISTS(
+                SELECT 1 FROM local_retail_returns r
+                WHERE NOT EXISTS(SELECT 1 FROM local_invoices i WHERE i.id = r.invoice_id)
+            )",
+            [],
+            |row| row.get::<_, bool>(0),
+        )?
+    {
+        return Err(StoreError::InvalidBackup);
+    }
+
+    // Every invoice payload must deserialize cleanly and satisfy total = subtotal + tax,
+    // and any retail payment breakdown must reconcile to the invoice total.
+    let mut stmt = db.prepare("SELECT id, payload FROM local_invoices")?;
+    let mut rows = stmt.query([])?;
+    while let Some(row) = rows.next()? {
+        let id: String = row.get(0)?;
+        let payload: String = row.get(1)?;
+        let invoice: crate::billing::Invoice =
+            serde_json::from_str(&payload).map_err(|_| StoreError::InvalidBackup)?;
+        if invoice.id != id
+            || invoice.subtotal_paise < 0
+            || invoice.tax_paise < 0
+            || invoice.total_paise < 0
+            || invoice.subtotal_paise.checked_add(invoice.tax_paise) != Some(invoice.total_paise)
+        {
+            return Err(StoreError::InvalidBackup);
+        }
+        if version >= 9 {
+            let retail_sum: Option<i64> = db.query_row(
+                "SELECT SUM(amount) FROM local_retail_payments WHERE invoice_id = ?1",
+                [&id],
+                |r| r.get(0),
+            )?;
+            if let Some(paid) = retail_sum {
+                if paid != invoice.total_paise {
+                    return Err(StoreError::InvalidBackup);
+                }
+            }
+        }
+    }
+
     Ok(())
+}
+
+fn canonical_schema(rows: Vec<(String, String, String)>) -> Vec<(String, String, String)> {
+    rows.into_iter()
+        .map(|(kind, name, sql)| (kind, name, sql.replace("\r\n", "\n")))
+        .collect()
 }
 
 fn validate(db: &Connection) -> Result<Manifest, StoreError> {
@@ -429,7 +579,7 @@ fn validate(db: &Connection) -> Result<Manifest, StoreError> {
     } else {
         return Err(StoreError::InvalidBackup);
     };
-    if schema(db)? != expected_schema {
+    if canonical_schema(schema(db)?) != canonical_schema(expected_schema) {
         return Err(StoreError::InvalidBackup);
     }
     let manifest_sql: String = db.query_row(

@@ -1426,3 +1426,120 @@ fn duplicate_restore_with_old_preview_cannot_replace_the_workspace_twice() {
     assert_eq!(digest(&s.0).unwrap(), before);
     assert_eq!(generation(&s.0).unwrap(), epoch);
 }
+
+#[test]
+fn unbalanced_finance_journal_is_refused_and_preserves_live_store() {
+    use crate::finance::PostCashMovement;
+    let d = tempfile::tempdir().unwrap();
+    let mut w = Workspace::new(seeded(&d.path().join("live")));
+    w.unlock(LOGIN).unwrap();
+    w.post_cash_movement(PostCashMovement {
+        operation_id: "cash-in-1".into(),
+        movement_date: "2026-12-01".into(),
+        kind: "opening_balance".into(),
+        amount_paise: 50000,
+        reason: "Opening float".into(),
+        reference: None,
+    })
+    .unwrap();
+    let mut source = w.into_recovery_store();
+    let live_digest = digest(&source.0).unwrap();
+    let archive = d.path().join("archive-finance");
+    export(&mut source, &archive, SECRET).unwrap();
+
+    let db = crate::open_sqlite(&archive).unwrap();
+    db.pragma_update(None, "key", SECRET).unwrap();
+    let trigger: String = db
+        .query_row(
+            "SELECT sql FROM sqlite_schema WHERE lower(name)='local_finance_journal_no_update'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    db.execute_batch("DROP TRIGGER local_finance_journal_no_update")
+        .unwrap();
+    db.execute(
+        "UPDATE local_finance_journal SET amount_paise=amount_paise+100 WHERE account='cash'",
+        [],
+    )
+    .unwrap();
+    db.execute_batch(&trigger).unwrap();
+    let payload: String = db
+        .query_row(
+            "SELECT payload FROM sornio_backup_manifest WHERE singleton=1",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    let mut manifest: Manifest = serde_json::from_str(&payload).unwrap();
+    manifest.digest = digest(&db).unwrap();
+    db.execute(
+        "UPDATE sornio_backup_manifest SET payload=?1 WHERE singleton=1",
+        [serde_json::to_string(&manifest).unwrap()],
+    )
+    .unwrap();
+    drop(db);
+
+    assert!(matches!(
+        preview(&mut source, &archive, SECRET, LOGIN),
+        Err(StoreError::InvalidBackup)
+    ));
+    assert_eq!(digest(&source.0).unwrap(), live_digest);
+}
+
+#[test]
+fn tampered_invoice_total_is_refused_fail_closed() {
+    let d = tempfile::tempdir().unwrap();
+    let mut source = seeded(&d.path().join("live"));
+    let invoice = source.post_invoice(sale("invoice-tamper-check", 1)).unwrap();
+    let live_digest = digest(&source.0).unwrap();
+    let archive = d.path().join("archive-invoice");
+    export(&mut source, &archive, SECRET).unwrap();
+
+    let db = crate::open_sqlite(&archive).unwrap();
+    db.pragma_update(None, "key", SECRET).unwrap();
+    let mut tampered = invoice.clone();
+    tampered.total_paise += 1;
+    db.execute(
+        "UPDATE local_invoices SET payload=?1 WHERE id=?2",
+        params![serde_json::to_string(&tampered).unwrap(), invoice.id],
+    )
+    .unwrap();
+    let payload: String = db
+        .query_row(
+            "SELECT payload FROM sornio_backup_manifest WHERE singleton=1",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    let mut manifest: Manifest = serde_json::from_str(&payload).unwrap();
+    manifest.digest = digest(&db).unwrap();
+    db.execute(
+        "UPDATE sornio_backup_manifest SET payload=?1 WHERE singleton=1",
+        [serde_json::to_string(&manifest).unwrap()],
+    )
+    .unwrap();
+    drop(db);
+
+    assert!(matches!(
+        preview(&mut source, &archive, SECRET, LOGIN),
+        Err(StoreError::InvalidBackup)
+    ));
+    assert_eq!(digest(&source.0).unwrap(), live_digest);
+}
+
+#[test]
+fn canonical_schema_normalizes_crlf_line_endings() {
+    let lf = vec![(
+        "table".to_string(),
+        "t".to_string(),
+        "CREATE TABLE t(\n  id TEXT PRIMARY KEY\n)".to_string(),
+    )];
+    let crlf = vec![(
+        "table".to_string(),
+        "t".to_string(),
+        "CREATE TABLE t(\r\n  id TEXT PRIMARY KEY\r\n)".to_string(),
+    )];
+    assert_eq!(canonical_schema(lf), canonical_schema(crlf));
+}
+
