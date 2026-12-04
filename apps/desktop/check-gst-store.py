@@ -25,8 +25,11 @@ def verify_reconciliation(reconciliation, fixture):
     digital = int(reconciliation["digitalPendingPaise"])
     refunds = int(reconciliation["refundsPendingPaise"])
     difference = int(reconciliation["receivablesDifferencePaise"])
-    equal(digital, fixture["upi_tender_paise"], "digital pending")
-    equal(refunds, fixture["return_refund_paise"], "refunds pending")
+    # This fixture returns against an unsettled UPI payment. The return reduces
+    # its outstanding receivable; only a return against a settled payment
+    # creates a separate pending digital refund obligation.
+    equal(digital, fixture["upi_tender_paise"] - fixture["return_refund_paise"], "digital pending")
+    equal(refunds, 0, "refunds pending")
     equal(difference, digital - refunds, "receivables difference versus pending settlements")
     equal(difference, fixture["upi_tender_paise"] - fixture["return_refund_paise"],
           "fixture receivables difference")
@@ -40,6 +43,20 @@ def verify_reconciliation(reconciliation, fixture):
             "cashDifferencePaise", "inventoryDifferencePaise", "payablesDifferencePaise",
             "cashStatus", "inventoryStatus", "receivablesStatus", "payablesStatus")
     }, separators=(",", ":")))
+
+
+def verify_unsettled_upi_return(retail, ids, fixture):
+    upi = next(row for row in retail["payments"] if row["method"] == "upi")
+    equal(upi["status"], "pending", "UPI settlement status")
+    equal(upi["refundablePaise"], fixture["upi_tender_paise"] - fixture["return_refund_paise"],
+          "remaining UPI payment")
+    pending_return = retail["pending"]
+    equal(pending_return["receipt"]["operationId"], ids["salesReturnId"], "return operation identity")
+    equal(pending_return["request"]["action"]["refunds"],
+          [{"paymentId": upi["id"], "amountPaise": fixture["return_refund_paise"]}],
+          "return allocated to unsettled UPI")
+    equal(pending_return["receipt"]["data"]["pendingRefundIds"], [], "return refund obligations")
+    equal(retail["refunds"], [], "persisted refund obligations")
 
 
 def audit(args, result):
@@ -120,6 +137,7 @@ def audit(args, result):
               [fixture["p1_discount_paise"], fixture["p2_discount_paise"]], "historical line discounts")
         amounts = {row["method"]: row["amountPaise"] for row in retail["payments"]}
         equal(sum(row["amountPaise"] for row in retail["payments"]), fixture["sale_total_paise"], "tender sum")
+        verify_unsettled_upi_return(retail, ids, fixture)
         p1 = next(row for row in products if row["sku"] == "GST-P1")
         p2 = next(row for row in products if row["sku"] == "GST-P2")
         csv = next(row for row in products if row["sku"] == "GST-CSV")

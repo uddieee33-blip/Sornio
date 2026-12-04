@@ -66,7 +66,7 @@ class GstReconciliationAudit(unittest.TestCase):
 
     def setUp(self):
         self.row = {
-            "digitalPendingPaise": "10000", "refundsPendingPaise": "5544",
+            "digitalPendingPaise": "4456", "refundsPendingPaise": "0",
             "receivablesDifferencePaise": "4456", "cashDifferencePaise": "0",
             "inventoryDifferencePaise": "0", "payablesDifferencePaise": "0",
             "cashStatus": "reconciled", "inventoryStatus": "reconciled",
@@ -86,7 +86,7 @@ class GstReconciliationAudit(unittest.TestCase):
                     self.audit_module.verify_reconciliation(altered, self.fixture)
 
     def test_consistent_but_wrong_pending_amounts_are_rejected(self):
-        self.row.update(digitalPendingPaise="10001", receivablesDifferencePaise="4457")
+        self.row.update(digitalPendingPaise="4457", receivablesDifferencePaise="4457")
         with self.assertRaisesRegex(AssertionError, "digital pending"):
             self.audit_module.verify_reconciliation(self.row, self.fixture)
 
@@ -94,6 +94,24 @@ class GstReconciliationAudit(unittest.TestCase):
         self.row["receivablesDifferencePaise"] = "0"
         with self.assertRaisesRegex(AssertionError, "receivables difference"):
             self.audit_module.verify_reconciliation(self.row, self.fixture)
+
+    def test_settled_payment_interpretation_is_rejected(self):
+        self.row.update(digitalPendingPaise="10000", refundsPendingPaise="5544")
+        with self.assertRaisesRegex(AssertionError, "digital pending"):
+            self.audit_module.verify_reconciliation(self.row, self.fixture)
+
+    def test_return_allocation_and_obligation_are_verified(self):
+        retail = {
+            "payments": [{"id": "upi-1", "method": "upi", "status": "pending", "refundablePaise": 4456}],
+            "pending": {"receipt": {"operationId": "return-1", "data": {"pendingRefundIds": []}},
+                        "request": {"action": {"refunds": [{"paymentId": "upi-1", "amountPaise": 5544}]}}},
+            "refunds": [],
+        }
+        ids = {"salesReturnId": "return-1"}
+        self.audit_module.verify_unsettled_upi_return(retail, ids, self.fixture)
+        retail["pending"]["request"]["action"]["refunds"][0]["paymentId"] = "different-payment"
+        with self.assertRaisesRegex(AssertionError, "return allocated"):
+            self.audit_module.verify_unsettled_upi_return(retail, ids, self.fixture)
 
 
 class StockArithmetic(unittest.TestCase):
