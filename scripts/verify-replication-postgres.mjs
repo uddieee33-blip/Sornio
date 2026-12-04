@@ -162,12 +162,12 @@ try {
     join(root, 'packages/replication-cloud/sql/20261103000000_native_financial_replication.sql'),
     'utf8',
   );
-  // Fresh installation applies the base migration plus the forward RLS hardening.
+  // The forward RLS hardening reaches databases where the base was already
+  // applied. The upgrade path below applies them in sequence on real PostgreSQL.
   const hardeningSql = readFileSync(
     join(root, 'packages/replication-cloud/sql/20261204000000_replication_rls_hardening.sql'),
     'utf8',
   );
-  const migrationSql = sql + '\n' + hardeningSql;
 
   const actor = (role, extra = {}) => ({
     businessId: extra.businessId || 'biz-pg-worker1',
@@ -229,9 +229,60 @@ try {
   const admin = new pg.Client({ connectionString: url });
   await admin.connect();
   const db = asDb(admin);
-  for (const stmt of statements(migrationSql)) {
+
+  // --- Upgrade path on real PostgreSQL -------------------------------------
+  // Apply ONLY the base migration first, exactly as a database provisioned
+  // before the hardening existed would have it, then prove the forward migration
+  // hardens it in place (the base re-run would be skipped by the runner).
+  for (const stmt of statements(sql)) {
     await admin.query(stmt);
   }
+  check(true, 'base migration applied on server PostgreSQL (pre-hardening upgrade baseline)');
+
+  const rlsState = async () => {
+    const res = await admin.query(
+      `SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity
+         FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = 'native_replication'
+          AND c.relname IN ('businesses','devices','stream_heads','acks')`,
+    );
+    return Object.fromEntries(res.rows.map((row) => [row.relname, row]));
+  };
+  const readerPolicyCount = async () => {
+    const res = await admin.query(
+      `SELECT COUNT(*)::int AS n FROM pg_policies
+        WHERE schemaname = 'native_replication'
+          AND policyname IN ('businesses_readers','devices_readers','stream_heads_readers','events_readers','acks_readers')`,
+    );
+    return res.rows[0].n;
+  };
+
+  const before = await rlsState();
+  check(
+    !before.businesses.relrowsecurity && !before.devices.relrowsecurity && !before.stream_heads.relrowsecurity,
+    'provisioned base leaves businesses/devices/stream_heads without RLS before the forward migration',
+  );
+  check(!before.acks.relforcerowsecurity, 'provisioned base does not force RLS on acks before the forward migration');
+  check((await readerPolicyCount()) === 0, 'provisioned base has no companion reader policies before the forward migration');
+
+  // Apply ONLY the forward hardening, as the upgrade runner would on the already
+  // provisioned database, then re-apply it to prove idempotency.
+  for (const stmt of statements(hardeningSql)) {
+    await admin.query(stmt);
+  }
+  const after = await rlsState();
+  check(
+    after.businesses.relrowsecurity && after.businesses.relforcerowsecurity
+      && after.devices.relrowsecurity && after.devices.relforcerowsecurity
+      && after.stream_heads.relrowsecurity && after.stream_heads.relforcerowsecurity
+      && after.acks.relforcerowsecurity,
+    'forward migration enables and forces RLS on the upgraded server PostgreSQL database',
+  );
+  check((await readerPolicyCount()) === 5, 'forward migration adds all five companion reader policies on upgrade');
+  for (const stmt of statements(hardeningSql)) {
+    await admin.query(stmt);
+  }
+  check((await readerPolicyCount()) === 5, 'forward migration is idempotent on re-application (upgrade runner safe)');
   check(true, 'migration applied on server PostgreSQL');
 
   const pub = actor('publisher');
