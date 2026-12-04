@@ -774,3 +774,20 @@ Round 9 (head `b52cd38`, run 47244567286) carried the verified item selection (r
 **79 Python tests pass** locally (2 new contracts pin the verified save and the ordered full dump); native Rust source unchanged.
 
 **Status after round 10:** P0-1 print PASS; P0-2 restart auth PASS; P0-3 installer identity PASS; installed lifecycle PASS (rounds 3, 6, 7, 9); Phase 23 upgrade/offline/scale PASS (rounds 3, 7, 9). The remaining open item is a clean hosted pass of the installed nonzero-GST rate-change save and the persisted audit. Round 10 either confirms the save (recovering a dropped submit) or names the exact refusal in the annotation, making the next outcome decisive rather than blind. Acceptance remains IN PROGRESS; no physical-printer, Authenticode, Punjabi-linguistic or statutory GST claim is made.
+
+
+### R23 hosted verification — round 10 decisive diagnosis and the round-11 product repair
+
+Round 10 (head `9688564`, run 47272786575) carried the verified tax save and the ordered, full-width failure dump. Results: **local-windows FAILURE** (a restart-unlock race, below), Phase 23 skipped, **GST FAILURE** (job 144860437509) — but the improved diagnostics finally named the exact refusal instead of an opaque timeout:
+
+> `GST details save was refused: … Saved revision 1 · Taxable | Save GST details | Enter percentages to 2 decimals and the fixed cess in rupees. Use 0 for an explicit zero.`
+
+**Root cause — a genuine product defect in the item GST editor.** `InventoryPanel.draftFromRow` derived `cessFixedRupees` with `formatPaiseInput(row.cessFixedPaise)`, whose default `zeroText` is `''`. A saved row whose fixed cess is 0 therefore loaded a **blank** "Fixed cess per unit (₹)" field, while `saveTax` requires a parseable explicit zero (`parseFixedDecimal('') === null`). Loading P1 (revision 1, zero fixed cess) and pressing Save failed its own validation. `ratePercent`/`cessPercent` already render `"0"` via `String(.../100)`; only fixed cess used the blank-for-zero default. A real operator changing just the rate would hit the same refusal — the acceptance scenario exposed a true round-trip bug, not a harness artifact. The earlier "form absent" (round 6) and duplicate-label theories were artifacts of the truncated annotation and are retired.
+
+**Round-11 repair (code commit `6b47f3773eea6e38c7af0529a5bff9fea81b8b4d`):**
+- `draftFromRow` passes `formatPaiseInput(row.cessFixedPaise, '0')`, pre-populating an explicit zero so a saved row round-trips unchanged. `saveTax`'s strict explicit-zero validation is **unchanged** — no guard weakened, no business rule relaxed.
+- The round-10 lifecycle regression is also fixed: `launch()`'s unlock recovery fired blindly after a 20 s poll and timed out focusing "Local password" on a workspace that had already opened (or was still decrypting a large SQLCipher database after the purchasing/retail lifecycle). The recovery is now guarded on the field still existing and the gate still being locked, with a 40 s unlock window; `submit_unlock_via_password` no-ops when already unlocked.
+
+**Tests:** `test-tax-draft.mjs` (5 runtime tests) proves the zero/non-zero fixed-cess round-trip through `saveTax`'s parse, wired into the browser `node --test` gate and `test:split-payments`; 2 static contracts pin the explicit-zero pre-population and the guarded unlock recovery. **81 Python tests, 52 desktop node tests, `tsc --noEmit` clean**; native Rust source unchanged.
+
+**Status after round 11:** P0-1 print PASS; P0-2 restart auth PASS; P0-3 installer identity PASS; installed lifecycle PASS (rounds 3, 6, 7, 9); Phase 23 upgrade/offline/scale PASS (rounds 3, 7, 9). The GST rate-change refusal is now repaired at the product source and the lifecycle unlock race is guarded; a clean hosted pass of the full installed nonzero-GST scenario, persisted audit, lifecycle and Phase 23 on one head is the remaining gate. Acceptance remains IN PROGRESS; no physical-printer, Authenticode, Punjabi-linguistic or statutory GST claim is made.
