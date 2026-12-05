@@ -145,6 +145,7 @@ try {
     buildCompanionSnapshot,
     ingestDurable,
     hydrateFromPostgres,
+    snapshotFromPostgres,
     enrollPrivileged,
     revokePrivileged,
     issueStagingToken,
@@ -159,6 +160,12 @@ try {
   const ISO = '2026-11-03T10:00:00.000Z';
   const sql = readFileSync(
     join(root, 'packages/replication-cloud/sql/20261103000000_native_financial_replication.sql'),
+    'utf8',
+  );
+  // The forward RLS hardening reaches databases where the base was already
+  // applied. The upgrade path below applies them in sequence on real PostgreSQL.
+  const hardeningSql = readFileSync(
+    join(root, 'packages/replication-cloud/sql/20261204000000_replication_rls_hardening.sql'),
     'utf8',
   );
 
@@ -222,9 +229,60 @@ try {
   const admin = new pg.Client({ connectionString: url });
   await admin.connect();
   const db = asDb(admin);
+
+  // --- Upgrade path on real PostgreSQL -------------------------------------
+  // Apply ONLY the base migration first, exactly as a database provisioned
+  // before the hardening existed would have it, then prove the forward migration
+  // hardens it in place (the base re-run would be skipped by the runner).
   for (const stmt of statements(sql)) {
     await admin.query(stmt);
   }
+  check(true, 'base migration applied on server PostgreSQL (pre-hardening upgrade baseline)');
+
+  const rlsState = async () => {
+    const res = await admin.query(
+      `SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity
+         FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = 'native_replication'
+          AND c.relname IN ('businesses','devices','stream_heads','acks')`,
+    );
+    return Object.fromEntries(res.rows.map((row) => [row.relname, row]));
+  };
+  const readerPolicyCount = async () => {
+    const res = await admin.query(
+      `SELECT COUNT(*)::int AS n FROM pg_policies
+        WHERE schemaname = 'native_replication'
+          AND policyname IN ('businesses_readers','devices_readers','stream_heads_readers','events_readers','acks_readers')`,
+    );
+    return res.rows[0].n;
+  };
+
+  const before = await rlsState();
+  check(
+    !before.businesses.relrowsecurity && !before.devices.relrowsecurity && !before.stream_heads.relrowsecurity,
+    'provisioned base leaves businesses/devices/stream_heads without RLS before the forward migration',
+  );
+  check(!before.acks.relforcerowsecurity, 'provisioned base does not force RLS on acks before the forward migration');
+  check((await readerPolicyCount()) === 0, 'provisioned base has no companion reader policies before the forward migration');
+
+  // Apply ONLY the forward hardening, as the upgrade runner would on the already
+  // provisioned database, then re-apply it to prove idempotency.
+  for (const stmt of statements(hardeningSql)) {
+    await admin.query(stmt);
+  }
+  const after = await rlsState();
+  check(
+    after.businesses.relrowsecurity && after.businesses.relforcerowsecurity
+      && after.devices.relrowsecurity && after.devices.relforcerowsecurity
+      && after.stream_heads.relrowsecurity && after.stream_heads.relforcerowsecurity
+      && after.acks.relforcerowsecurity,
+    'forward migration enables and forces RLS on the upgraded server PostgreSQL database',
+  );
+  check((await readerPolicyCount()) === 5, 'forward migration adds all five companion reader policies on upgrade');
+  for (const stmt of statements(hardeningSql)) {
+    await admin.query(stmt);
+  }
+  check((await readerPolicyCount()) === 5, 'forward migration is idempotent on re-application (upgrade runner safe)');
   check(true, 'migration applied on server PostgreSQL');
 
   const pub = actor('publisher');
@@ -442,6 +500,95 @@ try {
     await admin.query('ROLLBACK');
   }
   check(cashierBlocked, 'cashier role cannot read customer ledger on server PostgreSQL');
+
+  // Each denial has a separate transaction: PostgreSQL aborts the current
+  // transaction after an expected permission error. Test the real cashier role,
+  // not the superuser connection used for migration setup.
+  for (const [label, query] of [
+    ['customer phone', 'SELECT phone FROM native_replication.customers'],
+    ['customer statements', 'SELECT * FROM native_replication.customer_statements'],
+    ['raw event payloads', 'SELECT payload FROM native_replication.events'],
+  ]) {
+    await admin.query('BEGIN');
+    let denied = false;
+    try {
+      await admin.query(`SELECT set_config('request.jwt.claims', $1, true)`, [
+        JSON.stringify({ business_id: pub.businessId, role: 'cashier' }),
+      ]);
+      await admin.query('SET LOCAL ROLE sornio_cashier');
+      try { await admin.query(query); }
+      catch (error) { denied = error?.code === '42501'; }
+    } finally { await admin.query('ROLLBACK'); }
+    check(denied, `cashier database role is denied ${label}`);
+  }
+  await admin.query('BEGIN');
+  try {
+    await admin.query(`SELECT set_config('request.jwt.claims', $1, true)`, [
+      JSON.stringify({ business_id: pub.businessId, role: 'cashier' }),
+    ]);
+    await admin.query('SET LOCAL ROLE sornio_cashier');
+    const own = await admin.query(`SELECT invoice_id FROM native_replication.invoices WHERE invoice_id = 'bill-kirana-iso'`);
+    const foreign = await admin.query(`SELECT invoice_id FROM native_replication.invoices WHERE invoice_id = 'bill-salon-iso'`);
+    check(own.rows.length === 1 && foreign.rows.length === 0, 'cashier invoice RLS permits own business and hides other business');
+  } finally { await admin.query('ROLLBACK'); }
+
+  // Use a privileged connection to verify the application projection itself
+  // never reads customer PII or journal payloads for a cashier. The separate
+  // least-privilege role gate above remains unchanged.
+  const cashier = actor('cashier');
+  await enrollPrivileged(db, cashier);
+  await admin.query(
+    `INSERT INTO native_replication.customers (business_id, customer_id, name, phone, outstanding_paise)
+     VALUES ($1, 'cust-private-check', 'Synthetic', '9876543210', 0)`,
+    [pub.businessId],
+  );
+  const readerSql = [];
+  const observedDb = {
+    query: async (query, params = []) => { readerSql.push(query); return asDb(admin).query(query, params); },
+    exec: async (query) => asDb(admin).exec(query),
+  };
+  let cashierStore;
+  const cashierResult = await snapshotFromPostgres(observedDb, cashier, ISO, NOW, (store, principal, iso, now) => {
+    cashierStore = store;
+    return buildCompanionSnapshot(store, principal, iso, now);
+  });
+  check(cashierStore.customerDataRestricted, 'cashier hydration is marked restricted');
+  check(cashierStore.customers.size === 0, 'cashier projection never loads restricted customer ledger');
+  check(!readerSql.some((q) => /native_replication\.(events|customers|customer_statements|pending_retail)/i.test(q)), 'cashier skips restricted customer, event, and pending retail queries');
+  check(!JSON.stringify(cashierResult).includes('9876543210'), 'cashier snapshot excludes seeded phone');
+  const fullProjection = await hydrateFromPostgres(asDb(admin), pub.businessId);
+  check(fullProjection.customers.get(`${pub.businessId}|cust-private-check`)?.phone === '9876543210', 'full hydration retains phone');
+
+  // Execute snapshotFromPostgres under real restricted PostgreSQL roles.
+  const manager = actor('manager');
+  const auditor = actor('auditor');
+  await enrollPrivileged(db, manager);
+  await enrollPrivileged(db, auditor);
+  for (const [rolePrincipal, pgRole] of [
+    [cashier, 'sornio_cashier'],
+    [manager, 'sornio_manager'],
+    [owner, 'sornio_owner'],
+    [auditor, 'sornio_auditor'],
+  ]) {
+    await admin.query('BEGIN');
+    try {
+      await admin.query(`SELECT set_config('request.jwt.claims', $1, true)`, [
+        JSON.stringify({ business_id: pub.businessId, role: rolePrincipal.role }),
+      ]);
+      await admin.query(`SET LOCAL ROLE ${pgRole}`);
+      const snap = parseCompanionSnapshot(
+        await snapshotFromPostgres(asDb(admin), rolePrincipal, ISO, NOW, buildCompanionSnapshot),
+      );
+      check(snap.businessId === pub.businessId, `real ${pgRole} executes snapshotFromPostgres on server PostgreSQL`);
+      if (pgRole === 'sornio_cashier') {
+        check(snap.customers.length === 0 && !JSON.stringify(snap).includes('9876543210'), 'real sornio_cashier snapshot omits customers and phone');
+      } else {
+        check(snap.customers.some((c) => c.phone === '9876543210'), `real ${pgRole} snapshot retains customer phone`);
+      }
+    } finally {
+      await admin.query('ROLLBACK');
+    }
+  }
 
   await workerA.end();
   await workerB.end();

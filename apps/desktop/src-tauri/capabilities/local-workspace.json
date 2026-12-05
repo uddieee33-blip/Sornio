@@ -7,11 +7,14 @@
   ],
   "permissions": [
     "workspace-drafts",
+    "local-preferences",
     "local-stock",
     "local-billing",
     "local-identity",
     "local-customers",
     "local-retail",
-    "local-recovery"
+    "local-recovery",
+    "local-purchasing",
+    "local-finance"
   ]
 }

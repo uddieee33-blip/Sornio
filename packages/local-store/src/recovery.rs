@@ -54,12 +54,12 @@ pub struct BackupPreview {
 }
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-struct Manifest {
-    format: i64,
-    schema: i64,
-    id: String,
-    created: i64,
-    digest: String,
+pub(crate) struct Manifest {
+    pub(crate) format: i64,
+    pub(crate) schema: i64,
+    pub(crate) id: String,
+    pub(crate) created: i64,
+    pub(crate) digest: String,
 }
 
 fn storage<T>(r: std::io::Result<T>) -> Result<T, StoreError> {
@@ -134,7 +134,7 @@ fn hash_field(hash: &mut Sha256, bytes: &[u8]) {
     hash.update((bytes.len() as u64).to_le_bytes());
     hash.update(bytes);
 }
-fn digest(db: &Connection) -> Result<String, StoreError> {
+pub(crate) fn digest(db: &Connection) -> Result<String, StoreError> {
     digest_inner(db, false)
 }
 fn fingerprint(db: &Connection) -> Result<String, StoreError> {
@@ -346,7 +346,7 @@ fn details(db: &Connection, manifest: &Manifest, sha: String) -> Result<BackupPr
     })
 }
 fn encrypted(path: &Path, secret: &str) -> Result<Connection, StoreError> {
-    let db = Connection::open_with_flags(
+    let db = crate::open_sqlite_with_flags(
         path,
         OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
     )?;
@@ -356,6 +356,177 @@ fn encrypted(path: &Path, secret: &str) -> Result<Connection, StoreError> {
     db.pragma_update(None, "temp_store", "MEMORY")?;
     Ok(db)
 }
+/// Archive schema and digest checks establish structural integrity. Verify the
+/// accounting balances, referential consistency, stock arithmetic, and invoice
+/// totals independently before an archive can replace live data.
+fn verify_archive_journals(db: &Connection, version: i64) -> Result<(), StoreError> {
+    for (introduced, table, key, amount) in [
+        (5, "local_billing_ledger", "invoice_id", "amount_paise"),
+        (8, "local_customer_journal", "operation_id", "amount_paise"),
+        (9, "local_retail_journal", "operation_id", "amount"),
+        (23, "local_supplier_journal", "operation_id", "amount_paise"),
+        (
+            25,
+            "local_cash_adjustment_journal",
+            "operation_id",
+            "amount_paise",
+        ),
+        (26, "local_finance_journal", "operation_id", "amount_paise"),
+        (26, "local_cost_journal", "operation_id", "amount_paise"),
+    ] {
+        if version < introduced {
+            continue;
+        }
+        let sql = format!(
+            "SELECT EXISTS(SELECT 1 FROM {table} GROUP BY {key} HAVING SUM({amount}) <> 0)"
+        );
+        if db.query_row(&sql, [], |row| row.get::<_, bool>(0))? {
+            return Err(StoreError::InvalidBackup);
+        }
+    }
+    if version >= 27
+        && db.query_row(
+            "SELECT EXISTS(
+                SELECT 1 FROM local_gst_journal
+                WHERE account IN ('sales_discount', 'discount_contra')
+                GROUP BY operation_id
+                HAVING SUM(amount_paise) <> 0
+            )",
+            [],
+            |row| row.get::<_, bool>(0),
+        )?
+    {
+        return Err(StoreError::InvalidBackup);
+    }
+
+    // Stock, product, and ledger numeric bounds.
+    if db.query_row(
+        "SELECT EXISTS(
+            SELECT 1 FROM local_products
+            WHERE typeof(unit_price_paise) <> 'integer'
+               OR unit_price_paise NOT BETWEEN 0 AND 9000000000000
+               OR typeof(stock_milli) <> 'integer'
+               OR stock_milli NOT BETWEEN 0 AND 9000000000000
+               OR typeof(revision) <> 'integer'
+               OR revision < 1
+        ) OR EXISTS(
+            SELECT 1 FROM local_invoice_stock
+            WHERE typeof(quantity_milli) <> 'integer'
+               OR quantity_milli <= 0
+               OR typeof(before_milli) <> 'integer'
+               OR before_milli < quantity_milli
+               OR typeof(after_milli) <> 'integer'
+               OR after_milli <> before_milli - quantity_milli
+        ) OR EXISTS(
+            SELECT 1 FROM local_billing_ledger
+            WHERE typeof(amount_paise) <> 'integer'
+               OR amount_paise = 0
+               OR amount_paise NOT BETWEEN -9000000000000 AND 9000000000000
+        )",
+        [],
+        |row| row.get::<_, bool>(0),
+    )? {
+        return Err(StoreError::InvalidBackup);
+    }
+
+    // Referential checks across invoices, stock deductions, audit/outbox, credit, and retail payments.
+    if db.query_row(
+        "SELECT EXISTS(
+            SELECT 1 FROM local_invoice_stock s
+            WHERE NOT EXISTS(SELECT 1 FROM local_invoices i WHERE i.id = s.invoice_id)
+               OR NOT EXISTS(SELECT 1 FROM local_products p WHERE p.id = s.product_id)
+        ) OR EXISTS(
+            SELECT 1 FROM local_billing_ledger l
+            WHERE NOT EXISTS(SELECT 1 FROM local_invoices i WHERE i.id = l.invoice_id)
+        ) OR EXISTS(
+            SELECT 1 FROM local_billing_audit a
+            WHERE NOT EXISTS(SELECT 1 FROM local_invoices i WHERE i.id = a.invoice_id)
+        ) OR EXISTS(
+            SELECT 1 FROM local_billing_outbox o
+            WHERE NOT EXISTS(SELECT 1 FROM local_invoices i WHERE i.id = o.invoice_id)
+        ) OR EXISTS(
+            SELECT 1 FROM local_invoices i
+            WHERE NOT EXISTS(SELECT 1 FROM local_billing_audit a WHERE a.invoice_id = i.id)
+               OR NOT EXISTS(SELECT 1 FROM local_billing_outbox o WHERE o.invoice_id = i.id)
+        )",
+        [],
+        |row| row.get::<_, bool>(0),
+    )? {
+        return Err(StoreError::InvalidBackup);
+    }
+    if version >= 8
+        && db.query_row(
+            "SELECT EXISTS(
+                SELECT 1 FROM local_billing_ledger l
+                WHERE l.customer_id IS NOT NULL
+                  AND NOT EXISTS(SELECT 1 FROM local_customers c WHERE c.id = l.customer_id)
+            ) OR EXISTS(
+                SELECT 1 FROM local_credit_entries e
+                WHERE NOT EXISTS(SELECT 1 FROM local_customers c WHERE c.id = e.customer_id)
+                   OR (e.invoice_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM local_invoices i WHERE i.id = e.invoice_id))
+            )",
+            [],
+            |row| row.get::<_, bool>(0),
+        )?
+    {
+        return Err(StoreError::InvalidBackup);
+    }
+    if version >= 9
+        && db.query_row(
+            "SELECT EXISTS(
+                SELECT 1 FROM local_retail_payments p
+                WHERE NOT EXISTS(SELECT 1 FROM local_invoices i WHERE i.id = p.invoice_id)
+            ) OR EXISTS(
+                SELECT 1 FROM local_retail_returns r
+                WHERE NOT EXISTS(SELECT 1 FROM local_invoices i WHERE i.id = r.invoice_id)
+            )",
+            [],
+            |row| row.get::<_, bool>(0),
+        )?
+    {
+        return Err(StoreError::InvalidBackup);
+    }
+
+    // Every invoice payload must deserialize cleanly and satisfy total = subtotal + tax,
+    // and any retail payment breakdown must reconcile to the invoice total.
+    let mut stmt = db.prepare("SELECT id, payload FROM local_invoices")?;
+    let mut rows = stmt.query([])?;
+    while let Some(row) = rows.next()? {
+        let id: String = row.get(0)?;
+        let payload: String = row.get(1)?;
+        let invoice: crate::billing::Invoice =
+            serde_json::from_str(&payload).map_err(|_| StoreError::InvalidBackup)?;
+        if invoice.id != id
+            || invoice.subtotal_paise < 0
+            || invoice.tax_paise < 0
+            || invoice.total_paise < 0
+            || invoice.subtotal_paise.checked_add(invoice.tax_paise) != Some(invoice.total_paise)
+        {
+            return Err(StoreError::InvalidBackup);
+        }
+        if version >= 9 {
+            let retail_sum: Option<i64> = db.query_row(
+                "SELECT SUM(amount) FROM local_retail_payments WHERE invoice_id = ?1",
+                [&id],
+                |r| r.get(0),
+            )?;
+            if let Some(paid) = retail_sum {
+                if paid != invoice.total_paise {
+                    return Err(StoreError::InvalidBackup);
+                }
+            }
+        }
+    }
+
+    Ok(())
+}
+
+fn canonical_schema(rows: Vec<(String, String, String)>) -> Vec<(String, String, String)> {
+    rows.into_iter()
+        .map(|(kind, name, sql)| (kind, name, sql.replace("\r\n", "\n")))
+        .collect()
+}
+
 fn validate(db: &Connection) -> Result<Manifest, StoreError> {
     // Version and trusted schema are checked before any application triggers/migrations can execute.
     let version: i64 = db.pragma_query_value(None, "user_version", |r| r.get(0))?;
@@ -368,6 +539,34 @@ fn validate(db: &Connection) -> Result<Manifest, StoreError> {
     let expected_schema = if version == SCHEMA_VERSION {
         let reference = Store::open(Path::new(":memory:"), &random_id()?)?;
         schema(&reference.0)?
+    } else if version == 26 {
+        serde_json::from_str(include_str!("../fixtures/recovery-v26-schema.json"))?
+    } else if version == 24 {
+        serde_json::from_str(include_str!("../fixtures/recovery-v24-schema.json"))?
+    } else if version == 23 {
+        serde_json::from_str(include_str!("../fixtures/recovery-v23-schema.json"))?
+    } else if version == 22 {
+        serde_json::from_str(include_str!("../fixtures/recovery-v22-schema.json"))?
+    } else if version == 21 {
+        serde_json::from_str(include_str!("../fixtures/recovery-v21-schema.json"))?
+    } else if version == 20 {
+        serde_json::from_str(include_str!("../fixtures/recovery-v20-schema.json"))?
+    } else if version == 19 {
+        serde_json::from_str(include_str!("../fixtures/recovery-v19-schema.json"))?
+    } else if version == 18 {
+        serde_json::from_str(include_str!("../fixtures/recovery-v18-schema.json"))?
+    } else if version == 17 {
+        serde_json::from_str(include_str!("../fixtures/recovery-v17-schema.json"))?
+    } else if version == 16 {
+        serde_json::from_str(include_str!("../fixtures/recovery-v16-schema.json"))?
+    } else if version == 15 {
+        serde_json::from_str(include_str!("../fixtures/recovery-v15-schema.json"))?
+    } else if version == 14 {
+        serde_json::from_str(include_str!("../fixtures/recovery-v14-schema.json"))?
+    } else if version == 13 {
+        serde_json::from_str(include_str!("../fixtures/recovery-v13-schema.json"))?
+    } else if version == 12 {
+        serde_json::from_str(include_str!("../fixtures/recovery-v12-schema.json"))?
     } else if version == 11 {
         serde_json::from_str(include_str!("../fixtures/recovery-v11-schema.json"))?
     } else if matches!(version, 5 | 6) {
@@ -380,7 +579,7 @@ fn validate(db: &Connection) -> Result<Manifest, StoreError> {
     } else {
         return Err(StoreError::InvalidBackup);
     };
-    if schema(db)? != expected_schema {
+    if canonical_schema(schema(db)?) != canonical_schema(expected_schema) {
         return Err(StoreError::InvalidBackup);
     }
     let manifest_sql: String = db.query_row(
@@ -424,6 +623,7 @@ fn validate(db: &Connection) -> Result<Manifest, StoreError> {
     if version >= 7 && crate::identity::scope(db)?.business_id != identity.0 {
         return Err(StoreError::InvalidBackup);
     }
+    verify_archive_journals(db, version)?;
     Ok(m)
 }
 #[cfg(test)]
@@ -437,6 +637,23 @@ fn crash_point(phase: &str) {
         }
     }
 }
+#[cfg(windows)]
+fn sync_backup_directory(destination: &Path) -> Result<(), StoreError> {
+    use std::os::windows::fs::OpenOptionsExt;
+
+    // Windows requires backup semantics to open a directory and write access
+    // for File::sync_all (FlushFileBuffers).
+    const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x02000000;
+    let parent = destination.parent().ok_or(StoreError::BackupStorage)?;
+    let directory = storage(
+        std::fs::OpenOptions::new()
+            .write(true)
+            .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
+            .open(parent),
+    )?;
+    storage(directory.sync_all())
+}
+
 fn publish(temp: NamedTempFile, destination: &Path) -> Result<(), StoreError> {
     storage(temp.as_file().sync_all())?;
     temp.persist_noclobber(destination)
@@ -446,6 +663,8 @@ fn publish(temp: NamedTempFile, destination: &Path) -> Result<(), StoreError> {
         File::open(destination.parent().ok_or(StoreError::BackupStorage)?)
             .and_then(|f| f.sync_all()),
     )?;
+    #[cfg(windows)]
+    sync_backup_directory(destination)?;
     Ok(())
 }
 pub(crate) fn export(
@@ -491,7 +710,7 @@ pub(crate) fn export(
     let detached = store.0.execute_batch("DETACH DATABASE recovery_export;");
     let id = result?;
     detached?;
-    let db = Connection::open(temp.path())?;
+    let db = crate::open_sqlite(temp.path())?;
     db.pragma_update(None, "key", secret)?;
     db.pragma_update(None, "cipher_memory_security", "ON")?;
     let manifest = Manifest {

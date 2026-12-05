@@ -149,7 +149,7 @@ impl ReplicationSidecar {
         if key.len() != 64 || !key.bytes().all(|b| b.is_ascii_hexdigit()) {
             return Err(StoreError::InvalidKey);
         }
-        let db = Connection::open(path)?;
+        let db = crate::open_sqlite(path)?;
         db.busy_timeout(Duration::from_secs(5))?;
         db.pragma_update(None, "key", key)?;
         let cipher: Option<String> = db
@@ -164,7 +164,7 @@ impl ReplicationSidecar {
 
     #[cfg(test)]
     fn open_memory() -> Result<Self, StoreError> {
-        let db = Connection::open_in_memory()?;
+        let db = crate::open_sqlite_memory()?;
         db.execute_batch(SIDECAR_SQL)?;
         Ok(Self { db })
     }
@@ -485,6 +485,7 @@ mod tests {
                 unit: "kg".into(),
                 unit_price_paise: 80000,
                 opening_stock_milli: 10000,
+                ..Default::default()
             })
             .unwrap();
         workspace.into_recovery_store()
@@ -492,6 +493,10 @@ mod tests {
 
     fn cash_sale(id: &str) -> PostInvoice {
         PostInvoice {
+            discounts: Vec::new(),
+            authorized_by: None,
+            expected_total_paise: None,
+            review_digest: None,
             operation_id: id.into(),
             lines: vec![BillLine {
                 product_id: "rice".into(),

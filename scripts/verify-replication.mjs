@@ -105,6 +105,7 @@ try {
     setJwtClaims,
     ingestDurable,
     hydrateFromPostgres,
+    snapshotFromPostgres,
     issueStagingToken,
     verifyStagingToken,
     listenStagingIngest,
@@ -278,7 +279,21 @@ try {
   const productionFlag = readFileSync(join(root, 'apps/mobile/app.json'), 'utf8');
   check(productionFlag.includes('"productionSyncEnabled": false'), 'companion production sync stays disabled');
   const schema = readFileSync(join(root, 'packages/local-store/src/lib.rs'), 'utf8');
-  check(/const SCHEMA_VERSION: i64 = 12;/.test(schema), 'financial schema remains 12');
+  // Pin the schema version to the file rather than to a literal. This check is
+  // about the replication contract still matching the store it reads: it must
+  // fail if `migrate` and `SCHEMA_VERSION` disagree, and must *not* fail merely
+  // because the application added another local migration (Phase 11 added
+  // held bills, Phase 13-18J added restaurant, kitchen, hub, staff and
+  // session-signout state, taking 12 → 22). A literal here turned every one of
+  // those into a red replication gate without any replication defect, which is
+  // how a guard stops being read.
+  const declaredVersion = /const SCHEMA_VERSION: i64 = (\d+);/.exec(schema)?.[1];
+  check(declaredVersion !== undefined, 'store declares a numeric schema version');
+  const migrations = [...schema.matchAll(/if locked_version < (\d+)/g)].map((m) => Number(m[1]));
+  check(
+    migrations.length > 0 && Math.max(...migrations) === Number(declaredVersion),
+    `store migrations stay in step with SCHEMA_VERSION (${declaredVersion})`,
+  );
   check(schema.includes('pub mod replication;'), 'sidecar publisher module is declared');
   const rust = readFileSync(join(root, 'packages/local-store/src/replication.rs'), 'utf8');
   check(rust.includes('unpublished_replication'), 'native unpublished outbox reader is wired');
@@ -370,6 +385,20 @@ try {
   check(parsed.overview.todaySales.creditPaise === '0', 'full cash has no customer credit');
   check(parsed.overview.todaySales.digitalPaise === '0', 'full cash has no digital');
   check(parsed.projectionComplete === true, 'cash invoice is complete without retail');
+
+  // A customer may be attached to an ordinary cash invoice without creating
+  // debt. Check the actual ingest and projection, including an exact retry.
+  const cashCustomer = setup('cash-customer');
+  const cashCustomerInvoice = invoiceRow(1, { id: 'bill-customer-cash', tender: 'cash', customerId: 'cust-ravi' });
+  const firstCashCustomerAck = publish(cashCustomer.store, cashCustomer.pub, cashCustomerInvoice);
+  const secondCashCustomerAck = publish(cashCustomer.store, cashCustomer.pub, cashCustomerInvoice);
+  check(firstCashCustomerAck.duplicate === false, 'customer cash invoice accepted');
+  check(secondCashCustomerAck.duplicate === true && secondCashCustomerAck.cursor === firstCashCustomerAck.cursor, 'customer cash retry is idempotent');
+  parsed = snapshotOf(cashCustomer.store, cashCustomer.own);
+  check(parsed.overview.todaySales.cashPaise === '100000', 'customer cash is projected as cash once');
+  check(parsed.overview.todaySales.creditPaise === '0', 'customer cash does not create credit');
+  check(cashCustomer.store.customers.get('biz-kirana-01|cust-ravi').outstandingPaise === 0n, 'customer cash does not change customer debt');
+  check(cashCustomer.store.invoices.get('biz-kirana-01|bill-customer-cash').customerId === 'cust-ravi', 'customer cash preserves invoice customer');
 
   const upiOnly = setup('upi');
   publish(upiOnly.store, upiOnly.pub, invoiceRow(1, { id: 'bill-upi', tender: 'retail', customerId: null, customerName: 'Walk-in' }));
@@ -557,6 +586,8 @@ try {
 
   const sqlPath = join(root, 'packages/replication-cloud/sql/20261103000000_native_financial_replication.sql');
   const sql = readFileSync(sqlPath, 'utf8');
+  const hardeningPath = join(root, 'packages/replication-cloud/sql/20261204000000_replication_rls_hardening.sql');
+  const hardeningSql = readFileSync(hardeningPath, 'utf8');
   check(sql.includes('REVIEW ONLY'), 'SQL migration is review-only');
   check(sql.includes('digital_paise'), 'schema stores digital tenders separately');
   check(sql.includes("allocation_status = 'pending'"), 'incomplete invoices are explicit');
@@ -564,6 +595,12 @@ try {
   check(!sql.includes('GRANT SELECT ON native_replication.customers TO sornio_cashier'), 'cashier is not granted customer ledger');
   check(sql.includes('security_invoker'), 'posted invoice view uses invoker rights');
   check(sql.includes('customer_statements'), 'customer statements persist in SQL');
+  // The base migration stays the historically applied version; the RLS hardening
+  // ships as a forward migration so it reaches already-provisioned databases.
+  check(!sql.includes('businesses_readers'), 'base migration is not edited in place with hardening');
+  check(hardeningSql.includes('REVIEW ONLY'), 'RLS hardening migration is review-only');
+  check(hardeningSql.includes('DROP POLICY IF EXISTS'), 'RLS hardening migration is idempotent for upgrades');
+  check(hardeningSql.includes('businesses_readers') && hardeningSql.includes('acks_readers'), 'forward migration carries the reader-policy hardening');
   const postgresSrc = readFileSync(join(root, 'packages/replication-cloud/src/postgres.ts'), 'utf8');
   check(postgresSrc.includes("set_config('request.jwt.claims'"), 'JWT claims are set through set_config');
   check(postgresSrc.includes(', true)'), 'JWT claims are transaction-local');
@@ -572,12 +609,96 @@ try {
 
   const { PGlite } = await import('@electric-sql/pglite');
   const pg = new PGlite();
-  await applyReplicationMigration(pg, sql);
+  // Fresh installation: base migration followed by the forward RLS hardening.
+  await applyReplicationMigration(pg, sql + '\n' + hardeningSql);
   const tables = await pg.query(
     `SELECT table_name FROM information_schema.tables WHERE table_schema = 'native_replication' ORDER BY table_name`,
   );
   check(tables.rows.some((row) => row.table_name === 'invoices'), 'migration created invoices');
   check(tables.rows.some((row) => row.table_name === 'events'), 'migration created events');
+
+  // Upgrade path: a database provisioned with the ORIGINAL base migration (before
+  // the reader-policy hardening) must reach the same hardened state when only the
+  // forward migration is applied — the already-applied base is never re-run.
+  {
+    const rlsState = async (db) => {
+      const res = await db.query(
+        `SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity
+         FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+         WHERE n.nspname = 'native_replication'
+           AND c.relname IN ('businesses','devices','stream_heads','acks')
+         ORDER BY c.relname`,
+      );
+      return Object.fromEntries(res.rows.map((r) => [r.relname, r]));
+    };
+    const readerPolicies = async (db) =>
+      (await db.query(
+        `SELECT policyname FROM pg_policies
+         WHERE schemaname = 'native_replication'
+           AND policyname IN ('businesses_readers','devices_readers','stream_heads_readers','events_readers','acks_readers')`,
+      )).rows.length;
+
+    const upgraded = new PGlite();
+    await applyReplicationMigration(upgraded, sql);
+    const before = await rlsState(upgraded);
+    check(before.businesses.relrowsecurity === false, 'pre-hardening base leaves businesses without RLS');
+    check(before.devices.relrowsecurity === false, 'pre-hardening base leaves devices without RLS');
+    check(before.stream_heads.relrowsecurity === false, 'pre-hardening base leaves stream_heads without RLS');
+    check(before.acks.relforcerowsecurity === false, 'pre-hardening base does not force RLS on acks');
+    check((await readerPolicies(upgraded)) === 0, 'pre-hardening base has no companion reader policies');
+
+    // Apply ONLY the forward migration, as the migration runner would on upgrade.
+    await applyReplicationMigration(upgraded, hardeningSql);
+    const after = await rlsState(upgraded);
+    for (const t of ['businesses', 'devices', 'stream_heads']) {
+      check(after[t].relrowsecurity === true && after[t].relforcerowsecurity === true, `forward migration enables and forces RLS on ${t}`);
+    }
+    check(after.acks.relforcerowsecurity === true, 'forward migration forces RLS on acks');
+    check((await readerPolicies(upgraded)) === 5, 'forward migration creates all five companion reader policies');
+
+    // Idempotency: re-applying the forward migration must succeed (safe on fresh
+    // installations that already ran the hardened base, and on retry).
+    await applyReplicationMigration(upgraded, hardeningSql);
+    check((await readerPolicies(upgraded)) === 5, 'forward migration is idempotent on re-application');
+
+    // Legitimate publisher operations and tenant isolation on the upgraded database.
+    const upPub = actor('publisher', { businessId: 'biz-upgrade-01', deviceId: 'device-upgrade-pub' });
+    const upOwn = actor('owner', { businessId: 'biz-upgrade-01', deviceId: 'device-upgrade-own' });
+    const upOther = actor('owner', { businessId: 'biz-upgrade-99', deviceId: 'device-upgrade-other' });
+    await enrollPrivileged(upgraded, upPub);
+    await enrollPrivileged(upgraded, upOwn);
+    await enrollPrivileged(upgraded, upOther);
+    const upAck = await ingestDurable(
+      upgraded,
+      upPub,
+      buildEnvelope(upPub, invoiceRow(1, { id: 'bill-upgrade', tender: 'cash', customerId: null, lines: [] }), digest),
+      digest,
+      NOW,
+    );
+    check(!upAck.duplicate, 'upgraded database still accepts legitimate publisher writes');
+    // Count rows belonging to biz-upgrade-01 that are visible while acting as the
+    // given JWT business. The reader policy must expose them only to their owner.
+    const visibleTargetRows = async (db, jwtBusiness, table) => {
+      await db.exec('BEGIN');
+      try {
+        await setJwtClaims(db, { business_id: jwtBusiness, role: 'owner' });
+        await db.exec('SET LOCAL ROLE sornio_owner');
+        const res = await db.query(
+          `SELECT COUNT(*)::int AS n FROM native_replication.${table} WHERE business_id = 'biz-upgrade-01'`,
+        );
+        return res.rows[0].n;
+      } finally {
+        await db.exec('ROLLBACK');
+      }
+    };
+    for (const table of ['businesses', 'devices', 'stream_heads', 'events', 'acks']) {
+      const own = await visibleTargetRows(upgraded, 'biz-upgrade-01', table);
+      const other = await visibleTargetRows(upgraded, 'biz-upgrade-99', table);
+      check(own >= 1, `upgraded owner reads own ${table} through the forward reader policy`);
+      check(other === 0, `upgraded RLS isolates ${table} from another business`);
+    }
+    await upgraded.close();
+  }
 
   await enrollSql(pg, publisher);
   await setJwtClaims(pg, { business_id: 'biz-kirana-01', role: 'owner' });
@@ -601,6 +722,21 @@ try {
     postedOk = true;
   }
   check(postedOk, 'posted invoice must have cash+digital+credit = total');
+
+  // Exercise the same cash/customer case through the durable database path,
+  // including its acknowledgement, exact retry and restart hydration.
+  const cashDurablePub = actor('publisher', { businessId: 'biz-cash-customer', deviceId: 'device-cash-customer' });
+  await enrollPrivileged(pg, cashDurablePub);
+  await ingestDurable(pg, cashDurablePub, buildEnvelope(cashDurablePub, customerRow(1), digest), digest, NOW);
+  const cashDurableRow = invoiceRow(1, { id: 'bill-cash-customer-durable', tender: 'cash', customerId: 'cust-ravi', lines: [] });
+  const cashDurableEnvelope = buildEnvelope(cashDurablePub, cashDurableRow, digest);
+  const cashDurableAck = await ingestDurable(pg, cashDurablePub, cashDurableEnvelope, digest, NOW);
+  const cashDurableRetry = await ingestDurable(pg, cashDurablePub, cashDurableEnvelope, digest, NOW);
+  check(!cashDurableAck.duplicate && cashDurableRetry.duplicate && cashDurableAck.cursor === cashDurableRetry.cursor, 'durable customer cash exact retry preserves acknowledgement');
+  const cashDurableRestart = await hydrateFromPostgres(pg, cashDurablePub.businessId);
+  const cashDurableInvoice = cashDurableRestart.invoices.get(`${cashDurablePub.businessId}|bill-cash-customer-durable`);
+  check(cashDurableInvoice?.customerId === 'cust-ravi' && cashDurableInvoice.cashPaise === 100000n && cashDurableInvoice.customerCreditPaise === 0n, 'durable customer cash survives restart without credit');
+  check(cashDurableRestart.customers.get(`${cashDurablePub.businessId}|cust-ravi`)?.outstandingPaise === 0n, 'durable customer cash leaves debt unchanged');
 
   await pg.query(
     `INSERT INTO native_replication.invoices (
@@ -716,6 +852,80 @@ try {
   check(restartedSnap.overview.todaySales.cashPaise === '100000', 'projections survive a process restart from PostgreSQL');
   check(restartedSnap.inventory.some((item) => item.id === 'atta-001'), 'inventory survives restart');
   check(restartedSnap.projectionComplete === true, 'restarted projection is complete');
+
+  // Exercise a privileged connection deliberately: the reader projection must
+  // not fetch restricted data even when database grants would allow it.
+  const cashierSql = [];
+  const observedDb = {
+    query: async (sql, params) => { cashierSql.push(sql); return pg.query(sql, params); },
+    exec: async (sql) => pg.exec(sql),
+  };
+  let restrictedStore;
+  const cashierSnapshot = await snapshotFromPostgres(observedDb, durableCash, ISO, NOW, (store, principal, iso, now) => {
+    restrictedStore = store;
+    return buildCompanionSnapshot(store, principal, iso, now);
+  });
+  check(restrictedStore.customerDataRestricted === true, 'cashier projection is marked restricted');
+  check(restrictedStore.clone().customerDataRestricted === true, 'cloning cannot discard restricted projection marker');
+  check(restrictedStore.customers.size === 0, 'cashier hydration omits restricted customer ledger');
+  check(restrictedStore.events.length === 0 && restrictedStore.statements.size === 0, 'cashier hydration omits raw events and statements');
+  check(!cashierSql.some((q) => /native_replication\.(events|customers|customer_statements|pending_retail)/i.test(q)), 'cashier does not query restricted customer, event, or pending retail tables');
+  check(!JSON.stringify(cashierSnapshot).includes('9876543210'), 'cashier snapshot never contains seeded phone');
+  check(restarted.customers.get(`${durablePub.businessId}|cust-ravi`)?.phone === '9876543210', 'full publisher hydration retains customer phone');
+
+  // Also execute snapshotFromPostgres under actual restricted PostgreSQL roles
+  // (not only a privileged connection) and confirm 42501 denials remain intact.
+  const durableMgr = actor('manager', { businessId: durablePub.businessId, deviceId: 'device-manager-dur' });
+  const durableAud = actor('auditor', { businessId: durablePub.businessId, deviceId: 'device-auditor-dur' });
+  await enrollPrivileged(pg, durableMgr);
+  await enrollPrivileged(pg, durableAud);
+  for (const [rolePrincipal, pgRole] of [
+    [durableCash, 'sornio_cashier'],
+    [durableMgr, 'sornio_manager'],
+    [durableOwn, 'sornio_owner'],
+    [durableAud, 'sornio_auditor'],
+  ]) {
+    await pg.exec('BEGIN');
+    try {
+      await setJwtClaims(pg, { business_id: durablePub.businessId, role: rolePrincipal.role });
+      await pg.exec(`SET LOCAL ROLE ${pgRole}`);
+      const snap = parseCompanionSnapshot(
+        await snapshotFromPostgres(pg, rolePrincipal, ISO, NOW, buildCompanionSnapshot),
+      );
+      check(snap.businessId === durablePub.businessId, `${pgRole} reads snapshotFromPostgres under real DB role`);
+      if (pgRole === 'sornio_cashier') {
+        check(snap.customers.length === 0 && !JSON.stringify(snap).includes('9876543210'), 'real sornio_cashier snapshot excludes customers and phone');
+      } else {
+        check(snap.customers.some((c) => c.phone === '9876543210'), `real ${pgRole} snapshot includes customer phone`);
+      }
+    } finally {
+      await pg.exec('ROLLBACK');
+    }
+  }
+  for (const [label, sql] of [
+    ['customers *', 'SELECT * FROM native_replication.customers'],
+    ['customers.customer_id', 'SELECT customer_id FROM native_replication.customers'],
+    ['customers.phone', 'SELECT phone FROM native_replication.customers'],
+    ['customer_statements', 'SELECT * FROM native_replication.customer_statements'],
+    ['events.payload', 'SELECT payload FROM native_replication.events'],
+    ['acks', 'SELECT * FROM native_replication.acks'],
+    ['pending_retail', 'SELECT * FROM native_replication.pending_retail'],
+  ]) {
+    await pg.exec('BEGIN');
+    let denied = false;
+    try {
+      await setJwtClaims(pg, { business_id: durablePub.businessId, role: 'cashier' });
+      await pg.exec('SET LOCAL ROLE sornio_cashier');
+      try {
+        await pg.query(sql);
+      } catch (err) {
+        denied = err && typeof err === 'object' && err.code === '42501';
+      }
+    } finally {
+      await pg.exec('ROLLBACK');
+    }
+    check(denied, `real sornio_cashier gets 42501 on ${label}`);
+  }
 
   const tlsDir = mkdtempSync(join(tmpdir(), 'sornio-tls-'));
   const keyPath = join(tlsDir, 'key.pem');

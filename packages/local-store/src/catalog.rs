@@ -1,11 +1,14 @@
 //! Bounded inventory on the encrypted device store, with native staff guards
 //! and atomic recoverable receipts. Outbox storage does not imply active sync.
-use crate::{Store, StoreError};
+use crate::{
+    gst::{persist_product_tax, ProductTaxInput},
+    Store, StoreError,
+};
 use rusqlite::{params, OptionalExtension, Transaction, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 
 pub const MAX_VALUE: i64 = 9_000_000_000_000;
-const MAX_PRODUCTS: i64 = 5_000;
+const MAX_PRODUCTS: i64 = 25_000;
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -28,6 +31,30 @@ pub struct AddProduct {
     pub unit: String,
     pub unit_price_paise: i64,
     pub opening_stock_milli: i64,
+    /// Optional metadata and tax configuration. Missing fields preserve the
+    /// historical tax-free AddProduct request serialization exactly.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub category: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub purchase_price_paise: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tax: Option<ProductTaxInput>,
+}
+
+impl Default for AddProduct {
+    fn default() -> Self {
+        Self {
+            operation_id: String::new(),
+            name: String::new(),
+            sku: String::new(),
+            unit: "pcs".into(),
+            unit_price_paise: 0,
+            opening_stock_milli: 0,
+            category: None,
+            purchase_price_paise: None,
+            tax: None,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -143,7 +170,7 @@ impl Store {
     pub(crate) fn list_products(&self) -> Result<Vec<Product>, StoreError> {
         let mut query = self.0.prepare(
             "SELECT id, name, sku, unit, unit_price_paise, stock_milli, revision
-            FROM local_products ORDER BY name COLLATE NOCASE, id LIMIT 5001",
+            FROM local_products ORDER BY name COLLATE NOCASE, id LIMIT 25001",
         )?;
         let products = query
             .query_map([], product_row)?
@@ -164,6 +191,19 @@ impl Store {
         {
             return Err(StoreError::InvalidProduct);
         }
+        if let Some(category) = &request.category {
+            if !text_valid(category, 80, true) {
+                return Err(StoreError::InvalidProduct);
+            }
+        }
+        if let Some(price) = request.purchase_price_paise {
+            if !(0..=MAX_VALUE).contains(&price) {
+                return Err(StoreError::InvalidProduct);
+            }
+        }
+        if let Some(tax) = &request.tax {
+            tax.validate()?;
+        }
         // Preserve the exact bounded request so reusing an operation ID with
         // different input is rejected, even if it normalizes to the same item.
         let payload = serde_json::to_string(&request)?;
@@ -177,6 +217,13 @@ impl Store {
             "inventory.item_created",
             Some(&request.operation_id),
         )?;
+        // Supplying a GST override while creating a product is a Settings
+        // write. It is checked natively so AddItem alone cannot persist tax.
+        if request.tax.is_some() {
+            if let Some(session) = &self.1 {
+                crate::identity::verify(&tx, session, crate::identity::Permission::Settings)?;
+            }
+        }
         if let Some(product) = replay(&tx, &request.operation_id, "product_added", &payload)? {
             crate::inventory_recovery::reader(&tx, &self.1, &request.operation_id)?;
             return Ok(product);
@@ -215,12 +262,47 @@ impl Store {
             &payload,
             &product,
         )?;
+        let created_at = crate::finance::now(&tx)?;
+        if request.category.is_some() || request.purchase_price_paise.is_some() {
+            let category = request
+                .category
+                .clone()
+                .unwrap_or_default()
+                .trim()
+                .to_string();
+            crate::inventory_recovery::one(
+                &tx,
+                "INSERT INTO local_product_details(product_id, category, purchase_price_paise, updated_at)
+                 VALUES(?1, ?2, ?3, ?4)",
+                params![
+                    product.id,
+                    category,
+                    request.purchase_price_paise,
+                    created_at
+                ],
+            )?;
+        }
+        if let Some(tax) = &request.tax {
+            persist_product_tax(&tx, &self.1, tax.for_product(product.id.clone(), 0))?;
+        }
         crate::inventory_recovery::committed(
             &tx,
             &self.1,
             &request.operation_id,
             "product_added",
             &product,
+        )?;
+        // With a purchase price the opening stock is valued at that exact cost;
+        // without one it remains unknown-cost stock rather than zero-cost stock.
+        crate::finance::opening_stock_costs(
+            &tx,
+            &request.operation_id,
+            &[(
+                product.id.clone(),
+                product.stock_milli,
+                request.purchase_price_paise,
+            )],
+            &created_at,
         )?;
         tx.commit()?;
         Ok(product)
@@ -294,6 +376,14 @@ impl Store {
             "stock_adjusted",
             &product,
         )?;
+        crate::finance::stock_adjustment_costs(
+            &tx,
+            &request.operation_id,
+            &product.id,
+            request.delta_milli,
+            product.stock_milli,
+            &crate::finance::now(&tx)?,
+        )?;
         tx.commit()?;
         Ok(product)
     }
@@ -311,6 +401,7 @@ mod tests {
             unit: "kg".into(),
             unit_price_paise: 4250,
             opening_stock_milli: 1250,
+            ..Default::default()
         }
     }
     fn change(revision: i64, delta: i64) -> AdjustStock {
@@ -453,6 +544,7 @@ mod tests {
         )
         .unwrap();
         crate::lan_authority::remove_fixture_tables(&s.0);
+        crate::schema_rollback::drop_post_v11_tables(&s.0);
         s.0.execute_batch("DROP TABLE local_inventory_pending; DROP TABLE local_inventory_outbox; DROP TABLE local_inventory_actors; DROP TABLE local_retail_outbox; DROP TABLE local_retail_pending; DROP TABLE local_retail_canceled; DROP TABLE local_retail_events; DROP TABLE local_retail_journal; DROP TABLE local_retail_activity; DROP TABLE local_retail_return_items; DROP TABLE local_retail_return_parts; DROP TABLE local_retail_refunds; DROP TABLE local_retail_returns; DROP TABLE local_retail_payments; DROP TABLE local_retail_float_corrections; DROP TABLE local_retail_floats; DROP TABLE local_retail_closings; DROP TABLE local_retail_ops; DROP TABLE local_customer_journal; DROP TABLE local_customer_outbox; DROP TABLE local_customer_pending; DROP TABLE local_customer_canceled; DROP TABLE local_credit_entries; DROP TABLE local_customer_ops; DROP TABLE local_customers; DROP TABLE local_checkout_canceled; DROP TABLE local_checkout; DROP TABLE local_invoice_actors; DROP TABLE local_identity_audit; DROP TABLE local_principals; DROP TABLE local_identity; DROP TABLE local_billing_outbox; DROP TABLE local_billing_audit; DROP TABLE local_billing_ledger; DROP TABLE local_invoice_stock; DROP TABLE local_invoices; DROP TABLE local_inventory_events; DROP TABLE local_products; PRAGMA user_version = 3;").unwrap();
         drop(s);
         let s = Store::open(&path, KEY).unwrap();

@@ -7,17 +7,29 @@ export type Invoice = {
   tender: 'cash' | 'credit' | 'retail'; customerId: string | null;
 };
 export type CashierState = {
+  gstEnabled?: boolean;
+  activeHeldBill?: import('./held-bills').ResumedBill | null;
   products: Product[];
   checkout: { request: CheckoutRequest; invoice: Invoice | null; retailRequest?: RetailRequest } | null;
   reportsAllowed: boolean;
+  canApproveDiscounts: boolean;
   balances: { cashPaise: string; creditPaise: string };
 };
-export const quantity = (milli: number) => (milli / 1000).toLocaleString('en-IN', { maximumFractionDigits: 3, useGrouping: false });
-const wholeRupees = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 0 });
+import { formatPaiseDisplay, formatQuantityDisplay } from './i18n/format.ts';
+
+/** Display only; the active locale changes glyphs/grouping, never the value. */
+export const quantity = (milli: number) => formatQuantityDisplay(milli);
+/**
+ * Editable-input seed: ALWAYS Latin ASCII digits, identical to the original
+ * en-IN representation, in every language. parseFixedDecimal (and the native
+ * Rust parser) accept only ASCII digits, so localized display must never be
+ * fed back into an input that will be parsed.
+ */
+export const quantityInput = (milli: number) => (milli / 1000).toLocaleString('en-IN', { maximumFractionDigits: 3, useGrouping: false });
 /** Formatting only: never convert a cumulative native balance to a JS number. */
 export function money(paise: number | string) {
-  const value = BigInt(paise), absolute = value < 0n ? -value : value;
-  return `${value < 0n ? '-' : ''}₹${wholeRupees.format(absolute / 100n)}.${String(absolute % 100n).padStart(2, '0')}`;
+  const exact = BigInt(paise);
+  return formatPaiseDisplay(exact.toString());
 }
 export function formatPaiseInput(paise: number | string, zeroText = ''): string {
   const value = BigInt(paise);

@@ -2,7 +2,13 @@
 use crate::{catalog::MAX_VALUE, Store, StoreError};
 use rusqlite::{params, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
+
+/// Version of the canonical financial review representation. Bump this when
+/// the bound fields or their interpretation change; a quote from an older
+/// representation must not be accepted as the same review.
+pub(crate) const REVIEW_IDENTITY_VERSION: u8 = 1;
 
 #[cfg(test)]
 #[path = "billing_reliability_tests.rs"]
@@ -30,6 +36,38 @@ pub struct PostInvoice {
     pub tax_basis_points: i64,
     pub tender: Tender,
     pub customer_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected_total_paise: Option<i64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub discounts: Vec<crate::gst::DiscountInput>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub authorized_by: Option<String>,
+    /// Authoritative financial review identity returned by `quote_invoice`.
+    /// It binds the reviewed prices, tax configuration, discounts and computed
+    /// components. It is not an authorization credential. Legacy requests omit
+    /// it; new production checkout must carry it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub review_digest: Option<String>,
+}
+
+pub(crate) fn valid_review_digest(value: &str) -> bool {
+    value.len() == 64
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+}
+
+impl PostInvoice {
+    /// New production checkout paths call this before staging the exact request.
+    /// A missing digest remains valid for historical pending operations and
+    /// legacy native callers, but it cannot be introduced into a new reviewed
+    /// checkpoint.
+    pub(crate) fn require_review_digest(&self) -> Result<(), StoreError> {
+        match self.review_digest.as_deref() {
+            Some(value) if valid_review_digest(value) => Ok(()),
+            _ => Err(StoreError::StaleReview),
+        }
+    }
 }
 impl PostInvoice {
     /// Keep the IPC contract aligned with business-domain's shared validation fixtures.
@@ -38,7 +76,50 @@ impl PostInvoice {
             || self.lines.is_empty()
             || self.lines.len() > 100
             || !(0..=10000).contains(&self.tax_basis_points)
+            || self
+                .expected_total_paise
+                .is_some_and(|value| !(1..=MAX_VALUE).contains(&value))
             || self.customer_id.as_ref().is_some_and(|s| !valid_id(s))
+            || self.authorized_by.as_ref().is_some_and(|s| !valid_id(s))
+            || self
+                .review_digest
+                .as_ref()
+                .is_some_and(|value| !valid_review_digest(value))
+            || self.discounts.len() > 100
+            || self.discounts.iter().any(|discount| {
+                discount.reason.chars().count() > 500
+                    || discount.reason.chars().any(char::is_control)
+                    || !matches!(
+                        discount.kind.as_str(),
+                        "item_fixed" | "item_percent" | "invoice_fixed" | "invoice_percent"
+                    )
+                    || discount
+                        .basis_points
+                        .is_some_and(|bps| !(0..=10_000).contains(&bps))
+                    || discount
+                        .amount_paise
+                        .is_some_and(|amount| !(0..=MAX_VALUE).contains(&amount))
+                    || discount
+                        .line_index
+                        .is_some_and(|index| !(0..100).contains(&index))
+                    || match discount.kind.as_str() {
+                        "item_fixed" | "item_percent" => discount
+                            .line_index
+                            .is_none_or(|index| index < 0 || index as usize >= self.lines.len()),
+                        "invoice_fixed" | "invoice_percent" => discount.line_index.is_some(),
+                        _ => true,
+                    }
+                    || match discount.kind.as_str() {
+                        "item_percent" | "invoice_percent" => {
+                            discount.basis_points.is_none() || discount.amount_paise.is_some()
+                        }
+                        "item_fixed" | "invoice_fixed" => {
+                            discount.amount_paise.is_none_or(|amount| amount <= 0)
+                                || discount.basis_points.is_some()
+                        }
+                        _ => true,
+                    }
+            })
             || (self.tender == Tender::Credit && self.customer_id.is_none())
         {
             return Err(StoreError::InvalidInvoice);
@@ -146,27 +227,245 @@ pub(crate) fn migrate(tx: &rusqlite::Transaction<'_>) -> Result<(), StoreError> 
     }
     Ok(())
 }
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InvoiceTotals {
+    pub subtotal_paise: i64,
+    pub tax_paise: i64,
+    pub total_paise: i64,
+    pub line_totals_paise: Vec<i64>,
+    /// Deterministic identity of the complete reviewed financial state.
+    pub review_digest: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ReviewRequestLine<'a> {
+    product_id: &'a str,
+    expected_revision: i64,
+    quantity_milli: i64,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ReviewPricedLine<'a> {
+    product_id: &'a str,
+    name: &'a str,
+    unit: &'a str,
+    quantity_milli: i64,
+    unit_price_paise: i64,
+    total_paise: i64,
+}
+
+/// Canonical, versioned financial review material. Struct and vector order is
+/// fixed and there are no maps, so serde's JSON representation is deterministic.
+/// Operation identity, tender, customer, payment references and authorization
+/// attribution are deliberately excluded: the quote is tender-neutral and is
+/// not a permission credential. Those fields remain bound by the durable
+/// checkout request and native authorization.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ReviewIdentity<'a> {
+    version: u8,
+    tax_basis_points: i64,
+    request_lines: Vec<ReviewRequestLine<'a>>,
+    discounts: &'a [crate::gst::DiscountInput],
+    place_of_supply: &'a str,
+    counterparty_gstin: &'a str,
+    config: crate::gst::ReviewConfigState,
+    tax_states: Vec<crate::gst::ReviewTaxState>,
+    priced_lines: Vec<ReviewPricedLine<'a>>,
+    components_known: bool,
+    supply: Option<&'a str>,
+    pricing_mode: Option<&'a str>,
+    discount_allocations: Option<&'a [i64]>,
+    computed_lines: Option<&'a [crate::gst::ComputedLine]>,
+    subtotal_paise: i64,
+    tax_paise: i64,
+    total_paise: i64,
+    line_totals_paise: &'a [i64],
+}
+
+fn financial_review_digest(
+    tx: &rusqlite::Transaction<'_>,
+    request: &PostInvoice,
+    details: Option<&crate::gst::GstSaleRequest>,
+    priced: &[PostedLine],
+    gst: Option<&crate::gst::ComputedSale>,
+    totals: &InvoiceTotals,
+) -> Result<String, StoreError> {
+    let product_ids: Vec<String> = request
+        .lines
+        .iter()
+        .map(|line| line.product_id.clone())
+        .collect();
+    let empty = String::new();
+    let identity = ReviewIdentity {
+        version: REVIEW_IDENTITY_VERSION,
+        tax_basis_points: request.tax_basis_points,
+        request_lines: request
+            .lines
+            .iter()
+            .map(|line| ReviewRequestLine {
+                product_id: &line.product_id,
+                expected_revision: line.expected_revision,
+                quantity_milli: line.quantity_milli,
+            })
+            .collect(),
+        discounts: details
+            .map(|value| value.discounts.as_slice())
+            .unwrap_or(&request.discounts),
+        place_of_supply: details
+            .map(|value| value.place_of_supply.as_str())
+            .unwrap_or(&empty),
+        counterparty_gstin: details
+            .map(|value| value.counterparty_gstin.as_str())
+            .unwrap_or(&empty),
+        config: crate::gst::review_config_state(tx)?,
+        tax_states: crate::gst::review_tax_states(tx, &product_ids)?,
+        priced_lines: priced
+            .iter()
+            .map(|line| ReviewPricedLine {
+                product_id: &line.product_id,
+                name: &line.name,
+                unit: &line.unit,
+                quantity_milli: line.quantity_milli,
+                unit_price_paise: line.unit_price_paise,
+                total_paise: line.total_paise,
+            })
+            .collect(),
+        components_known: gst.is_some_and(|value| value.components_known),
+        supply: gst.map(|value| value.supply.as_str()),
+        pricing_mode: gst.map(|value| value.pricing_mode.as_str()),
+        discount_allocations: gst.map(|value| value.discount_allocations.as_slice()),
+        computed_lines: gst.map(|value| value.lines.as_slice()),
+        subtotal_paise: totals.subtotal_paise,
+        tax_paise: totals.tax_paise,
+        total_paise: totals.total_paise,
+        line_totals_paise: &totals.line_totals_paise,
+    };
+    let canonical = serde_json::to_vec(&identity)?;
+    let mut hash = Sha256::new();
+    hash.update(b"SORNIO-CHECKOUT-REVIEW\0");
+    hash.update((canonical.len() as u64).to_le_bytes());
+    hash.update(&canonical);
+    Ok(format!("{:x}", hash.finalize()))
+}
+
+fn totals_with_review(
+    tx: &rusqlite::Transaction<'_>,
+    request: &PostInvoice,
+    details: Option<&crate::gst::GstSaleRequest>,
+    priced: &[PostedLine],
+    gst: Option<&crate::gst::ComputedSale>,
+    mut totals: InvoiceTotals,
+) -> Result<InvoiceTotals, StoreError> {
+    totals.review_digest = financial_review_digest(tx, request, details, priced, gst, &totals)?;
+    Ok(totals)
+}
+
+fn priced_lines(
+    tx: &rusqlite::Transaction<'_>,
+    inputs: &[BillLine],
+) -> Result<(Vec<PostedLine>, i64), StoreError> {
+    let mut lines = Vec::with_capacity(inputs.len());
+    let mut subtotal = 0i64;
+    for line in inputs {
+        let (name, unit, price, revision): (String, String, i64, i64) = tx
+            .query_row(
+                "SELECT name,unit,unit_price_paise,revision FROM local_products WHERE id=?1",
+                [&line.product_id],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+            )
+            .optional()?
+            .ok_or(StoreError::ProductMissing)?;
+        if revision != line.expected_revision {
+            return Err(StoreError::StockConflict);
+        }
+        let total = line_total(line.quantity_milli, price)?;
+        subtotal = amount(subtotal as i128 + total as i128)?;
+        lines.push(PostedLine {
+            product_id: line.product_id.clone(),
+            name,
+            unit,
+            quantity_milli: line.quantity_milli,
+            unit_price_paise: price,
+            total_paise: total,
+        });
+    }
+    if subtotal == 0 {
+        return Err(StoreError::InvalidInvoice);
+    }
+    Ok((lines, subtotal))
+}
+
+fn invoice_totals(
+    subtotal: i64,
+    tax_basis_points: i64,
+    lines: &[PostedLine],
+    gst: Option<&crate::gst::ComputedSale>,
+) -> Result<InvoiceTotals, StoreError> {
+    let (subtotal, tax, line_totals) = match gst {
+        Some(snapshot) => (
+            snapshot.subtotal_paise,
+            snapshot.tax_paise,
+            snapshot.line_totals.clone(),
+        ),
+        None => (
+            subtotal,
+            tax_total(subtotal, tax_basis_points)?,
+            lines.iter().map(|line| line.total_paise).collect(),
+        ),
+    };
+    Ok(InvoiceTotals {
+        subtotal_paise: subtotal,
+        tax_paise: tax,
+        total_paise: amount(subtotal as i128 + tax as i128)?,
+        line_totals_paise: line_totals,
+        review_digest: String::new(),
+    })
+}
+
+pub(crate) fn quote_invoice(
+    tx: &rusqlite::Transaction<'_>,
+    request: &PostInvoice,
+) -> Result<InvoiceTotals, StoreError> {
+    request.validate()?;
+    let (lines, subtotal) = priced_lines(tx, &request.lines)?;
+    let details = crate::gst::ordinary_details(request);
+    let gst = crate::gst::sale_snapshot(tx, request.tax_basis_points, &lines, details.as_ref())?;
+    let totals = invoice_totals(subtotal, request.tax_basis_points, &lines, gst.as_ref())?;
+    totals_with_review(tx, request, details.as_ref(), &lines, gst.as_ref(), totals)
+}
+
 pub(crate) fn post_into(
     tx: &rusqlite::Transaction<'_>,
     session: &Option<crate::identity::Session>,
     request: PostInvoice,
     prepared: bool,
     retail: Option<&[crate::payments::PaymentPart]>,
+    gst_details: Option<&crate::gst::GstSaleRequest>,
 ) -> Result<Invoice, StoreError> {
     request.validate()?;
     if (request.tender == Tender::Retail) != retail.is_some() {
         return Err(StoreError::InvalidPayment);
     }
+    let ordinary = gst_details
+        .is_none()
+        .then(|| crate::gst::ordinary_details(&request))
+        .flatten();
+    let details: Option<&crate::gst::GstSaleRequest> = gst_details.or(ordinary.as_ref());
     let raw = serde_json::to_string(&request)?;
-    crate::identity::guard(
-        &tx,
-        session,
-        crate::identity::Permission::Sell,
-        "sale.posted",
-        Some(&request.operation_id),
-    )?;
-    crate::identity::checkout_actor(&tx, session)?;
-    crate::payments::invoice_id_check(tx, &request.operation_id, retail.is_some())?;
+    // The replay short-circuit has to come *before* anything that writes, or a
+    // repeated operation id is not idempotent at the database level. It used to
+    // follow `identity::guard`, which appends a `sale.posted` row unconditionally,
+    // so a retry returned the original invoice while adding an audit event that
+    // reads as a second sale. Authority is still checked first, by `verify`
+    // rather than `guard`: same permission and same session checks, including the
+    // recovery generation, but it records nothing.
+    if let Some(s) = session {
+        crate::identity::verify(&tx, s, crate::identity::Permission::Sell)?;
+    }
     let previous: Option<(String, String)> = tx
         .query_row(
             "SELECT request,payload FROM local_invoices WHERE id=?1",
@@ -179,8 +478,28 @@ pub(crate) fn post_into(
         if old != raw {
             return Err(StoreError::OperationConflict);
         }
+        crate::gst::verify_sale_replay(tx, &request.operation_id, details)?;
         return Ok(serde_json::from_str(&payload)?);
     }
+    let approver = crate::gst::authorize_discounts(
+        tx,
+        session,
+        details.map(|d| d.discounts.as_slice()).unwrap_or(&[]),
+        details.and_then(|d| d.authorized_by.as_deref()),
+    )?;
+    // Only a first, authoritative posting is audited. `guard` re-verifies the
+    // permission, which is redundant after the `verify` above but keeps this the
+    // single write path for `sale.posted`.
+    crate::identity::guard(
+        &tx,
+        session,
+        crate::identity::Permission::Sell,
+        "sale.posted",
+        Some(&request.operation_id),
+    )?;
+    crate::identity::checkout_actor(&tx, session)?;
+    crate::payments::invoice_id_check(tx, &request.operation_id, retail.is_some())?;
+    crate::held_bills::guard_checkout(tx, session, &request.operation_id)?;
     let canceled: bool = tx.query_row(
         "SELECT EXISTS(SELECT 1 FROM local_checkout_canceled WHERE operation_id=?1)",
         [&request.operation_id],
@@ -202,42 +521,59 @@ pub(crate) fn post_into(
         }
     }
     let mut quantities: BTreeMap<String, (i64, i64)> = BTreeMap::new();
-    let mut lines = Vec::new();
-    let mut subtotal = 0i64;
-    for l in &request.lines {
-        let (name, unit, price, revision): (String, String, i64, i64) = tx
-            .query_row(
-                "SELECT name,unit,unit_price_paise,revision FROM local_products WHERE id=?1",
-                [&l.product_id],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
-            )
-            .optional()?
-            .ok_or(StoreError::ProductMissing)?;
-        if revision != l.expected_revision {
-            return Err(StoreError::StockConflict);
+    for line in &request.lines {
+        let entry = quantities
+            .entry(line.product_id.clone())
+            .or_insert((0, line.expected_revision));
+        entry.0 = entry
+            .0
+            .checked_add(line.quantity_milli)
+            .ok_or(StoreError::InvalidInvoice)?;
+    }
+    let (mut lines, subtotal) = priced_lines(tx, &request.lines)?;
+    let gst_snapshot = crate::gst::sale_snapshot(tx, request.tax_basis_points, &lines, details)?;
+    let totals = invoice_totals(
+        subtotal,
+        request.tax_basis_points,
+        &lines,
+        gst_snapshot.as_ref(),
+    )?;
+    // The quote identity is a financial consistency check, not a credential.
+    // It is verified inside the same immediate transaction that recalculates
+    // the authoritative values, so a matching gross total alone cannot hide a
+    // changed price, tax classification, rate, cess or discount allocation.
+    // A legacy request has no review identity; avoid adding new authoritative
+    // lookups to that compatibility path (historical fixtures may predate
+    // the current tax configuration tables' contents).
+    let totals = if let Some(reviewed) = request.review_digest.as_deref() {
+        let totals =
+            totals_with_review(tx, &request, details, &lines, gst_snapshot.as_ref(), totals)?;
+        if reviewed != totals.review_digest {
+            return Err(StoreError::StaleReview);
         }
-        let q = quantities
-            .entry(l.product_id.clone())
-            .or_insert((0, revision));
-        q.0 =
-            q.0.checked_add(l.quantity_milli)
-                .ok_or(StoreError::InvalidInvoice)?;
-        let total = line_total(l.quantity_milli, price)?;
-        subtotal = amount(subtotal as i128 + total as i128)?;
-        lines.push(PostedLine {
-            product_id: l.product_id.clone(),
-            name,
-            unit,
-            quantity_milli: l.quantity_milli,
-            unit_price_paise: price,
-            total_paise: total,
-        });
+        totals
+    } else {
+        totals
+    };
+    let InvoiceTotals {
+        subtotal_paise: subtotal,
+        tax_paise: tax,
+        total_paise: total,
+        line_totals_paise,
+        review_digest: _,
+    } = totals;
+    if request
+        .expected_total_paise
+        .is_some_and(|expected| expected != total)
+    {
+        return Err(StoreError::StockConflict);
     }
-    if subtotal == 0 {
-        return Err(StoreError::InvalidInvoice);
+    for (line, total) in lines.iter_mut().zip(line_totals_paise) {
+        line.total_paise = total;
     }
-    let tax = tax_total(subtotal, request.tax_basis_points)?;
-    let total = amount(subtotal as i128 + tax as i128)?;
+    if let Some(parts) = retail {
+        crate::payments::validate_allocation(parts, total, request.customer_id.as_deref(), true)?;
+    }
     let now: String = tx.query_row("SELECT strftime('%Y-%m-%dT%H:%M:%fZ','now')", [], |r| {
         r.get(0)
     })?;
@@ -282,6 +618,10 @@ pub(crate) fn post_into(
         "INSERT INTO local_invoice_actors(invoice_id,actor_id) VALUES(?1,?2)",
         params![invoice.id, session.as_ref().map(|s| s.actor_id.as_str())],
     )?;
+    let sold: Vec<(String, i64)> = quantities
+        .iter()
+        .map(|(id, (quantity, _))| (id.clone(), *quantity))
+        .collect();
     for (id, (quantity, revision)) in quantities {
         let before: i64 = tx.query_row(
             "SELECT stock_milli FROM local_products WHERE id=?1",
@@ -300,6 +640,19 @@ pub(crate) fn post_into(
             return Err(StoreError::StockConflict);
         }
         insert_one(&tx,"INSERT INTO local_invoice_stock(invoice_id,product_id,quantity_milli,before_milli,after_milli) VALUES(?1,?2,?3,?4,?5)",params![invoice.id,id,quantity,before,before-quantity])?;
+    }
+    // Relieve the cost of the units just sold, in the same transaction that
+    // relieved the stock. A replay never reaches this line.
+    crate::finance::sale_costs(&tx, &invoice.id, &sold, &invoice.created_at)?;
+    if let Some(snapshot) = &gst_snapshot {
+        crate::gst::commit_sale(
+            tx,
+            &invoice.id,
+            session.as_ref().map(|s| s.actor_id.as_str()),
+            snapshot,
+            details,
+            approver.as_deref(),
+        )?;
     }
     let account = if invoice.tender == Tender::Cash {
         "cash"
@@ -358,6 +711,8 @@ pub(crate) fn post_into(
         "INSERT INTO local_billing_outbox(invoice_id,payload) VALUES(?1,?2)",
         params![invoice.id, event],
     )?;
+    crate::held_bills::complete(tx, &invoice.id)?;
+    crate::restaurant_checkout::complete(tx, &invoice.id)?;
     Ok(invoice)
 }
 impl Store {
@@ -382,7 +737,7 @@ impl Store {
         let tx = self
             .0
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let invoice = post_into(&tx, &self.1, request, prepared, None)?;
+        let invoice = post_into(&tx, &self.1, request, prepared, None, None)?;
         #[cfg(test)]
         if std::env::var("SORNIO_TEST_BILL_CRASH_PHASE").as_deref() == Ok("before_commit") {
             std::process::exit(88);
@@ -455,10 +810,15 @@ mod tests {
             unit: "kg".into(),
             unit_price_paise: 4250,
             opening_stock_milli: 10000,
+            ..Default::default()
         }
     }
     fn bill() -> PostInvoice {
         PostInvoice {
+            discounts: Vec::new(),
+            authorized_by: None,
+            expected_total_paise: None,
+            review_digest: None,
             operation_id: "bill-1".into(),
             lines: vec![BillLine {
                 product_id: "rice".into(),
@@ -866,6 +1226,7 @@ mod tests {
         )
         .unwrap();
         crate::lan_authority::remove_fixture_tables(&s.0);
+        crate::schema_rollback::drop_post_v11_tables(&s.0);
         s.0.execute_batch("DROP TABLE local_inventory_pending; DROP TABLE local_inventory_outbox; DROP TABLE local_inventory_actors; DROP TABLE local_retail_outbox; DROP TABLE local_retail_pending; DROP TABLE local_retail_canceled; DROP TABLE local_retail_events; DROP TABLE local_retail_journal; DROP TABLE local_retail_activity; DROP TABLE local_retail_return_items; DROP TABLE local_retail_return_parts; DROP TABLE local_retail_refunds; DROP TABLE local_retail_returns; DROP TABLE local_retail_payments; DROP TABLE local_retail_float_corrections; DROP TABLE local_retail_floats; DROP TABLE local_retail_closings; DROP TABLE local_retail_ops; DROP TABLE local_customer_journal; DROP TABLE local_customer_outbox; DROP TABLE local_customer_pending; DROP TABLE local_customer_canceled; DROP TABLE local_credit_entries; DROP TABLE local_customer_ops; DROP TABLE local_customers; DROP TABLE local_checkout_canceled; DROP TABLE local_checkout; DROP TABLE local_invoice_actors; DROP TABLE local_identity_audit; DROP TABLE local_principals; DROP TABLE local_identity; DROP TABLE local_billing_outbox; DROP TABLE local_billing_audit; DROP TABLE local_billing_ledger; DROP TABLE local_invoice_stock; DROP TABLE local_invoices; PRAGMA user_version=4;").unwrap();
         drop(s);
         let mut w = Workspace::new(Store::open(&path, KEY).unwrap());

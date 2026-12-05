@@ -13,6 +13,8 @@ const assert = require('node:assert/strict');
       globalThis.__TAURI_INTERNALS__ = { invoke: async (command, args) => {
         const s = globalThis.review;
         if (command === 'list_local_products') return structuredClone([s.product]);
+        if (command === 'list_local_product_details') return [];
+        if (command === 'save_local_product_details') return { productId: args.r.productId, category: args.r.category ?? '', purchasePricePaise: args.r.purchasePricePaise ?? null, updatedAt: '2026-12-01T00:00:00.000Z' };
         if (command === 'pending_local_inventory') return structuredClone(s.receipt);
         if (command === 'acknowledge_local_inventory') { s.receipt = null; return null; }
         if (command === 'adjust_local_stock' || command === 'add_local_product') {

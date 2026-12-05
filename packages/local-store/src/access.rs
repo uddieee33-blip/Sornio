@@ -32,6 +32,39 @@ impl Workspace {
     pub(crate) fn store_for_test(&self) -> &Store {
         &self.store
     }
+    /// Test-only aliases so the Phase 21B purchasing protocol suite can drive the
+    /// same public surfaces the desktop IPC and the hub router do, without
+    /// widening production visibility for any of them.
+    #[cfg(test)]
+    pub(crate) fn hub_configure_for_test(
+        &mut self,
+        enabled: bool,
+        tls: Option<(String, String)>,
+    ) -> Result<(), StoreError> {
+        self.hub_configure(enabled, tls)
+    }
+    #[cfg(test)]
+    pub(crate) fn hub_admin_for_test(&self) -> Result<serde_json::Value, StoreError> {
+        self.hub_admin()
+    }
+    #[cfg(test)]
+    pub(crate) fn hub_device_for_test(
+        &mut self,
+        id: &str,
+        revision: i64,
+        actor: Option<&str>,
+    ) -> Result<(), StoreError> {
+        self.hub_device(id, revision, actor)
+    }
+    #[cfg(test)]
+    pub(crate) fn local_session_for_test(&self) -> Option<crate::identity::LocalSession> {
+        self.local_session().ok()
+    }
+    /// Reads the desktop idle clock without making the field itself reachable.
+    #[cfg(test)]
+    pub(crate) fn idle_clock_for_test(&self) -> std::time::Instant {
+        self.last_activity.get()
+    }
     /// Native enrollment only; no renderer or listener command is registered yet.
     pub fn enroll_lan_device(
         &mut self,
@@ -137,7 +170,13 @@ impl Workspace {
         if current_password == recovery_password {
             return Err(StoreError::InvalidRecoveryPassword);
         }
-        crate::recovery::export(&mut self.store, destination, recovery_password)
+        let preview = crate::recovery::export(&mut self.store, destination, recovery_password)?;
+        self.store.record_backup_exported(
+            &preview.file_path,
+            &preview.backup_id,
+            &preview.file_sha256,
+        )?;
+        Ok(preview)
     }
 
     pub fn preview_backup(
@@ -316,6 +355,16 @@ impl Workspace {
         {
             return Err(StoreError::AccessUnavailable);
         }
+        let initial_category = match setup.business_type.as_str() {
+            "kirana" => "kirana_grocery",
+            "electronics" => "electronics_mobile",
+            "boutique" => "apparel_footwear",
+            _ => "general",
+        };
+        let _ = tx.execute(
+            "UPDATE local_shop_profile SET retail_category = ?1 WHERE singleton = 1",
+            [initial_category],
+        )?;
         let p = identity::principal(&tx, &id)?;
         identity::audit(&tx, &scope, Some(&p), "owner.provisioned", Some(&id))?;
         let session = identity::session(&tx, scope, &p)?;
@@ -690,6 +739,10 @@ impl Workspace {
         self.require(Permission::ManageCustomers)?;
         self.store.save_customer(r)
     }
+    pub fn read_customer(&self, id: &str) -> Result<crate::customers::Customer, StoreError> {
+        self.require(Permission::CustomerRead)?;
+        self.store.read_customer(id)
+    }
     pub fn find_customers(
         &self,
         search: &str,
@@ -753,8 +806,171 @@ impl Workspace {
         self.require(Permission::CustomerRead)?;
         self.store.print_customer_statement(id, through)
     }
+    pub fn save_supplier(
+        &mut self,
+        r: crate::purchasing::SaveSupplier,
+    ) -> Result<crate::purchasing::Supplier, StoreError> {
+        self.require(Permission::ManageSuppliers)?;
+        self.store.save_supplier(r)
+    }
+    pub fn find_suppliers(
+        &self,
+        search: &str,
+        include_archived: bool,
+    ) -> Result<Vec<crate::purchasing::Supplier>, StoreError> {
+        self.require(Permission::SupplierRead)?;
+        self.store.find_suppliers(search, include_archived)
+    }
+    pub fn supplier_duplicates(
+        &self,
+        name: &str,
+        phone: Option<&str>,
+        gstin: Option<&str>,
+    ) -> Result<Vec<crate::purchasing::Supplier>, StoreError> {
+        self.require(Permission::SupplierRead)?;
+        self.store.supplier_duplicates(name, phone, gstin)
+    }
+    pub fn supplier_statement(
+        &self,
+        id: &str,
+        after: i64,
+        through: Option<i64>,
+    ) -> Result<crate::purchasing::SupplierStatement, StoreError> {
+        self.require(Permission::SupplierRead)?;
+        self.store.supplier_statement(id, after, through)
+    }
+    pub fn list_purchase_returns(
+        &self,
+        supplier_id: &str,
+    ) -> Result<Vec<crate::purchasing::PurchaseReturn>, StoreError> {
+        self.require(Permission::SupplierRead)?;
+        self.store.list_purchase_returns(supplier_id)
+    }
+    pub fn create_purchase_order(
+        &mut self,
+        r: crate::purchasing::CreatePurchaseOrder,
+    ) -> Result<crate::purchasing::PurchaseOrder, StoreError> {
+        self.require(Permission::ManagePurchaseOrders)?;
+        self.store.create_purchase_order(r)
+    }
+    pub fn update_purchase_order(
+        &mut self,
+        r: crate::purchasing::UpdatePurchaseOrder,
+    ) -> Result<crate::purchasing::PurchaseOrder, StoreError> {
+        self.require(Permission::ManagePurchaseOrders)?;
+        self.store.update_purchase_order(r)
+    }
+    pub fn get_purchase_order(
+        &self,
+        id: &str,
+    ) -> Result<crate::purchasing::PurchaseOrder, StoreError> {
+        self.require(Permission::SupplierRead)?;
+        self.store.get_purchase_order(id)
+    }
+    pub fn find_purchase_orders(
+        &self,
+        search: &str,
+        status: &str,
+        supplier_id: &str,
+    ) -> Result<Vec<crate::purchasing::PurchaseOrderSummary>, StoreError> {
+        self.require(Permission::SupplierRead)?;
+        self.store.find_purchase_orders(search, status, supplier_id)
+    }
+    pub fn submit_purchase_order(
+        &mut self,
+        r: crate::purchasing::TransitionPurchaseOrder,
+    ) -> Result<crate::purchasing::PurchaseOrder, StoreError> {
+        self.require(Permission::ManagePurchaseOrders)?;
+        self.store.submit_purchase_order(r)
+    }
+    pub fn decide_purchase_order(
+        &mut self,
+        r: crate::purchasing::DecidePurchaseOrder,
+    ) -> Result<crate::purchasing::PurchaseOrder, StoreError> {
+        self.require(Permission::ApprovePurchaseOrder)?;
+        self.store.decide_purchase_order(r)
+    }
+    pub fn cancel_purchase_order(
+        &mut self,
+        r: crate::purchasing::TransitionPurchaseOrder,
+    ) -> Result<crate::purchasing::PurchaseOrder, StoreError> {
+        let current = self.store.get_purchase_order(&r.id)?;
+        self.require(if current.status == "approved" {
+            Permission::ApprovePurchaseOrder
+        } else {
+            Permission::ManagePurchaseOrders
+        })?;
+        self.store.cancel_purchase_order(r)
+    }
+    pub fn close_purchase_order(
+        &mut self,
+        r: crate::purchasing::TransitionPurchaseOrder,
+    ) -> Result<crate::purchasing::PurchaseOrder, StoreError> {
+        self.require(Permission::ApprovePurchaseOrder)?;
+        self.store.close_purchase_order(r)
+    }
+    pub fn post_goods_receipt(
+        &mut self,
+        r: crate::purchasing::PostGoodsReceipt,
+    ) -> Result<crate::purchasing::GoodsReceipt, StoreError> {
+        self.require(Permission::ReceiveStock)?;
+        self.store.post_goods_receipt(r)
+    }
+    pub fn list_goods_receipts(
+        &self,
+        order_id: &str,
+    ) -> Result<Vec<crate::purchasing::GoodsReceipt>, StoreError> {
+        self.require(Permission::SupplierRead)?;
+        self.store.list_goods_receipts(order_id)
+    }
+    pub fn post_supplier_invoice(
+        &mut self,
+        r: crate::purchasing::PostSupplierInvoice,
+    ) -> Result<crate::purchasing::SupplierInvoice, StoreError> {
+        self.require(Permission::PaySuppliers)?;
+        self.store.post_supplier_invoice(r)
+    }
+    pub fn post_supplier_payment(
+        &mut self,
+        r: crate::purchasing::PostSupplierPayment,
+    ) -> Result<crate::purchasing::SupplierPayment, StoreError> {
+        self.require(Permission::PaySuppliers)?;
+        self.store.post_supplier_payment(r)
+    }
+    pub fn post_supplier_opening(
+        &mut self,
+        r: crate::purchasing::PostSupplierOpening,
+    ) -> Result<crate::purchasing::SupplierReceipt, StoreError> {
+        self.require(Permission::CorrectPayables)?;
+        self.store.post_supplier_opening(r)
+    }
+    pub fn reverse_supplier_entry(
+        &mut self,
+        r: crate::purchasing::ReverseSupplierEntry,
+    ) -> Result<crate::purchasing::SupplierReceipt, StoreError> {
+        self.require(Permission::CorrectPayables)?;
+        self.store.reverse_supplier_entry(r)
+    }
+    pub fn post_purchase_return(
+        &mut self,
+        r: crate::purchasing::PostPurchaseReturn,
+    ) -> Result<crate::purchasing::PurchaseReturn, StoreError> {
+        self.require(Permission::Refund)?;
+        self.store.post_purchase_return(r)
+    }
     pub fn prepare_retail(&mut self, r: crate::payments::Request) -> Result<(), StoreError> {
         self.require(r.action.permission())?;
+        self.store.prepare_retail(r)
+    }
+    /// Production checkout staging. The native quote must have been reviewed
+    /// before this exact request is checkpointed; legacy native callers keep
+    /// using `prepare_retail`.
+    pub fn prepare_reviewed_retail(
+        &mut self,
+        r: crate::payments::Request,
+    ) -> Result<(), StoreError> {
+        self.require(r.action.permission())?;
+        r.action.require_review_digest()?;
         self.store.prepare_retail(r)
     }
     pub fn post_retail(
@@ -793,11 +1009,149 @@ impl Workspace {
         self.require(Permission::Settings)?;
         self.store.takeover_payment(id, why)
     }
+    pub fn kitchen_view(&self) -> Result<crate::kitchen::Document, StoreError> {
+        self.require(Permission::Sell)?;
+        self.store.kitchen_view()
+    }
+    pub fn kitchen_action(
+        &mut self,
+        a: crate::kitchen::Action,
+    ) -> Result<crate::kitchen::Document, StoreError> {
+        self.require(Permission::KitchenView)?;
+        self.store.kitchen_action(a)
+    }
+    pub fn restaurant_workspace(&self) -> Result<crate::kitchen::Document, StoreError> {
+        self.require(Permission::KitchenView)?;
+        self.store.restaurant_workspace()
+    }
+    pub fn restaurant_status(
+        &self,
+        order: String,
+    ) -> Result<Option<crate::restaurant_recovery::Status>, StoreError> {
+        self.require(Permission::Sell)?;
+        self.store.restaurant_status(&order)
+    }
+    pub fn edit_restaurant(
+        &mut self,
+        order: String,
+        expected: i64,
+    ) -> Result<crate::restaurant_recovery::Status, StoreError> {
+        self.require(Permission::Sell)?;
+        self.store.edit_restaurant(&order, expected)
+    }
+    pub fn amend_restaurant(
+        &mut self,
+        r: crate::restaurant_recovery::Amendment,
+    ) -> Result<crate::restaurant_recovery::Status, StoreError> {
+        self.require(Permission::Sell)?;
+        self.store.amend_restaurant(r)
+    }
+    pub fn takeover_restaurant(
+        &mut self,
+        order: String,
+        expected: i64,
+        target: String,
+    ) -> Result<crate::restaurant_recovery::Status, StoreError> {
+        self.require(Permission::Settings)?;
+        self.store.takeover_restaurant(&order, expected, &target)
+    }
+    pub fn restaurant_menu(&self) -> Result<Vec<crate::restaurant_checkout::Menu>, StoreError> {
+        self.require(Permission::Sell)?;
+        self.store.restaurant_menu()
+    }
+    pub fn save_restaurant_menu(
+        &mut self,
+        m: crate::restaurant_checkout::Menu,
+    ) -> Result<(), StoreError> {
+        self.require(Permission::Settings)?;
+        self.store.save_restaurant_menu(m)
+    }
+    pub fn prepare_restaurant(
+        &mut self,
+        r: crate::restaurant_checkout::Prepare,
+    ) -> Result<crate::payments::Request, StoreError> {
+        self.require(Permission::Sell)?;
+        self.store.prepare_restaurant(r)
+    }
+    pub fn post_restaurant(
+        &mut self,
+        order: String,
+        attempt: String,
+    ) -> Result<crate::payments::Receipt, StoreError> {
+        self.require(Permission::Sell)?;
+        self.store.post_restaurant(&order, &attempt)
+    }
+    pub fn restaurant_view(&self) -> Result<crate::restaurant::View, StoreError> {
+        self.require(Permission::KitchenView)?;
+        self.store.restaurant_view()
+    }
+    pub fn restaurant_action(&mut self, r: crate::restaurant::Request) -> Result<(), StoreError> {
+        self.require(
+            if matches!(&r.action, crate::restaurant::Action::SetTicketState { .. }) {
+                Permission::KitchenPrepare
+            } else {
+                Permission::Sell
+            },
+        )?;
+        self.store.restaurant_action(r)
+    }
+    pub fn list_held_bills(&self) -> Result<Vec<crate::held_bills::Bill>, StoreError> {
+        self.require(Permission::Sell)?;
+        self.store.list_held_bills()
+    }
+    pub fn mutate_held_bill(
+        &mut self,
+        r: crate::held_bills::Mutation,
+    ) -> Result<crate::held_bills::Resumed, StoreError> {
+        self.require(Permission::Sell)?;
+        self.store.mutate_held_bill(r)
+    }
+    pub fn prepare_held_checkout(
+        &mut self,
+        r: crate::held_bills::Prepare,
+    ) -> Result<(), StoreError> {
+        self.require(Permission::Sell)?;
+        self.store.prepare_held_checkout(r)
+    }
+    pub fn prepare_reviewed_held_checkout(
+        &mut self,
+        r: crate::held_bills::Prepare,
+    ) -> Result<(), StoreError> {
+        self.require(Permission::Sell)?;
+        r.invoice.require_review_digest()?;
+        self.store.prepare_held_checkout(r)
+    }
+    pub fn quote_invoice(
+        &self,
+        request: &crate::billing::PostInvoice,
+    ) -> Result<crate::billing::InvoiceTotals, StoreError> {
+        self.require(Permission::Sell)?;
+        let tx = self.store.0.unchecked_transaction()?;
+        identity::verify(
+            &tx,
+            self.store.1.as_ref().ok_or(StoreError::Locked)?,
+            Permission::Sell,
+        )?;
+        let quote = crate::billing::quote_invoice(&tx, request)?;
+        tx.commit()?;
+        Ok(quote)
+    }
+
     pub fn prepare_checkout(
         &mut self,
         request: crate::billing::PostInvoice,
     ) -> Result<(), StoreError> {
         self.require(Permission::Sell)?;
+        self.store.prepare_checkout(request)
+    }
+    /// Production checkout staging. The renderer cannot reach this path
+    /// without the native quote's review identity.
+    pub fn prepare_reviewed_checkout(
+        &mut self,
+        request: crate::billing::PostInvoice,
+    ) -> Result<(), StoreError> {
+        self.require(Permission::Sell)?;
+        request.require_review_digest()?;
         self.store.prepare_checkout(request)
     }
     pub fn clear_checkout(&mut self, operation_id: &str, saved: bool) -> Result<(), StoreError> {
@@ -863,6 +1217,277 @@ impl Workspace {
         self.store.restore_generation()
     }
 
+    pub fn read_workstation_settings(
+        &self,
+    ) -> Result<crate::workstation_settings::WorkstationSettings, StoreError> {
+        self.read(Permission::View, |s| s.read_workstation_settings())
+    }
+
+    pub fn save_workstation_settings(
+        &mut self,
+        request: crate::workstation_settings::SaveWorkstationSettings,
+    ) -> Result<crate::workstation_settings::WorkstationSettings, StoreError> {
+        self.require(Permission::Settings)?;
+        self.store.save_workstation_settings(request)
+    }
+
+    pub fn read_shop_profile(&self) -> Result<crate::retail_operations::ShopProfile, StoreError> {
+        self.read(Permission::View, |s| s.read_shop_profile())
+    }
+
+    pub fn save_shop_profile(
+        &mut self,
+        request: crate::retail_operations::SaveShopProfile,
+    ) -> Result<crate::retail_operations::ShopProfile, StoreError> {
+        self.require(Permission::Settings)?;
+        self.store.save_shop_profile(request)
+    }
+
+    pub fn list_product_details(
+        &self,
+    ) -> Result<Vec<crate::retail_operations::ProductDetails>, StoreError> {
+        self.read(Permission::View, |s| s.list_product_details())
+    }
+
+    pub fn save_product_details(
+        &mut self,
+        request: crate::retail_operations::SaveProductDetails,
+    ) -> Result<crate::retail_operations::ProductDetails, StoreError> {
+        self.require(Permission::AddItem)?;
+        self.store.save_product_details(request)
+    }
+
+    pub fn import_products(
+        &mut self,
+        request: crate::retail_operations::ImportCatalogRequest,
+    ) -> Result<crate::retail_operations::ImportCatalogReceipt, StoreError> {
+        self.require(Permission::AddItem)?;
+        if request.items.iter().any(|item| item.tax.is_some()) {
+            self.require(Permission::Settings)?;
+        }
+        self.store.import_products(request)
+    }
+
+    pub fn read_backup_config(&self) -> Result<crate::retail_operations::BackupConfig, StoreError> {
+        self.read(Permission::Settings, |s| s.read_backup_config())
+    }
+
+    pub fn save_backup_config(
+        &mut self,
+        request: crate::retail_operations::SaveBackupConfig,
+    ) -> Result<crate::retail_operations::BackupConfig, StoreError> {
+        self.require(Permission::Settings)?;
+        self.store.save_backup_config(request)
+    }
+
+    // R08 financial management. Every read is derived from the native journals
+    // at read time; every write is an append-only posting that names its own
+    // permission here so the IPC boundary cannot widen it.
+    pub fn finance_overview(
+        &self,
+        from: &str,
+        to: &str,
+    ) -> Result<crate::finance_reports::Overview, StoreError> {
+        self.require(Permission::FinanceRead)?;
+        self.store.finance_overview(from, to)
+    }
+    pub fn finance_profit(
+        &self,
+        from: &str,
+        to: &str,
+    ) -> Result<crate::finance_reports::ProfitReport, StoreError> {
+        self.require(Permission::FinanceRead)?;
+        self.store.finance_profit(from, to)
+    }
+    pub fn finance_series(
+        &self,
+        from: &str,
+        to: &str,
+        grain: &str,
+    ) -> Result<Vec<crate::finance_reports::PeriodSummary>, StoreError> {
+        self.require(Permission::FinanceRead)?;
+        self.store.finance_series(from, to, grain)
+    }
+    pub fn finance_expense_breakdown(
+        &self,
+        from: &str,
+        to: &str,
+    ) -> Result<crate::finance_reports::ExpenseBreakdown, StoreError> {
+        self.require(Permission::FinanceRead)?;
+        self.store.finance_expense_breakdown(from, to)
+    }
+    pub fn finance_cashbook(
+        &self,
+        from: &str,
+        to: &str,
+    ) -> Result<crate::finance_reports::Cashbook, StoreError> {
+        self.require(Permission::FinanceRead)?;
+        self.store.finance_cashbook(from, to)
+    }
+    pub fn finance_inventory_valuation(
+        &self,
+        through: &str,
+    ) -> Result<crate::finance_reports::InventoryValuation, StoreError> {
+        self.require(Permission::FinanceRead)?;
+        self.store.finance_inventory_valuation(through)
+    }
+    pub fn finance_inventory_history(
+        &self,
+        product_id: &str,
+        from: &str,
+        to: &str,
+    ) -> Result<Vec<crate::finance_reports::CostEvent>, StoreError> {
+        self.require(Permission::FinanceRead)?;
+        self.store.finance_inventory_history(product_id, from, to)
+    }
+    pub fn finance_supplier_payables(
+        &self,
+        through: &str,
+    ) -> Result<Vec<crate::finance_reports::PartyBalance>, StoreError> {
+        self.require(Permission::FinanceRead)?;
+        self.store.finance_supplier_payables(through)
+    }
+    pub fn finance_customer_credit(
+        &self,
+        through: &str,
+    ) -> Result<Vec<crate::finance_reports::PartyBalance>, StoreError> {
+        self.require(Permission::FinanceRead)?;
+        self.store.finance_customer_credit(through)
+    }
+    pub fn finance_reconciliation(
+        &self,
+        from: &str,
+        to: &str,
+    ) -> Result<crate::finance_reports::Reconciliation, StoreError> {
+        self.require(Permission::FinanceRead)?;
+        self.store.finance_reconciliation(from, to)
+    }
+    pub fn finance_export(
+        &self,
+        report: &str,
+        from: &str,
+        to: &str,
+    ) -> Result<crate::finance_reports::FinanceExport, StoreError> {
+        self.require(Permission::FinanceRead)?;
+        self.store.finance_export(report, from, to)
+    }
+    pub fn list_expenses(
+        &self,
+        from: &str,
+        to: &str,
+    ) -> Result<Vec<crate::finance::Expense>, StoreError> {
+        self.require(Permission::FinanceRead)?;
+        self.store.list_expenses(from, to)
+    }
+    pub fn list_cash_movements(
+        &self,
+        from: &str,
+        to: &str,
+    ) -> Result<Vec<crate::finance::CashMovement>, StoreError> {
+        self.require(Permission::FinanceRead)?;
+        self.store.list_cash_movements(from, to)
+    }
+    pub fn finance_expense_approvers(
+        &self,
+    ) -> Result<Vec<crate::finance::ExpenseApprover>, StoreError> {
+        self.require(Permission::ManageExpenses)?;
+        self.store.expense_approvers()
+    }
+    pub fn post_expense(
+        &mut self,
+        request: crate::finance::PostExpense,
+    ) -> Result<crate::finance::Expense, StoreError> {
+        self.require(Permission::ManageExpenses)?;
+        self.store.post_expense(request)
+    }
+    pub fn reverse_expense(
+        &mut self,
+        request: crate::finance::ReverseExpense,
+    ) -> Result<crate::finance::ExpenseReversal, StoreError> {
+        self.require(Permission::ReverseExpenses)?;
+        self.store.reverse_expense(request)
+    }
+    pub fn post_cash_movement(
+        &mut self,
+        request: crate::finance::PostCashMovement,
+    ) -> Result<crate::finance::CashMovement, StoreError> {
+        self.require(Permission::ManageCashbook)?;
+        self.store.post_cash_movement(request)
+    }
+    pub fn post_opening_cost(
+        &mut self,
+        request: crate::finance::PostOpeningCost,
+    ) -> Result<crate::finance::OpeningCost, StoreError> {
+        self.require(Permission::ValueInventory)?;
+        self.store.post_opening_cost(request)
+    }
+    pub fn read_gst_config(&self) -> Result<crate::gst::GstConfig, StoreError> {
+        self.require(Permission::FinanceRead)?;
+        self.store.read_gst_config(&self.store.1)
+    }
+    pub fn save_gst_config(
+        &mut self,
+        request: crate::gst::SaveGstConfig,
+    ) -> Result<crate::gst::GstConfig, StoreError> {
+        self.require(Permission::Settings)?;
+        self.store.save_gst_config(&self.store.1, request)
+    }
+    pub fn save_product_tax(
+        &mut self,
+        request: crate::gst::SaveProductTax,
+    ) -> Result<crate::gst::ProductTax, StoreError> {
+        self.require(Permission::Settings)?;
+        self.store.save_product_tax(&self.store.1, request)
+    }
+    pub fn list_product_tax(&self) -> Result<Vec<crate::gst::ProductTax>, StoreError> {
+        self.require(Permission::FinanceRead)?;
+        self.store.list_product_tax(&self.store.1)
+    }
+    pub fn read_gst_document(
+        &self,
+        document_id: &str,
+    ) -> Result<Option<crate::gst::GstDocument>, StoreError> {
+        // The store decides the permission from the document's own kind:
+        // sale documents are counter business, input-tax documents are not.
+        self.store.read_gst_document(&self.store.1, document_id)
+    }
+    pub fn discount_approvers(&self) -> Result<Vec<crate::finance::ExpenseApprover>, StoreError> {
+        self.require(Permission::Sell)?;
+        self.store.discount_approvers()
+    }
+    pub fn list_supplier_invoice_tax(
+        &self,
+        supplier_id: &str,
+    ) -> Result<Vec<crate::purchasing::SupplierInvoiceTaxStatus>, StoreError> {
+        self.require(Permission::FinanceRead)?;
+        self.require(Permission::ManageSuppliers)?;
+        self.store.list_supplier_invoice_tax(supplier_id)
+    }
+    pub fn record_supplier_tax(
+        &mut self,
+        request: crate::gst::SupplierTaxInput,
+    ) -> Result<crate::gst::GstDocument, StoreError> {
+        self.require(Permission::FinanceRead)?;
+        self.require(Permission::ManageSuppliers)?;
+        self.store.record_supplier_tax(&self.store.1, request)
+    }
+    pub fn check_gstin(&self, gstin: &str) -> Result<crate::gst::GstinCheck, StoreError> {
+        self.require(Permission::View)?;
+        self.store.gstin_check(gstin)
+    }
+    pub fn gst_report(&self, from: &str, to: &str) -> Result<crate::gst::GstReport, StoreError> {
+        self.require(Permission::FinanceRead)?;
+        self.store
+            .gst_report(self.store.1.as_ref().ok_or(StoreError::Locked)?, from, to)
+    }
+    pub fn post_local_sale(
+        &mut self,
+        request: crate::gst::GstSaleRequest,
+    ) -> Result<crate::billing::Invoice, StoreError> {
+        self.require(Permission::Sell)?;
+        self.store.post_gst_sale(request)
+    }
+
     fn read<T>(
         &self,
         permission: Permission,
@@ -914,6 +1539,9 @@ impl Workspace {
 
     pub fn add_product(&mut self, request: AddProduct) -> Result<Product, StoreError> {
         self.require(Permission::AddItem)?;
+        if request.tax.is_some() {
+            self.require(Permission::Settings)?;
+        }
         self.store.add_product(request)
     }
 
@@ -981,3 +1609,275 @@ mod tests;
 #[cfg(test)]
 #[path = "credential_tests.rs"]
 mod credential_tests;
+
+impl Workspace {
+    pub fn hub_admin(&self) -> Result<crate::hub::Document, StoreError> {
+        self.require(Permission::Settings)?;
+        self.store.hub_admin()
+    }
+    pub fn hub_configure(
+        &mut self,
+        enabled: bool,
+        tls: Option<(String, String)>,
+    ) -> Result<(), StoreError> {
+        self.require(Permission::Settings)?;
+        self.store.hub_configure(enabled, tls)
+    }
+    /// TLS material never crosses renderer IPC. The native listener consumes this directly.
+    pub fn hub_tls(&self) -> Result<(String, String), StoreError> {
+        self.require(Permission::Settings)?;
+        self.store.hub_tls()
+    }
+    pub fn hub_device(
+        &mut self,
+        id: &str,
+        revision: i64,
+        actor: Option<&str>,
+    ) -> Result<(), StoreError> {
+        self.require(Permission::Settings)?;
+        self.store.hub_device(id, revision, actor)
+    }
+    pub fn hub_batches(&self) -> Result<crate::hub::Document, StoreError> {
+        self.require(Permission::Sell)?;
+        self.store.hub_batches()
+    }
+    pub fn hub_dispatch(&mut self, id: &str, revision: i64) -> Result<(), StoreError> {
+        self.require(Permission::Sell)?;
+        self.store.hub_dispatch(id, revision)
+    }
+    /// Called only by the native HTTPS listener. No financial route exists. Session swaps are
+    /// confined to the same native mutex and restored even when authentication is refused.
+    pub fn hub_request(
+        &mut self,
+        path: &str,
+        bearer: &str,
+        body: crate::hub::Document,
+    ) -> Result<crate::hub::Document, StoreError> {
+        self.authorize(Permission::View)?; // A locked/idle desktop does not serve mobile operations.
+        let enabled: bool = self.store.0.query_row(
+            "SELECT enabled FROM local_hub_config WHERE singleton=1",
+            [],
+            |q| q.get(0),
+        )?;
+        if !enabled {
+            return Err(StoreError::Forbidden);
+        }
+        if body["version"].as_u64() != Some(1) {
+            return Ok(serde_json::json!({"error":"unsupported_version","supported":[1]}));
+        }
+        if path == "/v1/identity" {
+            return self.store.hub_identity();
+        }
+        let identity = self.store.hub_identity()?;
+        if body["businessId"] != identity["businessId"] || body["hubId"] != identity["hubId"] {
+            return Err(StoreError::WorkspaceMismatch);
+        }
+        if path == "/v1/enrol" {
+            return self.store.hub_enroll(body);
+        }
+        let desktop = self.store.1.take();
+        let activity = self.last_activity.get();
+        let result = (|| {
+            if path == "/v1/session" {
+                let device = body["deviceId"]
+                    .as_str()
+                    .ok_or(StoreError::InvalidIdentity)?;
+                let username = body["username"]
+                    .as_str()
+                    .ok_or(StoreError::InvalidIdentity)?;
+                let password = body["password"]
+                    .as_str()
+                    .ok_or(StoreError::InvalidPassword)?;
+                let actor = self.store.hub_prelogin(device, bearer)?;
+                self.login(username, password)?;
+                if self.store.1.as_ref().map(|s| s.actor_id.as_str()) != Some(actor.as_str()) {
+                    return Err(StoreError::Forbidden);
+                }
+                return self.store.hub_session(device, bearer);
+            }
+            let (session, device) = self.store.hub_authenticate(bearer)?;
+            self.store.1 = Some(session);
+            if matches!(path, "/v1/submit" | "/v1/kitchen-state") {
+                if let Some(id) = body["operationId"].as_str() {
+                    if self.store.0.query_row(
+                        "SELECT EXISTS(SELECT 1 FROM local_kitchen_assignment_ops WHERE id=?1)",
+                        [id],
+                        |q| q.get::<_, bool>(0),
+                    )? {
+                        return Err(StoreError::OperationConflict);
+                    }
+                }
+            }
+            match path {
+                "/v1/kitchen-assign" => {
+                    let r: crate::assignment_recovery::Request = serde_json::from_value(body)?;
+                    if r.responsibility.is_some() || r.session_handle.is_some() {
+                        return Err(StoreError::Forbidden);
+                    }
+                    self.store.assignment_execute(&device, r, Some(bearer))
+                }
+                "/v1/staff-responsibility" => {
+                    let r: crate::assignment_recovery::Request = serde_json::from_value(body)?;
+                    if r.responsibility.is_none() || r.session_handle.is_some() {
+                        return Err(StoreError::InvalidDraft);
+                    }
+                    self.store.assignment_execute(&device, r, Some(bearer))
+                }
+                "/v1/assignment-operation" => self.store.assignment_status(
+                    &format!("lan:{device}"),
+                    body["operationId"]
+                        .as_str()
+                        .ok_or(StoreError::InvalidDraft)?,
+                ),
+                "/v1/session-signout" => {
+                    let r: crate::assignment_recovery::Request = serde_json::from_value(body)?;
+                    if r.session_handle.is_none() {
+                        return Err(StoreError::InvalidDraft);
+                    }
+                    self.store.assignment_execute(&device, r, Some(bearer))
+                }
+                "/v1/security-history" => self
+                    .store
+                    .security_history(serde_json::from_value(body["query"].clone())?),
+                "/v1/staff-access" => self
+                    .store
+                    .staff_access(serde_json::from_value(body["query"].clone())?),
+                "/v1/kitchen-history" => self
+                    .store
+                    .kitchen_history(serde_json::from_value(body["query"].clone())?),
+                "/v1/workspace" => self.store.restaurant_workspace(),
+                "/v1/kitchen-state" => {
+                    let r = serde_json::from_value(body)?;
+                    self.store.hub_kitchen(&device, r, bearer)
+                }
+                "/v1/submit" => {
+                    let r = serde_json::from_value(body)?;
+                    self.store.hub_submit(&device, r, bearer)
+                }
+                "/v1/operation" => self.store.hub_operation(
+                    &device,
+                    body["operationId"]
+                        .as_str()
+                        .ok_or(StoreError::InvalidDraft)?,
+                ),
+                // --- Phase 21B: mobile purchasing ---------------------------------
+                // Every route below is authenticated by the same device session
+                // the restaurant routes use. `purchasing_workspace` additionally
+                // requires `SupplierRead`, and each write re-runs the native
+                // `guard` on the Phase 21A method it delegates to, so a role that
+                // lost its permission between the read and the write is refused
+                // at the boundary rather than by a hidden button.
+                "/v1/purchasing/workspace" => {
+                    crate::purchasing_hub::envelope(&body)?;
+                    // A workspace read must never carry an authority the caller
+                    // claims for itself. Two independent checks are needed and both
+                    // are here: the request must not name an actor (that would let a
+                    // phone assert an identity), and the supplier read is verified
+                    // against the session the hub itself authenticated.
+                    if body.get("actorId").is_some() || body.get("role").is_some() {
+                        return Err(StoreError::Forbidden);
+                    }
+                    self.store.purchasing_workspace()
+                }
+                "/v1/purchasing/order" => {
+                    crate::purchasing_hub::envelope(&body)?;
+                    self.store
+                        .purchasing_order(body["orderId"].as_str().ok_or(StoreError::InvalidDraft)?)
+                }
+                "/v1/purchasing/statement" => {
+                    crate::purchasing_hub::envelope(&body)?;
+                    self.store.purchasing_statement(
+                        body["supplierId"]
+                            .as_str()
+                            .ok_or(StoreError::InvalidDraft)?,
+                        body["after"].as_i64().unwrap_or(0),
+                        body["through"].as_i64(),
+                    )
+                }
+                "/v1/purchasing/submit" => {
+                    crate::purchasing_hub::envelope(&body)?;
+                    self.store.purchasing_submit(
+                        &device,
+                        body["operationId"]
+                            .as_str()
+                            .ok_or(StoreError::InvalidIdentity)?,
+                        &body,
+                    )
+                }
+                "/v1/purchasing/operation" => {
+                    crate::purchasing_hub::envelope(&body)?;
+                    // This is authorised by the device session that the rest of the
+                    // hub already authenticated above, exactly like `/v1/operation`.
+                    // A lost-acknowledgement recovery read is the one moment the
+                    // phone must not be told "unknown"; the journal row is scoped to
+                    // that device and employee, so revoking either still refuses it,
+                    // and a `not_found` answer never authorises a write on its own.
+                    crate::purchasing_hub::operation_status(&self.store, &device, &body)
+                }
+                _ => Err(StoreError::Forbidden),
+            }
+        })();
+        self.store.1 = desktop;
+        self.last_activity.set(activity);
+        result
+    }
+}
+
+impl Workspace {
+    /// Passive polling must not renew either renderer idle authority or staff tokens.
+    pub fn verify_live_scope(&self, scope: &Scope) -> Result<(), StoreError> {
+        self.authorize(Permission::View)?;
+        if &identity::scope(&self.store.0)? != scope {
+            return Err(StoreError::WorkspaceMismatch);
+        }
+        Ok(())
+    }
+    pub fn restaurant_live(&self) -> Result<crate::hub::Document, StoreError> {
+        self.authorize(Permission::KitchenView)?;
+        self.store.restaurant_workspace()
+    }
+    pub fn hub_live(&self) -> Result<crate::hub::Document, StoreError> {
+        self.authorize(Permission::Settings)?;
+        self.store.hub_admin()
+    }
+}
+#[cfg(test)]
+mod live_poll_tests {
+    use super::*;
+    #[test]
+    fn passive_reads_do_not_extend_desktop_idle_authority() {
+        let mut w = Workspace::new(
+            Store::open(
+                std::path::Path::new(":memory:"),
+                "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+            )
+            .unwrap(),
+        );
+        w.setup("Synthetic live polling password").unwrap();
+        let before = w.last_activity.get();
+        let scope = w.local_session().unwrap().scope;
+        w.verify_live_scope(&scope).unwrap();
+        w.restaurant_live().unwrap();
+        w.hub_live().unwrap();
+        assert_eq!(w.last_activity.get(), before);
+    }
+    #[test]
+    fn expired_desktop_is_not_revived_by_live_scope_checks() {
+        let mut w = Workspace::new(
+            Store::open(
+                std::path::Path::new(":memory:"),
+                "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+            )
+            .unwrap(),
+        );
+        w.setup("Synthetic live polling password").unwrap();
+        let scope = w.local_session().unwrap().scope;
+        w.last_activity
+            .set(Instant::now() - Duration::from_secs(901));
+        assert!(matches!(
+            w.verify_live_scope(&scope),
+            Err(StoreError::Locked)
+        ));
+        assert!(matches!(w.restaurant_live(), Err(StoreError::Locked)));
+    }
+}

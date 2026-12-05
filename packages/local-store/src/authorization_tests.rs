@@ -26,6 +26,7 @@ fn item() -> AddProduct {
         unit: "kg".into(),
         unit_price_paise: 4250,
         opening_stock_milli: 10000,
+        ..Default::default()
     }
 }
 fn correction() -> AdjustStock {
@@ -39,6 +40,10 @@ fn correction() -> AdjustStock {
 }
 fn bill() -> PostInvoice {
     PostInvoice {
+        discounts: Vec::new(),
+        authorized_by: None,
+        expected_total_paise: None,
+        review_digest: None,
         operation_id: "sale".into(),
         lines: vec![BillLine {
             product_id: "rice".into(),
@@ -524,7 +529,7 @@ fn malformed_hash_and_failed_auth_writes_never_unlock() {
 fn v6_migration_preserves_data_and_requires_the_existing_owners_password() {
     let d = tempfile::tempdir().unwrap();
     let path = d.path().join("legacy.db");
-    let db = rusqlite::Connection::open(&path).unwrap();
+    let db = crate::open_sqlite(&path).unwrap();
     db.pragma_update(None, "key", KEY).unwrap();
     db.execute_batch(include_str!("../fixtures/pr120-v4-schema.sql"))
         .unwrap();
@@ -698,7 +703,7 @@ fn encrypted_storage_and_temporary_data_policy_are_explicit_after_reopen() {
             );
         }
     }
-    let plain = rusqlite::Connection::open(&path).unwrap();
+    let plain = crate::open_sqlite(&path).unwrap();
     assert!(plain
         .query_row("SELECT COUNT(*) FROM sqlite_schema", [], |r| r
             .get::<_, i64>(0))
@@ -813,4 +818,212 @@ fn receipt_reads_preserve_posted_state_and_refuse_invalid_or_missing_ids() {
         w.read_invoice(&receipt.id),
         Err(StoreError::Locked)
     ));
+}
+
+#[test]
+fn discount_requires_the_authenticated_discount_capable_actor() {
+    let d = tempfile::tempdir().unwrap();
+    let mut w = owner(&d.path().join("s.db"));
+    w.add_product(item()).unwrap();
+    w.acknowledge_inventory("rice").unwrap();
+    let manager = w
+        .create_staff(details("manager", Role::Manager), PASSWORD)
+        .unwrap();
+    w.create_staff(details("cashier", Role::Cashier), PASSWORD)
+        .unwrap();
+    let mut request = bill();
+    request.discounts = vec![crate::gst::DiscountInput {
+        line_index: Some(0),
+        kind: "item_percent".into(),
+        basis_points: Some(1000),
+        amount_paise: None,
+        reason: "Counter offer".into(),
+    }];
+    w.login("cashier", PASSWORD).unwrap();
+    request.authorized_by = Some(manager.id.clone());
+    assert!(matches!(
+        w.prepare_checkout(request.clone()),
+        Err(StoreError::Forbidden)
+    ));
+    assert!(matches!(
+        w.post_invoice(request.clone()),
+        Err(StoreError::Forbidden)
+    ));
+    request.authorized_by = None;
+    assert!(matches!(
+        w.post_invoice(request.clone()),
+        Err(StoreError::Forbidden)
+    ));
+    w.login("manager", PASSWORD).unwrap();
+    w.prepare_checkout(request.clone()).unwrap();
+    let invoice = w.post_prepared_invoice(request.clone()).unwrap();
+    assert_eq!(w.post_prepared_invoice(request).unwrap(), invoice);
+}
+
+#[test]
+fn held_discount_cannot_be_recovered_as_manager_approval() {
+    use crate::held_bills::{Action, DraftInput, Line, Mutation, Prepare};
+    let d = tempfile::tempdir().unwrap();
+    let path = d.path().join("s.db");
+    let mut w = owner(&path);
+    w.add_product(item()).unwrap();
+    w.acknowledge_inventory("rice").unwrap();
+    let manager = w
+        .create_staff(details("manager", Role::Manager), PASSWORD)
+        .unwrap();
+    w.create_staff(details("cashier", Role::Cashier), PASSWORD)
+        .unwrap();
+    w.login("cashier", PASSWORD).unwrap();
+    let discount = crate::gst::DiscountInput {
+        line_index: Some(0),
+        kind: "item_percent".into(),
+        basis_points: Some(1000),
+        amount_paise: None,
+        reason: "Offer".into(),
+    };
+    w.mutate_held_bill(Mutation {
+        id: "held-discount".into(),
+        expected_revision: 0,
+        action: Action::Save {
+            draft: DraftInput {
+                lines: vec![Line {
+                    product_id: "rice".into(),
+                    quantity_milli: 1000,
+                }],
+                tax_basis_points: 0,
+                tender: Tender::Cash,
+                customer_id: None,
+                payments: vec![],
+                note: String::new(),
+                discounts: vec![discount.clone()],
+                authorized_by: Some(manager.id.clone()),
+            },
+        },
+    })
+    .unwrap();
+    drop(w);
+    let mut w = Workspace::new(Store::open(&path, KEY).unwrap());
+    w.login("cashier", PASSWORD).unwrap();
+    let resumed = w
+        .mutate_held_bill(Mutation {
+            id: "held-discount".into(),
+            expected_revision: 1,
+            action: Action::Resume,
+        })
+        .unwrap();
+    let mut invoice = bill();
+    invoice.operation_id = "held-sale".into();
+    invoice.discounts = vec![discount];
+    invoice.authorized_by = Some(manager.id);
+    let prepare = Prepare {
+        id: "held-discount".into(),
+        expected_revision: resumed.bill.revision,
+        invoice,
+        payments: None,
+    };
+    assert!(matches!(
+        w.prepare_held_checkout(prepare),
+        Err(StoreError::Forbidden)
+    ));
+    assert!(w.cashier_state().unwrap().checkout.is_none());
+    assert_eq!(w.list_held_bills().unwrap()[0].state, "active");
+}
+
+#[test]
+fn split_discount_refuses_forgery_and_replays_only_exact_request() {
+    use crate::payments::{Action, PaymentPart, Request};
+    let d = tempfile::tempdir().unwrap();
+    let mut w = owner(&d.path().join("s.db"));
+    w.add_product(item()).unwrap();
+    w.acknowledge_inventory("rice").unwrap();
+    let manager = w
+        .create_staff(details("manager", Role::Manager), PASSWORD)
+        .unwrap();
+    w.create_staff(details("cashier", Role::Cashier), PASSWORD)
+        .unwrap();
+    let mut invoice = bill();
+    invoice.tender = Tender::Retail;
+    invoice.discounts = vec![crate::gst::DiscountInput {
+        line_index: Some(0),
+        kind: "item_percent".into(),
+        basis_points: Some(1000),
+        amount_paise: None,
+        reason: "Offer".into(),
+    }];
+    let mut request = Request {
+        operation_id: invoice.operation_id.clone(),
+        action: Action::Sale {
+            invoice,
+            payments: vec![
+                PaymentPart {
+                    id: "cash-part".into(),
+                    method: "cash".into(),
+                    amount_paise: 2000,
+                    reference: String::new(),
+                },
+                PaymentPart {
+                    id: "upi-part".into(),
+                    method: "upi".into(),
+                    amount_paise: 1825,
+                    reference: String::new(),
+                },
+            ],
+        },
+    };
+    w.login("cashier", PASSWORD).unwrap();
+    if let Action::Sale { invoice, .. } = &mut request.action {
+        invoice.authorized_by = Some(manager.id.clone());
+    }
+    assert!(matches!(
+        w.prepare_retail(request.clone()),
+        Err(StoreError::Forbidden)
+    ));
+    w.login("manager", PASSWORD).unwrap();
+    if let Action::Sale { invoice, .. } = &mut request.action {
+        invoice.authorized_by = None;
+    }
+    w.prepare_retail(request.clone()).unwrap();
+    let receipt = w.post_retail(request.clone()).unwrap();
+    assert_eq!(w.post_retail(request.clone()).unwrap().data, receipt.data);
+    if let Action::Sale { invoice, .. } = &mut request.action {
+        invoice.lines[0].quantity_milli = 2000;
+    }
+    assert!(matches!(
+        w.post_retail(request),
+        Err(StoreError::OperationConflict)
+    ));
+}
+
+#[test]
+fn revoked_manager_session_cannot_post_a_new_discounted_sale() {
+    let d = tempfile::tempdir().unwrap();
+    let path = d.path().join("s.db");
+    let mut owner = owner(&path);
+    owner.add_product(item()).unwrap();
+    owner.acknowledge_inventory("rice").unwrap();
+    let manager = owner
+        .create_staff(details("manager", Role::Manager), PASSWORD)
+        .unwrap();
+    let mut staff = Workspace::new(Store::open(&path, KEY).unwrap());
+    staff.login("manager", PASSWORD).unwrap();
+    let mut request = bill();
+    request.discounts = vec![crate::gst::DiscountInput {
+        line_index: Some(0),
+        kind: "item_percent".into(),
+        basis_points: Some(1000),
+        amount_paise: None,
+        reason: "Offer".into(),
+    }];
+    owner
+        .change_staff(change(&manager, Role::Manager, false))
+        .unwrap();
+    assert!(matches!(
+        staff.post_invoice(request.clone()),
+        Err(StoreError::Locked)
+    ));
+    assert!(matches!(
+        staff.store.post_invoice(request),
+        Err(StoreError::Locked) | Err(StoreError::Forbidden)
+    ));
+    assert!(owner.list_invoices(0).unwrap().is_empty());
 }

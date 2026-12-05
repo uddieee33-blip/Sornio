@@ -1,0 +1,69 @@
+name: Native local-store verification
+on:
+  push:
+    branches: [main, 'arena/*']
+    paths:
+      - '.github/workflows/r17-native-verify.yml'
+      - 'packages/local-store/**'
+      - 'apps/desktop/src-tauri/**'
+  pull_request:
+    branches: [main, 'recovery/windows-r16-integration', 'repair/*', 'arena/*']
+    paths:
+      - '.github/workflows/r17-native-verify.yml'
+      - 'packages/local-store/**'
+      - 'apps/desktop/src-tauri/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native-review:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          components: rustfmt
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          cache-on-failure: true
+          workspaces: packages/local-store
+      - name: Formatting check
+        run: |
+          cargo fmt --manifest-path packages/local-store/Cargo.toml -- --check
+          cargo fmt --manifest-path apps/desktop/src-tauri/Cargo.toml -- --check
+      - name: Native all-target tests (debug)
+        run: |
+          set -o pipefail
+          cargo test --all-targets --locked --manifest-path packages/local-store/Cargo.toml -- --test-threads=4 2>&1 | tee /tmp/r17-debug-tests.log
+      - name: Native all-target tests (release)
+        run: |
+          set -o pipefail
+          cargo test --all-targets --release --locked --manifest-path packages/local-store/Cargo.toml -- --test-threads=4 2>&1 | tee /tmp/r17-release-tests.log
+      - name: Summarize native results
+        if: always()
+        run: |
+          python3 - <<'PY2'
+          import os, re
+          lines=[]
+          for name in ('debug','release'):
+              path=f'/tmp/r17-{name}-tests.log'
+              text=open(path,errors='replace').read() if os.path.exists(path) else ''
+              for line in text.splitlines():
+                  if re.match(r'\s*(test result:|running \d+ tests|error|failures:)', line):
+                      lines.append(f'{name}: {line.strip()}')
+          summary='\n'.join(lines)[-12000:]
+          escaped=summary.replace('%','%25').replace('\r','%0D').replace('\n','%0A')
+          print('::notice title=Native test summary::'+escaped)
+          PY2
+      - name: Upload test logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: r17-native-test-logs
+          path: |
+            /tmp/r17-debug-tests.log
+            /tmp/r17-release-tests.log
+          if-no-files-found: ignore

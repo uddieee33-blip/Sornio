@@ -35,6 +35,10 @@ check(defined.length > 40, `Rust defines ${defined.length} native commands`);
 check(new Set(registered).size === registered.length, 'no command is registered twice');
 assert.deepEqual([...defined].sort(), [...registered].sort(), 'Rust commands and generate_handler! differ');
 check(true, 'every Rust command is registered in generate_handler!');
+const build = readFileSync(join(TAURI, 'build.rs'), 'utf8');
+const manifest = [...(build.match(/commands\(&\[([\s\S]*?)\]/)?.[1] ?? '').matchAll(/"([a-z_0-9]+)"/g)].map(m => m[1]);
+assert.deepEqual([...manifest].sort(), [...registered].sort(), 'build-time app manifest and commands differ');
+check(true, 'every native command is declared in the build-time app manifest');
 
 // 2. The ACL allows exactly those commands and nothing more.
 const allowed = new Set();
@@ -47,10 +51,25 @@ for (const file of readdirSync(join(TAURI, 'permissions'))) {
 assert.deepEqual([...allowed].sort(), [...registered].sort(), 'capability permissions and commands differ');
 check(true, `all ${allowed.size} commands are permitted by a capability permission file`);
 
-// 3. The capability is scoped to the bundled window only.
+// 3. The capability is scoped to the bundled window only, and grants every
+//    permission set the ACL defines. A permission file that lists commands but
+//    is never referenced by the capability denies each of those commands at
+//    runtime while step 2 above stays green: the R08 finance commands shipped
+//    exactly that way, complete in Rust, in the manifest and in the permission
+//    file, and refused by the window's capability.
 const capability = JSON.parse(readFileSync(join(TAURI, 'capabilities/local-workspace.json'), 'utf8'));
 const config = JSON.parse(readFileSync(join(TAURI, 'tauri.conf.json'), 'utf8'));
 const labels = config.app.windows.map(window => window.label);
+const permissionSets = new Set();
+for (const file of readdirSync(join(TAURI, 'permissions'))) {
+  const toml = readFileSync(join(TAURI, 'permissions', file), 'utf8');
+  for (const [, id] of toml.matchAll(/^\s*identifier\s*=\s*"([a-z0-9-]+)"/gm)) permissionSets.add(id);
+}
+check(permissionSets.size > 0, `the ACL defines ${permissionSets.size} permission set(s)`);
+const ungranted = [...permissionSets].filter(id => !capability.permissions.includes(id));
+check(ungranted.length === 0, `the window grants every defined permission set (missing: ${ungranted.join(', ') || 'none'})`);
+const undefinedGrants = capability.permissions.filter(id => !permissionSets.has(id));
+check(undefinedGrants.length === 0, `the window grants only defined permission sets (unknown: ${undefinedGrants.join(', ') || 'none'})`);
 check(capability.local === true, 'capability applies to bundled app code only (local: true)');
 check(capability.windows.every(label => labels.includes(label)), 'capability targets an existing window');
 check(labels.length === 1 && labels[0] === 'main', `only the main window exists (${labels.join(', ')})`);
@@ -128,9 +147,16 @@ const punjabiCatalog = JSON.parse(readFileSync(join(RENDERER, 'locales/pa.json')
 const translatedLiterals = [...savedInvoiceSource.matchAll(/translate\(\s*'([^']+)'\s*\)/g)].map(m => m[1]);
 const missingPunjabi = translatedLiterals.filter(key => typeof punjabiCatalog[key] !== 'string' || !punjabiCatalog[key].trim());
 check(translatedLiterals.length >= 15 && missingPunjabi.length === 0, `all ${translatedLiterals.length} SavedInvoice receipt phrases exist in locales/pa.json`);
+const savedReturnSource = readFileSync(join(RENDERER, 'SavedReturnReceipt.tsx'), 'utf8');
+const returnTranslatedLiterals = [...savedReturnSource.matchAll(/translate\(\s*'([^']+)'\s*\)/g)].map(m => m[1]);
+const missingReturnPunjabi = returnTranslatedLiterals.filter(key => typeof punjabiCatalog[key] !== 'string' || !punjabiCatalog[key].trim());
+check(returnTranslatedLiterals.length >= 15 && missingReturnPunjabi.length === 0, `all ${returnTranslatedLiterals.length} SavedReturnReceipt phrases exist in locales/pa.json`);
 const checkoutSource = readFileSync(join(RENDERER, 'CheckoutPanel.tsx'), 'utf8');
+const { cashierNavigationKey } = await import('../apps/desktop/src/desktop-shortcuts.ts');
+assert.ok(checkoutSource.includes('const key = cashierNavigationKey(event)'), 'CheckoutPanel must use the tested shortcut dispatcher');
 for (const key of ['F2', 'F3', 'F4', 'F8', 'Escape']) {
-  assert.ok(checkoutSource.includes(`event.key === '${key}'`), `CheckoutPanel missing ${key} shortcut`);
+  assert.equal(cashierNavigationKey({key,altKey:false,metaKey:false,ctrlKey:false,shiftKey:false,repeat:false,isComposing:false}),key,`Dispatcher missing ${key}`);
+  assert.ok(checkoutSource.includes(`key === '${key}'`), `CheckoutPanel missing ${key} shortcut`);
 }
 check(true, 'CheckoutPanel binds F2, F3, F4, F8 and Escape counter shortcuts');
 const customerSource = readFileSync(join(RENDERER, 'CustomerPanel.tsx'), 'utf8');
@@ -141,7 +167,7 @@ check(retailSource.includes('function requireReason()'), 'RetailPanel surfaces e
 // 11. A repeated submit of one logical sale keeps one native operation id; the
 // Rust transaction layer stays authoritative behind the busy guard.
 check(/if \(submitting\.current \|\| disabled\) return;/.test(checkoutSource), 'confirm() refuses to run while a submission is already in flight');
-check(/if \(blocked \|\| !preview \|\| problem/.test(checkoutSource), 'postNew() refuses to start without a valid preview');
+check(/if \(blocked \|\| !activeReview\)/.test(checkoutSource) && /buildCheckoutRequestFromReview\(activeReview/.test(checkoutSource), 'postNew() refuses to start without a frozen reviewed snapshot');
 check(/const blocked = disabled \|\| busy/.test(checkoutSource), 'checkout inputs and buttons lock while busy, so a second Enter cannot begin a new sale');
 check(/if \(!retailRef\.current\) \{/.test(checkoutSource)
   && /prepare_local_retail', \{ r: retailRef\.current \}/.test(checkoutSource)

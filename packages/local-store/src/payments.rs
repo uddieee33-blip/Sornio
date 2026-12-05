@@ -9,6 +9,7 @@ use crate::{
 use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -77,6 +78,10 @@ pub enum Action {
         lines: Vec<ReturnLine>,
         refunds: Vec<RefundPart>,
         reason: String,
+        /// Native return quote identity. Required for new production
+        /// reversals; historical requests without it remain replayable.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        review_digest: Option<String>,
     },
     MatchRefund {
         refund_id: String,
@@ -110,8 +115,29 @@ pub enum Action {
         closing_id: String,
         reason: String,
     },
+    CashAdjustment {
+        day: String,
+        username: String,
+        direction: String,
+        category: String,
+        amount_paise: i64,
+        reason: String,
+    },
 }
 impl Action {
+    /// Production sale and reversal staging must be tied to the exact native
+    /// quote the operator reviewed. Other retail operations keep their own
+    /// operation-specific revisions and replay checks.
+    pub(crate) fn require_review_digest(&self) -> Result<(), StoreError> {
+        match self {
+            Self::Sale { invoice, .. } => invoice.require_review_digest(),
+            Self::Return { review_digest, .. } => match review_digest.as_deref() {
+                Some(value) if billing::valid_review_digest(value) => Ok(()),
+                _ => Err(StoreError::StaleReview),
+            },
+            _ => Ok(()),
+        }
+    }
     pub(crate) fn permission(&self) -> Permission {
         match self {
             Self::Sale { .. } | Self::Close { .. } => Permission::Sell,
@@ -131,6 +157,7 @@ impl Action {
             Self::Close { .. } => "drawer_closed",
             Self::CorrectClose { .. } => "closing_corrected",
             Self::Reopen { .. } => "drawer_reopened",
+            Self::CashAdjustment { .. } => "cash_adjustment",
         }
     }
 }
@@ -191,7 +218,45 @@ pub struct ReturnQuote {
     pub tax_paise: i64,
     pub total_paise: i64,
     pub suggested_refunds: Vec<RefundPart>,
+    /// Deterministic identity of the authoritative return review.
+    pub review_digest: String,
+    #[serde(skip)]
+    gst_snapshot: Option<crate::gst::ComputedSale>,
 }
+fn default_paise() -> String {
+    "0".into()
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CashAdjustmentRecord {
+    pub id: String,
+    pub actor_id: String,
+    pub day: String,
+    pub direction: String,
+    pub category: String,
+    pub amount_paise: i64,
+    pub reason: String,
+    pub created_at: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClosingHistoryEntry {
+    pub sequence: i64,
+    pub id: String,
+    pub day: String,
+    pub username: String,
+    pub actor_id: String,
+    pub state: String,
+    pub opening_float_paise: i64,
+    pub expected_cash_paise: String,
+    pub counted_cash_paise: Option<i64>,
+    pub variance_paise: Option<String>,
+    pub created_at: String,
+    pub reason: String,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DaySummary {
@@ -206,6 +271,27 @@ pub struct DaySummary {
     pub counted_cash_paise: Option<i64>,
     pub variance_paise: Option<String>,
     pub cash_recorded_paise: String,
+    #[serde(default = "default_paise")]
+    pub upi_recorded_paise: String,
+    #[serde(default = "default_paise")]
+    pub card_recorded_paise: String,
+    #[serde(default = "default_paise")]
+    pub credit_sales_paise: String,
+    #[serde(default)]
+    pub split_invoice_count: i64,
+    #[serde(default = "default_paise")]
+    pub cash_refunds_paise: String,
+    #[serde(default = "default_paise")]
+    pub credit_collections_paise: String,
+    #[serde(default = "default_paise")]
+    pub cash_expenses_paise: String,
+    #[serde(default = "default_paise")]
+    pub cash_inflows_paise: String,
+
+    /// Owner withdrawals, bank deposits and other authorised cash-out
+    /// movements. Never an expense.
+    #[serde(default = "default_paise")]
+    pub cash_outflows_paise: String,
     pub digital_recorded_paise: String,
     pub digital_pending_paise: String,
     pub manually_matched_paise: String,
@@ -223,6 +309,8 @@ pub struct View {
     pub invoice: Option<Invoice>,
     pub payments: Vec<Payment>,
     pub refunds: Vec<Refund>,
+    pub cash_adjustments: Vec<CashAdjustmentRecord>,
+    pub closing_history: Vec<ClosingHistoryEntry>,
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -343,7 +431,7 @@ pub(crate) fn invoice_id_check(db: &Connection, id: &str, retail: bool) -> Resul
     }
     Ok(())
 }
-fn available(db: &Connection, id: &str) -> Result<(), StoreError> {
+pub(crate) fn available(db: &Connection, id: &str) -> Result<(), StoreError> {
     if !billing::valid_id(id)||db.query_row("SELECT EXISTS(SELECT 1 FROM local_invoices WHERE id=?1) OR EXISTS(SELECT 1 FROM local_customer_ops WHERE operation_id=?1) OR EXISTS(SELECT 1 FROM local_customer_pending WHERE operation_id=?1) OR EXISTS(SELECT 1 FROM local_customer_canceled WHERE operation_id=?1) OR EXISTS(SELECT 1 FROM local_checkout_canceled WHERE operation_id=?1) OR EXISTS(SELECT 1 FROM local_retail_canceled WHERE id=?1)",[id],|r|r.get::<_,bool>(0))?{return Err(StoreError::OperationConflict);}
     Ok(())
 }
@@ -568,6 +656,46 @@ fn target(db: &Connection, s: &Option<Session>, username: &str) -> Result<String
     Ok(id)
 }
 
+/// Validate the complete allocation against the native total before mutating
+/// inventory or either ledger. The same guard also protects legacy posting.
+pub(crate) fn validate_allocation(
+    parts: &[PaymentPart],
+    total: i64,
+    customer: Option<&str>,
+    retail: bool,
+) -> Result<(), StoreError> {
+    if parts.is_empty()
+        || parts.len() > 8
+        || parts
+            .iter()
+            .try_fold(0i128, |v, p| sum(v, p.amount_paise as i128))?
+            != total as i128
+    {
+        return Err(StoreError::InvalidPayment);
+    }
+    let mut ids = BTreeSet::new();
+    let mut credit_parts = 0usize;
+    for p in parts {
+        if !billing::valid_id(&p.id)
+            || !ids.insert(&p.id)
+            || !(1..=MAX_VALUE).contains(&p.amount_paise)
+            || !matches!(p.method.as_str(), "cash" | "upi" | "card" | "credit")
+            || p.reference.len() > 80
+            || (!p.reference.is_empty() && reference(&p.reference).is_err())
+            || (p.method == "credit" && customer.is_none())
+        {
+            return Err(StoreError::InvalidPayment);
+        }
+        if p.method == "credit" {
+            credit_parts += 1;
+        }
+    }
+    if credit_parts > 1 || (retail && (credit_parts == 1) != customer.is_some()) {
+        return Err(StoreError::InvalidPayment);
+    }
+    Ok(())
+}
+
 pub(crate) fn invoice_posted(
     db: &Connection,
     s: &Option<Session>,
@@ -586,31 +714,14 @@ pub(crate) fn invoice_posted(
         reference: String::new(),
     }];
     let parts = parts.unwrap_or(&fallback);
-    if parts.is_empty()
-        || parts.len() > 8
-        || parts
-            .iter()
-            .try_fold(0i128, |v, p| sum(v, p.amount_paise as i128))?
-            != i.total_paise as i128
-    {
-        return Err(StoreError::InvalidPayment);
-    }
-    let mut ids = BTreeSet::new();
+    validate_allocation(
+        parts,
+        i.total_paise,
+        i.customer_id.as_deref(),
+        i.tender == Tender::Retail,
+    )?;
     let mut cash = 0i64;
-    let mut credit_parts = 0usize;
     for p in parts {
-        if !billing::valid_id(&p.id)
-            || !ids.insert(&p.id)
-            || !(1..=MAX_VALUE).contains(&p.amount_paise)
-            || !matches!(p.method.as_str(), "cash" | "upi" | "card" | "credit")
-            || (!p.reference.is_empty() && reference(&p.reference).is_err())
-            || (p.method == "credit" && i.customer_id.is_none())
-        {
-            return Err(StoreError::InvalidPayment);
-        }
-        if p.method == "credit" {
-            credit_parts += 1;
-        }
         one(
             db,
             "INSERT INTO local_retail_payments VALUES(?1,?2,?3,?4,?5,?6)",
@@ -628,9 +739,6 @@ pub(crate) fn invoice_posted(
                 .checked_add(p.amount_paise)
                 .ok_or(StoreError::InvalidPayment)?;
         }
-    }
-    if credit_parts > 1 || (credit_parts == 1) != i.customer_id.is_some() {
-        return Err(StoreError::InvalidPayment);
     }
     if i.tender == Tender::Retail {
         // Cash is banked immediately; upi/card parts stay in receivables until
@@ -662,6 +770,140 @@ fn round(n: i128, d: i128) -> Result<i64, StoreError> {
     }
     i64::try_from((n + d / 2) / d).map_err(|_| StoreError::InvalidPayment)
 }
+const RETURN_REVIEW_IDENTITY_VERSION: u8 = 1;
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ReturnReviewInvoiceLine<'a> {
+    product_id: &'a str,
+    quantity_milli: i64,
+    unit_price_paise: i64,
+    total_paise: i64,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ReturnReviewPaymentState {
+    id: String,
+    method: String,
+    amount_paise: i64,
+    refundable_paise: i64,
+    status: String,
+    revision: i64,
+}
+
+/// Canonical sales-return reversal review. It binds the original invoice's
+/// financial lines, the requested return lines/refund allocation and the
+/// authoritative computed reversal. A same-gross change to refund tender or
+/// tax components is therefore not the reviewed reversal.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ReturnReviewIdentity<'a> {
+    version: u8,
+    invoice_id: &'a str,
+    expected_revision: i64,
+    invoice_subtotal_paise: i64,
+    invoice_tax_paise: i64,
+    invoice_total_paise: i64,
+    invoice_tax_basis_points: i64,
+    invoice_lines: Vec<ReturnReviewInvoiceLine<'a>>,
+    request_lines: &'a [ReturnLine],
+    request_refunds: &'a [RefundPart],
+    suggested_refunds: &'a [RefundPart],
+    payment_states: Vec<ReturnReviewPaymentState>,
+    subtotal_paise: i64,
+    tax_paise: i64,
+    total_paise: i64,
+    cash_out_paise: i64,
+    credit_reduction_paise: i64,
+    pending_digital_refund_paise: i64,
+    canceled_digital_paise: i64,
+    gst_components_known: bool,
+    gst_supply: Option<&'a str>,
+    gst_pricing_mode: Option<&'a str>,
+    gst_discount_allocations: Option<&'a [i64]>,
+    gst_lines: Option<&'a [crate::gst::ComputedLine]>,
+}
+
+fn return_review_digest(
+    db: &Connection,
+    invoice_id: &str,
+    expected_revision: i64,
+    request_lines: &[ReturnLine],
+    request_refunds: &[RefundPart],
+    quote: &ReturnQuote,
+) -> Result<String, StoreError> {
+    let mut payment_states = Vec::with_capacity(request_refunds.len());
+    for refund in request_refunds {
+        let payment = state(db, &refund.payment_id)?;
+        payment_states.push(ReturnReviewPaymentState {
+            id: payment.id,
+            method: payment.method,
+            amount_paise: payment.amount_paise,
+            refundable_paise: payment.refundable_paise,
+            status: payment.status,
+            revision: payment.revision,
+        });
+    }
+    let identity = ReturnReviewIdentity {
+        version: RETURN_REVIEW_IDENTITY_VERSION,
+        invoice_id,
+        expected_revision,
+        invoice_subtotal_paise: quote.invoice.subtotal_paise,
+        invoice_tax_paise: quote.invoice.tax_paise,
+        invoice_total_paise: quote.invoice.total_paise,
+        invoice_tax_basis_points: quote.invoice.tax_basis_points,
+        invoice_lines: quote
+            .invoice
+            .lines
+            .iter()
+            .map(|line| ReturnReviewInvoiceLine {
+                product_id: &line.product_id,
+                quantity_milli: line.quantity_milli,
+                unit_price_paise: line.unit_price_paise,
+                total_paise: line.total_paise,
+            })
+            .collect(),
+        request_lines,
+        request_refunds,
+        suggested_refunds: &quote.suggested_refunds,
+        payment_states,
+        subtotal_paise: quote.subtotal_paise,
+        tax_paise: quote.tax_paise,
+        total_paise: quote.total_paise,
+        cash_out_paise: quote.cash_out_paise,
+        credit_reduction_paise: quote.credit_reduction_paise,
+        pending_digital_refund_paise: quote.pending_digital_refund_paise,
+        canceled_digital_paise: quote.canceled_digital_paise,
+        gst_components_known: quote
+            .gst_snapshot
+            .as_ref()
+            .is_some_and(|snapshot| snapshot.components_known),
+        gst_supply: quote
+            .gst_snapshot
+            .as_ref()
+            .map(|snapshot| snapshot.supply.as_str()),
+        gst_pricing_mode: quote
+            .gst_snapshot
+            .as_ref()
+            .map(|snapshot| snapshot.pricing_mode.as_str()),
+        gst_discount_allocations: quote
+            .gst_snapshot
+            .as_ref()
+            .map(|snapshot| snapshot.discount_allocations.as_slice()),
+        gst_lines: quote
+            .gst_snapshot
+            .as_ref()
+            .map(|snapshot| snapshot.lines.as_slice()),
+    };
+    let canonical = serde_json::to_vec(&identity)?;
+    let mut hash = Sha256::new();
+    hash.update(b"SORNIO-SALES-RETURN-REVIEW\0");
+    hash.update((canonical.len() as u64).to_le_bytes());
+    hash.update(&canonical);
+    Ok(format!("{:x}", hash.finalize()))
+}
+
 fn quote(db: &Connection, id: &str, lines: &[ReturnLine]) -> Result<ReturnQuote, StoreError> {
     let inv = invoice(db, id)?;
     if lines.is_empty() || lines.len() > 100 {
@@ -683,6 +925,7 @@ fn quote(db: &Connection, id: &str, lines: &[ReturnLine]) -> Result<ReturnQuote,
     }
     let (old_sub,old_tax):(i64,i64)=db.query_row("SELECT COALESCE(SUM(subtotal),0),COALESCE(SUM(tax),0) FROM local_retail_returns WHERE invoice_id=?1",[id],|r|Ok((r.get(0)?,r.get(1)?)))?;
     let mut cumulative = 0i64;
+    let mut quantities = Vec::with_capacity(inv.lines.len());
     for (index, l) in inv.lines.iter().enumerate() {
         let returned:i64=db.query_row("SELECT COALESCE(SUM(x.quantity),0) FROM local_retail_return_items x JOIN local_retail_returns r ON r.id=x.operation_id WHERE r.invoice_id=?1 AND x.line_index=?2",params![id,index as i64],|r|r.get(0))?;
         let after = returned
@@ -691,6 +934,7 @@ fn quote(db: &Connection, id: &str, lines: &[ReturnLine]) -> Result<ReturnQuote,
         if after > l.quantity_milli {
             return Err(StoreError::InvalidPayment);
         }
+        quantities.push((returned, after));
         cumulative = cumulative
             .checked_add(round(
                 l.total_paise as i128 * after as i128,
@@ -698,15 +942,21 @@ fn quote(db: &Connection, id: &str, lines: &[ReturnLine]) -> Result<ReturnQuote,
             )?)
             .ok_or(StoreError::InvalidPayment)?;
     }
-    let sub = cumulative
-        .checked_sub(old_sub)
+    let gst_snapshot = crate::gst::quote_return(db, &inv, &quantities)?;
+    let (sub, tax) = if let Some(snapshot) = &gst_snapshot {
+        (snapshot.subtotal_paise, snapshot.tax_paise)
+    } else {
+        let sub = cumulative
+            .checked_sub(old_sub)
+            .ok_or(StoreError::InvalidPayment)?;
+        let tax = round(
+            inv.tax_paise as i128 * cumulative as i128,
+            inv.subtotal_paise as i128,
+        )?
+        .checked_sub(old_tax)
         .ok_or(StoreError::InvalidPayment)?;
-    let tax = round(
-        inv.tax_paise as i128 * cumulative as i128,
-        inv.subtotal_paise as i128,
-    )?
-    .checked_sub(old_tax)
-    .ok_or(StoreError::InvalidPayment)?;
+        (sub, tax)
+    };
     let total = sub.checked_add(tax).ok_or(StoreError::InvalidPayment)?;
     if sub < 0 || tax < 0 {
         return Err(StoreError::InvalidPayment);
@@ -753,7 +1003,7 @@ fn quote(db: &Connection, id: &str, lines: &[ReturnLine]) -> Result<ReturnQuote,
             pending_refund += part.amount_paise;
         }
     }
-    Ok(ReturnQuote {
+    let mut quote = ReturnQuote {
         cash_out_paise: cash_out,
         credit_reduction_paise: debt,
         pending_digital_refund_paise: pending_refund,
@@ -764,7 +1014,13 @@ fn quote(db: &Connection, id: &str, lines: &[ReturnLine]) -> Result<ReturnQuote,
         tax_paise: tax,
         total_paise: total,
         suggested_refunds: suggested,
-    })
+        review_digest: String::new(),
+        gst_snapshot,
+    };
+    let requested_refunds = quote.suggested_refunds.clone();
+    quote.review_digest =
+        return_review_digest(db, id, revision, lines, &requested_refunds, &quote)?;
+    Ok(quote)
 }
 fn return_invoice(
     db: &Transaction<'_>,
@@ -775,6 +1031,7 @@ fn return_invoice(
     lines: &[ReturnLine],
     parts: &[RefundPart],
     why: &str,
+    review_digest: Option<&str>,
 ) -> Result<Value, StoreError> {
     reason(why)?;
     let q = quote(db, id, lines)?;
@@ -789,8 +1046,17 @@ fn return_invoice(
     {
         return Err(StoreError::InvalidPayment);
     }
+    // Historical reversals have no review identity; keep that compatibility
+    // path free of new authoritative lookups.
+    if let Some(reviewed) = review_digest {
+        let authoritative = return_review_digest(db, id, q.revision, lines, parts, &q)?;
+        if reviewed != authoritative {
+            return Err(StoreError::StaleReview);
+        }
+    }
     one(db,"INSERT INTO local_retail_returns(id,invoice_id,subtotal,tax,total,reason) VALUES(?1,?2,?3,?4,?5,?6)",params![op,id,q.subtotal_paise,q.tax_paise,q.total_paise,why])?;
     let mut stock = BTreeMap::<String, i64>::new();
+    let mut restocked: Vec<(i64, String, i64)> = Vec::new();
     for l in lines {
         one(
             db,
@@ -800,14 +1066,15 @@ fn return_invoice(
         if !l.disposition.is_sellable() {
             continue;
         }
-        let n = stock
-            .entry(q.invoice.lines[l.line_index].product_id.clone())
-            .or_default();
+        let product_id = q.invoice.lines[l.line_index].product_id.clone();
+        let n = stock.entry(product_id.clone()).or_default();
         *n = n
             .checked_add(l.quantity_milli)
             .ok_or(StoreError::InvalidStock)?;
+        restocked.push((l.line_index as i64, product_id, l.quantity_milli));
     }
     let stock_restored = !stock.is_empty();
+    let mut on_hand_before = BTreeMap::<String, i64>::new();
     for (id, qty) in stock {
         let (before, rev): (i64, i64) = db.query_row(
             "SELECT stock_milli,revision FROM local_products WHERE id=?1",
@@ -828,6 +1095,21 @@ fn return_invoice(
                 rev
             ],
         )?;
+        on_hand_before.insert(id, before);
+    }
+    if !restocked.is_empty() {
+        // Restore exactly what the original sale relieved, line by line, in
+        // the same transaction that restored the stock.
+        let mut running = on_hand_before;
+        let entries: Vec<(i64, String, i64, i64)> = restocked
+            .into_iter()
+            .map(|(line_index, product_id, quantity)| {
+                let before = running.get(&product_id).copied().unwrap_or(0);
+                running.insert(product_id.clone(), before + quantity);
+                (line_index, product_id, quantity, before)
+            })
+            .collect();
+        crate::finance::sales_return_costs(db, op, id, &entries, &now(db)?)?;
     }
     journal(
         db,
@@ -839,6 +1121,15 @@ fn return_invoice(
             ("refund_payable", -q.total_paise),
         ],
     )?;
+    if let Some(snapshot) = &q.gst_snapshot {
+        crate::gst::reverse_sale(
+            db,
+            op,
+            id,
+            s.as_ref().map(|session| session.actor_id.as_str()),
+            snapshot,
+        )?;
+    }
     let mut ids = BTreeSet::new();
     let mut cash = 0i64;
     let mut obligations = Vec::new();
@@ -929,29 +1220,66 @@ fn summary(
     let float = opening.as_ref().map(|(_, n)| *n).unwrap_or(0);
     let mut cash = 0i128;
     let mut unknown = 0i128;
+    let mut cash_refunds = 0i128;
+    let mut credit_collections = 0i128;
+    let mut cash_expenses = 0i128;
+    let mut cash_inflows = 0i128;
+
+    let mut cash_outflows = 0i128;
     let mut query = db.prepare(
-        "SELECT actor_id,cash_delta FROM local_retail_activity WHERE day=?1 AND sequence<=?2",
+        "SELECT actor_id,kind,cash_delta FROM local_retail_activity WHERE day=?1 AND sequence<=?2",
     )?;
     for row in query.query_map(params![day, through], |r| {
-        Ok((r.get::<_, Option<String>>(0)?, r.get::<_, i64>(1)?))
+        Ok((
+            r.get::<_, Option<String>>(0)?,
+            r.get::<_, String>(1)?,
+            r.get::<_, i64>(2)?,
+        ))
     })? {
-        let (a, n) = row?;
+        let (a, kind, n) = row?;
         if a.as_deref() == Some(&id) {
             cash = sum(cash, n as i128)?;
+            if kind == "invoice_return" && n < 0 {
+                cash_refunds = sum(cash_refunds, -(n as i128))?;
+            } else if matches!(kind.as_str(), "credit_entry" | "legacy_credit_cash") && n > 0 {
+                credit_collections = sum(credit_collections, n as i128)?;
+            } else if kind == "cash_expense" && n < 0 {
+                cash_expenses = sum(cash_expenses, -(n as i128))?;
+            } else if kind == "cash_inflow" && n > 0 {
+                cash_inflows = sum(cash_inflows, n as i128)?;
+            } else if kind == "expense_reversal" && n > 0 {
+                // A reversed cash expense returns to the drawer and nets
+                // against the expenses of the day.
+                cash_expenses = sum(cash_expenses, -(n as i128))?;
+            } else if kind == "cash_outflow" && n < 0 {
+                cash_outflows = sum(cash_outflows, -(n as i128))?;
+            }
         } else if a.is_none() {
             unknown = sum(unknown, n as i128)?;
         }
     }
     let mut recorded = 0i128;
+    let mut upi = 0i128;
+    let mut card = 0i128;
+    let mut credit_sales = 0i128;
     let mut digital = 0i128;
     let mut pending = 0i128;
     let mut matched = 0i128;
+    let mut invoice_part_counts = BTreeMap::<String, usize>::new();
     let mut q=db.prepare("SELECT p.id FROM local_retail_payments p JOIN local_invoice_actors a ON a.invoice_id=p.invoice_id WHERE a.actor_id=?1 AND date(p.created_at,'+330 minutes')=?2")?;
     for pid in q.query_map(params![id, day], |r| r.get::<_, String>(0))? {
         let p = state(db, &pid?)?;
+        *invoice_part_counts.entry(p.invoice_id.clone()).or_default() += 1;
         if p.method == "cash" {
             recorded = sum(recorded, p.amount_paise as i128)?;
+        } else if p.method == "credit" {
+            credit_sales = sum(credit_sales, p.amount_paise as i128)?;
         } else if p.method == "upi" || p.method == "card" {
+            if p.method == "upi" {
+                upi = sum(upi, p.amount_paise as i128)?;
+            } else {
+                card = sum(card, p.amount_paise as i128)?;
+            }
             digital = sum(digital, p.amount_paise as i128)?;
             if p.status == "pending" {
                 pending = sum(pending, p.refundable_paise as i128)?;
@@ -959,6 +1287,7 @@ fn summary(
             matched = sum(matched, manual_net(db, &p)?)?;
         }
     }
+    let split_invoice_count = invoice_part_counts.values().filter(|&&c| c > 1).count() as i64;
     let mut refund_pending = 0i128;
     let mut q=db.prepare("SELECT r.id FROM local_retail_refunds r JOIN local_retail_returns x ON x.id=r.operation_id JOIN local_retail_activity a ON a.operation_id=x.id WHERE a.actor_id=?1 AND a.day=?2")?;
     for rid in q.query_map(params![id, day], |r| r.get::<_, String>(0))? {
@@ -985,6 +1314,16 @@ fn summary(
         counted_cash_paise: captured.as_ref().and_then(|x| x.counted_cash_paise),
         variance_paise: captured.and_then(|x| x.variance_paise),
         cash_recorded_paise: recorded.to_string(),
+        upi_recorded_paise: upi.to_string(),
+        card_recorded_paise: card.to_string(),
+        credit_sales_paise: credit_sales.to_string(),
+        split_invoice_count,
+        cash_refunds_paise: cash_refunds.to_string(),
+        credit_collections_paise: credit_collections.to_string(),
+        cash_expenses_paise: cash_expenses.to_string(),
+        cash_inflows_paise: cash_inflows.to_string(),
+
+        cash_outflows_paise: cash_outflows.to_string(),
         digital_recorded_paise: digital.to_string(),
         digital_pending_paise: pending.to_string(),
         manually_matched_paise: matched.to_string(),
@@ -1064,7 +1403,8 @@ fn validate(r: &Request) -> Result<(), StoreError> {
         | Action::ReverseMatch { reason: r, .. }
         | Action::Return { reason: r, .. }
         | Action::CorrectClose { reason: r, .. }
-        | Action::Reopen { reason: r, .. } => reason(r)?,
+        | Action::Reopen { reason: r, .. }
+        | Action::CashAdjustment { reason: r, .. } => reason(r)?,
         _ => {}
     }
     let date_shape = |day: &str| {
@@ -1117,6 +1457,7 @@ fn validate(r: &Request) -> Result<(), StoreError> {
             expected_revision,
             lines,
             refunds,
+            review_digest,
             ..
         } => {
             !billing::valid_id(invoice_id)
@@ -1124,6 +1465,9 @@ fn validate(r: &Request) -> Result<(), StoreError> {
                 || lines.is_empty()
                 || lines.len() > 100
                 || refunds.len() > 8
+                || review_digest
+                    .as_ref()
+                    .is_some_and(|value| !billing::valid_review_digest(value))
                 || lines
                     .iter()
                     .any(|l| l.line_index >= 100 || !(1..=MAX_VALUE).contains(&l.quantity_milli))
@@ -1158,6 +1502,24 @@ fn validate(r: &Request) -> Result<(), StoreError> {
             ..
         } => !billing::valid_id(closing_id) || !money(*counted_paise),
         Action::Reopen { closing_id, .. } => !billing::valid_id(closing_id),
+        Action::CashAdjustment {
+            day,
+            username,
+            direction,
+            category,
+            amount_paise,
+            ..
+        } => {
+            !date_shape(day)
+                || identity::username(username).is_err()
+                || !matches!(direction.as_str(), "expense_out" | "cash_in")
+                || !matches!(
+                    category.as_str(),
+                    "petty_expense" | "supplier_cash" | "transport" | "change_added" | "other"
+                )
+                || *amount_paise < 1
+                || !money(*amount_paise)
+        }
     };
     if bad {
         return Err(StoreError::InvalidPayment);
@@ -1165,55 +1527,76 @@ fn validate(r: &Request) -> Result<(), StoreError> {
     Ok(())
 }
 
+pub(crate) fn prepare_into(
+    tx: &Transaction<'_>,
+    session: &Option<Session>,
+    r: Request,
+) -> Result<bool, StoreError> {
+    validate(&r)?;
+    let raw = serde_json::to_string(&r)?;
+    let s = session.clone().ok_or(StoreError::Locked)?;
+    identity::guard(
+        &tx,
+        session,
+        r.action.permission(),
+        "retail.prepared",
+        Some(&r.operation_id),
+    )?;
+    let old: Option<String> = tx
+        .query_row(
+            "SELECT request FROM local_retail_pending WHERE actor_id=?1",
+            [&s.actor_id],
+            |q| q.get(0),
+        )
+        .optional()?;
+    if let Some(old) = old {
+        return if old == raw {
+            Ok(false)
+        } else {
+            Err(StoreError::CheckoutActive)
+        };
+    }
+    if replay(&tx, &r, &raw)?.is_some() {
+        return Ok(false);
+    }
+    available(&tx, &r.operation_id)?;
+    if tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM local_retail_pending WHERE id=?1)",
+        [&r.operation_id],
+        |q| q.get::<_, bool>(0),
+    )? {
+        return Err(StoreError::OperationConflict);
+    }
+    if let Action::Sale { invoice, .. } = &r.action {
+        let details = crate::gst::ordinary_details(invoice);
+        crate::gst::authorize_discounts(
+            tx,
+            session,
+            details
+                .as_ref()
+                .map(|d| d.discounts.as_slice())
+                .unwrap_or(&[]),
+            details.as_ref().and_then(|d| d.authorized_by.as_deref()),
+        )?;
+        crate::held_bills::guard_checkout(tx, session, &r.operation_id)?;
+        sale_clear(&tx)?;
+    }
+    one(
+        &tx,
+        "INSERT INTO local_retail_pending VALUES(?1,?2,?3)",
+        params![s.actor_id, r.operation_id, raw],
+    )?;
+    Ok(true)
+}
+
 impl Store {
     pub(crate) fn prepare_retail(&mut self, r: Request) -> Result<(), StoreError> {
-        validate(&r)?;
-        let raw = serde_json::to_string(&r)?;
-        let s = self.1.clone().ok_or(StoreError::Locked)?;
         let tx = self
             .0
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        identity::guard(
-            &tx,
-            &self.1,
-            r.action.permission(),
-            "retail.prepared",
-            Some(&r.operation_id),
-        )?;
-        let old: Option<String> = tx
-            .query_row(
-                "SELECT request FROM local_retail_pending WHERE actor_id=?1",
-                [&s.actor_id],
-                |q| q.get(0),
-            )
-            .optional()?;
-        if let Some(old) = old {
-            return if old == raw {
-                Ok(())
-            } else {
-                Err(StoreError::CheckoutActive)
-            };
+        if prepare_into(&tx, &self.1, r)? {
+            tx.commit()?;
         }
-        if replay(&tx, &r, &raw)?.is_some() {
-            return Ok(());
-        }
-        available(&tx, &r.operation_id)?;
-        if tx.query_row(
-            "SELECT EXISTS(SELECT 1 FROM local_retail_pending WHERE id=?1)",
-            [&r.operation_id],
-            |q| q.get::<_, bool>(0),
-        )? {
-            return Err(StoreError::OperationConflict);
-        }
-        if matches!(r.action, Action::Sale { .. }) {
-            sale_clear(&tx)?;
-        }
-        one(
-            &tx,
-            "INSERT INTO local_retail_pending VALUES(?1,?2,?3)",
-            params![s.actor_id, r.operation_id, raw],
-        )?;
-        tx.commit()?;
         Ok(())
     }
     pub(crate) fn pending_retail(&self) -> Result<Option<Pending>, StoreError> {
@@ -1284,6 +1667,10 @@ impl Store {
             "DELETE FROM local_retail_pending WHERE actor_id=?1 AND id=?2",
             params![s.actor_id, id],
         )?;
+        if !saved {
+            crate::held_bills::cancel_checkout(&tx, id)?;
+            crate::restaurant_recovery::canceled(&tx, id)?;
+        }
         tx.commit()?;
         Ok(())
     }
@@ -1294,6 +1681,16 @@ impl Store {
         let tx = self
             .0
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        // Authority first, writes after the replay check. `guard` records an audit
+        // row, so calling it before `replay` made a retried retail operation
+        // return the stored receipt while appending a second event for a sale that
+        // happened once. `verify` checks the same permission and session, including
+        // the recovery generation, without writing; the first authoritative posting
+        // is audited below.
+        identity::verify(&tx, &s, r.action.permission())?;
+        if let Some(v) = replay(&tx, &r, &raw)? {
+            return Ok(v);
+        }
         identity::guard(
             &tx,
             &self.1,
@@ -1301,9 +1698,6 @@ impl Store {
             r.action.key(),
             Some(&r.operation_id),
         )?;
-        if let Some(v) = replay(&tx, &r, &raw)? {
-            return Ok(v);
-        }
         available(&tx, &r.operation_id)?;
         let pending: Option<String> = tx
             .query_row(
@@ -1323,7 +1717,8 @@ impl Store {
                 })? {
                     return Err(StoreError::CheckoutActive);
                 }
-                let inv = billing::post_into(&tx, &self.1, invoice.clone(), false, Some(payments))?;
+                let inv =
+                    billing::post_into(&tx, &self.1, invoice.clone(), false, Some(payments), None)?;
                 json!({"invoice":inv,"payments":invoice_payments(&tx,&inv.id)?,"externallyVerified":false})
             }
             Action::Match {
@@ -1396,6 +1791,7 @@ impl Store {
                 lines,
                 refunds,
                 reason,
+                review_digest,
             } => return_invoice(
                 &tx,
                 &self.1,
@@ -1405,6 +1801,7 @@ impl Store {
                 lines,
                 refunds,
                 reason,
+                review_digest.as_deref(),
             )?,
             Action::MatchRefund {
                 refund_id,
@@ -1547,6 +1944,69 @@ impl Store {
                 close_row(&tx, id, &x, &x.state)?;
                 json!({"closing":x})
             }
+            Action::CashAdjustment {
+                day,
+                username,
+                direction,
+                category,
+                amount_paise,
+                reason,
+            } => {
+                valid_day(&tx, day)?;
+                if !(1..=MAX_VALUE).contains(amount_paise) {
+                    return Err(StoreError::InvalidPayment);
+                }
+                let drawer_actor = target(&tx, &self.1, username)?;
+                ensure_open(&tx, Some(&drawer_actor), day)?;
+                let stamp = now(&tx)?;
+                let (cash_delta, activity_kind, contra_account) = if direction == "expense_out" {
+                    (-(*amount_paise), "cash_expense", "operating_expense")
+                } else {
+                    (*amount_paise, "cash_inflow", "cash_inflow_clearing")
+                };
+                one(
+                    &tx,
+                    "INSERT INTO local_cash_adjustments(id,actor_id,day,direction,category,amount_paise,reason,created_at) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)",
+                    params![
+                        id,
+                        drawer_actor,
+                        day,
+                        direction,
+                        category,
+                        amount_paise,
+                        reason.trim(),
+                        stamp
+                    ],
+                )?;
+                one(
+                    &tx,
+                    "INSERT INTO local_cash_adjustment_journal(operation_id,account,amount_paise) VALUES(?1,'cash',?2)",
+                    params![id, cash_delta],
+                )?;
+                one(
+                    &tx,
+                    "INSERT INTO local_cash_adjustment_journal(operation_id,account,amount_paise) VALUES(?1,?2,?3)",
+                    params![id, contra_account, -cash_delta],
+                )?;
+                one(
+                    &tx,
+                    "INSERT INTO local_retail_activity(operation_id,actor_id,day,kind,cash_delta,created_at) VALUES(?1,?2,?3,?4,?5,?6)",
+                    params![id, drawer_actor, day, activity_kind, cash_delta, stamp],
+                )?;
+                json!({
+                    "adjustment": CashAdjustmentRecord {
+                        id: id.clone(),
+                        actor_id: drawer_actor,
+                        day: day.clone(),
+                        direction: direction.clone(),
+                        category: category.clone(),
+                        amount_paise: *amount_paise,
+                        reason: reason.trim().to_string(),
+                        created_at: stamp,
+                    },
+                    "summary": summary(&tx, &self.1, day, username)?,
+                })
+            }
         };
         let receipt = Receipt {
             operation_id: id.clone(),
@@ -1602,6 +2062,88 @@ impl Store {
         } else {
             (None, vec![], vec![])
         };
+        let cash_adjustments = {
+            let mut q = tx.prepare(
+                "SELECT id, actor_id, day, direction, category, amount_paise, reason, created_at
+                 FROM local_cash_adjustments
+                 WHERE day = ?1 AND actor_id = ?2
+                 ORDER BY sequence DESC
+                 LIMIT 50",
+            )?;
+            let rows = q.query_map(params![day, summary.actor_id], |r| {
+                Ok(CashAdjustmentRecord {
+                    id: r.get(0)?,
+                    actor_id: r.get(1)?,
+                    day: r.get(2)?,
+                    direction: r.get(3)?,
+                    category: r.get(4)?,
+                    amount_paise: r.get(5)?,
+                    reason: r.get(6)?,
+                    created_at: r.get(7)?,
+                })
+            })?;
+            rows.collect::<Result<Vec<_>, _>>()?
+        };
+        let reports_allowed = self
+            .1
+            .as_ref()
+            .is_some_and(|s| identity::verify(&tx, s, Permission::Reports).is_ok());
+        let closing_history = {
+            let sql = if reports_allowed {
+                "SELECT c.sequence, c.id, c.day, COALESCE(p.username, c.actor_id), c.actor_id, c.state, c.payload,
+                        COALESCE((SELECT a.created_at FROM local_identity_audit a WHERE a.target = c.id AND a.action IN ('drawer_closed','closing_corrected','drawer_reopened') ORDER BY a.sequence LIMIT 1), ''),
+                        COALESCE(json_extract(o.request, '$.action.reason'), '')
+                 FROM local_retail_closings c
+                 LEFT JOIN local_principals p ON p.id = c.actor_id
+                 LEFT JOIN local_retail_ops o ON o.id = c.id
+                 WHERE c.actor_id = ?1 OR ?1 <> ''
+                 ORDER BY c.sequence DESC
+                 LIMIT 25"
+            } else {
+                "SELECT c.sequence, c.id, c.day, COALESCE(p.username, c.actor_id), c.actor_id, c.state, c.payload,
+                        COALESCE((SELECT a.created_at FROM local_identity_audit a WHERE a.target = c.id AND a.action IN ('drawer_closed','closing_corrected','drawer_reopened') ORDER BY a.sequence LIMIT 1), ''),
+                        COALESCE(json_extract(o.request, '$.action.reason'), '')
+                 FROM local_retail_closings c
+                 LEFT JOIN local_principals p ON p.id = c.actor_id
+                 LEFT JOIN local_retail_ops o ON o.id = c.id
+                 WHERE c.actor_id = ?1
+                 ORDER BY c.sequence DESC
+                 LIMIT 25"
+            };
+            let mut q = tx.prepare(sql)?;
+            let mut entries = Vec::new();
+            for row in q.query_map([&summary.actor_id], |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, String>(3)?,
+                    r.get::<_, String>(4)?,
+                    r.get::<_, String>(5)?,
+                    r.get::<_, String>(6)?,
+                    r.get::<_, String>(7)?,
+                    r.get::<_, String>(8)?,
+                ))
+            })? {
+                let (seq, cid, cday, uname, aid, st, payload, created_at, reason) = row?;
+                let snap: DaySummary = serde_json::from_str(&payload)?;
+                entries.push(ClosingHistoryEntry {
+                    sequence: seq,
+                    id: cid,
+                    day: cday,
+                    username: uname,
+                    actor_id: aid,
+                    state: st,
+                    opening_float_paise: snap.opening_float_paise,
+                    expected_cash_paise: snap.expected_cash_paise,
+                    counted_cash_paise: snap.counted_cash_paise,
+                    variance_paise: snap.variance_paise,
+                    created_at,
+                    reason,
+                });
+            }
+            entries
+        };
         tx.commit()?;
         Ok(View {
             summary,
@@ -1609,6 +2151,8 @@ impl Store {
             invoice: inv,
             payments: pay,
             refunds,
+            cash_adjustments,
+            closing_history,
         })
     }
     pub(crate) fn quote_retail_return(
@@ -1976,7 +2520,7 @@ impl Store {
             }
         }
         {
-            let sql="SELECT l.invoice_id,l.account,l.amount_paise,json_extract(i.payload,'$.createdAt'),COALESCE(a.actor_id,'legacy-unattributed'),l.invoice_id FROM local_billing_ledger l JOIN local_invoices i ON i.id=l.invoice_id LEFT JOIN local_invoice_actors a ON a.invoice_id=i.id WHERE date(json_extract(i.payload,'$.createdAt'),'+330 minutes')=?1 UNION ALL SELECT j.operation_id,j.account,j.amount_paise,json_extract(o.payload,'$.createdAt'),COALESCE((SELECT actor_id FROM local_identity_audit WHERE target=j.operation_id AND action='credit.posted' ORDER BY sequence LIMIT 1),'legacy-unattributed'),'' FROM local_customer_journal j JOIN local_customer_ops o ON o.operation_id=j.operation_id WHERE date(json_extract(o.payload,'$.createdAt'),'+330 minutes')=?1 UNION ALL SELECT j.operation_id,j.account,j.amount,a.created_at,COALESCE(a.actor_id,'legacy-unattributed'),COALESCE((SELECT invoice_id FROM local_retail_returns WHERE id=j.operation_id),(SELECT invoice_id FROM local_retail_payments WHERE id=json_extract(o.request,'$.action.paymentId')),json_extract(o.request,'$.action.invoice.operationId'),'') FROM local_retail_journal j JOIN local_retail_activity a ON a.operation_id=j.operation_id LEFT JOIN local_retail_ops o ON o.id=j.operation_id WHERE a.day=?1";
+            let sql="SELECT l.invoice_id,l.account,l.amount_paise,json_extract(i.payload,'$.createdAt'),COALESCE(a.actor_id,'legacy-unattributed'),l.invoice_id FROM local_billing_ledger l JOIN local_invoices i ON i.id=l.invoice_id LEFT JOIN local_invoice_actors a ON a.invoice_id=i.id WHERE date(json_extract(i.payload,'$.createdAt'),'+330 minutes')=?1 UNION ALL SELECT j.operation_id,j.account,j.amount_paise,json_extract(o.payload,'$.createdAt'),COALESCE((SELECT actor_id FROM local_identity_audit WHERE target=j.operation_id AND action='credit.posted' ORDER BY sequence LIMIT 1),'legacy-unattributed'),'' FROM local_customer_journal j JOIN local_customer_ops o ON o.operation_id=j.operation_id WHERE date(json_extract(o.payload,'$.createdAt'),'+330 minutes')=?1 UNION ALL SELECT j.operation_id,j.account,j.amount,a.created_at,COALESCE(a.actor_id,'legacy-unattributed'),COALESCE((SELECT invoice_id FROM local_retail_returns WHERE id=j.operation_id),(SELECT invoice_id FROM local_retail_payments WHERE id=json_extract(o.request,'$.action.paymentId')),json_extract(o.request,'$.action.invoice.operationId'),'') FROM local_retail_journal j JOIN local_retail_activity a ON a.operation_id=j.operation_id LEFT JOIN local_retail_ops o ON o.id=j.operation_id WHERE a.day=?1 UNION ALL SELECT j.operation_id,j.account,j.amount_paise,c.created_at,c.actor_id,'' FROM local_cash_adjustment_journal j JOIN local_cash_adjustments c ON c.id=j.operation_id WHERE c.day=?1";
             let mut q = tx.prepare(sql)?;
             for row in q.query_map([day], |r| {
                 Ok((

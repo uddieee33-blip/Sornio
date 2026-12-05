@@ -63,6 +63,7 @@ fn item() -> AddProduct {
         unit: "kg".into(),
         unit_price_paise: 4250,
         opening_stock_milli: 10000,
+        ..Default::default()
     }
 }
 fn seeded(path: &Path) -> Store {
@@ -78,6 +79,10 @@ fn bill(store: &Store, id: &str) -> PostInvoice {
         .find(|p| p.id == "rice")
         .unwrap();
     PostInvoice {
+        discounts: Vec::new(),
+        authorized_by: None,
+        expected_total_paise: None,
+        review_digest: None,
         operation_id: id.into(),
         lines: vec![BillLine {
             product_id: "rice".into(),
@@ -191,10 +196,12 @@ fn cash_credit_and_zero_tax_ledgers_are_correct_per_invoice() {
             5579,
         ),
         (
+            // A pure cash sale carries no customer; the ledger attaches a
+            // customer only to the credit part of a tender.
             "zero-tax",
             Tender::Cash,
             0,
-            Some("customer-1"),
+            None,
             "cash",
             5313,
         ),
@@ -526,7 +533,7 @@ fn frozen_pr120_v4_migration_preserves_all_existing_rows_and_idempotency() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("legacy.db");
     // Create v4 independently; current v5 migration is never used to seed this DB.
-    let db = Connection::open(&path).unwrap();
+    let db = crate::open_sqlite(&path).unwrap();
     db.pragma_update(None, "key", KEY).unwrap();
     db.execute_batch(include_str!("../fixtures/pr120-v4-schema.sql"))
         .unwrap();

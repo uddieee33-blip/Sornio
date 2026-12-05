@@ -300,4 +300,17 @@ check(/if-no-files-found: error/.test(product.text), 'a missing installer fails 
 check(/Upload actual native screenshots[\s\S]{0,400}if-no-files-found: ignore/.test(product.text),
   'accepted, reviewed native captures are uploaded as evidence without pretending they are guaranteed');
 
+// The 0.3.0 upgrade fixture must remain reproducible after workflow artifacts
+// expire. Run 44943752020 used a seven-day artifact, so pinning only its run ID
+// eventually makes every genuine upgrade lane fail before executing a test.
+check(/PHASE23_BASELINE_SHA: 0a9ec374b3a8d877c6332f33d5ba1d23e5f8c0f9/.test(product.text)
+  && /ref: \$\{\{ env\.PHASE23_BASELINE_SHA \}\}/.test(product.text)
+  && /git -C baseline-src rev-parse HEAD/.test(product.text),
+  'Phase 23 checks out and re-verifies the immutable source of the verified 0.3.0 baseline');
+check(/npm ci --prefix baseline-src\n\s+npm ci --prefix baseline-src\/apps\/desktop/.test(product.text)
+  && /npm run desktop:build --prefix baseline-src\/apps\/desktop/.test(product.text),
+  'Phase 23 rebuilds the 0.3.0 installer from both baseline lockfiles');
+check(!/gh run download 44943752020/.test(product.text),
+  'the genuine upgrade fixture never depends on expired seven-day baseline artifacts');
+
 console.log(`\n${checks} Windows release-identity checks passed`);

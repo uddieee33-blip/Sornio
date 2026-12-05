@@ -60,6 +60,21 @@ MIGRATION_ORDER = [
     "inventory_recovery",
     "recovery",
     "lan_authority",
+    "held_bills",
+    "restaurant",
+    "restaurant_checkout",
+    "restaurant_recovery",
+    "kitchen",
+    "hub",
+    "kitchen_staff",
+    "assignment_recovery",
+    "responsibility_access",
+    "session_signout",
+    "purchasing",
+    "workstation_settings",
+    "retail_operations",
+    "finance",
+    "gst",
 ]
 
 # Schema version each module leaves behind, read off lib.rs's `if version < N`
@@ -75,6 +90,21 @@ MODULE_VERSION = {
     "inventory_recovery": 10,
     "recovery": 11,
     "lan_authority": 12,
+    "held_bills": 13,
+    "restaurant": 14,
+    "restaurant_checkout": 15,
+    "restaurant_recovery": 16,
+    "kitchen": 17,
+    "hub": 18,
+    "kitchen_staff": 19,
+    "assignment_recovery": 20,
+    "responsibility_access": 21,
+    "session_signout": 22,
+    "purchasing": 23,
+    "workstation_settings": 24,
+    "retail_operations": 25,
+    "finance": 26,
+    "gst": 27,
 }
 
 failures: list[str] = []
@@ -242,22 +272,18 @@ def load_migrations() -> tuple[list[tuple[str, list[str]]], int]:
     version = int(re.search(r"SCHEMA_VERSION: i64 = (\d+)", lib).group(1))
     groups: list[tuple[str, list[str]]] = []
 
-    # Schema v1 and v2 are inline batch strings inside Store::open.
+    # Schema v1 and v3 are inline batch strings inside Store::open. Replay the
+    # real literals verbatim so the replayed schema is byte-identical to what
+    # the engine stores in `sqlite_schema` (the recovery fixtures compare
+    # against exactly that text).
     applied: list[str] = []
     start, end = module_body(lib, "open_secret")
     for literal, is_include, _ in rust_string_literals(lib, start, end):
-        if not is_include and "CREATE TABLE workspace_draft" in literal:
+        if not is_include and any(
+            name in literal
+            for name in ("workspace_draft", "workspace_history", "workspace_access")
+        ):
             applied += ddl_from_sql(literal)
-    applied += [
-        "CREATE TABLE workspace_history (revision INTEGER PRIMARY KEY CHECK (revision > 0),"
-        " payload TEXT NOT NULL);",
-        "CREATE TABLE workspace_access ("
-        " singleton INTEGER PRIMARY KEY CHECK (singleton = 1),"
-        " password_hash TEXT,"
-        " failed_attempts INTEGER NOT NULL DEFAULT 0"
-        " CHECK (failed_attempts BETWEEN 0 AND 5),"
-        " retry_after INTEGER NOT NULL DEFAULT 0 CHECK (retry_after >= 0));",
-    ]
 
     groups.append(("workspace-v1-v3", applied))
     for module in MIGRATION_ORDER:
@@ -326,7 +352,7 @@ def build(statements: list[str]) -> sqlite3.Connection:
 # --------------------------------------------------------------------------
 # Attack suite: every one of these must be refused by the database itself
 # --------------------------------------------------------------------------
-def seed(db: sqlite3.Connection) -> None:
+def seed(db: sqlite3.Connection, include_purchasing: bool = True) -> None:
     """Mirror exactly what billing::post_into + payments::invoice_posted write.
 
     A mixed cash + UPI retail sale of 42.50 + 5% tax:
@@ -427,8 +453,99 @@ def seed(db: sqlite3.Connection) -> None:
     db.execute(
         "INSERT INTO local_retail_return_parts VALUES('op-ret-1','pay-upi',2451,0,0)"
     )
+    if include_purchasing:
+        seed_purchasing(db)
+    seed_finance(db)
     db.commit()
 
+
+def seed_purchasing(db: sqlite3.Connection) -> None:
+    """Mirror exactly what purchasing::goods_receipt_posted + payments::invoice_posted write."""
+    db.execute(
+        "INSERT INTO local_suppliers(id,name,phone,gstin,address,payment_terms_days,notes,archived,revision)"
+        " VALUES('sup-1','Supplier','  ','22AAAAA0000A1Z5','Market Road',30,'',0,1)"
+    )
+    db.execute(
+        "INSERT INTO local_purchase_orders(id,number,supplier_id,status,note,subtotal_paise,tax_paise,total_paise,revision)"
+        " VALUES('po-1',1,'sup-1','received','',4250,0,4250,2)"
+    )
+    db.execute(
+        "INSERT INTO local_purchase_order_lines(order_id,line_index,product_id,name,sku,unit,quantity_milli,received_milli,unit_cost_paise,tax_bps,line_subtotal_paise,tax_paise,line_total_paise)"
+        " VALUES('po-1',0,'rice','Rice','RICE','kg',1000,1000,4250,0,4250,0,4250)"
+    )
+    db.execute(
+        "INSERT INTO local_goods_receipts(id,order_id,supplier_id,reference,note,goods_total_paise,damaged_total_paise)"
+        " VALUES('rcv-1','po-1','sup-1','CH-1','',4250,0)"
+    )
+    db.execute(
+        "INSERT INTO local_goods_receipt_lines(receipt_id,line_index,product_id,quantity_milli,damaged_milli,unit_cost_paise,line_total_paise,note)"
+        " VALUES('rcv-1',0,'rice',1000,0,4250,4250,'')"
+    )
+    db.execute(
+        "INSERT INTO local_purchase_stock_events(operation_id,product_id,kind,delta_milli,receipt_id)"
+        " VALUES('op-rcv-1','rice','goods_received',1000,'rcv-1')"
+    )
+    db.execute(
+        "INSERT INTO local_supplier_ops VALUES('op-rcv-1','goods_receipt.posted','{}','{}')"
+    )
+    db.execute(
+        "INSERT INTO local_supplier_outbox(operation_id,payload) VALUES('op-rcv-1','{}')"
+    )
+    db.execute(
+        "INSERT INTO local_supplier_entries(operation_id,supplier_id,kind,amount_paise,due_on,reason)"
+        " VALUES('op-rcv-1','sup-1','goods_received',4250,'2026-12-14','Goods received')"
+    )
+    db.execute(
+        "INSERT INTO local_supplier_journal VALUES('op-rcv-1','sup-1','inventory',4250)"
+    )
+    db.execute(
+        "INSERT INTO local_supplier_journal VALUES('op-rcv-1','sup-1','payables',-4250)"
+    )
+    db.execute(
+        "INSERT INTO local_supplier_invoices(id,supplier_id,receipt_id,reference,total_paise,due_on)"
+        " VALUES('inv-1','sup-1','rcv-1','INV-1',4250,'2026-12-14')"
+    )
+    db.execute(
+        "INSERT INTO local_supplier_payments(id,supplier_id,invoice_id,method,amount_paise,reference,paid_on)"
+        " VALUES('pay-1','sup-1','inv-1','cash',1000,'R-1','2026-11-14')"
+    )
+    db.execute(
+        "INSERT INTO local_purchase_returns(id,supplier_id,receipt_id,disposition,total_paise,reason)"
+        " VALUES('ret-1','sup-1','rcv-1','supplier_credit',43,'Damaged bags')"
+    )
+    db.execute(
+        "INSERT INTO local_purchase_return_lines(return_id,receipt_line,product_id,quantity_milli,unit_cost_paise,line_total_paise)"
+        " VALUES('ret-1',0,'rice',10,4250,43)"
+    )
+    db.execute(
+        "INSERT INTO local_supplier_canceled VALUES('op-cx-1')"
+    )
+    db.execute(
+        "INSERT INTO local_shop_profile(singleton) VALUES(1)"
+    )
+    db.execute(
+        "INSERT INTO local_backup_config(singleton) VALUES(1)"
+    )
+    db.execute(
+        "INSERT INTO local_product_details(product_id,category,purchase_price_paise)"
+        " VALUES('rice','Staples',3800)"
+    )
+    db.execute(
+        "INSERT INTO local_catalog_imports(operation_id,actor_id,item_count,request,result)"
+        " VALUES('imp-1','p1',1,'{}','{}')"
+    )
+    db.execute(
+        "INSERT INTO local_cash_adjustments(id,actor_id,day,direction,category,amount_paise,reason)"
+        " VALUES('adj-1','p1','2026-10-31','expense_out','petty_expense',500,'Tea & courier')"
+    )
+    db.execute(
+        "INSERT INTO local_cash_adjustment_journal(operation_id,account,amount_paise)"
+        " VALUES('adj-1','cash',-500)"
+    )
+    db.execute(
+        "INSERT INTO local_cash_adjustment_journal(operation_id,account,amount_paise)"
+        " VALUES('adj-1','operating_expense',500)"
+    )
 
 # Tables whose history must never be rewritten. Named once so a future table
 # added without guards is caught by the coverage check below.
@@ -456,7 +573,138 @@ APPEND_ONLY = [
     "local_customer_ops",
     "local_inventory_events",
     "local_identity_audit",
+    "local_supplier_ops",
+    "local_supplier_entries",
+    "local_supplier_journal",
+    "local_supplier_outbox",
+    "local_supplier_canceled",
+    "local_purchase_stock_events",
+    "local_goods_receipts",
+    "local_goods_receipt_lines",
+    "local_supplier_invoices",
+    "local_supplier_payments",
+    "local_purchase_returns",
+    "local_purchase_return_lines",
+    "local_catalog_imports",
+    "local_cash_adjustments",
+    "local_cash_adjustment_journal",
+    "local_finance_ops",
+    "local_finance_journal",
+    "local_expenses",
+    "local_expense_reversals",
+    "local_cash_movements",
+    "local_cost_journal",
+    "local_cost_events",
 ]
+
+
+def seed_finance(db: sqlite3.Connection) -> None:
+    """Mirror what finance::post_expense, reverse_expense, post_cash_movement
+    and the v26 opening valuation write, including the cashier-day activity
+    rows that keep the Z-report authoritative for the drawer."""
+    db.execute(
+        "INSERT INTO local_products(id,name,sku,unit,unit_price_paise,stock_milli,revision)"
+        " VALUES('dal','Dal','DAL','kg',9500,0,1)"
+    )
+    db.execute(
+        "INSERT INTO local_finance_ops(operation_id,kind,request,payload,actor_id,business_date)"
+        " VALUES('exp-1','expense.posted','{}','{}','p1','2026-10-31')"
+    )
+    db.execute(
+        "INSERT INTO local_expenses(id,expense_date,category,amount_paise,description,payment_method,"
+        "reference,attachment_reference,attachment_note,created_by,authorized_by)"
+        " VALUES('exp-1','2026-10-31','electricity',150000,'October bill','cash','BILL-10',"
+        "'scan-1','','p1','p1')"
+    )
+    db.execute(
+        "INSERT INTO local_finance_journal(operation_id,account,amount_paise)"
+        " VALUES('exp-1','operating_expense',150000)"
+    )
+    db.execute(
+        "INSERT INTO local_finance_journal(operation_id,account,amount_paise)"
+        " VALUES('exp-1','cash',-150000)"
+    )
+    db.execute(
+        "INSERT INTO local_retail_activity(operation_id,actor_id,day,kind,cash_delta,created_at)"
+        " VALUES('exp-1','p1','2026-10-31','cash_expense',-150000,'2026-10-31T11:00:00Z')"
+    )
+    db.execute(
+        "INSERT INTO local_finance_ops(operation_id,kind,request,payload,actor_id,business_date)"
+        " VALUES('exp-2','expense.posted','{}','{}','p1','2026-10-31')"
+    )
+    db.execute(
+        "INSERT INTO local_expenses(id,expense_date,category,amount_paise,description,payment_method,"
+        "reference,created_by,authorized_by)"
+        " VALUES('exp-2','2026-10-31','packaging',40000,'Carry bags','upi','BILL-11','p1','p1')"
+    )
+    db.execute(
+        "INSERT INTO local_finance_journal(operation_id,account,amount_paise)"
+        " VALUES('exp-2','operating_expense',40000)"
+    )
+    db.execute(
+        "INSERT INTO local_finance_journal(operation_id,account,amount_paise)"
+        " VALUES('exp-2','upi_clearing',-40000)"
+    )
+    db.execute(
+        "INSERT INTO local_finance_ops(operation_id,kind,request,payload,actor_id,business_date)"
+        " VALUES('rev-1','expense.reversed','{}','{}','p1','2026-10-31')"
+    )
+    db.execute(
+        "INSERT INTO local_expense_reversals(operation_id,expense_id,reason,actor_id)"
+        " VALUES('rev-1','exp-2','Posted against the wrong supplier','p1')"
+    )
+    db.execute(
+        "INSERT INTO local_finance_journal(operation_id,account,amount_paise)"
+        " VALUES('rev-1','operating_expense',-40000)"
+    )
+    db.execute(
+        "INSERT INTO local_finance_journal(operation_id,account,amount_paise)"
+        " VALUES('rev-1','upi_clearing',40000)"
+    )
+    db.execute(
+        "INSERT INTO local_finance_ops(operation_id,kind,request,payload,actor_id,business_date)"
+        " VALUES('mov-1','cash_movement.posted','{}','{}','p1','2026-10-31')"
+    )
+    db.execute(
+        "INSERT INTO local_cash_movements(id,movement_date,kind,amount_paise,reason,reference,actor_id)"
+        " VALUES('mov-1','2026-10-31','opening_balance',200000,'Cash on hand at start','','p1')"
+    )
+    db.execute(
+        "INSERT INTO local_finance_journal(operation_id,account,amount_paise)"
+        " VALUES('mov-1','cash',200000)"
+    )
+    db.execute(
+        "INSERT INTO local_finance_journal(operation_id,account,amount_paise)"
+        " VALUES('mov-1','opening_equity',-200000)"
+    )
+    db.execute(
+        "INSERT INTO local_retail_activity(operation_id,actor_id,day,kind,cash_delta,created_at)"
+        " VALUES('mov-1','p1','2026-10-31','cash_inflow',200000,'2026-10-31T09:00:00Z')"
+    )
+    # v26 opening valuation: 1 kg of the 8.75 kg on hand is explained by the
+    # purchase history; the rest is unknown-cost stock, never zero-cost stock.
+    db.execute(
+        "INSERT INTO local_cost_events(operation_id,product_id,kind,business_date,quantity_milli,"
+        "known_milli,unknown_milli,value_paise,cogs_paise,source_id)"
+        " VALUES('migration-v26-opening','rice','opening_balance','2026-10-31',8750,1000,7750,4250,0,NULL)"
+    )
+    db.execute(
+        "INSERT INTO local_cost_events(operation_id,product_id,kind,business_date,quantity_milli,"
+        "known_milli,unknown_milli,value_paise,cogs_paise,source_id)"
+        " VALUES('adjust:adj-stock-1','rice','stock_adjustment','2026-10-31',-100,-100,0,-425,0,NULL)"
+    )
+    db.execute(
+        "INSERT INTO local_cost_journal(operation_id,business_date,account,amount_paise)"
+        " VALUES('adjust:adj-stock-1','2026-10-31','inventory_adjustment',425)"
+    )
+    db.execute(
+        "INSERT INTO local_cost_journal(operation_id,business_date,account,amount_paise)"
+        " VALUES('adjust:adj-stock-1','2026-10-31','inventory',-425)"
+    )
+    db.execute(
+        "INSERT INTO local_inventory_cost(product_id,on_hand_milli,known_milli,unknown_milli,value_paise)"
+        " VALUES('rice',8650,900,7750,3825)"
+    )
 
 
 def must_fail(db: sqlite3.Connection, label: str, sql: str, params: tuple = ()) -> None:
@@ -663,6 +911,102 @@ def attacks(db: sqlite3.Connection) -> None:
         "INSERT INTO local_retail_pending VALUES('p2','op-pending-1','{}')",
     )
 
+    # Purchasing history is append only and money stays bounded.
+    for table, column, value in [
+        ("local_supplier_entries", "amount_paise", 1),
+        ("local_supplier_journal", "amount_paise", 1),
+        ("local_goods_receipts", "goods_total_paise", 1),
+        ("local_supplier_invoices", "total_paise", 1),
+        ("local_supplier_payments", "amount_paise", 1),
+        ("local_purchase_returns", "total_paise", 1),
+        ("local_purchase_stock_events", "delta_milli", 1),
+        ("local_supplier_ops", "payload", "'x'"),
+        ("local_supplier_outbox", "payload", "'x'"),
+    ]:
+        rows = db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+        check(rows > 0, f"{table} was seeded, guard tested")
+        must_fail(db, f"{table} rows cannot be updated", f"UPDATE {table} SET {column}={value}")
+        must_fail(db, f"{table} rows cannot be deleted", f"DELETE FROM {table}")
+    must_fail(
+        db,
+        "an entry with a zero amount is refused",
+        "INSERT INTO local_supplier_entries(operation_id,supplier_id,kind,amount_paise,reason)"
+        " VALUES('op-zero','sup-1','adjustment',0,'x')",
+    )
+    must_fail(
+        db,
+        "an unknown entry kind is refused",
+        "INSERT INTO local_supplier_entries(operation_id,supplier_id,kind,amount_paise,reason)"
+        " VALUES('op-kind','sup-1','bonus',1,'x')",
+    )
+    must_fail(
+        db,
+        "an unknown payable journal account is refused",
+        "INSERT INTO local_supplier_journal VALUES('op-acct','sup-1','dividends',1)",
+    )
+    must_fail(
+        db,
+        "an unknown payment method is refused",
+        "INSERT INTO local_supplier_payments(id,supplier_id,method,amount_paise,reference)"
+        " VALUES('pay-x','sup-1','bitcoin',100,'x')",
+    )
+    must_fail(
+        db,
+        "an unknown return disposition is refused",
+        "INSERT INTO local_purchase_returns(id,supplier_id,receipt_id,disposition,total_paise,reason)"
+        " VALUES('ret-x','sup-1','rcv-1','exchange',1,'x')",
+    )
+    must_fail(
+        db,
+        "a zero-quantity return line is refused",
+        "INSERT INTO local_purchase_return_lines(return_id,receipt_line,product_id,quantity_milli,unit_cost_paise,line_total_paise)"
+        " VALUES('ret-1',1,'rice',0,4250,0)",
+    )
+    must_fail(
+        db,
+        "an order line cannot be repriced after save",
+        "UPDATE local_purchase_order_lines SET unit_cost_paise=1",
+    )
+    must_fail(
+        db,
+        "a line received beyond its quantity is refused",
+        "UPDATE local_purchase_order_lines SET received_milli=1001",
+    )
+    must_fail(
+        db,
+        "a goods receipt for an unknown order is refused",
+        "INSERT INTO local_goods_receipts(id,order_id,supplier_id,goods_total_paise,damaged_total_paise)"
+        " VALUES('rcv-x','po-missing','sup-1',1,0)",
+    )
+    must_fail(
+        db,
+        "a payment for an unknown invoice is refused",
+        "INSERT INTO local_supplier_payments(id,supplier_id,invoice_id,method,amount_paise,reference)"
+        " VALUES('pay-y','sup-1','inv-missing','cash',100,'x')",
+    )
+    must_fail(
+        db,
+        "a second invoice for the same receipt is refused",
+        "INSERT INTO local_supplier_invoices(id,supplier_id,receipt_id,reference,total_paise)"
+        " VALUES('inv-2','sup-1','rcv-1','INV-2',1)",
+    )
+    must_fail(
+        db,
+        "a supplier identifiers cannot be changed",
+        "UPDATE local_suppliers SET id='sup-9'",
+    )
+    must_fail(
+        db,
+        "a supplier with history cannot be deleted",
+        "DELETE FROM local_suppliers",
+    )
+    must_fail(
+        db,
+        "an entry sequence reference to an unknown supplier is refused",
+        "INSERT INTO local_supplier_entries(operation_id,supplier_id,kind,amount_paise,reason)"
+        " VALUES('op-fk','sup-missing','adjustment',1,'x')",
+    )
+
     # Closing values are bounded.
     must_fail(
         db,
@@ -676,6 +1020,251 @@ def attacks(db: sqlite3.Connection) -> None:
         " VALUES('cl1','p1','2026-10-31','open','{}')",
     )
 
+    # R03 shop profile, catalog import, backup config & cash adjustment guards.
+    must_fail(
+        db,
+        "shop profile singleton cannot be deleted",
+        "DELETE FROM local_shop_profile",
+    )
+    must_fail(
+        db,
+        "shop profile refuses GST registered without a 15-char GSTIN",
+        "UPDATE local_shop_profile SET gst_registered=1, gstin='SHORT' WHERE singleton=1",
+    )
+    must_fail(
+        db,
+        "backup config singleton cannot be deleted",
+        "DELETE FROM local_backup_config",
+    )
+    must_fail(
+        db,
+        "product details refuse negative purchase price",
+        "INSERT INTO local_product_details(product_id,category,purchase_price_paise)"
+        " VALUES('rice','Staples',-1)",
+    )
+    must_fail(
+        db,
+        "catalog import history cannot be updated",
+        "UPDATE local_catalog_imports SET item_count=2",
+    )
+    must_fail(
+        db,
+        "catalog import history cannot be deleted",
+        "DELETE FROM local_catalog_imports",
+    )
+    must_fail(
+        db,
+        "cash adjustments cannot be updated",
+        "UPDATE local_cash_adjustments SET amount_paise=999",
+    )
+    must_fail(
+        db,
+        "cash adjustments cannot be deleted",
+        "DELETE FROM local_cash_adjustments",
+    )
+    must_fail(
+        db,
+        "cash adjustment journal cannot be updated",
+        "UPDATE local_cash_adjustment_journal SET amount_paise=1",
+    )
+    must_fail(
+        db,
+        "cash adjustment journal cannot be deleted",
+        "DELETE FROM local_cash_adjustment_journal",
+    )
+    finance_attacks(db)
+
+
+def finance_attacks(db: sqlite3.Connection) -> None:
+    """R08 guards: expenses, cash movements, costing and the finance journal."""
+    for table, column, value in [
+        ("local_finance_ops", "payload", "'{}'"),
+        ("local_finance_journal", "amount_paise", 1),
+        ("local_expenses", "amount_paise", 1),
+        ("local_expense_reversals", "reason", "'x'"),
+        ("local_cash_movements", "amount_paise", 1),
+        ("local_cost_journal", "amount_paise", 1),
+        ("local_cost_events", "value_paise", 1),
+    ]:
+        rows = db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+        if rows:
+            must_fail(
+                db,
+                f"{table} rows cannot be updated",
+                f"UPDATE {table} SET {column}={value}",
+            )
+            must_fail(db, f"{table} rows cannot be deleted", f"DELETE FROM {table}")
+        else:
+            check(False, f"{table} was not seeded, guard untested")
+    must_fail(
+        db,
+        "inventory cost state cannot be deleted",
+        "DELETE FROM local_inventory_cost",
+    )
+
+    # Operation rows the refused child rows would otherwise reference.
+    for operation, kind in [
+        ("exp-dup", "expense.posted"),
+        ("exp-zero", "expense.posted"),
+        ("exp-float", "expense.posted"),
+        ("exp-cat", "expense.posted"),
+        ("exp-method", "expense.posted"),
+        ("exp-ghost", "expense.posted"),
+        ("rev-2", "expense.reversed"),
+        ("mov-2", "cash_movement.posted"),
+        ("mov-kind", "cash_movement.posted"),
+        ("mov-zero", "cash_movement.posted"),
+    ]:
+        db.execute(
+            "INSERT INTO local_finance_ops(operation_id,kind,request,payload,actor_id,business_date)"
+            " VALUES(?1,?2,'{}','{}','p1','2026-10-31')",
+            (operation, kind),
+        )
+    must_fail(
+        db,
+        "a duplicate bill reference for the same date, category, amount and method is refused",
+        "INSERT INTO local_expenses(id,expense_date,category,amount_paise,description,payment_method,reference)"
+        " VALUES('exp-dup','2026-10-31','electricity',150000,'October bill again','cash','BILL-10')",
+    )
+    must_fail(
+        db,
+        "a zero expense amount is refused",
+        "INSERT INTO local_expenses(id,expense_date,category,amount_paise,description,payment_method)"
+        " VALUES('exp-zero','2026-10-31','electricity',0,'x','cash')",
+    )
+    must_fail(
+        db,
+        "a fractional expense amount is refused",
+        "INSERT INTO local_expenses(id,expense_date,category,amount_paise,description,payment_method)"
+        " VALUES('exp-float','2026-10-31','electricity',12.5,'x','cash')",
+    )
+    must_fail(
+        db,
+        "an unknown expense category is refused",
+        "INSERT INTO local_expenses(id,expense_date,category,amount_paise,description,payment_method)"
+        " VALUES('exp-cat','2026-10-31','gold',100,'x','cash')",
+    )
+    must_fail(
+        db,
+        "an unknown expense payment method is refused",
+        "INSERT INTO local_expenses(id,expense_date,category,amount_paise,description,payment_method)"
+        " VALUES('exp-method','2026-10-31','electricity',100,'x','card')",
+    )
+    must_fail(
+        db,
+        "an expense authorised by an unknown account is refused",
+        "INSERT INTO local_expenses(id,expense_date,category,amount_paise,description,payment_method,authorized_by)"
+        " VALUES('exp-ghost','2026-10-31','electricity',100,'x','cash','ghost')",
+    )
+    must_fail(
+        db,
+        "a second reversal of the same expense is refused",
+        "INSERT INTO local_expense_reversals(operation_id,expense_id,reason,actor_id)"
+        " VALUES('rev-2','exp-2','again','p1')",
+    )
+    must_fail(
+        db,
+        "a second opening cash balance is refused",
+        "INSERT INTO local_cash_movements(id,movement_date,kind,amount_paise,reason)"
+        " VALUES('mov-2','2026-10-31','opening_balance',100,'again')",
+    )
+    must_fail(
+        db,
+        "an unknown cash movement kind is refused",
+        "INSERT INTO local_cash_movements(id,movement_date,kind,amount_paise,reason)"
+        " VALUES('mov-kind','2026-10-31','loan',100,'x')",
+    )
+    must_fail(
+        db,
+        "a zero cash movement amount is refused",
+        "INSERT INTO local_cash_movements(id,movement_date,kind,amount_paise,reason)"
+        " VALUES('mov-zero','2026-10-31','owner_contribution',0,'x')",
+    )
+    must_fail(
+        db,
+        "a finance journal leg of zero is refused",
+        "INSERT INTO local_finance_journal(operation_id,account,amount_paise)"
+        " VALUES('exp-1','bank',0)",
+    )
+    must_fail(
+        db,
+        "a finance journal leg that is not an integer is refused",
+        "INSERT INTO local_finance_journal(operation_id,account,amount_paise)"
+        " VALUES('exp-1','bank',1.5)",
+    )
+    must_fail(
+        db,
+        "an unknown finance journal account is refused",
+        "INSERT INTO local_finance_journal(operation_id,account,amount_paise)"
+        " VALUES('exp-1','revenue',1)",
+    )
+    must_fail(
+        db,
+        "a second leg for the same finance operation and account is refused",
+        "INSERT INTO local_finance_journal(operation_id,account,amount_paise)"
+        " VALUES('exp-1','cash',-1)",
+    )
+    must_fail(
+        db,
+        "a finance journal leg for an unknown operation is refused",
+        "INSERT INTO local_finance_journal(operation_id,account,amount_paise)"
+        " VALUES('no-such-operation','cash',1)",
+    )
+    must_fail(
+        db,
+        "an unknown cost event kind is refused",
+        "INSERT INTO local_cost_events(operation_id,product_id,kind,business_date,quantity_milli,value_paise)"
+        " VALUES('x','rice','revaluation','2026-10-31',1,1)",
+    )
+    must_fail(
+        db,
+        "a cost event value that is not an integer is refused",
+        "INSERT INTO local_cost_events(operation_id,product_id,kind,business_date,quantity_milli,value_paise)"
+        " VALUES('x','rice','stock_adjustment','2026-10-31',1,1.5)",
+    )
+    must_fail(
+        db,
+        "a cost event that changes nothing is refused",
+        "INSERT INTO local_cost_events(operation_id,product_id,kind,business_date,quantity_milli,known_milli,unknown_milli,value_paise)"
+        " VALUES('x','rice','opening_cost','2026-10-31',0,0,0,0)",
+    )
+    must_fail(
+        db,
+        "a cost event for an unknown product is refused",
+        "INSERT INTO local_cost_events(operation_id,product_id,kind,business_date,quantity_milli,value_paise)"
+        " VALUES('x','ghost','stock_adjustment','2026-10-31',1,1)",
+    )
+    must_fail(
+        db,
+        "an unknown cost journal account is refused",
+        "INSERT INTO local_cost_journal(operation_id,business_date,account,amount_paise)"
+        " VALUES('x','2026-10-31','revenue',1)",
+    )
+    must_fail(
+        db,
+        "a second cost journal leg for the same operation and account is refused",
+        "INSERT INTO local_cost_journal(operation_id,business_date,account,amount_paise)"
+        " VALUES('adjust:adj-stock-1','2026-10-31','inventory',1)",
+    )
+    must_fail(
+        db,
+        "inventory cost state whose known and unknown units do not equal the stock on hand is refused",
+        "INSERT INTO local_inventory_cost(product_id,on_hand_milli,known_milli,unknown_milli,value_paise)"
+        " VALUES('dal',10,5,4,0)",
+    )
+    must_fail(
+        db,
+        "a negative inventory carrying value is refused",
+        "INSERT INTO local_inventory_cost(product_id,on_hand_milli,known_milli,unknown_milli,value_paise)"
+        " VALUES('dal',10,10,0,-1)",
+    )
+    must_fail(
+        db,
+        "inventory cost state for an unknown product is refused",
+        "INSERT INTO local_inventory_cost(product_id,on_hand_milli,known_milli,unknown_milli,value_paise)"
+        " VALUES('ghost',10,10,0,0)",
+    )
+
 
 def invariants(db: sqlite3.Connection) -> None:
     """Read-only assertions a shop-side auditor could run against live money rows."""
@@ -686,6 +1275,25 @@ def invariants(db: sqlite3.Connection) -> None:
         )
     )
     check(not unbalanced, f"every retail operation journal balances to zero {unbalanced}")
+
+    unbalanced_adjustments = list(
+        db.execute(
+            "SELECT operation_id,SUM(amount_paise) FROM local_cash_adjustment_journal"
+            " GROUP BY operation_id HAVING SUM(amount_paise)<>0"
+        )
+    )
+    check(
+        not unbalanced_adjustments,
+        f"every cash adjustment journal balances to zero {unbalanced_adjustments}",
+    )
+
+    unbalanced_supplier = list(
+        db.execute(
+            "SELECT operation_id,SUM(amount_paise) FROM local_supplier_journal"
+            " GROUP BY operation_id HAVING SUM(amount_paise)<>0"
+        )
+    )
+    check(not unbalanced_supplier, f"every supplier operation journal balances to zero {unbalanced_supplier}")
 
     unbalanced_ledger = list(
         db.execute(
@@ -748,6 +1356,94 @@ def invariants(db: sqlite3.Connection) -> None:
         )
     )
     check(not stock_rows, f"every stock movement belongs to an invoice {stock_rows}")
+    finance_invariants(db)
+
+
+def finance_invariants(db: sqlite3.Connection) -> None:
+    """R08 money invariants over the seeded finance and costing rows."""
+    unbalanced = list(
+        db.execute(
+            "SELECT operation_id FROM local_finance_journal"
+            " GROUP BY operation_id HAVING SUM(amount_paise)<>0"
+        )
+    )
+    check(not unbalanced, f"every finance operation journal balances to zero {unbalanced}")
+
+    unbalanced_cost = list(
+        db.execute(
+            "SELECT operation_id FROM local_cost_journal"
+            " GROUP BY operation_id HAVING SUM(amount_paise)<>0"
+        )
+    )
+    check(not unbalanced_cost, f"every cost operation journal balances to zero {unbalanced_cost}")
+
+    drawer = list(
+        db.execute(
+            "SELECT j.operation_id, SUM(j.amount_paise),"
+            " COALESCE((SELECT a.cash_delta FROM local_retail_activity a"
+            "           WHERE a.operation_id=j.operation_id),0)"
+            " FROM local_finance_journal j WHERE j.account='cash'"
+            " GROUP BY j.operation_id HAVING SUM(j.amount_paise) <>"
+            " COALESCE((SELECT a.cash_delta FROM local_retail_activity a"
+            "           WHERE a.operation_id=j.operation_id),0)"
+        )
+    )
+    check(not drawer, f"every finance cash leg matches the cashier day activity {drawer}")
+
+    replay = sorted(
+        db.execute(
+            "SELECT product_id, SUM(quantity_milli), SUM(known_milli), SUM(unknown_milli),"
+            " SUM(value_paise) FROM local_cost_events GROUP BY product_id"
+        )
+    )
+    state = sorted(
+        db.execute(
+            "SELECT product_id, on_hand_milli, known_milli, unknown_milli, value_paise"
+            " FROM local_inventory_cost"
+        )
+    )
+    check(replay == state, f"inventory cost state equals the replay of cost events {replay} {state}")
+
+    consolidated = db.execute(
+        "SELECT COALESCE((SELECT SUM(amount_paise) FROM local_supplier_journal"
+        "                 WHERE account='inventory'),0)"
+        " + COALESCE((SELECT SUM(amount_paise) FROM local_cost_journal"
+        "             WHERE account='inventory'),0)"
+    ).fetchone()[0]
+    subledger = db.execute(
+        "SELECT COALESCE(SUM(value_paise),0) FROM local_inventory_cost"
+    ).fetchone()[0]
+    check(
+        consolidated == subledger,
+        f"the consolidated inventory account equals the costing subledger {consolidated} {subledger}",
+    )
+
+    reversed_twice = list(
+        db.execute(
+            "SELECT expense_id FROM local_expense_reversals"
+            " GROUP BY expense_id HAVING COUNT(*)>1"
+        )
+    )
+    check(not reversed_twice, f"no expense is reversed twice {reversed_twice}")
+
+    wrong_kind = list(
+        db.execute(
+            "SELECT e.id FROM local_expenses e JOIN local_finance_ops o"
+            " ON o.operation_id=e.id WHERE o.kind<>'expense.posted'"
+        )
+    )
+    check(not wrong_kind, f"every expense belongs to an expense.posted operation {wrong_kind}")
+
+    unknown_units = db.execute(
+        "SELECT COALESCE(SUM(unknown_milli),0) FROM local_inventory_cost"
+    ).fetchone()[0]
+    valued_units = db.execute(
+        "SELECT COALESCE(SUM(known_milli),0) FROM local_inventory_cost"
+    ).fetchone()[0]
+    check(
+        unknown_units > 0 and valued_units > 0,
+        f"the fixture keeps both valued and unknown-cost stock visible {valued_units} {unknown_units}",
+    )
 
 
 def upgrade_from_legacy(groups, version: int) -> None:
@@ -789,9 +1485,10 @@ def upgrade_from_legacy(groups, version: int) -> None:
         [label for label, _ in pending] == MIGRATION_ORDER[1:],
         f"a v4 database needs exactly the remaining migrations {[label for label, _ in pending]}",
     )
-    for _, group in pending:
+    for label, group in pending:
         for statement in group:
             db.execute(statement)
+        db.execute(f"PRAGMA user_version = {MODULE_VERSION[label]}")
     db.commit()
 
     check(
@@ -840,6 +1537,7 @@ def main() -> int:
     check(len(statements) > 60, f"extracted DDL statements from source ({len(statements)})")
 
     db = build(statements)
+    db.execute(f"PRAGMA user_version = {version}")
     applied = len(statements)
     print(f"ok   applied {applied} schema statements in a real SQLite engine")
 

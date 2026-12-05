@@ -17,9 +17,10 @@ fn version_eleven_backup_remains_verifiable_and_restorable_after_lan_migration()
     export(&mut source, &archive, SECRET).unwrap();
     // Manufacture an old encrypted fixture using a writable test connection;
     // production archive verification deliberately opens read-only.
-    let db = Connection::open(&archive).unwrap();
+    let db = crate::open_sqlite(&archive).unwrap();
     db.pragma_update(None, "key", SECRET).unwrap();
     crate::lan_authority::remove_fixture_tables(&db);
+    crate::schema_rollback::drop_post_v11_tables(&db);
     db.pragma_update(None, "user_version", 11).unwrap();
     let payload: String = db
         .query_row("SELECT payload FROM sornio_backup_manifest", [], |r| {
@@ -57,6 +58,280 @@ fn version_eleven_backup_remains_verifiable_and_restorable_after_lan_migration()
         SCHEMA_VERSION
     );
 }
+#[test]
+fn legacy_v22_archive_remains_verifiable_and_restorable_after_purchasing_migration() {
+    let d = tempfile::tempdir().unwrap();
+    let mut source = seeded(&d.path().join("live"));
+    let invoice = source.post_invoice(sale("v22-sale", 1)).unwrap();
+    let archive = d.path().join("v22-backup");
+    export(&mut source, &archive, SECRET).unwrap();
+    // Manufacture the exact archive Phase 20 would have produced: the current
+    // database with the purchasing phase dropped and the version stamp lowered.
+    let db = crate::open_sqlite(&archive).unwrap();
+    db.pragma_update(None, "key", SECRET).unwrap();
+    crate::schema_rollback::drop_post_v22_tables(&db);
+    db.pragma_update(None, "user_version", 22).unwrap();
+    let payload: String = db
+        .query_row("SELECT payload FROM sornio_backup_manifest", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    let mut manifest: Manifest = serde_json::from_str(&payload).unwrap();
+    manifest.schema = 22;
+    manifest.digest = digest(&db).unwrap();
+    db.execute(
+        "UPDATE sornio_backup_manifest SET payload=?1",
+        [serde_json::to_string(&manifest).unwrap()],
+    )
+    .unwrap();
+    drop(db);
+    let p = preview(&mut source, &archive, SECRET, LOGIN).unwrap();
+    assert_eq!(p.schema_version, 22);
+    assert_eq!(
+        p.business_id,
+        crate::identity::scope(&source.0).unwrap().business_id
+    );
+    restore(
+        &mut source,
+        &archive,
+        d.path(),
+        SECRET,
+        LOGIN,
+        &p,
+        &p.confirmation,
+    )
+    .unwrap();
+    assert_eq!(source.list_invoices(0).unwrap()[0].invoice, invoice);
+    assert_eq!(count(&source.0, "local_suppliers"), 0);
+    assert_eq!(
+        source
+            .0
+            .pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))
+            .unwrap(),
+        SCHEMA_VERSION
+    );
+}
+#[test]
+fn legacy_v23_archive_remains_verifiable_and_restorable_after_workstation_settings_migration() {
+    let d = tempfile::tempdir().unwrap();
+    let mut source = seeded(&d.path().join("live"));
+    let invoice = source.post_invoice(sale("v23-sale", 1)).unwrap();
+    let archive = d.path().join("v23-backup");
+    export(&mut source, &archive, SECRET).unwrap();
+    let db = crate::open_sqlite(&archive).unwrap();
+    db.pragma_update(None, "key", SECRET).unwrap();
+    crate::schema_rollback::drop_post_v23_tables(&db);
+    db.pragma_update(None, "user_version", 23).unwrap();
+    let payload: String = db
+        .query_row("SELECT payload FROM sornio_backup_manifest", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    let mut manifest: Manifest = serde_json::from_str(&payload).unwrap();
+    manifest.schema = 23;
+    manifest.digest = digest(&db).unwrap();
+    db.execute(
+        "UPDATE sornio_backup_manifest SET payload=?1",
+        [serde_json::to_string(&manifest).unwrap()],
+    )
+    .unwrap();
+    drop(db);
+    let p = preview(&mut source, &archive, SECRET, LOGIN).unwrap();
+    assert_eq!(p.schema_version, 23);
+    assert_eq!(
+        p.business_id,
+        crate::identity::scope(&source.0).unwrap().business_id
+    );
+    restore(
+        &mut source,
+        &archive,
+        d.path(),
+        SECRET,
+        LOGIN,
+        &p,
+        &p.confirmation,
+    )
+    .unwrap();
+    assert_eq!(source.list_invoices(0).unwrap()[0].invoice, invoice);
+    assert_eq!(count(&source.0, "local_workstation_settings"), 1);
+    assert_eq!(
+        source
+            .0
+            .pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))
+            .unwrap(),
+        SCHEMA_VERSION
+    );
+}
+#[test]
+fn legacy_v24_archive_remains_verifiable_and_restorable_after_retail_operations_migration() {
+    let d = tempfile::tempdir().unwrap();
+    let mut source = seeded(&d.path().join("live"));
+    let invoice = source.post_invoice(sale("v24-sale", 1)).unwrap();
+    let archive = d.path().join("v24-backup");
+    export(&mut source, &archive, SECRET).unwrap();
+    let db = crate::open_sqlite(&archive).unwrap();
+    db.pragma_update(None, "key", SECRET).unwrap();
+    crate::schema_rollback::drop_post_v24_tables(&db);
+    db.pragma_update(None, "user_version", 24).unwrap();
+    let payload: String = db
+        .query_row("SELECT payload FROM sornio_backup_manifest", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    let mut manifest: Manifest = serde_json::from_str(&payload).unwrap();
+    manifest.schema = 24;
+    manifest.digest = digest(&db).unwrap();
+    db.execute(
+        "UPDATE sornio_backup_manifest SET payload=?1",
+        [serde_json::to_string(&manifest).unwrap()],
+    )
+    .unwrap();
+    drop(db);
+    let p = preview(&mut source, &archive, SECRET, LOGIN).unwrap();
+    assert_eq!(p.schema_version, 24);
+    assert_eq!(
+        p.business_id,
+        crate::identity::scope(&source.0).unwrap().business_id
+    );
+    restore(
+        &mut source,
+        &archive,
+        d.path(),
+        SECRET,
+        LOGIN,
+        &p,
+        &p.confirmation,
+    )
+    .unwrap();
+    assert_eq!(source.list_invoices(0).unwrap()[0].invoice, invoice);
+    assert_eq!(count(&source.0, "local_workstation_settings"), 1);
+    assert_eq!(count(&source.0, "local_shop_profile"), 1);
+    assert_eq!(count(&source.0, "local_backup_config"), 1);
+    assert_eq!(
+        source
+            .0
+            .pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))
+            .unwrap(),
+        SCHEMA_VERSION
+    );
+}
+#[test]
+fn legacy_v26_archive_remains_verifiable_and_restores_onto_gst_schema() {
+    let d = tempfile::tempdir().unwrap();
+    let mut source = seeded(&d.path().join("live"));
+    let invoice = source.post_invoice(sale("v26-sale", 1)).unwrap();
+    let archive = d.path().join("v26-backup");
+    export(&mut source, &archive, SECRET).unwrap();
+    let db = crate::open_sqlite(&archive).unwrap();
+    db.pragma_update(None, "key", SECRET).unwrap();
+    crate::schema_rollback::drop_post_v26_tables(&db);
+    db.pragma_update(None, "user_version", 26).unwrap();
+    let payload: String = db
+        .query_row("SELECT payload FROM sornio_backup_manifest", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    let mut manifest: Manifest = serde_json::from_str(&payload).unwrap();
+    manifest.schema = 26;
+    manifest.digest = digest(&db).unwrap();
+    db.execute(
+        "UPDATE sornio_backup_manifest SET payload=?1",
+        [serde_json::to_string(&manifest).unwrap()],
+    )
+    .unwrap();
+    drop(db);
+    let wrong = preview(&mut source, &archive, "Wrong recovery passphrase!", LOGIN);
+    assert!(wrong.is_err());
+    let live_before = std::fs::metadata(&d.path().join("live")).unwrap().len();
+    assert!(live_before > 0);
+    let p = preview(&mut source, &archive, SECRET, LOGIN).unwrap();
+    assert_eq!(p.schema_version, 26);
+    restore(
+        &mut source,
+        &archive,
+        d.path(),
+        SECRET,
+        LOGIN,
+        &p,
+        &p.confirmation,
+    )
+    .unwrap();
+    assert_eq!(source.list_invoices(0).unwrap()[0].invoice, invoice);
+    assert_eq!(count(&source.0, "local_gst_config"), 1);
+    assert_eq!(
+        source
+            .0
+            .pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))
+            .unwrap(),
+        SCHEMA_VERSION
+    );
+}
+#[test]
+fn a_backup_with_valid_checksum_but_unbalanced_journal_is_refused() {
+    let d = tempfile::tempdir().unwrap();
+    let mut source = seeded(&d.path().join("live"));
+    let invoice = source
+        .post_invoice(sale("before-corrupt-preview", 1))
+        .unwrap();
+    let archive = d.path().join("archive");
+    export(&mut source, &archive, SECRET).unwrap();
+
+    let db = crate::open_sqlite(&archive).unwrap();
+    db.pragma_update(None, "key", SECRET).unwrap();
+    let original_schema = schema(&db).unwrap();
+    let trigger: String = db
+        .query_row(
+            "SELECT sql FROM sqlite_schema WHERE lower(name)='local_billing_ledger_no_update'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    db.execute_batch("DROP TRIGGER local_billing_ledger_no_update")
+        .unwrap();
+    db.execute(
+        "UPDATE local_billing_ledger SET amount_paise=amount_paise+1 WHERE account='cash'",
+        [],
+    )
+    .unwrap();
+    db.execute_batch(&trigger).unwrap();
+    assert_eq!(schema(&db).unwrap(), original_schema);
+    let payload: String = db
+        .query_row(
+            "SELECT payload FROM sornio_backup_manifest WHERE singleton=1",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    let mut manifest: Manifest = serde_json::from_str(&payload).unwrap();
+    manifest.digest = digest(&db).unwrap();
+    db.execute(
+        "UPDATE sornio_backup_manifest SET payload=?1 WHERE singleton=1",
+        [serde_json::to_string(&manifest).unwrap()],
+    )
+    .unwrap();
+    drop(db);
+
+    assert!(matches!(
+        preview(&mut source, &archive, SECRET, LOGIN),
+        Err(StoreError::InvalidBackup)
+    ));
+    assert_eq!(source.list_invoices(0).unwrap()[0].invoice, invoice);
+    assert!(archive.is_file());
+}
+
+#[cfg(windows)]
+#[test]
+fn backup_parent_sync_requires_an_existing_directory() {
+    let d = tempfile::tempdir().unwrap();
+    let parent = d.path().join("backups");
+    std::fs::create_dir(&parent).unwrap();
+    sync_backup_directory(&parent.join("snapshot.sornio")).unwrap();
+    assert!(matches!(
+        sync_backup_directory(&parent.join("missing").join("snapshot.sornio")),
+        Err(StoreError::BackupStorage)
+    ));
+}
+
 fn seeded(path: &Path) -> Store {
     let mut w = Workspace::new(Store::open(path, KEY).unwrap());
     w.setup(LOGIN).unwrap();
@@ -76,12 +351,17 @@ fn seeded(path: &Path) -> Store {
         unit: "kg".into(),
         unit_price_paise: 4250,
         opening_stock_milli: 10000,
+        ..Default::default()
     })
     .unwrap();
     w.into_recovery_store()
 }
 fn sale(id: &str, revision: i64) -> PostInvoice {
     PostInvoice {
+        discounts: Vec::new(),
+        authorized_by: None,
+        expected_total_paise: None,
+        review_digest: None,
         operation_id: id.into(),
         lines: vec![BillLine {
             product_id: "rice".into(),
@@ -202,6 +482,7 @@ fn damaged_return_backup_restores_the_saved_result_without_restock_or_refund_rep
             lines,
             refunds: q.suggested_refunds,
             reason: "Inspected damaged goods; do not sell again".into(),
+            review_digest: None,
         },
     };
     source.prepare_retail(r.clone()).unwrap();
@@ -306,7 +587,7 @@ fn wrong_passwords_corruption_truncation_newer_schema_and_unknown_sql_fail_close
         fs::write(d.path().join("bad"), bytes).unwrap();
         assert!(preview(&mut s, &d.path().join("bad"), SECRET, LOGIN).is_err());
     }
-    let db = Connection::open(&p).unwrap();
+    let db = crate::open_sqlite(&p).unwrap();
     db.pragma_update(None, "key", SECRET).unwrap();
     db.pragma_update(None, "user_version", 999).unwrap();
     drop(db);
@@ -315,7 +596,7 @@ fn wrong_passwords_corruption_truncation_newer_schema_and_unknown_sql_fail_close
         Err(StoreError::NewerSchema)
     ));
     fs::write(&p, original).unwrap();
-    let db = Connection::open(&p).unwrap();
+    let db = crate::open_sqlite(&p).unwrap();
     db.pragma_update(None, "key", SECRET).unwrap();
     db.execute_batch("CREATE TRIGGER hostile AFTER UPDATE ON workspace_access BEGIN DELETE FROM workspace_draft; END;").unwrap();
     drop(db);
@@ -557,7 +838,7 @@ fn internal_name_lookalikes_and_manifest_named_triggers_are_not_trusted() {
     let mut source = seeded(&d.path().join("source"));
     for (index,sql) in ["CREATE TABLE sqliteXhidden(secret TEXT)","CREATE TRIGGER sornio_backup_manifest AFTER UPDATE ON workspace_access BEGIN DELETE FROM workspace_draft; END;"].iter().enumerate() {
   let p=d.path().join(format!("archive-{index}"));export(&mut source,&p,SECRET).unwrap();
-  let db=Connection::open(&p).unwrap();db.pragma_update(None,"key",SECRET).unwrap();db.execute_batch(sql).unwrap();drop(db);
+  let db=crate::open_sqlite(&p).unwrap();db.pragma_update(None,"key",SECRET).unwrap();db.execute_batch(sql).unwrap();drop(db);
   assert!(preview(&mut source,&p,SECRET,LOGIN).is_err());assert!(source.load().unwrap().draft.is_some());
  }
     let mut legacy = Store::open(&d.path().join("legacy"), KEY).unwrap();
@@ -582,7 +863,7 @@ fn internal_name_lookalikes_and_manifest_named_triggers_are_not_trusted() {
 // Recreate the exact schema accepted by PR #125, rather than relabeling a
 // schema-9 store as legacy. Copy only the columns that existed in that format.
 fn legacy_archive(source: &Store, path: &Path, version: i64) {
-    let db = Connection::open(path).unwrap();
+    let db = crate::open_sqlite(path).unwrap();
     db.pragma_update(None, "key", SECRET).unwrap();
     db.pragma_update(None, "foreign_keys", false).unwrap();
     let objects: Vec<(String, String, String)> =
@@ -821,6 +1102,7 @@ fn recovery_migration_preserves_schema_ten_financial_rows_and_rolls_back_on_erro
     let invoices = s.list_invoices(0).unwrap();
     let products = s.list_products().unwrap();
     crate::lan_authority::remove_fixture_tables(&s.0);
+    crate::schema_rollback::drop_post_v11_tables(&s.0);
     s.0.execute_batch("DROP TABLE local_recovery_audit; DROP TABLE local_recovery_identity; PRAGMA user_version=10;").unwrap();
     drop(s);
     let migrated = Store::open(&path, KEY).unwrap();
@@ -838,12 +1120,12 @@ fn recovery_migration_preserves_schema_ten_financial_rows_and_rolls_back_on_erro
     );
     assert_eq!(generation(&migrated.0).unwrap().len(), 64);
     drop(migrated);
-    let db = Connection::open(&path).unwrap();
+    let db = crate::open_sqlite(&path).unwrap();
     db.pragma_update(None, "key", KEY).unwrap();
     db.execute_batch("DROP TABLE local_recovery_audit; DROP TABLE local_recovery_identity; CREATE TABLE local_recovery_identity(incorrect TEXT); PRAGMA user_version=10;").unwrap();
     drop(db);
     assert!(Store::open(&path, KEY).is_err());
-    let db = Connection::open(&path).unwrap();
+    let db = crate::open_sqlite(&path).unwrap();
     db.pragma_update(None, "key", KEY).unwrap();
     assert_eq!(
         db.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))
@@ -1018,6 +1300,7 @@ fn integrated_recovery_preserves_credit_split_upi_returns_closing_and_every_fina
                 lines,
                 refunds: q.suggested_refunds,
                 reason: "Synthetic returned goods".into(),
+                review_digest: None,
             },
         },
     );
@@ -1142,4 +1425,156 @@ fn duplicate_restore_with_old_preview_cannot_replace_the_workspace_twice() {
     ));
     assert_eq!(digest(&s.0).unwrap(), before);
     assert_eq!(generation(&s.0).unwrap(), epoch);
+}
+
+#[test]
+fn unbalanced_finance_journal_is_refused_and_preserves_live_store() {
+    use crate::finance::PostCashMovement;
+    let d = tempfile::tempdir().unwrap();
+    let mut w = Workspace::new(seeded(&d.path().join("live")));
+    w.unlock(LOGIN).unwrap();
+    w.post_cash_movement(PostCashMovement {
+        operation_id: "cash-in-1".into(),
+        movement_date: "2026-12-01".into(),
+        kind: "opening_balance".into(),
+        amount_paise: 50000,
+        reason: "Opening float".into(),
+        reference: None,
+    })
+    .unwrap();
+    let mut source = w.into_recovery_store();
+    let archive = d.path().join("archive-finance");
+    export(&mut source, &archive, SECRET).unwrap();
+    // Export appends legitimate `backup_prepared`/`backup_exported` audit rows to
+    // the live store, so the preservation baseline is captured only after a
+    // successful export and before the malformed archive is examined.
+    let live_digest = digest(&source.0).unwrap();
+    let live_generation = generation(&source.0).unwrap();
+    let finance_rows = count(&source.0, "local_finance_journal");
+    let inventory_rows = count(&source.0, "local_inventory_events");
+    let product_rows = count(&source.0, "local_products");
+    let principal_rows = count(&source.0, "local_principals");
+
+    let db = crate::open_sqlite(&archive).unwrap();
+    db.pragma_update(None, "key", SECRET).unwrap();
+    let trigger: String = db
+        .query_row(
+            "SELECT sql FROM sqlite_schema WHERE lower(name)='local_finance_journal_no_update'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    db.execute_batch("DROP TRIGGER local_finance_journal_no_update")
+        .unwrap();
+    db.execute(
+        "UPDATE local_finance_journal SET amount_paise=amount_paise+100 WHERE account='cash'",
+        [],
+    )
+    .unwrap();
+    db.execute_batch(&trigger).unwrap();
+    let payload: String = db
+        .query_row(
+            "SELECT payload FROM sornio_backup_manifest WHERE singleton=1",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    let mut manifest: Manifest = serde_json::from_str(&payload).unwrap();
+    manifest.digest = digest(&db).unwrap();
+    db.execute(
+        "UPDATE sornio_backup_manifest SET payload=?1 WHERE singleton=1",
+        [serde_json::to_string(&manifest).unwrap()],
+    )
+    .unwrap();
+    drop(db);
+
+    assert!(matches!(
+        preview(&mut source, &archive, SECRET, LOGIN),
+        Err(StoreError::InvalidBackup)
+    ));
+    // Rejecting the malformed archive must preserve every live financial,
+    // inventory and credential record as well as the recovery generation.
+    assert_eq!(digest(&source.0).unwrap(), live_digest);
+    assert_eq!(generation(&source.0).unwrap(), live_generation);
+    assert_eq!(count(&source.0, "local_finance_journal"), finance_rows);
+    assert_eq!(count(&source.0, "local_inventory_events"), inventory_rows);
+    assert_eq!(count(&source.0, "local_products"), product_rows);
+    assert_eq!(count(&source.0, "local_principals"), principal_rows);
+}
+
+#[test]
+fn tampered_invoice_total_is_refused_fail_closed() {
+    let d = tempfile::tempdir().unwrap();
+    let mut source = seeded(&d.path().join("live"));
+    let invoice = source
+        .post_invoice(sale("invoice-tamper-check", 1))
+        .unwrap();
+    let archive = d.path().join("archive-invoice");
+    export(&mut source, &archive, SECRET).unwrap();
+    // Capture the baseline after export (which appends legitimate audit rows)
+    // and before the disposable archive is deliberately corrupted.
+    let live_digest = digest(&source.0).unwrap();
+    let live_generation = generation(&source.0).unwrap();
+
+    let db = crate::open_sqlite(&archive).unwrap();
+    db.pragma_update(None, "key", SECRET).unwrap();
+    // The posted-billing immutability trigger correctly refuses to modify a
+    // posted invoice. Corrupt only the disposable archive copy by temporarily
+    // lifting that trigger, then restore it verbatim so the archive schema still
+    // matches the canonical schema and verification reaches the financial total
+    // reconciliation rather than failing on a schema mismatch.
+    let trigger: String = db
+        .query_row(
+            "SELECT sql FROM sqlite_schema WHERE lower(name)='local_invoices_no_update'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    db.execute_batch("DROP TRIGGER local_invoices_no_update")
+        .unwrap();
+    let mut tampered = invoice.clone();
+    tampered.total_paise += 1;
+    db.execute(
+        "UPDATE local_invoices SET payload=?1 WHERE id=?2",
+        params![serde_json::to_string(&tampered).unwrap(), invoice.id],
+    )
+    .unwrap();
+    db.execute_batch(&trigger).unwrap();
+    let payload: String = db
+        .query_row(
+            "SELECT payload FROM sornio_backup_manifest WHERE singleton=1",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    let mut manifest: Manifest = serde_json::from_str(&payload).unwrap();
+    manifest.digest = digest(&db).unwrap();
+    db.execute(
+        "UPDATE sornio_backup_manifest SET payload=?1 WHERE singleton=1",
+        [serde_json::to_string(&manifest).unwrap()],
+    )
+    .unwrap();
+    drop(db);
+
+    assert!(matches!(
+        preview(&mut source, &archive, SECRET, LOGIN),
+        Err(StoreError::InvalidBackup)
+    ));
+    assert_eq!(digest(&source.0).unwrap(), live_digest);
+    assert_eq!(generation(&source.0).unwrap(), live_generation);
+}
+
+#[test]
+fn canonical_schema_normalizes_crlf_line_endings() {
+    let lf = vec![(
+        "table".to_string(),
+        "t".to_string(),
+        "CREATE TABLE t(\n  id TEXT PRIMARY KEY\n)".to_string(),
+    )];
+    let crlf = vec![(
+        "table".to_string(),
+        "t".to_string(),
+        "CREATE TABLE t(\r\n  id TEXT PRIMARY KEY\r\n)".to_string(),
+    )];
+    assert_eq!(canonical_schema(lf), canonical_schema(crlf));
 }

@@ -48,16 +48,27 @@ async function stopBridge() {
     page.setDefaultTimeout(15000);
     const errors = [], calls = [];
     page.on('pageerror', error => errors.push(error.message));
-    let holdPost, releasePost, losePost = false, losePrepare = false, failRead = false, failAfterPost = false, failInventoryRead = false;
+    let holdPost, releasePost, holdQuote = null, losePost = false, losePrepare = false, failRead = false, failAfterPost = false, failInventoryRead = false;
+    // UI-only malformed-response fixture; normal catalog creation enforces unique SKUs.
+    let injectAmbiguousCode = false;
     let holdNextRead = false, releaseRead, readHeld;
     const heldRead = new Promise(resolve => { releaseRead = resolve; });
     const readReady = new Promise(resolve => { readHeld = resolve; });
     await page.exposeFunction('nativeReviewInvoke', async (command, args) => {
       calls.push({ command, args: structuredClone(args) });
+      if (command === 'quote_local_invoice' && holdQuote) await holdQuote;
       if (command === 'post_local_invoice' && holdPost) await holdPost;
-      if (command === 'list_local_products' && failInventoryRead) { failInventoryRead = false; return { ok: false, error: { code: 'unavailable', message: 'Injected inventory read interruption.' } }; }
+      // The interruption lasts until the check clears it. Two panels read the
+      // product list, and a failure that only reached the first of them would
+      // leave the second panel free to record a stock change against counts
+      // it had never re-read.
+      if (command === 'list_local_products' && failInventoryRead) { return { ok: false, error: { code: 'unavailable', message: 'Injected inventory read interruption.' } }; }
       if (command === 'read_cashier_state' && failRead) { failRead = false; return { ok: false, error: { code: 'unavailable', message: 'Injected read interruption.' } }; }
       const reply = await rpc(command, args);
+      if (command === 'read_cashier_state' && injectAmbiguousCode && reply.ok) {
+        const product = reply.value.products.find(p => p.sku === '001234');
+        if (product) reply.value.products.push({ ...product, id: 'synthetic-duplicate', name: 'Synthetic duplicate' });
+      }
       if (command === 'read_cashier_state' && holdNextRead) {
         holdNextRead = false; readHeld(); await heldRead;
       }
@@ -96,8 +107,8 @@ async function stopBridge() {
     await page.getByText('Saved item changes to this PC.', { exact: true }).waitFor();
     await button('Acknowledge item save').click();
     await readReady;
-    for (const [id, name, unit, price, stock] of [['oil','Review oil','litre',10000,5000],['cloth','Review cloth','metre',1999,3000],['widget','Review widget','pcs',199,2000]]) {
-      await native('add_local_product', { request: { operationId: id, name, sku: id.toUpperCase(), unit, unitPricePaise: price, openingStockMilli: stock } });
+    for (const [id, name, unit, price, stock] of [['oil','Review oil','litre',10000,5000],['cloth','Review cloth','metre',1999,3000],['widget','Review widget','pcs',199,2000],['burst','Review burst','pcs',199,10000]]) {
+      await native('add_local_product', { request: { operationId: id, name, sku: id === 'widget' ? '001234' : id.toUpperCase(), unit, unitPricePaise: price, openingStockMilli: stock } });
     }
     await button('Refresh checkout').click();
     await page.getByText('Cash recorded: ₹0.00', { exact: true }).waitFor();
@@ -107,6 +118,53 @@ async function stopBridge() {
     await page.waitForFunction(before => globalThis.reviewCashierReads > before, readsBeforeRelease);
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     assert.equal(await button('Add Review oil to sale').count(), 1, 'An old background read replaced the newer explicit checkout snapshot');
+    // Physical scanners act as keyboards; exercise exact code input and review safety.
+    const search = label('Search items for sale');
+    await search.fill('001234'); await search.press('Enter');
+    assert.equal(await label('Quantity for Review widget (pcs)').inputValue(), '1');
+    await search.fill('001234'); await search.press('Enter');
+    assert.equal(await label('Quantity for Review widget (pcs)').inputValue(), '2');
+    await search.fill('1234'); await search.press('Enter');
+    await alert('No exact item code found').waitFor();
+    assert.equal(await label('Quantity for Review widget (pcs)').inputValue(), '2');
+    await button('Remove Review widget from sale').click();
+    // A malformed duplicated catalog response must never choose either item.
+    injectAmbiguousCode = true;
+    await button('Refresh checkout').click();
+    await button('Add Synthetic duplicate to sale').waitFor();
+    await search.fill('001234'); await search.press('Enter');
+    await alert('This code matches more than one item').waitFor();
+    assert.equal(await label('Quantity for Review widget (pcs)').count(), 0);
+    assert.equal(await label('Quantity for Synthetic duplicate (pcs)').count(), 0);
+    assert.equal((await native('list_local_invoices', { after: 0 })).length, 0);
+    injectAmbiguousCode = false;
+    await button('Refresh checkout').click();
+    await button('Add Synthetic duplicate to sale').waitFor({ state: 'detached' });
+
+    // Simulate a burst of keyboard-wedge scans, without UI-state waits between scans.
+    await search.fill(''); await search.focus();
+    for (let i = 0; i < 5; i++) { await page.keyboard.type('BURST'); await page.keyboard.press('Enter'); }
+    assert.equal(await label('Quantity for Review burst (pcs)').inputValue(), '5');
+    await button('Remove Review burst from sale').click();
+    for (const [code, name, unit, amount] of [['OIL','Review oil','litre','1.25'],['CLOTH','Review cloth','metre','0.5']]) {
+      await search.fill(code); await search.press('Enter');
+      const quantity = label(`Quantity for ${name} (${unit})`);
+      assert.equal(await quantity.inputValue(), '');
+      assert.equal(await quantity.evaluate(el => document.activeElement === el), true);
+      await quantity.fill(amount);
+      await button(`Remove ${name} from sale`).click();
+    }
+    await search.fill('RICE'); await search.press('Enter');
+    assert.equal(await label('Quantity for Review rice (kg)').inputValue(), '');
+    assert.equal(await label('Quantity for Review rice (kg)').evaluate(el => document.activeElement === el), true);
+    await label('Quantity for Review rice (kg)').fill('1');
+    await button('Review sale').click();
+    assert.equal(await button('Confirm sale').evaluate(el => document.activeElement === el), true);
+    const postsBeforeScanner = calls.filter(c => c.command === 'post_local_invoice').length;
+    await page.keyboard.type('001234'); await page.keyboard.press('Enter');
+    assert.equal(calls.filter(c => c.command === 'post_local_invoice').length, postsBeforeScanner);
+    await page.keyboard.press('Escape');
+    await button('Remove Review rice from sale').click();
     async function add(name, unit, quantity) {
       await label('Search items for sale').fill(name);
       await button(`Add ${name} to sale`).click();
@@ -122,7 +180,9 @@ async function stopBridge() {
     assert.equal(await button('Review sale').isDisabled(),true);
     await label('Quantity for Review rice (kg)').fill('1.250');
     holdPost = new Promise(resolve => { releasePost = resolve; }); losePost = true;
-    await button('Review sale').click(); await button('Confirm sale').click();
+    await button('Review sale').click();
+    await button('Confirm sale').focus(); await page.keyboard.press('Alt+Enter');
+    await page.keyboard.press('Alt+Enter');
     await page.getByText('Confirming sale on this PC…',{exact:true}).waitFor();
     assert.equal(await saved().count(),0);
     assert.equal((await native('list_local_invoices',{after:0})).length,0);
@@ -130,6 +190,9 @@ async function stopBridge() {
     releasePost(); holdPost = null;
     await alert('Posting reply was lost').waitFor();
     assert.equal(await saved().count(),0);
+    const attemptsBeforeScanner = calls.filter(call => call.command === 'post_local_invoice').length;
+    await button('Retry same sale').focus(); await page.keyboard.type('001234'); await page.keyboard.press('Enter');
+    assert.equal(calls.filter(call => call.command === 'post_local_invoice').length, attemptsBeforeScanner);
     await button('Retry same sale').click(); await saved().waitFor();
     const firstId = await label('Saved invoice ID').inputValue();
     assert.match(firstId,/^[a-f0-9-]{36}$/);
@@ -184,31 +247,131 @@ async function stopBridge() {
     assert.deepEqual((await native('read_cashier_state')).balances,{cashPaise:'18079',creditPaise:'3188'});
     await button('Start next sale').click();
 
+    // Scenario A: Stock changes BEFORE native quotation.
+    let releaseQuote;
+    holdQuote = new Promise(resolve => { releaseQuote = resolve; });
     await add('Review cloth','metre','0.500');
-    await native('adjust_local_stock',{request:{operationId:'other-window',productId:'cloth',expectedRevision:1,deltaMilli:1000,reason:'Counted delivery'}});
+    await native('adjust_local_stock',{request:{operationId:'other-window-before-quote',productId:'cloth',expectedRevision:1,deltaMilli:1000,reason:'Counted delivery before quote'}});
+    releaseQuote(); holdQuote = null;
+    await alert('Another window changed this stock or price.').waitFor();
+    assert.equal(await button('Review sale').isDisabled(),true);
+    await button('Refresh prices, stock and tax').click();
+    await page.getByText('Total: ₹10.00',{exact:true}).waitFor();
+    assert.equal(await button('Review sale').isDisabled(),false);
+    assert.equal((await native('list_local_invoices',{after:0})).length,3,'Recovery refresh must never auto-post');
+
+    // Scenario B: Stock changes AFTER quotation but BEFORE review.
+    await native('adjust_local_stock',{request:{operationId:'other-window-after-quote',productId:'cloth',expectedRevision:2,deltaMilli:500,reason:'Counted delivery after quote'}});
     await button('Review sale').click(); await button('Confirm sale').click();
     await alert('Another window changed this stock').waitFor();
     assert.equal((await native('list_local_invoices',{after:0})).length,3);
     await button('Edit refused sale').click();
+    await page.getByText('Total: ₹10.00',{exact:true}).waitFor();
+
+    // Scenario C: Stock changes AFTER review but BEFORE posting.
+    await button('Review sale').click();
+    assert.equal(await button('Confirm sale').evaluate(el => document.activeElement === el),true);
+    await native('adjust_local_stock',{request:{operationId:'other-window-after-review',productId:'cloth',expectedRevision:3,deltaMilli:500,reason:'Counted delivery after review'}});
+    await button('Confirm sale').click();
+    await alert('Another window changed this stock').waitFor();
+    assert.equal((await native('list_local_invoices',{after:0})).length,3);
+
+    // Scenario E: Recovery after a refused pending sale.
+    await button('Edit refused sale').click();
     await page.getByText('Checkout is ready. Totals are previews until the sale is saved.',{exact:true}).waitFor();
+    await page.getByText('Total: ₹10.00',{exact:true}).waitFor();
     await button('Review sale').click(); await button('Confirm sale').click(); await saved().waitFor();
     assert.equal((await native('list_local_invoices',{after:0})).length,4);
     await button('Start next sale').click();
 
+    // Scenario D: Same-gross tax allocation changes AFTER review (frozen digest refusal + recovery).
+    const profile = await native('read_shop_profile');
+    await native('save_shop_profile',{r:{
+      expectedRevision: profile.revision,
+      businessName: profile.businessName,
+      retailCategory: profile.retailCategory,
+      ownerPhone: profile.ownerPhone || '9876543210',
+      ownerEmail: profile.ownerEmail || '',
+      addressLine: profile.addressLine || 'GT Road',
+      city: profile.city || 'Ludhiana',
+      stateName: profile.stateName || 'Punjab',
+      postalCode: profile.postalCode || '141001',
+      gstRegistered: true,
+      gstin: '03AABCU9603R1ZX',
+      defaultTaxBps: 0,
+      onboardingStep: profile.onboardingStep,
+      onboardingCompleted: true,
+    }});
+    const gstBefore = await native('read_gst_config');
+    const gstEnabledCfg = await native('save_gst_config',{r:{
+      expectedRevision: gstBefore.revision,
+      enabled: true,
+      pricingMode: 'inclusive',
+      defaultRateBps: 500,
+      defaultCessBps: 0,
+      defaultCessFixedPaise: 0,
+    }});
+    await button('Refresh checkout').click();
+    await add('Review cloth','metre','1.000');
+    await page.getByText('Total: ₹19.99',{exact:true}).waitFor();
+    await button('Review sale').click();
+    assert.equal(await button('Confirm sale').evaluate(el => document.activeElement === el),true);
+    // Change product GST rate from inherited 5% to 12% inclusive: same ₹19.99 gross, different tax allocation.
+    await native('save_product_tax',{r:{
+      productId: 'cloth',
+      expectedRevision: 0,
+      hsnSac: '5208',
+      classification: 'taxable',
+      rateBps: 1200,
+      cessBps: 0,
+      cessFixedPaise: 0,
+    }});
+    await button('Confirm sale').click();
+    await alert('Sale values changed.').waitFor();
+    assert.equal((await native('list_local_invoices',{after:0})).length,4);
+    await button('Edit refused sale').click();
+    await page.getByText('Total: ₹19.99',{exact:true}).waitFor();
+    await button('Review sale').click(); await button('Confirm sale').click(); await saved().waitFor();
+    assert.equal((await native('list_local_invoices',{after:0})).length,5);
+    await button('Start next sale').click();
+    await native('save_gst_config',{r:{
+      expectedRevision: gstEnabledCfg.revision,
+      enabled: false,
+      pricingMode: 'inclusive',
+      defaultRateBps: 0,
+      defaultCessBps: 0,
+      defaultCessFixedPaise: 0,
+    }});
+    await button('Refresh checkout').click();
+
     await add('Review widget','pcs','0.125'); failAfterPost = true;
     await button('Review sale').click(); await button('Confirm sale').click();
     await alert('Sale was saved.').waitFor(); await saved().waitFor();
-    await alert('Injected inventory read interruption.').waitFor();
+    await alert('Injected inventory read interruption.').first().waitFor();
+    // The counts could not be opened, so no stock change may be recorded
+    // against them until the panel reads them again.
     assert.equal(await button('Save item on this PC').isDisabled(),true);
     assert.equal(await button('Start next sale').isDisabled(),true);
     assert.equal(await button('Retry same sale').count(),0);
     const finalId = await label('Saved invoice ID').inputValue();
     await button('Refresh checkout').click();
-    await page.getByText('Cash recorded: ₹191.04',{exact:true}).waitFor();
+    await page.getByText('Cash recorded: ₹211.03',{exact:true}).waitFor();
+    // The product read is still interrupted, so the stock review panel cannot
+    // show a count it has never read: the item still carries the count the
+    // panel last read, and the count it could not read is nowhere on screen.
+    // A fresh number here would mean the panel invented it.
+    await page.getByRole('list',{name:'Saved local items'}).getByText('2 pcs',{exact:true}).waitFor();
+    assert.equal(await page.getByRole('list',{name:'Saved local items'}).getByText('1.875 pcs',{exact:true}).count(),0,'A count the panel could not read must not be shown.');
+    assert.equal(await button('Save item on this PC').isDisabled(),true);
+    // The transport recovers, the panel re-reads the counts, and only then may
+    // a stock change be recorded.
+    failInventoryRead = false;
+    await button('Reload item counts').click();
+    await page.getByText('Reopened the latest item counts from this PC.',{exact:true}).waitFor();
     await page.getByRole('list',{name:'Saved local items'}).getByText('1.875 pcs',{exact:true}).waitFor();
     assert.equal(await button('Save item on this PC').isDisabled(),false);
     assert.equal(await label('Saved invoice ID').inputValue(),finalId);
-    assert.equal((await native('list_local_invoices',{after:0})).length,5);
+    assert.equal((await native('list_local_invoices',{after:0})).length,6);
     assert.equal((await native('read_cashier_state')).products.find(p=>p.id==='widget').stockMilli,1875);
     for (const width of [390,760,1365]) {
       await page.setViewportSize({width,height:900});

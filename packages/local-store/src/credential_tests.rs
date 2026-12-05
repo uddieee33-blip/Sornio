@@ -134,6 +134,7 @@ fn password_change_revokes_other_sessions_survives_lost_reply_and_preserves_data
         unit: "kg".into(),
         unit_price_paise: 100,
         opening_stock_milli: 10000,
+        ..Default::default()
     })
     .unwrap();
     a.acknowledge_inventory("rice").unwrap();
@@ -150,6 +151,10 @@ fn password_change_revokes_other_sessions_survives_lost_reply_and_preserves_data
     b.login("cashier", OLD).unwrap();
     a.login("cashier", OLD).unwrap();
     a.prepare_checkout(crate::billing::PostInvoice {
+        discounts: Vec::new(),
+        authorized_by: None,
+        expected_total_paise: None,
+        review_digest: None,
         operation_id: "pending-sale".into(),
         lines: vec![crate::billing::BillLine {
             product_id: "rice".into(),

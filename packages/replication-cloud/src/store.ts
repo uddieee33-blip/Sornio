@@ -44,6 +44,8 @@ export type CustomerRow = {
 export type StoredEvent = Envelope & { cursor: string };
 
 export class CloudStore {
+  // True means private customer fields were not loaded, not that they are empty.
+  customerDataRestricted = false;
   businesses = new Map<string, { name: string; portalId: Principal['portalId'] }>();
   devices = new Map<string, Principal>();
   events: StoredEvent[] = [];
@@ -96,6 +98,7 @@ export class CloudStore {
 
   clone(): CloudStore {
     const copy = new CloudStore();
+    copy.customerDataRestricted = this.customerDataRestricted;
     copy.businesses = new Map(this.businesses);
     copy.devices = new Map([...this.devices].map(([key, value]) => [key, { ...value }]));
     copy.events = this.events.map((event) => ({ ...event }));
@@ -113,6 +116,7 @@ export class CloudStore {
   }
 
   adopt(other: CloudStore): void {
+    this.customerDataRestricted = other.customerDataRestricted;
     this.businesses = other.businesses;
     this.devices = other.devices;
     this.events = other.events;

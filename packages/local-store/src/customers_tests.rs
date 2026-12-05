@@ -30,6 +30,7 @@ fn store(path: &std::path::Path) -> Store {
         unit: "kg".into(),
         unit_price_paise: 10000,
         opening_stock_milli: 100000,
+        ..Default::default()
     })
     .unwrap();
     s
@@ -37,6 +38,10 @@ fn store(path: &std::path::Path) -> Store {
 fn sale(s: &mut Store, id: &str, customer_id: &str) -> Invoice {
     let rev = s.list_products().unwrap()[0].revision;
     s.post_invoice(PostInvoice {
+        discounts: Vec::new(),
+        authorized_by: None,
+        expected_total_paise: None,
+        review_digest: None,
         operation_id: id.into(),
         lines: vec![BillLine {
             product_id: "rice".into(),
@@ -231,6 +236,10 @@ fn credit_limits_are_checked_inside_original_invoice_transaction() {
     sale(&mut s, "first", "c1");
     let before = rows(&s);
     let r = PostInvoice {
+        discounts: Vec::new(),
+        authorized_by: None,
+        expected_total_paise: None,
+        review_digest: None,
         operation_id: "over-limit".into(),
         lines: vec![BillLine {
             product_id: "rice".into(),
@@ -248,6 +257,10 @@ fn credit_limits_are_checked_inside_original_invoice_transaction() {
     sale(&mut s, "second", "c1");
     assert_eq!(customer(&s.0, "c1").unwrap().balance_paise, "15000");
     let r = PostInvoice {
+        discounts: Vec::new(),
+        authorized_by: None,
+        expected_total_paise: None,
+        review_digest: None,
         operation_id: "cash".into(),
         lines: vec![BillLine {
             product_id: "rice".into(),
@@ -411,6 +424,10 @@ fn subledger_failure_rolls_back_original_invoice_stock_general_ledger_and_outbox
         };
         s.0.execute_batch(&format!("CREATE TRIGGER fail_subledger BEFORE {action} ON {table} BEGIN SELECT RAISE(IGNORE); END;")).unwrap();
         let r = PostInvoice {
+            discounts: Vec::new(),
+            authorized_by: None,
+            expected_total_paise: None,
+            review_digest: None,
             operation_id: "refused-sale".into(),
             lines: vec![BillLine {
                 product_id: "rice".into(),
@@ -738,6 +755,7 @@ fn schema_v7_migration_preserves_credit_invoices_ledger_and_owner_identity() {
     let invoice = sale(&mut s, "old-credit", "legacy");
     let identity = identity::scope(&s.0).unwrap();
     crate::lan_authority::remove_fixture_tables(&s.0);
+    crate::schema_rollback::drop_post_v11_tables(&s.0);
     s.0.execute_batch("DROP TABLE local_inventory_pending; DROP TABLE local_inventory_outbox; DROP TABLE local_inventory_actors; DROP TABLE local_retail_outbox; DROP TABLE local_retail_pending; DROP TABLE local_retail_canceled; DROP TABLE local_retail_events; DROP TABLE local_retail_journal; DROP TABLE local_retail_activity; DROP TABLE local_retail_return_items; DROP TABLE local_retail_return_parts; DROP TABLE local_retail_refunds; DROP TABLE local_retail_returns; DROP TABLE local_retail_payments; DROP TABLE local_retail_float_corrections; DROP TABLE local_retail_floats; DROP TABLE local_retail_closings; DROP TABLE local_retail_ops; DROP TABLE local_customer_journal; DROP TABLE local_customer_outbox; DROP TABLE local_customer_pending; DROP TABLE local_customer_canceled; DROP TABLE local_credit_entries; DROP TABLE local_customer_ops; DROP TABLE local_customers; PRAGMA user_version=7;").unwrap();
     drop(s);
     let s = Store::open(&path, KEY).unwrap();

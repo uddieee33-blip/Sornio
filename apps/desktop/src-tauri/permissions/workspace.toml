@@ -1,18 +1,23 @@
 [[permission]]
 identifier = "workspace-drafts"
 description = "Set up/unlock local review access and operate bounded drafts through native authorization; no filesystem, SQL, shell or remote privileges."
-commands.allow = ["workspace_access_status", "setup_local_access", "unlock_workspace", "lock_workspace", "load_workspace", "save_workspace", "list_workspace_copies", "restore_workspace"]
+commands.allow = ["workspace_access_status", "setup_local_access", "unlock_workspace", "lock_workspace", "load_workspace", "save_workspace", "list_workspace_copies", "restore_workspace", "read_workstation_settings", "save_workstation_settings", "list_local_printers", "read_shop_profile", "save_shop_profile"]
+
+[[permission]]
+identifier = "local-preferences"
+description = "Persist the non-financial interface language to a single validated sidecar file in the app data directory through native authorization. No arbitrary paths, SQL, keys, shell or remote access; never touches financial data."
+commands.allow = ["set_ui_language"]
 
 [[permission]]
 identifier = "local-stock"
 description = "Read and mutate bounded review stock through native authorization. No SQL, path, filesystem or network access."
-commands.allow = ["list_local_products", "add_local_product", "adjust_local_stock", "pending_local_inventory", "acknowledge_local_inventory"]
+commands.allow = ["list_local_products", "add_local_product", "adjust_local_stock", "pending_local_inventory", "acknowledge_local_inventory", "list_local_product_details", "save_local_product_details", "import_local_products"]
 
 
 [[permission]]
 identifier = "local-billing"
 description = "Post bounded cash/credit invoices and read own or report-authorized saved invoices through native authorization. No network or outbox acknowledgement."
-commands.allow = ["read_cashier_state", "prepare_local_checkout", "clear_local_checkout", "post_local_invoice", "read_local_invoice", "list_local_invoices", "read_billing_outbox"]
+commands.allow = ["read_cashier_state", "quote_local_invoice", "prepare_local_checkout", "clear_local_checkout", "post_local_invoice", "read_local_invoice", "list_local_invoices", "read_billing_outbox"]
 
 [[permission]]
 identifier = "local-identity"
@@ -22,15 +27,24 @@ commands.allow = ["read_local_session", "list_local_staff", "create_local_staff"
 [[permission]]
 identifier = "local-customers"
 description = "Native scoped customer profiles, ledger, statements and authorized cash collection/corrections. No SQL, paths, keys or digital settlement."
-commands.allow = ["save_local_customer", "find_local_customers", "prepare_local_credit", "post_local_credit", "pending_local_credit", "clear_local_credit", "link_local_credit", "read_customer_statement", "render_customer_statement"]
+commands.allow = ["save_local_customer", "find_local_customers", "read_local_customer", "prepare_local_credit", "post_local_credit", "pending_local_credit", "clear_local_credit", "link_local_credit", "read_customer_statement", "render_customer_statement"]
 
 [[permission]]
 identifier = "local-retail"
 description = "Scoped native payment intents, manual matching, authorized returns and cashier closing. No gateway or external verification."
-commands.allow = ["prepare_local_retail", "post_local_retail", "clear_local_retail", "read_local_retail", "quote_local_return", "take_over_local_payment", "export_local_settlements"]
+commands.allow = ["restaurant_live", "hub_live", "hub_admin", "hub_control", "hub_import_tls", "hub_device", "hub_batches", "hub_dispatch", "kitchen_view", "kitchen_action", "restaurant_workspace", "restaurant_status", "edit_restaurant", "amend_restaurant", "takeover_restaurant", "restaurant_menu", "save_restaurant_menu", "prepare_restaurant", "post_restaurant", "read_restaurant", "change_restaurant", "list_local_held_bills", "mutate_local_held_bill", "prepare_local_held_checkout", "prepare_local_retail", "post_local_retail", "clear_local_retail", "read_local_retail", "quote_local_return", "take_over_local_payment", "export_local_settlements"]
 
 
 [[permission]]
 identifier = "local-recovery"
 description = "Owner-authorized encrypted snapshots and restore using native pickers; no renderer paths or raw filesystem access."
-commands.allow = ["read_last_restore", "choose_local_backup", "export_local_backup", "preview_local_backup", "restore_local_backup"]
+commands.allow = ["read_last_restore", "choose_local_backup", "export_local_backup", "preview_local_backup", "restore_local_backup", "read_backup_config", "save_backup_config", "choose_backup_destination"]
+[[permission]]
+identifier = "local-purchasing"
+description = "Native supplier masters, purchase orders, goods receiving, supplier invoices, payments and returns through native authorization. No SQL, paths, keys or network access."
+commands.allow = ["save_local_supplier", "find_local_suppliers", "suspect_local_supplier_duplicates", "read_supplier_statement", "list_purchase_returns", "create_purchase_order", "update_purchase_order", "get_purchase_order", "find_purchase_orders", "submit_purchase_order", "decide_purchase_order", "cancel_purchase_order", "close_purchase_order", "post_goods_receipt", "list_goods_receipts", "post_supplier_invoice", "post_supplier_payment", "post_supplier_opening", "reverse_supplier_entry", "post_purchase_return"]
+
+[[permission]]
+identifier = "local-finance"
+description = "Native expense, cash-movement and inventory-valuation postings plus derived financial reports. No SQL, paths, keys, network or raw file access; CSV exports are written by the native command into the app data directory."
+commands.allow = ["read_finance_overview", "read_finance_profit", "read_finance_series", "read_finance_expense_breakdown", "read_finance_cashbook", "read_finance_inventory_valuation", "read_finance_inventory_history", "read_finance_supplier_payables", "read_finance_customer_credit", "read_finance_reconciliation", "read_finance_expense_approvers", "list_finance_expenses", "list_finance_cash_movements", "post_finance_expense", "reverse_finance_expense", "post_finance_cash_movement", "post_finance_opening_cost", "export_finance_report", "read_gst_config", "save_gst_config", "save_product_tax", "list_product_tax", "read_gst_document", "list_supplier_invoice_tax", "record_supplier_tax", "check_gstin", "read_gst_report", "post_gst_sale", "read_discount_approvers"]

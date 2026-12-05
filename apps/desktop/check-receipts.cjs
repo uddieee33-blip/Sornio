@@ -25,7 +25,17 @@ function bridge() {
   browser = await chromium.launch({ headless: true, ...(process.argv[3] ? { executablePath: process.argv[3] } : {}) });
   const page = await browser.newPage({ viewport: { width: 1365, height: 1000 } }); page.setDefaultTimeout(20000);
   const calls = [], errors = []; page.on('pageerror', e => errors.push(e.message));
-  await page.exposeFunction('receiptReviewInvoke', async (command, args) => { calls.push({ command, args }); return transport.rpc(command, args); });
+  const injectedQuoteError = 'Injected native quote delay failure.';
+  let holdQuote = null, failNextQuote = false;
+  await page.exposeFunction('receiptReviewInvoke', async (command, args) => {
+    calls.push({ command, args });
+    if (command === 'quote_local_invoice' && holdQuote) await holdQuote;
+    if (command === 'quote_local_invoice' && failNextQuote) {
+      failNextQuote = false;
+      return { ok: false, error: { code: 'unavailable', message: injectedQuoteError } };
+    }
+    return transport.rpc(command, args);
+  });
   await page.addInitScript(() => {
     globalThis.isTauri = true;
     globalThis.__TAURI_INTERNALS__ = { invoke: async (command, args = {}) => { const r = await globalThis.receiptReviewInvoke(command, args); if (!r.ok) throw r.error; return r.value; } };
@@ -53,13 +63,20 @@ function bridge() {
   await label('Search items for sale').fill('Rice'); await label('Search items for sale').press('Enter'); // Exact SKU wins over two name matches.
   assert.equal(await page.getByRole('list', { name: 'Current sale items' }).getByRole('listitem').count(), 1);
   await label('Search items for sale').fill('RICE'); await label('Search items for sale').press('Enter');
-  assert.equal(await label('Quantity for Rice (kg)').inputValue(), '2');
+  // A weighed item is never sold at a quantity nobody entered: the scan asks
+  // for the quantity, and scanning the same item again asks again instead of
+  // incrementing a number the cashier never typed.
+  assert.equal(await label('Quantity for Rice (kg)').inputValue(), '');
+  await page.getByText('Enter the quantity for this item.', { exact: true }).waitFor();
   await label('Search items for sale').fill('RICE'); await label('Search items for sale').dispatchEvent('keydown', { key: 'Enter', repeat: true });
-  assert.equal(await label('Quantity for Rice (kg)').inputValue(), '2');
+  assert.equal(await label('Quantity for Rice (kg)').inputValue(), '');
   const cdp = await page.context().newCDPSession(page); await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
   await page.keyboard.press('F3'); await page.keyboard.type('0.125'); await page.keyboard.press('Enter');
   await label('Tax (%)').fill('5'); const started = performance.now();
-  await page.keyboard.press('F4'); await page.waitForFunction(() => document.activeElement?.textContent === 'Confirm sale'); await page.keyboard.press('Enter'); await saved().waitFor();
+  // The deliberate confirmation is Alt+Enter. A plain Enter is a scanner
+  // keypress and the product refuses to treat it as a financial confirmation,
+  // so the keyboard sale has to use the deliberate key.
+  await page.keyboard.press('F4'); await page.waitForFunction(() => document.activeElement?.textContent === 'Confirm sale'); await page.keyboard.press('Alt+Enter'); await saved().waitFor();
   const keyboardMs = Math.round(performance.now() - started); await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
   const cashId = await label('Saved invoice ID').inputValue();
   const original = await native('read_local_invoice', { invoiceId: cashId }); assert.equal(original.totalPaise, 558);
@@ -72,7 +89,12 @@ function bridge() {
   await page.evaluate(() => { window.print = () => { window.__printCalls++; }; });
   const output = process.argv[4] || join(dir, 'review'); mkdirSync(output, { recursive: true });
   for (const layout of ['a4', '58mm', '80mm']) {
+    // The printer is called, not a message waited for: the notice stays on
+    // screen from the previous print, so waiting for the text would accept
+    // the *old* print and race the new one.
+    const printsBefore = await page.evaluate(() => window.__printCalls);
     await label('Paper layout').selectOption(layout); await button('Print saved receipt').click();
+    await page.waitForFunction(count => window.__printCalls > count, printsBefore);
     await page.getByRole('status').filter({ hasText: 'Check the printer or PDF output.' }).waitFor();
     const root = page.locator('[data-sornio-print-root]'); assert.equal(await root.locator('.receipt-reference').textContent(), cashId);
     assert.equal(await root.locator('[id]').count(), 0);
@@ -114,7 +136,13 @@ function bridge() {
   await page.waitForTimeout(100); assert.equal(await page.locator('[data-sornio-print-root] .receipt-reference').textContent(), cashId); assert.equal(await page.evaluate(() => window.__printCalls), newerPrintCount);
   await button('Back to checkout').click();
   // A retail original remains explicitly unverified in its printable snapshot.
-  await label('Search items for sale').fill('RICE'); await label('Search items for sale').press('Enter'); await label('Tax (%)').fill('0'); await label('Transaction type').selectOption('retail');
+  // The scan asks for the quantity of a weighed item, so the retail sale has
+  // to say how much: one kilogram of rice at ₹42.50 is the ₹42.50 the split
+  // below pays.
+  await label('Search items for sale').fill('RICE'); await label('Search items for sale').press('Enter');
+  assert.equal(await label('Quantity for Rice (kg)').inputValue(),'');
+  await label('Quantity for Rice (kg)').fill('1');
+  await label('Tax (%)').fill('0'); await label('Transaction type').selectOption('retail');
   await label('Split cash amount (₹)').fill('10'); await label('Split UPI amount (₹)').fill('32.50'); await button('Review sale').click(); await button('Confirm sale').click(); await saved().waitFor();
   const retailId = await label('Saved invoice ID').inputValue(); await button('Print saved receipt').click(); await page.getByRole('status').filter({ hasText: 'Check the printer or PDF output.' }).waitFor();
   assert.ok((await page.locator('[data-sornio-print-root]').innerText()).includes('UPI/card amounts remain unverified'));
@@ -128,14 +156,27 @@ function bridge() {
   const preSplit = await state();
   await page.keyboard.press('F2'); await label('Search items for sale').fill('ATTA20'); await label('Search items for sale').press('Enter');
   await label('Tax (%)').fill('0'); await label('Transaction type').selectOption('retail');
-  await label('Customer reference for a credit split (optional)').fill('customer-split');
+  // The credit allocation comes first: the customer reference field only
+  // exists once the split carries a credit amount, because until then there
+  // is no credit to attribute to anybody.
   await label('Split cash amount (₹)').fill('600'); await label('Split customer credit amount (₹)').fill('400');
+  await label('Customer reference for a credit split (optional)').fill('customer-split');
+  // The store's answer about the customer is asynchronous, and the review
+  // refuses to open until it has arrived. Wait for the credit details rather
+  // than racing the lookup.
+  await page.locator('[aria-label="Selected credit customer"]').getByText('Available credit:', { exact: false }).waitFor();
   await page.keyboard.press('F4'); await page.waitForFunction(() => document.activeElement?.textContent === 'Confirm sale');
   assert.equal((await native('list_local_invoices', { after: 0 })).length, preSplit.invoices.length);
   assert.ok((await page.getByRole('group', { name: 'Confirm sale', exact: true }).innerText()).includes('Customer credit'));
   await page.keyboard.press('Escape'); await page.waitForFunction(() => document.activeElement?.id === 'checkout-search');
   await page.keyboard.press('F4'); await page.waitForFunction(() => document.activeElement?.textContent === 'Confirm sale');
-  await page.keyboard.press('Enter'); await saved().waitFor();
+  // A plain Enter is a scanner keypress. It must never confirm a sale, and it
+  // must not even reach the store: a scanner that fires Enter while a cashier
+  // is looking at the review must not post money.
+  await page.keyboard.press('Enter'); await page.waitForTimeout(500);
+  assert.equal(await saved().count(),0,'A plain Enter must never confirm a sale.');
+  assert.equal((await native('list_local_invoices',{after:0})).length,preSplit.invoices.length,'A plain Enter must never post a sale.');
+  await page.keyboard.press('Alt+Enter'); await saved().waitFor();
   const splitId = await label('Saved invoice ID').inputValue();
   const postSplit = await state();
   assert.equal(postSplit.invoices.length, preSplit.invoices.length + 1);
@@ -156,6 +197,59 @@ function bridge() {
   assert.ok((await page.getByRole('list', { name: 'Saved payment breakdown', exact: true }).innerText()).includes('Customer credit'));
   assert.deepEqual(await state(), postSplit);
   await button('Back to checkout').click(); await page.waitForFunction(() => document.activeElement?.id === 'checkout-search');
+
+  // Keyboard-first native quotation races: delayed quote, repeated F4, Escape cancel,
+  // cart edit cancel, failed quote recovery, rapid consecutive scans + immediate F4.
+  const preKeyboardRaces = (await native('list_local_invoices', { after: 0 })).length;
+  // 1) Delayed quote + repeated F4 + Escape cancel must NOT open review when quote resolves.
+  let releaseDelayedQuote;
+  holdQuote = new Promise(resolve => { releaseDelayedQuote = resolve; });
+  await label('Search items for sale').fill('ATTA20'); await label('Search items for sale').press('Enter');
+  await page.keyboard.press('F4');
+  await page.getByRole('status').filter({ hasText: 'Calculating authoritative totals before review…' }).waitFor();
+  const quotesBeforeRepeatF4 = calls.filter(c => c.command === 'quote_local_invoice').length;
+  await page.keyboard.press('F4'); // Repeated F4 stays idempotent.
+  assert.equal(calls.filter(c => c.command === 'quote_local_invoice').length, quotesBeforeRepeatF4);
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => document.activeElement?.id === 'checkout-search');
+  releaseDelayedQuote(); holdQuote = null;
+  await page.getByText('Total: ₹1,000.00', { exact: true }).waitFor();
+  assert.equal(await button('Confirm sale').count(), 0, 'Escape during pending review must prevent review opening');
+  assert.equal((await native('list_local_invoices', { after: 0 })).length, preKeyboardRaces);
+
+  // 2) Cart edit while review request is pending must cancel the deferred review.
+  holdQuote = new Promise(resolve => { releaseDelayedQuote = resolve; });
+  await page.keyboard.press('F3'); await page.keyboard.type('2');
+  await page.keyboard.press('F4');
+  await page.getByRole('status').filter({ hasText: 'Calculating authoritative totals before review…' }).waitFor();
+  await label('Tax (%)').fill('5');
+  releaseDelayedQuote(); holdQuote = null;
+  await page.getByText('Total: ₹2,100.00', { exact: true }).waitFor();
+  assert.equal(await button('Confirm sale').count(), 0, 'Editing transaction while pending review must cancel deferred review');
+
+  // 3) Failed native quote during pending F4 must cancel review and show recovery action.
+  failNextQuote = true;
+  await label('Tax (%)').fill('0');
+  await page.keyboard.press('F4');
+  await page.getByRole('alert').filter({ hasText: injectedQuoteError }).first().waitFor();
+  assert.equal(await button('Confirm sale').count(), 0, 'Failed quote must never enter review');
+  await button('Refresh prices, stock and tax').click();
+  await page.getByText('Total: ₹2,000.00', { exact: true }).waitFor();
+  await button('Remove Atta 20kg from sale').click();
+
+  // 4) Rapid consecutive scans followed immediately by F4, plain Enter refusal, then Escape.
+  await label('Search items for sale').focus();
+  await page.keyboard.type('ATTA20'); await page.keyboard.press('Enter');
+  await page.keyboard.type('ATTA20'); await page.keyboard.press('Enter');
+  assert.equal(await label('Quantity for Atta 20kg (pcs)').inputValue(), '2');
+  await page.keyboard.press('F4');
+  await page.waitForFunction(() => document.activeElement?.textContent === 'Confirm sale');
+  await page.keyboard.press('Enter');
+  assert.equal((await native('list_local_invoices', { after: 0 })).length, preKeyboardRaces, 'Plain Enter must never post');
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => document.activeElement?.id === 'checkout-search');
+  await button('Remove Atta 20kg from sale').click();
+
   await button('Lock workspace').click(); await label('Account name').fill('cashier'); await label('Local password').fill(password); await button('Unlock workspace').click();
   await button('Refresh checkout').waitFor(); await label('Search items for sale').fill('RICE'); await label('Search items for sale').press('Enter'); await label('Quantity for Rice (kg)').fill('0.250'); await button('Review sale').click(); await button('Confirm sale').click(); await saved().waitFor();
   const ownId = await label('Saved invoice ID').inputValue(); await button('Start next sale').click(); await button('Find saved receipt').click();

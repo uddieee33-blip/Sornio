@@ -37,8 +37,11 @@ async function stop() { if(child.exitCode!==null || child.signalCode!==null)retu
   await page.getByText('Saved to this PC. You can close and reopen Sornio.',{exact:true}).waitFor();
   await native('add_local_product',{request:{operationId:'rice',name:'Rice',sku:'RICE',unit:'kg',unitPricePaise:4250,openingStockMilli:10000}});
   await native('acknowledge_local_inventory',{operationId:'rice'});
-  await native('prepare_local_checkout',{request:{operationId:'backup-sale',lines:[{productId:'rice',expectedRevision:1,quantityMilli:1250}],taxBasisPoints:500,tender:'cash',customerId:null}});
-  await native('post_local_invoice',{request:{operationId:'backup-sale',lines:[{productId:'rice',expectedRevision:1,quantityMilli:1250}],taxBasisPoints:500,tender:'cash',customerId:null}});
+  const backupSale={operationId:'backup-sale',lines:[{productId:'rice',expectedRevision:1,quantityMilli:1250}],taxBasisPoints:500,tender:'cash',customerId:null};
+  const backupQuote=await native('quote_local_invoice',{request:backupSale});
+  const reviewedBackupSale={...backupSale,expectedTotalPaise:backupQuote.totalPaise,reviewDigest:backupQuote.reviewDigest};
+  await native('prepare_local_checkout',{request:reviewedBackupSale});
+  await native('post_local_invoice',{request:reviewedBackupSale});
   await native('clear_local_checkout',{operationId:'backup-sale',saved:true});
   await page.reload();await label('Local password').fill(login);await button('Unlock workspace').click();
   await button('Open backup controls').click();
@@ -46,6 +49,19 @@ async function stop() { if(child.exitCode!==null || child.signalCode!==null)retu
   await label('Current Owner password').fill(login);await label('Recovery passphrase').fill(secret);await label('Confirm recovery passphrase for export').fill(secret);
   await button('Export encrypted backup…').click();await page.getByRole('status').filter({hasText:'Encrypted backup saved and verified.'}).waitFor();
   const bytes=readFileSync(backup);for(const plain of [login,secret,'Before backup private note']) assert(!bytes.includes(Buffer.from(plain)));
+  const exportButton = button('Export encrypted backup…');
+  assert(await exportButton.isDisabled(), 'Export must require fresh credentials after each use');
+  for (const field of ['Current Owner password', 'Recovery passphrase', 'Confirm recovery passphrase for export']) {
+    assert.equal(await label(field).inputValue(), '');
+  }
+  await label('Current Owner password').fill(login);
+  await label('Recovery passphrase').fill(secret);
+  await label('Confirm recovery passphrase for export').fill(secret);
+  assert(await exportButton.isEnabled());
+  // The browser fixture has a fixed destination. A second real request must refuse to overwrite it.
+  await exportButton.click();
+  await page.getByRole('alert').filter({hasText:'The encrypted backup could not be read or written.'}).waitFor();
+  assert.deepEqual(readFileSync(backup), bytes);
   await label('Workspace note').fill('Saved after backup');await button('Save local draft').click();await page.getByText('Saved to this PC. You can close and reopen Sornio.',{exact:true}).waitFor();
   await button('Choose encrypted backup…').click();await page.getByText('synthetic.sorniobackup',{exact:true}).waitFor();
   await credentials('Wrong recovery passphrase!');await button('Verify and preview backup').click();await page.getByRole('alert').filter({hasText:'Backup could not be verified.'}).waitFor();

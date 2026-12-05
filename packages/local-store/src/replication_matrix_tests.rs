@@ -42,6 +42,7 @@ fn seeded(path: &Path) -> Store {
             unit: "kg".into(),
             unit_price_paise: 100000,
             opening_stock_milli: 100000,
+            ..Default::default()
         })
         .unwrap();
     workspace
@@ -68,6 +69,10 @@ fn rice_line(store: &Store, quantity_milli: i64) -> BillLine {
 
 fn cash_invoice(store: &Store, id: &str) -> PostInvoice {
     PostInvoice {
+        discounts: Vec::new(),
+        authorized_by: None,
+        expected_total_paise: None,
+        review_digest: None,
         operation_id: id.into(),
         lines: vec![rice_line(store, 1000)],
         tax_basis_points: 0,
@@ -78,6 +83,10 @@ fn cash_invoice(store: &Store, id: &str) -> PostInvoice {
 
 fn credit_invoice(store: &Store, id: &str) -> PostInvoice {
     PostInvoice {
+        discounts: Vec::new(),
+        authorized_by: None,
+        expected_total_paise: None,
+        review_digest: None,
         operation_id: id.into(),
         lines: vec![rice_line(store, 1000)],
         tax_basis_points: 0,
@@ -91,6 +100,10 @@ fn retail_sale(store: &Store, id: &str, customer: Option<&str>, parts: &[(&str, 
         operation_id: id.into(),
         action: Action::Sale {
             invoice: PostInvoice {
+                discounts: Vec::new(),
+                authorized_by: None,
+                expected_total_paise: None,
+                review_digest: None,
                 operation_id: id.into(),
                 lines: vec![rice_line(store, 1000)],
                 tax_basis_points: 0,

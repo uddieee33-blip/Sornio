@@ -80,6 +80,7 @@ fn owner(path: &Path) -> Workspace {
         unit: "kg".into(),
         unit_price_paise: 100,
         opening_stock_milli: 1000,
+        ..Default::default()
     })
     .unwrap();
     w.acknowledge_inventory("rice").unwrap();
@@ -110,6 +111,10 @@ fn scope(w: &Workspace) -> (Scope, String) {
 }
 fn sale(id: &str) -> PostInvoice {
     PostInvoice {
+        discounts: Vec::new(),
+        authorized_by: None,
+        expected_total_paise: None,
+        review_digest: None,
         operation_id: id.into(),
         lines: vec![BillLine {
             product_id: "rice".into(),
@@ -499,6 +504,7 @@ fn migration_from_frozen_v11_preserves_records_and_rejects_partial_schema_collis
     w.post_invoice(sale("legacy")).unwrap();
     let invoices = serde_json::to_value(w.list_invoices(0).unwrap()).unwrap();
     remove_fixture_tables(&w.store_for_test().0);
+    crate::schema_rollback::drop_post_v11_tables(&w.store_for_test().0);
     w.store_for_test()
         .0
         .pragma_update(None, "user_version", 11)
@@ -506,7 +512,24 @@ fn migration_from_frozen_v11_preserves_records_and_rejects_partial_schema_collis
     let actual=w.store_for_test().0.prepare("SELECT type,name,sql FROM sqlite_schema WHERE sql IS NOT NULL AND name NOT GLOB 'sqlite_*' ORDER BY type,name").unwrap().query_map([],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?))).unwrap().collect::<Result<Vec<_>,_>>().unwrap();
     let frozen: Vec<(String, String, String)> =
         serde_json::from_str(include_str!("../../fixtures/recovery-v11-schema.json")).unwrap();
-    assert_eq!(actual, frozen);
+    // Assert equality first, so the comparison is unchanged, then report where the
+    // two diverge. A bare assert_eq! on 123 entries prints both whole vectors, which
+    // overran the check-run annotation cap and left the CI record saying only that
+    // something differed.
+    if actual != frozen {
+        let at = actual
+            .iter()
+            .zip(frozen.iter())
+            .position(|(a, f)| a != f)
+            .unwrap_or_else(|| actual.len().min(frozen.len()));
+        panic!(
+            "frozen v11 schema differs at entry {at} of {}/{}\n  actual: {:?}\n  frozen: {:?}",
+            actual.len(),
+            frozen.len(),
+            actual.get(at),
+            frozen.get(at)
+        );
+    }
     drop(w);
     let mut migrated = open(&path);
     migrated.login("owner", PASSWORD).unwrap();
@@ -516,6 +539,7 @@ fn migration_from_frozen_v11_preserves_records_and_rejects_partial_schema_collis
     );
     assert!(migrated.list_lan_devices().unwrap().is_empty());
     remove_fixture_tables(&migrated.store_for_test().0);
+    crate::schema_rollback::drop_post_v11_tables(&migrated.store_for_test().0);
     migrated
         .store_for_test()
         .0
@@ -523,7 +547,7 @@ fn migration_from_frozen_v11_preserves_records_and_rejects_partial_schema_collis
         .unwrap();
     drop(migrated);
     assert!(Store::open(&path, KEY).is_err());
-    let db = Connection::open(path).unwrap();
+    let db = crate::open_sqlite(path).unwrap();
     db.pragma_update(None, "key", KEY).unwrap();
     assert_eq!(
         db.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))

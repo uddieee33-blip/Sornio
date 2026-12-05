@@ -5,27 +5,105 @@ use serde::{Deserialize, Serialize};
 use std::{path::Path, time::Duration};
 use thiserror::Error;
 
+// SQLCipher's extra initialization occurs after SQLite marks itself initialized.
+// Serialize our first connection across threads until the extra hook completes.
+// Keep failures fail-closed: callers must never open or create a plaintext store.
+fn initialize_sqlcipher() -> rusqlite::Result<()> {
+    static RESULT: std::sync::OnceLock<i32> = std::sync::OnceLock::new();
+    let rc = *RESULT.get_or_init(|| unsafe { rusqlite::ffi::sqlite3_initialize() });
+    if rc == rusqlite::ffi::SQLITE_OK {
+        Ok(())
+    } else {
+        Err(rusqlite::Error::SqliteFailure(
+            rusqlite::ffi::Error::new(rc),
+            None,
+        ))
+    }
+}
+fn open_sqlite<P: AsRef<Path>>(path: P) -> rusqlite::Result<Connection> {
+    initialize_sqlcipher()?;
+    Connection::open(path)
+}
+fn open_sqlite_with_flags<P: AsRef<Path>>(
+    path: P,
+    flags: rusqlite::OpenFlags,
+) -> rusqlite::Result<Connection> {
+    initialize_sqlcipher()?;
+    Connection::open_with_flags(path, flags)
+}
+#[cfg(test)]
+fn open_sqlite_memory() -> rusqlite::Result<Connection> {
+    initialize_sqlcipher()?;
+    Connection::open_in_memory()
+}
+
 pub mod access;
+pub mod assignment_recovery;
 pub mod billing;
 pub mod catalog;
 pub mod checkout;
 pub mod customers;
+pub mod finance;
+mod finance_costing;
+pub mod finance_reports;
+pub mod gst;
+#[cfg(test)]
+mod gst_tests;
+pub mod held_bills;
+pub mod hub;
 pub mod identity;
 pub mod inventory_recovery;
+pub mod kitchen;
+pub mod kitchen_history;
+mod kitchen_staff;
 pub mod lan_authority;
 pub mod payments;
+pub mod purchasing;
+mod purchasing_hub;
 pub mod recovery;
 pub mod replication;
+mod responsibility_access;
+pub mod restaurant;
+pub mod restaurant_checkout;
+pub mod restaurant_recovery;
+pub mod retail_operations;
+#[cfg(test)]
+mod review_tests;
+#[cfg(test)]
+mod schema_rollback;
+pub mod security_history;
+mod session_signout;
+pub mod staff_access;
+pub mod workstation_settings;
 
-#[cfg(windows)]
+#[cfg(test)]
+mod phase22_reliability_tests;
+#[cfg(test)]
+mod phase23_reliability_tests;
+
+#[cfg(any(windows, target_os = "macos"))]
 pub mod device;
 
 #[derive(Debug, Error)]
 pub enum StoreError {
+    #[error("This held bill changed or is already in checkout. Refresh checkout and held bills before continuing.")]
+    HeldBillConflict,
+    #[error("This held bill cannot be read safely. Check its items and amounts; keep the original database for recovery.")]
+    InvalidHeldBill,
+    #[error("You have 100 held bills. Resume or discard one before saving another.")]
+    HeldBillLimit,
     #[error("That saved invoice could not be found. Check its ID and reopen the receipt.")]
     InvoiceMissing,
     #[error("The encrypted backup could not be read or written. Keep the original files.")]
     BackupStorage,
+    #[error("Choose an existing, writable folder on this PC for encrypted backups.")]
+    InvalidBackupDestination,
+    #[error("Check the shop name, GSTIN, PIN code, phone, email and tax settings.")]
+    InvalidShopProfile,
+    #[error(
+        "Check the CSV rows, SKUs, units, integer paise prices and quantities before importing."
+    )]
+    InvalidCatalogImport,
     #[error(
         "Backup could not be verified. Check the recovery passphrase and keep the original file."
     )]
@@ -48,12 +126,36 @@ pub enum StoreError {
     DayClosed,
     #[error("This account has adjusted credit history. Automatic credit returns are unavailable; review an explicit accounting and stock correction.")]
     ComplexCreditReturn,
+    #[error("Check the supplier name, phone, tax identity and payment terms.")]
+    InvalidSupplier,
+    #[error("That supplier could not be found. Reload suppliers before continuing.")]
+    SupplierMissing,
+    #[error("This supplier's details changed. Refresh before continuing.")]
+    SupplierConflict,
+    #[error("Check the purchase order lines, quantities and costs.")]
+    InvalidPurchaseOrder,
+    #[error("That purchase order could not be found. Reload orders before continuing.")]
+    PurchaseOrderMissing,
+    #[error("This purchase order changed. Refresh it before continuing.")]
+    PurchaseOrderConflict,
+    #[error("That action is not allowed at the order's current state.")]
+    OrderState,
+    #[error("Check the receipt quantities against what was ordered.")]
+    InvalidReceipt,
+    #[error("Check the supplier invoice, reference, amount and due date.")]
+    InvalidPayable,
+    #[error("Check the return quantities against what was received.")]
+    InvalidReturn,
+    #[error("Check the supplier, order, receipt, invoice and payment details.")]
+    InvalidPurchase,
     #[error("The local database could not be opened or saved. Keep the original files and retry.")]
     Database(#[from] rusqlite::Error),
     #[error("The database encryption key is invalid.")]
     InvalidKey,
     #[error("Encrypted SQLite support is unavailable. No data was saved.")]
     EncryptionUnavailable,
+    #[error("This database was created by an unreleased purchasing preview and does not match this version. Keep the original file and restore from a backup made before that preview, or export it from the matching build.")]
+    ExperimentalSchema,
     #[error("This database needs a newer Sornio version.")]
     NewerSchema,
     #[error("Another window changed this draft. Reopen it before saving again.")]
@@ -114,16 +216,88 @@ pub enum StoreError {
     DuplicateSku,
     #[error("Another window changed this stock. Reload items before adjusting it.")]
     StockConflict,
+    #[error("Sale values changed since this review. Refresh checkout and review the updated prices, tax and total before saving.")]
+    StaleReview,
     #[error("This save ID already belongs to different input. Reload items before continuing.")]
     OperationConflict,
     #[error("The item could not be found. Reload items before continuing.")]
     ProductMissing,
     #[error("The stock change would leave an invalid quantity. Check the count.")]
     InvalidStock,
-    #[error("This review supports up to 5,000 items.")]
+    #[error("This workspace supports up to 25,000 items.")]
     CatalogFull,
+    #[error("A pre-migration safety backup could not be written. Free disk space and reopen Sornio; your existing database was not modified.")]
+    MigrationBackupFailed,
     #[error("The saved draft could not be read. Keep the original files for recovery.")]
     InvalidData(#[from] serde_json::Error),
+    #[error(
+        "Check the expense date, category, amount, payment method, description and authorizer."
+    )]
+    InvalidExpense,
+    #[error("That expense could not be found. Reload expenses before continuing.")]
+    ExpenseMissing,
+    #[error("This expense was already reversed. Reload expenses before continuing.")]
+    ExpenseReversed,
+    #[error("An expense with this bill reference was already recorded for that date, category, amount and payment method.")]
+    DuplicateExpense,
+    #[error("Check the cash movement date, kind, amount and reason.")]
+    InvalidCashMovement,
+    #[error("The opening cash balance is already recorded. Use an owner contribution instead.")]
+    OpeningBalanceExists,
+    #[error("The inventory cost could not be applied. Check the quantity, unit cost and the product's stock, then retry.")]
+    InvalidCosting,
+    #[error("This product has no unknown-cost stock left to value.")]
+    NoUnknownStock,
+    #[error("The financial entry could not be posted. Keep the operation ID and retry safely.")]
+    FinancePosting,
+    #[error("Check the report dates. The start date must not be after the end date.")]
+    InvalidReport,
+    #[error("Check the GST rate, HSN/SAC, place of supply and component amounts. Historical invoices were not changed.")]
+    InvalidGst,
+    #[error("The GSTIN failed the state-code or checksum check. This is not a portal lookup.")]
+    InvalidGstin,
+    #[error("Check the discount. It cannot exceed the item or invoice value, and the same inputs must allocate the same paise.")]
+    InvalidDiscount,
+    #[error(
+        "Supplier tax does not reconcile to the invoice gross. No second liability was posted."
+    )]
+    SupplierTaxMismatch,
+    #[error("Record the GST details for this supplier invoice before returning its goods.")]
+    SupplierTaxPending,
+    #[error("GST records could not be saved. Keep the operation ID and retry; existing invoices were not rewritten.")]
+    GstStorage,
+    #[error("Another window changed this record. Refresh it before saving again.")]
+    RevisionConflict,
+}
+
+impl StoreError {
+    /// Actionable operator-facing message that surfaces storage full, busy/locked,
+    /// read-only, and corruption conditions clearly without leaking SQL internals.
+    pub fn user_message(&self) -> String {
+        if let Self::Database(rusqlite::Error::SqliteFailure(err, _)) = self {
+            use rusqlite::ErrorCode;
+            return match err.code {
+                ErrorCode::DiskFull => {
+                    "Disk storage is full on this PC. Free space and retry; previous saved records were not overwritten."
+                        .into()
+                }
+                ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked => {
+                    "The local workspace database is busy. Wait a moment and retry, or close any other Sornio window."
+                        .into()
+                }
+                ErrorCode::ReadOnly => {
+                    "The local workspace folder is read-only. Check Windows folder permissions and retry."
+                        .into()
+                }
+                ErrorCode::DatabaseCorrupt | ErrorCode::NotADatabase => {
+                    "The local workspace file could not be verified. Do not delete the database; keep a copy and restore from a verified encrypted backup."
+                        .into()
+                }
+                _ => self.to_string(),
+            };
+        }
+        self.to_string()
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
@@ -147,7 +321,7 @@ pub struct SavedCopy {
     pub draft: Draft,
 }
 
-const SCHEMA_VERSION: i64 = 12;
+const SCHEMA_VERSION: i64 = 27;
 const HISTORY_LIMIT: i64 = 20;
 
 pub struct Store(Connection, Option<identity::Session>);
@@ -162,9 +336,68 @@ impl Store {
         Self::open_secret(path, key)
     }
 
+    /// Open a workspace database, creating an atomic encrypted ciphertext safety
+    /// snapshot in `backup_dir` before running any schema upgrade on an existing
+    /// database. Fails closed before migration if the safety copy cannot be written,
+    /// and never touches a database created by a newer Sornio schema version.
+    pub fn open_with_migration_backup(
+        path: &Path,
+        key: &str,
+        backup_dir: &Path,
+    ) -> Result<Self, StoreError> {
+        if key.len() != 64 || !key.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err(StoreError::InvalidKey);
+        }
+        if path != Path::new(":memory:") && path.is_file() {
+            let probe = crate::open_sqlite(path)?;
+            probe.busy_timeout(Duration::from_secs(5))?;
+            probe.pragma_update(None, "key", key)?;
+            let cipher: Option<String> = probe
+                .query_row("PRAGMA cipher_version", [], |row| row.get(0))
+                .optional()?;
+            if cipher.as_deref().unwrap_or("").is_empty() {
+                return Err(StoreError::EncryptionUnavailable);
+            }
+            let version: i64 = probe.pragma_query_value(None, "user_version", |row| row.get(0))?;
+            if version > SCHEMA_VERSION {
+                return Err(StoreError::NewerSchema);
+            }
+            if version > 0 && version < SCHEMA_VERSION {
+                // Fold any pending WAL frames into the main encrypted file before
+                // copying the ciphertext snapshot so the backup is self-contained.
+                let _ = probe.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()));
+                drop(probe);
+                std::fs::create_dir_all(backup_dir)
+                    .map_err(|_| StoreError::MigrationBackupFailed)?;
+                let nonce =
+                    crate::recovery::random_id().map_err(|_| StoreError::MigrationBackupFailed)?;
+                let target = backup_dir.join(format!(
+                    "pre-migration-v{version}-to-v{SCHEMA_VERSION}-{}.db",
+                    &nonce[..16]
+                ));
+                let mut temp = tempfile::Builder::new()
+                    .prefix(".sornio-pre-migration-")
+                    .tempfile_in(backup_dir)
+                    .map_err(|_| StoreError::MigrationBackupFailed)?;
+                let mut src =
+                    std::fs::File::open(path).map_err(|_| StoreError::MigrationBackupFailed)?;
+                std::io::copy(&mut src, &mut temp)
+                    .map_err(|_| StoreError::MigrationBackupFailed)?;
+                temp.as_file()
+                    .sync_all()
+                    .map_err(|_| StoreError::MigrationBackupFailed)?;
+                temp.persist_noclobber(&target)
+                    .map_err(|_| StoreError::MigrationBackupFailed)?;
+            } else {
+                drop(probe);
+            }
+        }
+        Self::open_secret(path, key)
+    }
+
     // Only validated encrypted staging archives may use a recovery passphrase.
     pub(crate) fn open_secret(path: &Path, key: &str) -> Result<Self, StoreError> {
-        let mut db = Connection::open(path)?;
+        let mut db = crate::open_sqlite(path)?;
         db.busy_timeout(Duration::from_secs(5))?;
         db.pragma_update(None, "key", key)?;
         let cipher: Option<String> = db
@@ -253,6 +486,51 @@ impl Store {
             }
             if locked_version < 12 {
                 lan_authority::migrate(&tx)?;
+            }
+            if locked_version < 13 {
+                held_bills::migrate(&tx)?;
+            }
+            if locked_version < 14 {
+                restaurant::migrate(&tx)?;
+            }
+            if locked_version < 15 {
+                restaurant_checkout::migrate(&tx)?;
+            }
+            if locked_version < 16 {
+                restaurant_recovery::migrate(&tx)?;
+            }
+            if locked_version < 17 {
+                kitchen::migrate(&tx)?;
+            }
+            if locked_version < 18 {
+                hub::migrate(&tx)?;
+            }
+            if locked_version < 19 {
+                kitchen_staff::migrate(&tx)?;
+            }
+            if locked_version < 20 {
+                assignment_recovery::migrate(&tx)?;
+            }
+            if locked_version < 21 {
+                responsibility_access::migrate(&tx)?;
+            }
+            if locked_version < 22 {
+                session_signout::migrate(&tx)?;
+            }
+            if locked_version < 23 {
+                purchasing::migrate(&tx)?;
+            }
+            if locked_version < 24 {
+                workstation_settings::migrate(&tx)?;
+            }
+            if locked_version < 25 {
+                retail_operations::migrate(&tx)?;
+            }
+            if locked_version < 26 {
+                finance::migrate(&tx)?;
+            }
+            if locked_version < 27 {
+                gst::migrate(&tx)?;
             }
             tx.commit()?;
         }
@@ -447,7 +725,7 @@ mod tests {
                 .windows(b"Private sample shop".len())
                 .any(|w| w == b"Private sample shop"));
         }
-        let plain = Connection::open(&path).unwrap();
+        let plain = crate::open_sqlite(&path).unwrap();
         assert!(plain
             .query_row("SELECT name FROM sqlite_master", [], |r| r
                 .get::<_, String>(0))
@@ -521,6 +799,7 @@ mod tests {
             let mut old = Store::open(&path, KEY).unwrap();
             old.save(0, draft()).unwrap();
             crate::lan_authority::remove_fixture_tables(&old.0);
+            crate::schema_rollback::drop_post_v11_tables(&old.0);
             old.0
                 .execute_batch("DROP TABLE local_recovery_audit; DROP TABLE local_recovery_identity; DROP TABLE local_inventory_pending; DROP TABLE local_inventory_outbox; DROP TABLE local_inventory_actors; DROP TABLE local_retail_outbox; DROP TABLE local_retail_pending; DROP TABLE local_retail_canceled; DROP TABLE local_retail_events; DROP TABLE local_retail_journal; DROP TABLE local_retail_activity; DROP TABLE local_retail_return_items; DROP TABLE local_retail_return_parts; DROP TABLE local_retail_refunds; DROP TABLE local_retail_returns; DROP TABLE local_retail_payments; DROP TABLE local_retail_float_corrections; DROP TABLE local_retail_floats; DROP TABLE local_retail_closings; DROP TABLE local_retail_ops; DROP TABLE local_customer_journal; DROP TABLE local_customer_outbox; DROP TABLE local_customer_pending; DROP TABLE local_customer_canceled; DROP TABLE local_credit_entries; DROP TABLE local_customer_ops; DROP TABLE local_customers; DROP TABLE local_checkout_canceled; DROP TABLE local_checkout; DROP TABLE local_invoice_actors; DROP TABLE local_identity_audit; DROP TABLE local_principals; DROP TABLE local_identity; DROP TABLE local_billing_outbox; DROP TABLE local_billing_audit; DROP TABLE local_billing_ledger; DROP TABLE local_invoice_stock; DROP TABLE local_invoices; DROP TABLE local_inventory_events; DROP TABLE local_products; DROP TABLE workspace_history; DROP TABLE workspace_access; PRAGMA user_version = 1;")
                 .unwrap();

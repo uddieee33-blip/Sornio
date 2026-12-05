@@ -7,6 +7,7 @@ import argparse
 import datetime
 import json
 import os
+import platform
 from pathlib import Path
 import statistics
 import subprocess
@@ -19,7 +20,7 @@ def main():
     parser.add_argument("--bridge", required=True)
     parser.add_argument("--output", required=True)
     args = parser.parse_args()
-    results = {"environment": "Linux native stdio fixture; synthetic data", "products": 1000,
+    results = {"environment": f"{platform.platform()} native stdio fixture; synthetic data", "products": 1000,
                "customers": 1000, "invoices": 1000, "timings_ms": {}}
     secret = "Synthetic scale owner password"
     recovery = "Separate synthetic scale recovery phrase"
@@ -79,6 +80,9 @@ def main():
                     request = {"operationId": operation, "lines": [{"productId": "scale-product-0",
                                "expectedRevision": i+1, "quantityMilli": 1000}], "taxBasisPoints": 0,
                                "tender": "cash", "customerId": None}
+                    quote = call("quote_local_invoice", request=request)
+                    request["expectedTotalPaise"] = quote["totalPaise"]
+                    request["reviewDigest"] = quote["reviewDigest"]
                     call("prepare_local_checkout", request=request)
                     saved = call("post_local_invoice", request=request)
                     assert saved["totalPaise"] == 10000
@@ -98,7 +102,8 @@ def main():
             quote = call("quote_local_return", invoiceId="scale-sale-999", lines=lines)
             returned = {"operationId": "scale-damaged-return", "action": {"kind": "return", "invoiceId": "scale-sale-999",
                         "expectedRevision": quote["revision"], "lines": lines, "refunds": quote["suggestedRefunds"],
-                        "reason": "Damaged goods excluded from available stock"}}
+                        "reason": "Damaged goods excluded from available stock",
+                        "reviewDigest": quote["reviewDigest"]}}
             call("prepare_local_retail", r=returned)
             receipt = call("post_local_retail", r=returned)
             assert receipt["data"]["stockRestored"] is False

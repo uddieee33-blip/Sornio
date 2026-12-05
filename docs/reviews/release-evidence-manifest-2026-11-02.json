@@ -151,5 +151,33 @@
       "decision": "NO-GO",
       "condition": "Blocked: installer is unsigned (no Authenticode/EV certificate), cross-version installer upgrade path is untested, runtime-absent clean-PC offline WebView2 bootstrap is unverified on physical hardware, GST tax-invoice compliance is out of scope, digital payments have no automated external verification, and physical pilot results do not yet exist."
     }
+  },
+  "r23RecoverySnapshot2026_12_04": {
+    "acceptanceComplete": false,
+    "canonicalPr": 215,
+    "canonicalPrHead": "5865a15b684028a3e2b49ab57773e7b4d8bde9de",
+    "publishedRound14Head": "218ebb796dc882c79218e6655f9b7b6dbae10fa9",
+    "canonicalPrHeadIsAncestorOfRound14": true,
+    "commitsAheadOfCanonicalPr": 27,
+    "round15Commit": "6664e64",
+    "round15Availability": "Not in this session checkout; GitHub commit API returned 422 for the abbreviated SHA. Not verified or included.",
+    "evidenceSourceCommit": "fb5053b1fc57e95f1f7a1c613e135f2e235962ee",
+    "windowsRunId": 47324341675,
+    "windowsLocalLifecycle": "success",
+    "installedGstAndPersistedAudit": "failure: observed receivablesDifferencePaise 4456, audit expected 0",
+    "phase23UpgradeOfflineScale": "in progress at time of snapshot",
+    "ciRunId": 47324341789,
+    "ciConclusion": "success",
+    "browserRunId": 47324341947,
+    "browserConclusion": "success",
+    "fixtureExpectedPaise": {
+      "upiTender": 10000,
+      "returnRefund": 5544,
+      "difference": 4456
+    },
+    "observedPaise": {
+      "receivablesDifference": 4456
+    },
+    "limitations": "UPI tender and return refund are fixture expectations, not independent observations of pending balances. Reconciliation statuses and remaining differences were not accessible in the check annotation. Actions artifact download redirected to a host inaccessible from this sandbox. These results are not an acceptance pass on a consolidated candidate."
   }
 }
