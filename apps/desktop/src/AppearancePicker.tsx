@@ -23,14 +23,19 @@ export function AppearancePicker({ mode, disabled, onSaved }: {
   const { t } = useI18n();
   const normalized = normalizeAppearance(mode);
   const [selected, setSelected] = useState<AppearanceMode>(normalized);
+  const [syncedMode, setSyncedMode] = useState<AppearanceMode>(normalized);
   const [notice, setNotice] = useState('');
   const requestSeq = useRef(0);
 
   // Keep the radio group in step if native status resolves or another control
-  // changes the active appearance after mount.
+  // changes the active appearance after mount. Adjusting during render (the
+  // React prop-change pattern) avoids a cascading post-commit effect render.
+  if (syncedMode !== normalized) {
+    setSyncedMode(normalized);
+    setSelected(normalized);
+  }
   useEffect(() => {
     requestSeq.current += 1;
-    setSelected(normalized);
   }, [normalized]);
 
   function choose(next: AppearanceMode) {

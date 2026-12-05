@@ -334,8 +334,7 @@ fn ui_language_path(app: &tauri::AppHandle) -> Result<PathBuf, CommandError> {
 }
 
 fn validate_ui_language(language: &str) -> Result<(), CommandError> {
-    ui_preferences::validate_language(language)
-        .map_err(CommandError::from)
+    ui_preferences::validate_language(language).map_err(CommandError::from)
 }
 
 fn normalize_ui_language(raw: &str) -> Option<String> {
@@ -352,8 +351,7 @@ fn read_ui_language(app: &tauri::AppHandle) -> Option<String> {
 }
 
 fn write_ui_language(path: &Path, language: &str) -> Result<(), CommandError> {
-    ui_preferences::write_language_at(path, language)
-        .map_err(CommandError::from)
+    ui_preferences::write_language_at(path, language).map_err(CommandError::from)
 }
 
 fn ui_appearance_path(app: &tauri::AppHandle) -> Result<PathBuf, CommandError> {
@@ -365,8 +363,7 @@ fn ui_appearance_path(app: &tauri::AppHandle) -> Result<PathBuf, CommandError> {
 }
 
 fn validate_ui_appearance(appearance: &str) -> Result<(), CommandError> {
-    ui_preferences::validate_appearance(appearance)
-        .map_err(CommandError::from)
+    ui_preferences::validate_appearance(appearance).map_err(CommandError::from)
 }
 
 fn normalize_ui_appearance(raw: &str) -> Option<String> {
@@ -387,8 +384,7 @@ fn read_ui_appearance(app: &tauri::AppHandle) -> Option<String> {
 }
 
 fn write_ui_appearance(path: &Path, appearance: &str) -> Result<(), CommandError> {
-    ui_preferences::write_appearance_at(path, appearance)
-        .map_err(CommandError::from)
+    ui_preferences::write_appearance_at(path, appearance).map_err(CommandError::from)
 }
 
 #[derive(serde::Serialize)]
@@ -2451,7 +2447,10 @@ mod tests {
                 "accepted unsupported appearance {bad:?}"
             );
         }
-        assert_eq!(normalize_ui_appearance("  light  ").as_deref(), Some("light"));
+        assert_eq!(
+            normalize_ui_appearance("  light  ").as_deref(),
+            Some("light")
+        );
         assert_eq!(normalize_ui_appearance("  xx  "), None);
     }
 

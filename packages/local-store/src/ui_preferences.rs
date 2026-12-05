@@ -84,12 +84,10 @@ pub fn read_appearance_at(path: &Path) -> Option<String> {
 
 fn write_atomic(path: &Path, value: &str) -> Result<(), StoreError> {
     if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)
-            .map_err(|_| StoreError::UiPreferenceStorage)?;
+        fs::create_dir_all(parent).map_err(|_| StoreError::UiPreferenceStorage)?;
     }
     let temporary = path.with_extension("txt.partial");
-    fs::write(&temporary, value.as_bytes())
-        .map_err(|_| StoreError::UiPreferenceStorage)?;
+    fs::write(&temporary, value.as_bytes()).map_err(|_| StoreError::UiPreferenceStorage)?;
     if fs::rename(&temporary, path).is_err() {
         let _ = fs::remove_file(&temporary);
         return Err(StoreError::UiPreferenceStorage);
@@ -182,7 +180,11 @@ mod tests {
         let path = dir.path().join(UI_APPEARANCE_FILE);
         assert_eq!(read_appearance_at(&path), None, "missing defaults");
         fs::create_dir(&path).unwrap();
-        assert_eq!(read_appearance_at(&path), None, "directory is not a preference");
+        assert_eq!(
+            read_appearance_at(&path),
+            None,
+            "directory is not a preference"
+        );
         fs::remove_dir(&path).unwrap();
 
         for corrupt in ["not-a-mode", "", "   ", "dark\nlight", "system,dark"] {

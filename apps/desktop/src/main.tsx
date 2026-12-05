@@ -72,11 +72,13 @@ function App({ onLocked, session }: { onLocked: (detail?: string) => void; sessi
   const restoreFocusRef = useRef<HTMLElement | null>(null);
   useEffect(() => { if (lockPrompt) continueLockRef.current?.focus(); }, [lockPrompt]);
   useEffect(() => { if (reopenPrompt) keepEditingRef.current?.focus(); }, [reopenPrompt]);
-  useEffect(() => {
+  const [settingsOwner, setSettingsOwner] = useState(owner);
+  if (settingsOwner !== owner) {
+    setSettingsOwner(owner);
     if (settingsCategory !== 'all' && !settingsCategoriesFor(owner).some(category => category.id === settingsCategory)) {
       setSettingsCategory('all');
     }
-  }, [owner, settingsCategory]);
+  }
   function dismissPrompt(kind: 'lock' | 'reopen') {
     if (kind === 'lock') setLockPrompt(false); else setReopenPrompt(false);
     const previous = restoreFocusRef.current;
