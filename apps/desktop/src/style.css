@@ -124,3 +124,21 @@
 .checkout-quantity-steps,.checkout-cart-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
 .checkout-quantity-steps button{min-width:40px;min-height:40px}
 .checkout-line-total{font-variant-numeric:tabular-nums}
+
+/* Shared semantic surfaces. Status colours are independent of the brand accent. */
+:root{--surface-raised:#fff;--surface-subtle:#f5f6f8;--text-primary:#253244;--status-success-bg:#eef8f2;--status-success-text:#174d32;--status-warning-bg:#faf7ee;--status-warning-text:#604100;--status-error-bg:#fff1ef;--status-error-text:#79261b;--focus-ring:#345dff}
+.payment-allocation{background:var(--surface-subtle)}
+.held-bill-warnings{background:var(--status-warning-bg);color:var(--status-warning-text)}
+.printer-warning,.error-banner{background:var(--status-error-bg);color:var(--status-error-text)}
+.saved-banner{background:var(--status-success-bg);color:var(--status-success-text)}
+.receipt-preview{color:#253244}
+.receipt-preview .muted,.receipt-preview small{color:#4c5969}
+:focus-visible{outline-color:var(--focus-ring)}
+.rail nav a{min-height:44px;overflow-wrap:anywhere}
+@media(max-width:680px){
+  .rail nav{display:flex;gap:6px;overflow-x:auto;overscroll-behavior-inline:contain;padding:12px 0 4px}
+  .rail nav a{flex:0 0 auto;white-space:normal}
+}
+@media(prefers-color-scheme:dark){
+  :root{--surface-raised:#1a1e25;--surface-subtle:#222b37;--text-primary:#e2e8f1;--status-success-bg:#173b2b;--status-success-text:#d5f4df;--status-warning-bg:#493815;--status-warning-text:#fff0bd;--status-error-bg:#502a28;--status-error-text:#ffe0dc;--focus-ring:#b9c9ff}
+}
