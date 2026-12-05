@@ -338,7 +338,10 @@ class HistoricalReceiptCoverage(unittest.TestCase):
         self.assertIn("historical-sale-punjabi", source)
         # The three layouts are captured via screenshot(f"historical-sale-{layout}").
         self.assertIn('screenshot(f"historical-sale-{layout}")', source)
-        self.assertIn('[("{HOME}", "a4"), ("{HOME}{DOWN}", "58mm"), ("{END}", "80mm")]', source)
+        # The layouts are named and each selection is verified before capture, so
+        # a dropped keystroke cannot store one layout under another's filename.
+        self.assertIn('for layout in ("a4", "58mm", "80mm"):', source)
+        self.assertIn('select_paper("Paper layout", layout)', source)
 
     def test_audit_requires_the_historical_receipt_evidence(self):
         source = module_source(HERE / "check-gst-store.py")
@@ -695,6 +698,52 @@ class ReceiptLanguageSelection(unittest.TestCase):
             calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call)
                      and isinstance(n.func, ast.Name) and n.func.id == name]
             self.assertEqual(len(calls), 1, f"{name} must be used at its call site")
+
+    def test_no_gst_selection_is_left_unverified(self):
+        """Every select in this scenario must prove its result.
+
+        A dropped key either fails a later fill (tender, discount kind, goods
+        receipt) or silently mislabels evidence (paper layouts) or changes the
+        maths (inclusive vs exclusive pricing). None may be a bare keystroke.
+        """
+        source = self.SCENARIO.read_text(encoding="utf-8")
+        bare = [n for n in ast.walk(ast.parse(source)) if isinstance(n, ast.Call)
+                and isinstance(n.func, ast.Name) and n.func.id == "select"]
+        self.assertEqual(bare, [], "no GST selection may be driven by a bare keystroke")
+        # Paper option order must match the two components' DOM order.
+        for path, marker, expected in (
+                ("src/SavedInvoice.tsx", 'aria-label="Paper layout"', ["a4", "58mm", "80mm"]),
+                ("src/SavedReturnReceipt.tsx", 'id="return-receipt-layout"', ["58mm", "80mm", "a4"])):
+            panel = (HERE / path).read_text(encoding="utf-8")
+            start = panel.index(marker)
+            markup = panel[start:panel.index("</select>", start)]
+            self.assertEqual(re.findall(r'<option value="([a-z0-9]+)">', markup), expected)
+        helper = next(n for n in ast.walk(ast.parse(source))
+                      if isinstance(n, ast.FunctionDef) and n.name == "select_paper")
+        self.assertIn("paper_orders", ast.unparse(helper))
+        self.assertIn("selected_text()", ast.unparse(helper))
+        self.assertIn("raise AssertionError", ast.unparse(helper))
+
+    def test_the_gst_tab_and_goods_receipt_are_verified(self):
+        source = self.SCENARIO.read_text(encoding="utf-8")
+        self.assertNotIn('select("Goods receipt"', source,
+                         "the goods receipt must not be chosen by a bare keystroke")
+        tree = ast.parse(source)
+        for name, marker in (("open_gst_tab", "Edit GST settings"),
+                             ("select_goods_receipt", "Quantity to return")):
+            helper = next(n for n in ast.walk(tree)
+                          if isinstance(n, ast.FunctionDef) and n.name == name)
+            body = ast.unparse(helper)
+            self.assertIn(marker, body, f"{name} must wait for what only its success renders")
+            self.assertIn("poll(", body)
+            self.assertIn("raise AssertionError", body)
+            calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call)
+                     and isinstance(n.func, ast.Name) and n.func.id == name]
+            self.assertEqual(len(calls), 1, f"{name} must be used at its call site")
+        # The placeholder is index 0, so "selected" must exclude it.
+        helper = next(n for n in ast.walk(tree)
+                      if isinstance(n, ast.FunctionDef) and n.name == "select_goods_receipt")
+        self.assertIn("Choose a receipt", ast.unparse(helper))
 
     def test_checkboxes_are_verified_and_never_untoggled_by_a_retry(self):
         # A dropped {SPACE} on the item's GST override left "HSN / SAC …" absent

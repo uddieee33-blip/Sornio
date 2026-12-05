@@ -12,9 +12,26 @@ def run(ui):
         ui.wait_until(40, 0.25, lambda: ui.message_visible(text) or
                       text in "".join(ui.ui_texts()))
 
-    def select(label, key):
-        ui.focus_control(label, "ComboBox")
-        keys(key + "{ENTER}", pause=0.15)
+    def select_catalogue_prices():
+        """Pin catalogue pricing to "Exclude GST" and prove it.
+
+        Every expected GST figure below assumes exclusive pricing, so a dropped
+        keystroke that left inclusive selected would quietly change the maths
+        rather than fail at the control.
+        """
+        name = "Exclude GST"
+        for _ in range(3):
+            ui.focus_control("Catalogue prices", "ComboBox")
+            keys("{HOME}{ENTER}", pause=0.15)
+            try:
+                wrapper = ui.window.child_window(
+                    title="Catalogue prices", control_type="ComboBox",
+                    visible_only=False).wrapper_object()
+                if wrapper.selected_text() == name:
+                    return
+            except Exception:
+                pass
+        raise AssertionError(f"Catalogue prices did not become {name!r}")
 
     def check(label, expected_field=None):
         """Tick a checkbox and prove it is actually on.
@@ -51,6 +68,89 @@ def run(ui):
             f"Checkbox {label!r} did not turn on"
             + (f": {expected_field!r} never rendered" if expected_field else "")
             + f". Visible copy: {' | '.join(ui.ui_texts()[:60])[:1200]}"
+        )
+
+    # Paper selects, in DOM order: the sale receipt lists A4 first, the return
+    # receipt lists 58mm first. A dropped keystroke here does not fail a fill — it
+    # silently captures one layout under a filename claiming another, which is
+    # exactly how the "…-punjabi" screenshots came to show Assamese receipts.
+    paper_orders = {"Paper layout": ("a4", "58mm", "80mm"),
+                    "Paper size": ("58mm", "80mm", "a4")}
+    paper_markers = {"a4": "A4", "58mm": "58", "80mm": "80"}
+
+    def select_paper(label, layout):
+        """Choose a paper layout and prove it, so the screenshot name is true."""
+        index = paper_orders[label].index(layout)
+        marker = paper_markers[layout]
+
+        def selected():
+            try:
+                wrapper = ui.window.child_window(
+                    title=label, control_type="ComboBox",
+                    visible_only=False).wrapper_object()
+                text = wrapper.selected_text()
+                return text is not None and marker in text
+            except Exception:
+                return False
+
+        for _ in range(3):
+            ui.focus_control(label, "ComboBox")
+            keys("{HOME}" + "{DOWN}" * index + "{ENTER}", pause=0.15)
+            if ui.poll(8, 0.2, selected):
+                return
+        raise AssertionError(
+            f"{label} did not become {layout!r}: the screenshot would be mislabelled")
+
+    def open_gst_tab():
+        """Open the Finance GST tab and prove its panel rendered.
+
+        The tab is driven by {SPACE}; a dropped keystroke leaves the previous tab
+        selected, so "Edit GST settings" never appears and the next activation
+        times out on a button rather than naming the tab.
+        """
+        for _ in range(3):
+            for control_type in ("TabItem", "Button"):
+                if ui.window.child_window(title="GST", control_type=control_type,
+                                          visible_only=False).exists(timeout=1):
+                    ui.focus_control("GST", control_type)
+                    keys("{SPACE}", pause=0.15)
+                    break
+            if ui.poll(8, 0.4, lambda: ui.window.child_window(
+                    title="Edit GST settings", control_type="Button",
+                    visible_only=False).exists(timeout=0.5)):
+                return
+        raise AssertionError(
+            "The Finance GST tab did not open: 'Edit GST settings' never appeared. "
+            f"Visible copy: {' | '.join(ui.ui_texts()[:60])[:1200]}"
+        )
+
+    def select_goods_receipt():
+        """Choose the first real goods receipt and prove its lines rendered.
+
+        Index 0 is the "Choose a receipt" placeholder, so a dropped {HOME}{DOWN}
+        leaves no receipt selected and "Quantity to return" never renders.
+        """
+        def chosen():
+            try:
+                wrapper = ui.window.child_window(
+                    title="Goods receipt", control_type="ComboBox",
+                    visible_only=False).wrapper_object()
+                text = wrapper.selected_text()
+                return bool(text) and text != "Choose a receipt"
+            except Exception:
+                return False
+
+        for _ in range(3):
+            ui.focus_control("Goods receipt", "ComboBox")
+            keys("{HOME}{DOWN}{ENTER}", pause=0.15)
+            if ui.poll(8, 0.2, chosen) and ui.poll(
+                    8, 0.4, lambda: ui.window.child_window(
+                        title="Quantity to return", control_type="Edit",
+                        visible_only=False).exists(timeout=0.5)):
+                return
+        raise AssertionError(
+            "No goods receipt was selected: 'Quantity to return' never rendered. "
+            f"Visible copy: {' | '.join(ui.ui_texts()[:60])[:1200]}"
         )
 
     def select_discount_type():
@@ -241,15 +341,10 @@ def run(ui):
     activate("Save shop profile")
     wait("Saved shop profile & checkpoint")
     ui.activate_link("Finance")
-    for control_type in ("TabItem", "Button"):
-        target = ui.window.child_window(title="GST", control_type=control_type, visible_only=False)
-        if target.exists(timeout=1):
-            ui.focus_control("GST", control_type)
-            keys("{SPACE}", pause=0.15)
-            break
+    open_gst_tab()
     activate("Edit GST settings")
     check("Record GST components at checkout")
-    select("Catalogue prices", "{HOME}")
+    select_catalogue_prices()
     fill("Default GST (%)", "5")
     fill("Default cess (%)", "0")
     fill("Default fixed cess per unit (₹)", "0")
@@ -300,8 +395,8 @@ def run(ui):
     sale = ui.saved_invoice_id()
     ui.assert_saved_total("318.78")
     screenshot("sale-receipt")
-    for key, layout in [("{HOME}", "a4"), ("{HOME}{DOWN}", "58mm"), ("{END}", "80mm")]:
-        select("Paper layout", key)
+    for layout in ("a4", "58mm", "80mm"):
+        select_paper("Paper layout", layout)
         screenshot(f"sale-{layout}")
     select_receipt_language("ਪੰਜਾਬੀ", "ਸੰਭਾਲਿਆ ਕੁੱਲ:")
     screenshot("sale-punjabi")
@@ -353,10 +448,10 @@ def run(ui):
         },
         "note": "Rendered installed-app receipt after the current P1 rate changed to 18%; the original invoice-time snapshot is unchanged.",
     }, indent=2) + "\n", encoding="utf-8")
-    for key, layout in [("{HOME}", "a4"), ("{HOME}{DOWN}", "58mm"), ("{END}", "80mm")]:
-        select("Paper layout", key)
+    for layout in ("a4", "58mm", "80mm"):
+        select_paper("Paper layout", layout)
         screenshot(f"historical-sale-{layout}")
-    select("Paper layout", "{END}")
+    select_paper("Paper layout", "80mm")
     select_receipt_language("ਪੰਜਾਬੀ", "ਸੰਭਾਲਿਆ ਕੁੱਲ:")
     screenshot("historical-sale-punjabi")
     select_receipt_language("English", "Saved total:")
@@ -372,8 +467,8 @@ def run(ui):
     activate("Confirm retail operation")
     sales_return = ui.focus_control("Saved retail operation ID", "Edit").get_value()
     screenshot("sales-return")
-    for key, layout in [("{HOME}", "58mm"), ("{HOME}{DOWN}", "80mm"), ("{END}", "a4")]:
-        select("Paper size", key)
+    for layout in ("58mm", "80mm", "a4"):
+        select_paper("Paper size", layout)
         screenshot(f"return-{layout}")
     select_receipt_language("ਪੰਜਾਬੀ", "ਕੁੱਲ ਵਾਪਸੀ ਰਕਮ:")
     screenshot("return-punjabi")
@@ -418,7 +513,7 @@ def run(ui):
     fill("Payment reference", "GST-PAY-1")
     activate("Record payment")
     ui.assert_closing_balance(7800)
-    select("Goods receipt", "{HOME}{DOWN}")
+    select_goods_receipt()
     fill("Quantity to return", "0.500")
     fill("Reason for the return", "Synthetic supplier GST credit")
     activate("Record return")
