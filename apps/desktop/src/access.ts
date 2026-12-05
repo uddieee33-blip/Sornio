@@ -1,7 +1,7 @@
 import { getActiveLanguage, translateStatic, tStatic } from './i18n/state';
 import { ERROR_MESSAGE_KEYS } from './i18n/errors';
 
-export type AccessStatus = { configured: boolean; unlocked: boolean; language?: string };
+export type AccessStatus = { configured: boolean; unlocked: boolean; language?: string; appearance?: string };
 
 export function errorCode(error: unknown): string | undefined {
   return typeof error === 'object' && error !== null && 'code' in error && typeof error.code === 'string' ? error.code : undefined;

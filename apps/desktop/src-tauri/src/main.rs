@@ -381,12 +381,72 @@ fn write_ui_language(path: &Path, language: &str) -> Result<(), CommandError> {
     Ok(())
 }
 
+const UI_APPEARANCE_FILE: &str = "ui-appearance.txt";
+/// Interface appearance choices. `system` follows the OS light/dark preference;
+/// `light` and `dark` are explicit overrides. Must stay in sync with
+/// `AppearanceMode` in apps/desktop/src/appearance.ts.
+const UI_APPEARANCE_CODES: &[&str] = &["system", "light", "dark"];
+
+fn ui_appearance_path(app: &tauri::AppHandle) -> Result<PathBuf, CommandError> {
+    Ok(app
+        .path()
+        .app_local_data_dir()
+        .map_err(|_| CommandError::unavailable("The appearance preference folder is unavailable."))?
+        .join(UI_APPEARANCE_FILE))
+}
+
+fn validate_ui_appearance(appearance: &str) -> Result<(), CommandError> {
+    if UI_APPEARANCE_CODES.contains(&appearance) {
+        Ok(())
+    } else {
+        Err(CommandError {
+            code: "invalid_appearance",
+            message: "That interface appearance is not available.".into(),
+        })
+    }
+}
+
+fn normalize_ui_appearance(raw: &str) -> Option<String> {
+    let code = raw.trim();
+    if UI_APPEARANCE_CODES.contains(&code) {
+        Some(code.to_string())
+    } else {
+        None
+    }
+}
+
+fn read_ui_appearance_at(path: &Path) -> Option<String> {
+    let raw = std::fs::read_to_string(path).ok()?;
+    normalize_ui_appearance(&raw)
+}
+
+fn read_ui_appearance(app: &tauri::AppHandle) -> Option<String> {
+    let path = app.path().app_local_data_dir().ok()?.join(UI_APPEARANCE_FILE);
+    read_ui_appearance_at(&path)
+}
+
+fn write_ui_appearance(path: &Path, appearance: &str) -> Result<(), CommandError> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|_| {
+            CommandError::unavailable("The appearance preference folder is unavailable.")
+        })?;
+    }
+    let temporary = path.with_extension("txt.partial");
+    std::fs::write(&temporary, appearance.as_bytes())
+        .map_err(|_| CommandError::unavailable("The appearance could not be saved on this PC."))?;
+    std::fs::rename(&temporary, path)
+        .map_err(|_| CommandError::unavailable("The appearance could not be saved on this PC."))?;
+    Ok(())
+}
+
 #[derive(serde::Serialize)]
 struct AccessStatusResponse {
     #[serde(flatten)]
     status: AccessStatus,
     #[serde(skip_serializing_if = "Option::is_none")]
     language: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    appearance: Option<String>,
 }
 
 #[tauri::command]
@@ -398,6 +458,7 @@ async fn workspace_access_status(
     Ok(AccessStatusResponse {
         status,
         language: read_ui_language(&app),
+        appearance: read_ui_appearance(&app),
     })
 }
 
@@ -412,6 +473,19 @@ async fn set_ui_language(
     with_scoped_workspace(state, scope, |_w| Ok(())).await?;
     let path = ui_language_path(&app)?;
     write_ui_language(&path, &language)
+}
+
+#[tauri::command]
+async fn set_ui_appearance(
+    appearance: String,
+    scope: Scope,
+    app: tauri::AppHandle,
+    state: tauri::State<'_, LocalState>,
+) -> Result<(), CommandError> {
+    validate_ui_appearance(&appearance)?;
+    with_scoped_workspace(state, scope, |_w| Ok(())).await?;
+    let path = ui_appearance_path(&app)?;
+    write_ui_appearance(&path, &appearance)
 }
 
 #[tauri::command]
@@ -2124,6 +2198,7 @@ fn main() {
             render_customer_statement,
             workspace_access_status,
             set_ui_language,
+            set_ui_appearance,
             read_local_session,
             list_local_staff,
             create_local_staff,
@@ -2249,6 +2324,7 @@ mod tests {
                 unlocked,
             },
             language: language.map(String::from),
+            appearance: None,
         }
     }
 
@@ -2382,6 +2458,57 @@ mod tests {
             serde_json::to_value(&some).unwrap(),
             serde_json::json!({"configured": true, "unlocked": true, "language": "as"})
         );
+        let themed = AccessStatusResponse {
+            status: AccessStatus {
+                configured: true,
+                unlocked: true,
+            },
+            language: Some("en".into()),
+            appearance: Some("dark".into()),
+        };
+        assert_eq!(
+            serde_json::to_value(&themed).unwrap(),
+            serde_json::json!({"configured": true, "unlocked": true, "language": "en", "appearance": "dark"})
+        );
+    }
+
+    #[test]
+    fn appearance_codes_round_trip_and_unknown_is_rejected() {
+        let dir = TestDir::new();
+        let path = dir.path().join(UI_APPEARANCE_FILE);
+        for code in UI_APPEARANCE_CODES {
+            assert_eq!(normalize_ui_appearance(code).as_deref(), Some(*code));
+            assert!(validate_ui_appearance(code).is_ok());
+            write_ui_appearance(&path, code).unwrap();
+            assert_eq!(read_ui_appearance_at(&path).as_deref(), Some(*code));
+        }
+        assert_eq!(UI_APPEARANCE_CODES, &["system", "light", "dark"]);
+        for bad in ["xx", "", "DARK", "light-mode", "../evil", "dark\0"] {
+            assert_eq!(
+                validate_ui_appearance(bad).unwrap_err().code,
+                "invalid_appearance",
+                "accepted unsupported appearance {bad:?}"
+            );
+        }
+        assert_eq!(normalize_ui_appearance("  light  ").as_deref(), Some("light"));
+        assert_eq!(normalize_ui_appearance("  xx  "), None);
+    }
+
+    #[test]
+    fn corrupted_appearance_recovers_to_default_and_persistence_is_atomic() {
+        let dir = TestDir::new();
+        let path = dir.path().join(UI_APPEARANCE_FILE);
+        let partial = path.with_extension("txt.partial");
+        for corrupt in ["not-a-mode", "", "  ", "dark\nlight"] {
+            std::fs::write(&path, corrupt).unwrap();
+            assert_eq!(read_ui_appearance_at(&path), None);
+        }
+        write_ui_appearance(&path, "dark").unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "dark");
+        assert!(!partial.exists());
+        write_ui_appearance(&path, "system").unwrap();
+        assert_eq!(read_ui_appearance_at(&path).as_deref(), Some("system"));
+        assert!(!partial.exists());
     }
 
     #[test]

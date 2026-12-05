@@ -29,8 +29,11 @@ import { CheckoutPanel } from './CheckoutPanel';
 import { AccessGate } from './AccessGate';
 import { errorCode, errorMessage } from './access';
 import { I18nProvider, LanguagePicker, useI18n } from './i18n';
+import { AppearancePicker } from './AppearancePicker';
+import { getAppearance } from './appearance';
 import type { Draft, Snapshot } from './workspace-types';
 import brandIcon from '../../../public/brand/icon-192.png';
+import './theme.css';
 import './style.css';
 
 type WorkArea = 'restaurant' | 'counter' | 'stock' | 'customers' | 'suppliers' | 'operations' | 'finance' | 'settings';
@@ -287,7 +290,7 @@ function App({ onLocked, session }: { onLocked: (detail?: string) => void; sessi
           </form> : null}
           <aside className="side-panel"><p className="eyebrow">A STRONGER FOUNDATION</p><h2>A home on<br/>your desktop.</h2><p>The app screens are included in the Windows package. Opening this workspace does not load the public website.</p><div className="divider"/><h3>What this review includes</h3><ul><li>Local draft save and reopen</li><li>Encrypted device storage</li><li>Password lock and unlock</li><li>Local item and stock entry</li><li>Cash and credit checkout</li></ul><p className="footnote">Owner and staff access is enforced on this PC. LAN pairing and cloud backup are not enabled. This review does not replace your current business records.</p></aside>
         </div>
-        {native && snapshot ? <div className="panel"><LanguagePicker disabled={busy}/></div> : null}
+        {native && snapshot ? <div className="panel"><LanguagePicker disabled={busy}/><AppearancePicker mode={getAppearance()} disabled={busy}/></div> : null}
         {native && snapshot && shopProfile && (shopProfile.onboardingCompleted || !owner) ? (
           <ShopOnboardingPanel
             profile={shopProfile}
