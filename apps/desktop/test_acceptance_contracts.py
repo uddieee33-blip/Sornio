@@ -432,7 +432,9 @@ class CreditSplitOrder(unittest.TestCase):
         split = source.index('fill("Split customer credit amount (₹)", "98.78")')
         lookup = source.index('fill("Find credit customer", "gst-review-customer")')
         self.assertLess(split, lookup, "the credit split must be entered before the customer lookup appears")
-        self.assertLess(source.index('select("Transaction type", "{HOME}{DOWN}")'), split)
+        # The tender is chosen through the verified selector (a bare positional
+        # keystroke could leave the sale on Cash); it must still precede the split.
+        self.assertLess(source.index("\n    select_split_tender()\n"), split)
 
     def test_the_lookup_requires_a_positive_credit_split(self):
         panel = (HERE / "src/CheckoutPanel.tsx").read_text(encoding="utf-8")
@@ -588,6 +590,63 @@ class AuditScheduling(unittest.TestCase):
         self.assertIn("npm run test:split-payments", workflow)
         build = workflow.index("Build bundled frontend")
         self.assertLess(build, workflow.index("npm run test:split-payments"))
+
+
+class ReceiptLanguageSelection(unittest.TestCase):
+    """A select that grows an option must not silently change a positional key."""
+
+    SCENARIO = HERE / "native_gst_scenario.py"
+
+    def option_values(self, component):
+        source = (HERE / "src" / component).read_text(encoding="utf-8")
+        start = source.index("Receipt language")
+        markup = source[start:source.index("</select>", start)]
+        return re.findall(r'<option value="([a-z]{2})">', markup)
+
+    def test_the_harness_order_matches_both_receipt_selects(self):
+        # Assamese was appended after Punjabi, so `{END}` stopped meaning Punjabi.
+        # The harness now derives the position from a declared order; that order
+        # must stay identical to the DOM order of BOTH receipts.
+        tree = ast.parse(self.SCENARIO.read_text(encoding="utf-8"))
+        declared = next(node.value for node in ast.walk(tree)
+                        if isinstance(node, ast.Assign)
+                        and any(isinstance(t, ast.Name) and t.id == "receipt_languages"
+                                for t in node.targets))
+        names = [element.value for element in declared.elts]
+        for component in ("SavedInvoice.tsx", "SavedReturnReceipt.tsx"):
+            values = self.option_values(component)
+            self.assertEqual(values, ["en", "pa", "as"],
+                             f"{component} receipt-language option order changed")
+            self.assertEqual(len(names), len(values),
+                             f"harness order no longer matches {component}")
+        self.assertEqual(names[1], "ਪੰਜਾਬੀ", "index 1 must remain Punjabi")
+
+    def test_no_receipt_language_is_chosen_by_a_raw_positional_keystroke(self):
+        source = self.SCENARIO.read_text(encoding="utf-8")
+        self.assertFalse(re.search(r'select\("Receipt language', source),
+                         "receipt language must go through the verified selector")
+        tree = ast.parse(source)
+        helper = next(node for node in ast.walk(tree)
+                      if isinstance(node, ast.FunctionDef) and node.name == "select_receipt_language")
+        body = ast.unparse(helper)
+        self.assertIn("selected_text()", body)
+        self.assertIn("expected_text", body)
+        self.assertIn("raise AssertionError", body)
+        calls = [node for node in ast.walk(tree) if isinstance(node, ast.Call)
+                 and isinstance(node.func, ast.Name) and node.func.id == "select_receipt_language"]
+        self.assertEqual(len(calls), 6, "three receipts, each switched to Punjabi and back")
+
+    def test_the_gst_scenario_verifies_its_split_tender_too(self):
+        source = self.SCENARIO.read_text(encoding="utf-8")
+        self.assertFalse(re.search(r'select\("Transaction type"', source),
+                         "the GST scenario must not select the tender with a bare keystroke")
+        tree = ast.parse(source)
+        helper = next(node for node in ast.walk(tree)
+                      if isinstance(node, ast.FunctionDef) and node.name == "select_split_tender")
+        body = ast.unparse(helper)
+        self.assertIn("Split cash amount (₹)", body)
+        self.assertIn("poll(", body)
+        self.assertIn("raise AssertionError", body)
 
 
 class TenderSelection(unittest.TestCase):

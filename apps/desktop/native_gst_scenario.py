@@ -20,6 +20,70 @@ def run(ui):
         ui.focus_control(label, "CheckBox")
         keys("{SPACE}", pause=0.15)
 
+    def select_split_tender():
+        """Choose the split tender and prove its fields rendered.
+
+        Same defect class as the receipt language: a lone positional keystroke can
+        be dropped by the hosted runner, leaving the sale on Cash so the split
+        fields never appear and the next fill times out naming a field, not the
+        cause. Retry and wait for a field only this tender renders.
+        """
+        for sequence in ("{HOME}{DOWN}", "{HOME}{DOWN}", "u"):
+            ui.focus_control("Transaction type", "ComboBox")
+            keys(sequence + "{ENTER}", pause=0.15)
+            if ui.poll(8, 0.4, lambda: ui.window.child_window(
+                    title="Split cash amount (₹)", control_type="Edit",
+                    visible_only=False).exists(timeout=0.5)):
+                return
+        raise AssertionError(
+            "Transaction type did not become the split tender: "
+            f"'Split cash amount (₹)' never rendered. Visible copy: "
+            f"{' | '.join(ui.ui_texts()[:60])[:1200]}"
+        )
+
+    # The receipt-language selects, in DOM order. Assamese was appended AFTER
+    # Punjabi, so the positional `{END}` that used to mean Punjabi silently began
+    # selecting Assamese: the Punjabi total never rendered (a 40s timeout naming a
+    # label rather than the cause) and two "…-punjabi" screenshots recorded
+    # Assamese receipts as Punjabi evidence.
+    receipt_language_label = "Receipt language / ਰਸੀਦ ਦੀ ਭਾਸ਼ਾ"
+    receipt_languages = ("English", "ਪੰਜਾਬੀ", "অসমীয়া")
+
+    def select_receipt_language(name, expected_text):
+        """Choose the receipt language by name and prove the app rendered it.
+
+        Position is derived from the declared option order instead of a hardcoded
+        {END}, and the ComboBox's own selected text is verified before waiting for
+        copy only that language renders. The sale and return receipts label the
+        same option differently ("ਪੰਜਾਬੀ" vs "ਪੰਜਾਬੀ (Punjabi)"), so the check is a
+        prefix match.
+        """
+        if name not in receipt_languages:
+            raise AssertionError(f"Unknown receipt language: {name}")
+        index = receipt_languages.index(name)
+
+        def selected():
+            try:
+                wrapper = ui.window.child_window(
+                    title=receipt_language_label, control_type="ComboBox",
+                    visible_only=False).wrapper_object()
+                text = wrapper.selected_text()
+                return text is not None and text.startswith(name)
+            except Exception:
+                return False
+
+        for _ in range(3):
+            ui.focus_control(receipt_language_label, "ComboBox")
+            keys("{HOME}" + "{DOWN}" * index + "{ENTER}", pause=0.15)
+            if ui.poll(10, 0.2, selected) and ui.poll(
+                    20, 0.25, lambda: ui.message_visible(expected_text)
+                    or expected_text in "".join(ui.ui_texts())):
+                return
+        raise AssertionError(
+            f"Receipt language did not become {name!r}: {expected_text!r} never rendered. "
+            f"Visible copy: {' | '.join(ui.ui_texts()[:60])[:1200]}"
+        )
+
     def choose_item(label, name):
         # Select a dynamic item option by type-ahead on the CLOSED select. This
         # fires the change event per keystroke (so the dependent form renders) and
@@ -149,7 +213,7 @@ def run(ui):
     fill("Amount off (₹)", "3")
     fill("Reason (required)", "Synthetic GST acceptance discount")
     activate("Add discount")
-    select("Transaction type", "{HOME}{DOWN}")
+    select_split_tender()
     # For a retail/split tender the credit-customer lookup only renders once a
     # credit split amount is present (CheckoutPanel needsCreditCustomer requires
     # allocation.creditPaise > 0). Enter the three tenders first, then search for
@@ -170,9 +234,9 @@ def run(ui):
     for key, layout in [("{HOME}", "a4"), ("{HOME}{DOWN}", "58mm"), ("{END}", "80mm")]:
         select("Paper layout", key)
         screenshot(f"sale-{layout}")
-    select("Receipt language / ਰਸੀਦ ਦੀ ਭਾਸ਼ਾ", "{END}")
+    select_receipt_language("ਪੰਜਾਬੀ", "ਸੰਭਾਲਿਆ ਕੁੱਲ:")
     screenshot("sale-punjabi")
-    select("Receipt language / ਰਸੀਦ ਦੀ ਭਾਸ਼ਾ", "{HOME}")
+    select_receipt_language("English", "Saved total:")
     activate("Start next sale")
 
     # Change the current rate through the item settings before opening its return.
@@ -224,10 +288,9 @@ def run(ui):
         select("Paper layout", key)
         screenshot(f"historical-sale-{layout}")
     select("Paper layout", "{END}")
-    select("Receipt language / ਰਸੀਦ ਦੀ ਭਾਸ਼ਾ", "{END}")
-    wait("ਸੰਭਾਲਿਆ ਕੁੱਲ:")
+    select_receipt_language("ਪੰਜਾਬੀ", "ਸੰਭਾਲਿਆ ਕੁੱਲ:")
     screenshot("historical-sale-punjabi")
-    select("Receipt language / ਰਸੀਦ ਦੀ ਭਾਸ਼ਾ", "{HOME}")
+    select_receipt_language("English", "Saved total:")
     activate("Back to checkout")
 
     ui.activate_link("Payments & closing")
@@ -243,9 +306,9 @@ def run(ui):
     for key, layout in [("{HOME}", "58mm"), ("{HOME}{DOWN}", "80mm"), ("{END}", "a4")]:
         select("Paper size", key)
         screenshot(f"return-{layout}")
-    select("Receipt language / ਰਸੀਦ ਦੀ ਭਾਸ਼ਾ", "{END}")
+    select_receipt_language("ਪੰਜਾਬੀ", "ਕੁੱਲ ਵਾਪਸੀ ਰਕਮ:")
     screenshot("return-punjabi")
-    select("Receipt language / ਰਸੀਦ ਦੀ ਭਾਸ਼ਾ", "{HOME}")
+    select_receipt_language("English", "Total return value:")
 
     ui.activate_link("Suppliers & purchases")
     fill("Supplier ID", "gst-review-vendor")
