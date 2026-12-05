@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { money, quantity } from './billing-types';
+import { formatPaiseDisplay, formatQuantityDisplay } from './i18n/format';
+import { languageEntry } from './i18n/registry';
 import { invoke } from './native';
 import { clearPrintReceipt, printReceipt } from './receipt-print';
 import type { ReceiptLayout } from './receipt-print';
@@ -53,6 +54,16 @@ export function SavedInvoice({ invoice, payments, username, workstationSettings,
   const [livePrinters, setLivePrinters] = useState<readonly LocalPrinterInfo[] | null>(null);
   const [notice, setNotice] = useState('Printing does not change the saved sale.');
   const translate = (text: string) => language === 'pa' ? (punjabi as Record<string, string>)[text] ?? text : language === 'as' ? (assamese as Record<string, string>)[text] ?? text : text;
+  // A receipt renders in its OWN selected language, independent of the UI
+  // language (the receipt-language select above). Its amounts must therefore use
+  // that language's locale so the digits match the translated labels. The shared
+  // money()/quantity() helpers read the global active locale, which can differ
+  // from this receipt's captured language after a remount or a later UI-language
+  // change — that would print Latin digits under an Assamese heading. Bind the
+  // display formatting to the receipt language; stored values are never touched.
+  const receiptLocale = languageEntry(language).locale;
+  const money = (paise: number | string) => formatPaiseDisplay(paise, receiptLocale);
+  const quantity = (milli: number) => formatQuantityDisplay(milli, receiptLocale);
   const showReprintBadge = isReprint || printCount > 0;
   const activePrinters = livePrinters ?? printers;
   const preferredPrinter = workstationSettings?.printerName?.trim() ?? '';

@@ -459,8 +459,21 @@ def verify_assamese_receipt():
     wait_until(30, 0.5, lambda: message_visible(AS_BUSINESS_NAME))
     # The remounted receipt renders in Assamese with Bengali digits (₹৩১.৮৮).
     wait_until(30, 0.5, lambda: message_visible(AS_RECEIPT_HEADING))
-    wait_until(30, 0.5, lambda: message_visible(AS_SAVED_TOTAL))
-    assert message_visible("৩১.৮৮"), "Assamese receipt total must use Bengali digits"
+    # WebView exposes the label and the interpolated amount as separate UIA nodes
+    # (see assert_saved_total), and Bengali digits with a Latin decimal point can
+    # split into further text runs. Join this receipt's Text nodes so the amount
+    # is reassembled, then require Bengali digits and forbid the Latin total.
+    # Scoping to the receipt Group keeps a ledger or line amount from passing.
+    receipt = window.child_window(title=AS_RECEIPT_HEADING, control_type="Group",
+                                  visible_only=False)
+
+    def assamese_total_rendered():
+        joined = "".join(control.window_text()
+                         for control in receipt.descendants(control_type="Text"))
+        return AS_SAVED_TOTAL in joined and "৩১.৮৮" in joined and "₹31.88" not in joined
+
+    assert poll(30, 0.5, assamese_total_rendered), \
+        "Assamese receipt total must use Bengali digits (₹৩১.৮৮), not Latin"
     window.capture_as_image().save(OUTPUT / "windows-assamese-restarted.png")
     select_english()
     print("Installed-desktop Assamese passed: language selection, native restart persistence, "
