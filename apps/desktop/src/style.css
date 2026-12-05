@@ -164,6 +164,21 @@
 .settings-category-header .panel-note{margin:2px 0 0}
 .settings-shortcuts{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:14px}
 .settings-shortcuts p{margin:0;flex:1 1 320px}
+
+/* ---- Checkout: step-staged selling flow ---- */
+.checkout-status-strip{display:flex;flex-wrap:wrap;gap:6px 18px;align-items:baseline}
+.checkout-status-strip .muted{flex:1 1 300px;margin:0;font-size:var(--text-2xs)}
+.checkout-status-strip p[role]{flex:1 1 240px;margin:0;font-weight:600}
+.checkout-stage{margin-top:24px}
+.checkout-stage-label{margin:0 0 12px;font-size:var(--text-2xs);font-weight:700;letter-spacing:0.12em;text-transform:uppercase;color:var(--text-muted)}
+.checkout-stage #checkout-search{min-height:52px;font-size:var(--text-md);font-weight:600}
+.checkout-totals{margin-top:20px;border-top:2px solid var(--border-strong);padding-top:14px;max-width:380px;margin-left:auto}
+.checkout-total-row{display:flex;justify-content:space-between;gap:18px;margin:3px 0;font-size:var(--text-sm);color:var(--text-secondary)}
+.checkout-total-row strong{color:var(--text-primary);font-weight:650}
+.checkout-total{margin-top:12px;display:flex;justify-content:space-between;align-items:baseline;gap:18px;font-weight:800;font-size:var(--text-lg);color:var(--text-primary)}
+.checkout-review-summary{border:2px solid var(--accent-border);background:var(--accent-soft);border-radius:var(--radius-card);padding:16px}
+.checkout-review-summary ul li strong{color:var(--accent-soft-text)}
+.checkout-review{margin-top:12px;display:flex;flex-wrap:wrap;gap:12px;align-items:center}
 @media(min-width:681px){
   .rail-collapsed{--rail-width:80px}
   .rail-collapsed .rail{padding:32px 12px;align-items:center}
