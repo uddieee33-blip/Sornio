@@ -678,6 +678,25 @@ def assert_capture_tone(image_path, expected):
     )
 
 
+def capture_tone_matches(image_path, expected):
+    window.capture_as_image().save(image_path)
+    try:
+        assert_capture_tone(image_path, expected)
+        return True
+    except AssertionError:
+        return False
+
+
+def selected_radio(mode):
+    try:
+        control = window.child_window(
+            auto_id=f"appearance-{mode}", control_type="RadioButton", visible_only=False,
+        ).wrapper_object()
+        return bool(control.iface_selection_item.IsSelected)
+    except Exception:
+        return False
+
+
 def verify_appearance_restart_and_recovery():
     """Installed Windows appearance acceptance: Dark and Light survive process
     restart and paint before unlock; saving preferences leaves workspace.db and
@@ -698,7 +717,7 @@ def verify_appearance_restart_and_recovery():
 
     stop()
     assert business_file_digests() == before, "Termination after Dark save altered database/WAL"
-    launch()
+    launch(gate_tone="dark")
     restart_dark = OUTPUT / "windows-appearance-restart-dark.png"
     window.capture_as_image().save(restart_dark)
     assert_capture_tone(restart_dark, "dark")
@@ -711,7 +730,7 @@ def verify_appearance_restart_and_recovery():
     assert_capture_tone(OUTPUT / "windows-appearance-light.png", "light")
     stop()
     assert business_file_digests() == after_unlock, "Termination after Light save altered database/WAL"
-    launch()
+    launch(gate_tone="light")
     restart_light = OUTPUT / "windows-appearance-restart-light.png"
     window.capture_as_image().save(restart_light)
     assert_capture_tone(restart_light, "light")
@@ -726,10 +745,19 @@ def verify_appearance_restart_and_recovery():
     launch()
     assert_balances("53.13", "31.88", "2")
     after_unlock = business_file_digests()
+    # Corrupt read falls back to System in-session without rewriting the file.
+    wait_until(15, 0.25, lambda: selected_radio("system"))
+    assert sidecar.read_bytes() == b"\xff\xfe\x00midnight\n" * 16, "Corrupt sidecar was rewritten on read"
+    # Space/click on an already-checked radio fires no React onChange, so save
+    # Dark first (proving a valid write replaces the corrupt bytes), then System
+    # so the backup stage that follows starts from a clean System preference.
+    select_appearance("dark")
+    window.capture_as_image().save(OUTPUT / "windows-appearance-recovered-dark.png")
+    assert_capture_tone(OUTPUT / "windows-appearance-recovered-dark.png", "dark")
     select_appearance("system")
     assert sidecar.read_bytes() == b"system"
     assert business_file_digests() == after_unlock, "Appearance recovery modified the encrypted database/WAL"
-    print("Installed-desktop appearance passed: Dark/Light restart paint verified before unlock, "
+    print("Installed-desktop appearance passed: Dark/Light painted at the pre-unlock gate and after restart, "
           "corrupted sidecar recovered safely, workspace.db and WAL byte-identical throughout.")
 
 
@@ -831,13 +859,20 @@ def refuse_wrong_password():
     )
 
 
-def launch(setup=False):
+def launch(setup=False, gate_tone=None):
     global app, window
     app = Application(backend="uia").start(str(EXE), timeout=60)
     # WebView accessibility nodes have different PIDs from their native window.
     window = Desktop(backend="uia").window(title_re="Sornio.*Local workspace review")
     window.wait("visible", timeout=60)
     assert_locked()
+    if gate_tone is not None:
+        # applyAppearance runs before setAccess renders the gate, but WebView2
+        # may composite one initial frame behind the DOM: poll a real capture
+        # BEFORE any password is entered so pre-unlock paint is truly proven.
+        gate_png = OUTPUT / f"windows-gate-{gate_tone}.png"
+        if not poll(15, 0.5, lambda: capture_tone_matches(gate_png, gate_tone)):
+            assert_capture_tone(gate_png, gate_tone)
     window.capture_as_image().save(OUTPUT / ("windows-first-setup.png" if setup else "windows-unlock.png"))
     if not setup:
         # Deterministic, self-diagnosing wrong-password refusal. A dropped submit
