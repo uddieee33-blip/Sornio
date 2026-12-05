@@ -577,6 +577,49 @@ class AuditScheduling(unittest.TestCase):
         )
         self.assertIn("test_native_dialog.py", workflow)
 
+    def test_the_node_receipt_suite_is_wired_into_ci(self):
+        # The receipt components' own Node suite was never run by CI, so a
+        # required prop added to ReceiptGstSummary went unnoticed until the
+        # installed fixture. It must run right after the frontend build, where
+        # the desktop dependencies already exist.
+        workflow = (HERE.parent.parent / ".github/workflows/windows-local.yml").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("npm run test:split-payments", workflow)
+        build = workflow.index("Build bundled frontend")
+        self.assertLess(build, workflow.index("npm run test:split-payments"))
+
+
+class TenderSelection(unittest.TestCase):
+    """A dropped type-ahead keystroke must not read as a missing field."""
+
+    def test_the_split_tender_is_never_selected_by_an_unverified_keystroke(self):
+        source = module_source(NATIVE)
+        # The hosted runner delivered 'u{TAB}' twice and dropped it once, leaving
+        # the sale on Cash; the next fill then timed out 45s with no cause.
+        self.assertFalse('send_keys("u{TAB"' in source,
+                         "the split tender must not be selected by an unverified type-ahead keystroke")
+        tree = ast.parse(source)
+        selections = [node for node in ast.walk(tree) if isinstance(node, ast.Call)
+                      and isinstance(node.func, ast.Name) and node.func.id == "select_tender"]
+        self.assertEqual(len(selections), 3, "expected three split-tender selections")
+        for call in selections:
+            self.assertEqual([arg.value for arg in call.args],
+                             ["UPI / card / split", "Split cash amount (₹)"])
+
+    def test_selection_proves_the_tender_changed_and_has_a_deterministic_fallback(self):
+        tree = ast.parse(module_source(NATIVE))
+        helper = next(node for node in ast.walk(tree)
+                      if isinstance(node, ast.FunctionDef) and node.name == "select_tender")
+        body = ast.unparse(helper)
+        # It waits for a field that only exists for the requested tender...
+        self.assertIn("expected_field", body)
+        self.assertIn("poll(", body)
+        # ...and retries with positional navigation rather than trusting one key.
+        self.assertIn("{HOME}", body)
+        self.assertIn("{DOWN}", body)
+        self.assertIn("raise AssertionError", body)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -127,6 +127,43 @@ def activate(title):
         return "keyboard Space"
 
 
+# The transaction-type <select> in CheckoutPanel, in DOM order. Index drives the
+# deterministic arrow-key fallback below.
+TENDER_OPTIONS = ("Cash", "UPI / card / split", "Credit")
+
+
+def select_tender(option, expected_field):
+    """Choose the transaction type and PROVE the app acted on it.
+
+    Type-ahead ('u' for "UPI / card / split") is delivered inconsistently by the
+    hosted runner: the identical keystroke selected the split tender twice and
+    then left a third sale on "Cash", so the split fields never rendered and the
+    next fill timed out 45s later with no hint of the real cause. Rather than
+    trust one keystroke, try type-ahead, then deterministic HOME/DOWN navigation,
+    and after each attempt wait for the field that only exists for that tender.
+    Failing here names the tender and the missing field instead of a bare timeout.
+    """
+    if option not in TENDER_OPTIONS:
+        raise AssertionError(f"Unknown transaction type: {option}")
+    index = TENDER_OPTIONS.index(option)
+    keys = (
+        ("type-ahead", option[0].lower() + "{TAB}"),
+        ("home+down", "{HOME}" + "{DOWN}" * index + "{ENTER}"),
+        ("home+down retry", "{HOME}" + "{DOWN}" * index + "{ENTER}"),
+    )
+    for strategy, sequence in keys:
+        focus_control("Transaction type", "ComboBox")
+        send_keys(sequence, pause=0.2, vk_packet=False)
+        if poll(8, 0.4, lambda: window.child_window(
+                title=expected_field, control_type="Edit", visible_only=False).exists(timeout=0.5)):
+            return
+    raise AssertionError(
+        f"Transaction type did not become {option!r}: {expected_field!r} never appeared "
+        f"after type-ahead and arrow-key selection. Visible copy: "
+        f"{' | '.join(visible_product_labels()[:60])[:1500]}"
+    )
+
+
 def activate_link(title):
     """Click a rail navigation link. WebView2 exposes a[href] as Hyperlink on
     some builds and as Button on others, so try both; Enter activates it."""
@@ -1103,8 +1140,7 @@ try:
     activate("Add Sample native rice to sale")
     fill("Quantity for Sample native rice (pcs)", "0.250")
     fill("Tax (%)", "0")
-    focus_control("Transaction type", "ComboBox")
-    send_keys("u{TAB}", pause=0.2, vk_packet=False)
+    select_tender("UPI / card / split", "Split cash amount (₹)")
     fill("Split cash amount (₹)", "5.00")
     fill("Split UPI amount (₹)", "5.63")
     wait_enabled("Review sale")
@@ -1182,8 +1218,7 @@ try:
     activate("Add Sample native rice to sale")
     fill("Quantity for Sample native rice (pcs)", "0.250")
     fill("Tax (%)", "0")
-    focus_control("Transaction type", "ComboBox")
-    send_keys("u{TAB}", pause=0.2, vk_packet=False)
+    select_tender("UPI / card / split", "Split cash amount (₹)")
     fill("Split cash amount (₹)", "6.00")
     fill("Split customer credit amount (₹)", "4.63")
     # A split that includes customer credit must name a customer the store has
@@ -1252,8 +1287,7 @@ try:
     activate("Add Phase 5 acceptance ghee to sale")
     fill("Quantity for Phase 5 acceptance ghee (pcs)", "1.000")
     fill("Tax (%)", "0")
-    focus_control("Transaction type", "ComboBox")
-    send_keys("u{TAB}", pause=0.2, vk_packet=False)
+    select_tender("UPI / card / split", "Split cash amount (₹)")
     fill("Split cash amount (₹)", "600.00")
     fill("Split customer credit amount (₹)", "400.00")
     # The same rule as the Phase 4 split: the credit part of a split needs a
