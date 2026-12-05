@@ -1260,7 +1260,7 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
             </div>;
           })}</div>
         </fieldset></div> : null}
-        <div className="checkout-stage"><p className="checkout-stage-label" aria-hidden="true">5 · Discounts</p>
+        <div className="checkout-stage"><p className="checkout-stage-label" aria-hidden="true">{tender === 'retail' ? '5 · Discounts' : '4 · Discounts'}</p>
         <fieldset className="discount-entry"><legend>Discount (optional)</legend>
           {discounts.length > 0 ? <ul aria-label="Discounts on this sale">{discounts.map((discount, index) => (
             <li key={index}>
