@@ -169,6 +169,37 @@ const asPlural = messages.formatMessage(en['{0, plural, one {# item} other {# it
 assert.ok(/[০-৯]/.test(asPlural), 'Assamese plural count must use Bengali digits');
 ok(`Assamese display uses Bengali digits (e.g. ${asMoney}); plural count localized too`);
 
+// --- 5b. The digit script is PINNED, not inherited from the runtime's ICU -----
+// The installed Windows app once rendered an Assamese receipt whose labels were
+// translated but whose amounts read `₹31.88`: that runtime's ICU did not apply
+// CLDR's `beng` default for `as`, and Node's ICU does — so a check written only
+// against this process's Intl could never catch it. Assert the registry pins the
+// numbering system, and that the pin survives the locale fallback a thinner ICU
+// performs (where the `-u-nu-` extension alone is silently dropped).
+const asLocale = registry.languageEntry('as').locale;
+assert.match(asLocale, /-u-nu-beng$/, 'Assamese locale must pin the Bengali numbering system');
+assert.equal(new Intl.NumberFormat(asLocale).resolvedOptions().numberingSystem, 'beng', 'pinned Assamese locale must resolve to beng digits');
+const pinnedMoney = format.formatPaiseDisplay(3188, asLocale);
+assert.equal(pinnedMoney, '₹৩১.৮৮', `pinned Assamese total must be ₹৩১.৮৮, got ${pinnedMoney}`);
+assert.ok(!pinnedMoney.includes('31.88'), 'pinned Assamese total must not contain the Latin amount');
+assert.equal(format.formatQuantityDisplay(1250, asLocale), '১.২৫', 'pinned Assamese quantity must use Bengali digits');
+assert.ok(/[০-৯]/.test(messages.formatMessage(en['{0, plural, one {# item} other {# items}}'], [2], asLocale)), 'pinned Assamese plural count must use Bengali digits');
+// Simulate a runtime that lacks the language entirely: the tag resolves elsewhere
+// but the explicit numberingSystem option must still shape the digits.
+const fallbackLocale = 'zz-IN-u-nu-beng';
+assert.equal(new Intl.NumberFormat(fallbackLocale).resolvedOptions().numberingSystem, 'latn', 'sanity: an unknown language drops the -u-nu- extension');
+assert.equal(format.formatPaiseDisplay(3188, fallbackLocale), '₹৩১.৮৮', 'the pinned digit script must survive Intl locale fallback');
+assert.ok(/[০-৯]/.test(messages.formatMessage('{0, plural, one {# item} other {# items}}', [2], fallbackLocale)), 'pinned plural count must survive Intl locale fallback');
+// Every registered language keeps a structurally valid locale tag, and any
+// numbering system it pins must be one this runtime actually knows.
+const knownNumberingSystems = new Set(Intl.supportedValuesOf('numberingSystem'));
+for (const entry of registry.LANGUAGES) {
+  assert.doesNotThrow(() => Intl.getCanonicalLocales(entry.locale), `invalid locale tag for ${entry.code}: ${entry.locale}`);
+  const pinned = /-u-(?:[a-z0-9]+-)*nu-([a-z0-9]+)/i.exec(entry.locale)?.[1];
+  if (pinned) assert.ok(knownNumberingSystems.has(pinned), `unknown numbering system ${pinned} pinned for ${entry.code}`);
+}
+ok(`Assamese digits are pinned to beng and survive ICU locale fallback (${pinnedMoney})`);
+
 // --- 6. Bundled font availability: the offline Bengali font actually covers the
 //        Assamese catalogue. Parity of keys is not enough if the glyphs are absent
 //        (the installed app would show tofu). Parse the woff2 cmap in pure Node

@@ -50,7 +50,12 @@ test('GST snapshot must belong to this sale and match its recorded lines', () =>
   }
 });
 test('receipt summary displays stored GST and discounts, never invents historical components', () => {
-  const summary = document => renderToStaticMarkup(React.createElement(ReceiptGstSummary, { document, translate: s => s }));
+  // The summary formats through the receipt's OWN money formatter (it must not
+  // reach for a global locale), so the harness supplies one explicitly.
+  const { formatPaiseDisplay } = require('./src/i18n/format.ts');
+  const summary = (document, locale = 'en-IN') => renderToStaticMarkup(React.createElement(ReceiptGstSummary, {
+    document, translate: s => s, money: paise => formatPaiseDisplay(paise, locale),
+  }));
   assert.match(summary(gst), /Discount: ₹100\.00/);
   assert.match(summary(gst), /CGST: ₹45\.00/);
   assert.match(summary(gst), /Cess: ₹10\.00/);
@@ -58,6 +63,17 @@ test('receipt summary displays stored GST and discounts, never invents historica
   assert.doesNotMatch(summary(null), /₹0\.00/);
   assert.match(summary({ ...gst, componentsKnown: false }), /components were not recorded/);
   assert.doesNotMatch(summary({ ...gst, componentsKnown: false }), /CGST:/);
+
+  // The GST lines belong to the receipt, so they follow the receipt's language
+  // rather than the UI locale. An Assamese receipt must not print a Latin
+  // taxable value under translated labels (the installed Windows failure).
+  const { languageEntry } = require('./src/i18n/registry.ts');
+  const assamese = summary(gst, languageEntry('as').locale);
+  assert.match(assamese, /Discount: ₹১০০\.০০/);
+  assert.match(assamese, /Taxable value: ₹৯০০\.০০/);
+  assert.match(assamese, /CGST: ₹৪৫\.০০/);
+  assert.doesNotMatch(assamese, /₹900\.00/, 'Assamese GST summary must not contain a Latin taxable value');
+  assert.doesNotMatch(assamese, /[0-9]/, 'Assamese GST summary must not contain any Latin digit');
 });
 
 test('a failed read is never reported as historical absence', () => {

@@ -16,6 +16,25 @@
 
 let activeLocale = 'en-IN';
 
+/**
+ * The numbering system a locale explicitly requests via its `-u-nu-` extension.
+ *
+ * Passing this back as the `numberingSystem` OPTION matters: when a runtime does
+ * not carry the requested language at all (Windows WebView2 has thinner ICU data
+ * than Node), Intl falls back to another locale and DROPS the `-u-nu-` extension
+ * with it, silently returning Latin digits. The explicit option survives that
+ * fallback, so a pinned digit script is honoured either way.
+ */
+function numberingSystemOf(locale: string): string | undefined {
+  return /-u-(?:[a-z0-9]+-)*nu-([a-z0-9]+)/i.exec(locale)?.[1];
+}
+
+/** Intl options for a locale, carrying its pinned numbering system if any. */
+function optionsFor<T extends object>(locale: string, options: T): T & { numberingSystem?: string } {
+  const numberingSystem = numberingSystemOf(locale);
+  return numberingSystem ? { ...options, numberingSystem } : options;
+}
+
 export function setActiveFormattingLocale(locale: string): void {
   activeLocale = locale;
 }
@@ -31,7 +50,7 @@ const separators = new Map<string, string>();
 function integerFormatter(locale: string): Intl.NumberFormat {
   let formatter = integerFormatters.get(locale);
   if (!formatter) {
-    formatter = new Intl.NumberFormat(locale, { maximumFractionDigits: 0, useGrouping: true });
+    formatter = new Intl.NumberFormat(locale, optionsFor(locale, { maximumFractionDigits: 0, useGrouping: true }));
     integerFormatters.set(locale, formatter);
   }
   return formatter;
@@ -40,7 +59,7 @@ function integerFormatter(locale: string): Intl.NumberFormat {
 function fractionFormatter(locale: string): Intl.NumberFormat {
   let formatter = fractionFormatters.get(locale);
   if (!formatter) {
-    formatter = new Intl.NumberFormat(locale, { minimumIntegerDigits: 2, useGrouping: false });
+    formatter = new Intl.NumberFormat(locale, optionsFor(locale, { minimumIntegerDigits: 2, useGrouping: false }));
     fractionFormatters.set(locale, formatter);
   }
   return formatter;
@@ -50,7 +69,7 @@ function fractionFormatter(locale: string): Intl.NumberFormat {
 export function decimalSeparator(locale: string): string {
   let separator = separators.get(locale);
   if (separator === undefined) {
-    separator = new Intl.NumberFormat(locale).formatToParts(1.1).find((part) => part.type === 'decimal')?.value ?? '.';
+    separator = new Intl.NumberFormat(locale, optionsFor(locale, {})).formatToParts(1.1).find((part) => part.type === 'decimal')?.value ?? '.';
     separators.set(locale, separator);
   }
   return separator;
@@ -67,10 +86,10 @@ export function formatPaiseDisplay(paise: number | string, locale = activeLocale
 
 /** Format an integer milli quantity for display (max 3 fraction digits, no grouping). */
 export function formatQuantityDisplay(milli: number, locale = activeLocale): string {
-  return (milli / 1000).toLocaleString(locale, { maximumFractionDigits: 3, useGrouping: false });
+  return (milli / 1000).toLocaleString(locale, optionsFor(locale, { maximumFractionDigits: 3, useGrouping: false }));
 }
 
 /** Locale-aware date/time in IST, used by receipts and statements. */
 export function formatDateTimeDisplay(iso: string, locale = activeLocale): string {
-  return new Date(iso).toLocaleString(locale, { timeZone: 'Asia/Kolkata' });
+  return new Date(iso).toLocaleString(locale, optionsFor(locale, { timeZone: 'Asia/Kolkata' }));
 }

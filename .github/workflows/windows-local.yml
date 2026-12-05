@@ -125,6 +125,14 @@ jobs:
       - name: Build bundled frontend
         working-directory: apps/desktop
         run: ./node_modules/.bin/vite build
+
+      - name: Test receipt rendering and payment allocation in Node
+        # Renders the real receipt components with the desktop deps already
+        # installed above. This is the cheap gate for receipt contracts (split
+        # payments, GST snapshot honesty, receipt-language money formatting) that
+        # otherwise only surface ~85 minutes later in the installed-app fixture.
+        working-directory: apps/desktop
+        run: npm run test:split-payments
       - name: Test encrypted storage, Windows vault and restart behavior
         # Emit each failing test as a workflow ::error:: annotation so the exact
         # failure is visible in the check record even when raw logs expire.

@@ -71,7 +71,11 @@ function resolvePlurals(template: string, params: ReadonlyArray<MessageParam>, l
           branches.find((b) => b.key === category) ??
           branches.find((b) => b.key === 'other') ??
           branches[0];
-        const formatted = new Intl.NumberFormat(locale).format(safeCount);
+        // Honour a `-u-nu-` pin as an explicit option so the count keeps its
+        // digit script even when Intl falls back to a different locale (the
+        // extension alone is dropped on fallback). Mirrors i18n/format.ts.
+        const numberingSystem = /-u-(?:[a-z0-9]+-)*nu-([a-z0-9]+)/i.exec(locale)?.[1];
+        const formatted = new Intl.NumberFormat(locale, numberingSystem ? { numberingSystem } : {}).format(safeCount);
         const text = (chosen?.text ?? '').replace(/#/g, formatted);
         out += resolvePlurals(text, params, locale);
         i = j;

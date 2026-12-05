@@ -42,7 +42,17 @@ export type LanguageEntry = {
   code: LanguageCode;
   englishName: string;
   nativeName: string;
-  /** BCP-47 locale used for Intl formatting of this build's default script. */
+  /**
+   * BCP-47 locale used for Intl formatting of this build's default script.
+   *
+   * A selectable language whose digits are not Latin pins the numbering system
+   * with a `-u-nu-` extension (e.g. `as-IN-u-nu-beng`). CLDR's *default* numbering
+   * system for a language is not applied consistently across ICU builds: Node's
+   * ICU renders `as-IN` with Bengali digits, while the Windows WebView2 runtime
+   * rendered the same tag with Latin digits — an Assamese receipt whose labels
+   * were translated but whose amounts read `₹31.88`. Pinning makes the digit
+   * script an explicit property of the build instead of a runtime accident.
+   */
   locale: string;
   /** Every script this language is written in, in principle. */
   supportedScripts: ScriptCode[];
@@ -78,7 +88,7 @@ const LATIN_STACK = ['Inter', '"Segoe UI"', 'system-ui', 'sans-serif'];
  */
 export const LANGUAGES: readonly LanguageEntry[] = [
   { code: 'en', englishName: 'English', nativeName: 'English', locale: 'en-IN', supportedScripts: ['Latn'], defaultScript: 'Latn', direction: 'ltr', fontStack: LATIN_STACK, pluralCategories: ['one', 'other'], status: 'complete', available: true },
-  { code: 'as', englishName: 'Assamese', nativeName: 'অসমীয়া', locale: 'as-IN', supportedScripts: ['Beng'], defaultScript: 'Beng', direction: 'ltr', fontStack: BENGALI_STACK, pluralCategories: ['one', 'other'], status: 'translated-not-validated', available: true, note: 'Bengali script with Assamese ৰ (U+09F0) and ৱ (U+09F1). Awaiting native linguistic review.' },
+  { code: 'as', englishName: 'Assamese', nativeName: 'অসমীয়া', locale: 'as-IN-u-nu-beng', supportedScripts: ['Beng'], defaultScript: 'Beng', direction: 'ltr', fontStack: BENGALI_STACK, pluralCategories: ['one', 'other'], status: 'translated-not-validated', available: true, note: 'Bengali script with Assamese ৰ (U+09F0) and ৱ (U+09F1). Digits pinned to `beng`: the Windows WebView2 ICU formatted plain `as-IN` with Latin digits. Awaiting native linguistic review.' },
   { code: 'bn', englishName: 'Bengali', nativeName: 'বাংলা', locale: 'bn-IN', supportedScripts: ['Beng'], defaultScript: 'Beng', direction: 'ltr', fontStack: BENGALI_STACK, pluralCategories: ['one', 'other'], status: 'not-started', available: false },
   { code: 'brx', englishName: 'Bodo', nativeName: 'बड़ो', locale: 'brx-IN', supportedScripts: ['Deva'], defaultScript: 'Deva', direction: 'ltr', fontStack: DEVANAGARI_STACK, pluralCategories: ['one', 'other'], status: 'not-started', available: false, note: 'Devanagari. Low-resource; web catalogue uses IndicTrans2.' },
   { code: 'doi', englishName: 'Dogri', nativeName: 'डोगरी', locale: 'doi-IN', supportedScripts: ['Deva'], defaultScript: 'Deva', direction: 'ltr', fontStack: DEVANAGARI_STACK, pluralCategories: ['one', 'other'], status: 'not-started', available: false, note: 'Devanagari; historically also Takri/Arabic.' },
