@@ -704,6 +704,7 @@ def verify_appearance_restart_and_recovery():
     launch with original credentials and financial balances intact; a valid
     save recovers from corruption. Leaves the workspace empty, English, System.
     """
+    global NEXT_GATE_TONE
     sidecar = device_data_dir() / "ui-appearance.txt"
 
     # login()/refuse_wrong_password() legitimately append auth audit rows on each
@@ -717,7 +718,8 @@ def verify_appearance_restart_and_recovery():
 
     stop()
     assert business_file_digests() == before, "Termination after Dark save altered database/WAL"
-    launch(gate_tone="dark")
+    NEXT_GATE_TONE = "dark"
+    launch()
     restart_dark = OUTPUT / "windows-appearance-restart-dark.png"
     window.capture_as_image().save(restart_dark)
     assert_capture_tone(restart_dark, "dark")
@@ -730,7 +732,8 @@ def verify_appearance_restart_and_recovery():
     assert_capture_tone(OUTPUT / "windows-appearance-light.png", "light")
     stop()
     assert business_file_digests() == after_unlock, "Termination after Light save altered database/WAL"
-    launch(gate_tone="light")
+    NEXT_GATE_TONE = "light"
+    launch()
     restart_light = OUTPUT / "windows-appearance-restart-light.png"
     window.capture_as_image().save(restart_light)
     assert_capture_tone(restart_light, "light")
@@ -859,8 +862,14 @@ def refuse_wrong_password():
     )
 
 
-def launch(setup=False, gate_tone=None):
-    global app, window
+# Optional one-shot pre-unlock gate tone consumed by the next launch() call.
+# Keeps launch(setup=False)'s signature stable for acceptance-contract checks.
+NEXT_GATE_TONE = None
+
+
+def launch(setup=False):
+    global app, window, NEXT_GATE_TONE
+    gate_tone, NEXT_GATE_TONE = NEXT_GATE_TONE, None
     app = Application(backend="uia").start(str(EXE), timeout=60)
     # WebView accessibility nodes have different PIDs from their native window.
     window = Desktop(backend="uia").window(title_re="Sornio.*Local workspace review")

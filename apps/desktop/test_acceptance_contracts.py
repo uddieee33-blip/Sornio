@@ -845,5 +845,41 @@ class TenderSelection(unittest.TestCase):
         self.assertIn("raise AssertionError", body)
 
 
+class InstalledAppearanceWiring(unittest.TestCase):
+    """R25 installed appearance stage must survive real radio and launch contracts."""
+
+    def test_launch_signature_is_stable_and_consumes_gate_tone_once(self):
+        tree = ast.parse(module_source(NATIVE))
+        launch = next(n for n in ast.walk(tree)
+                      if isinstance(n, ast.FunctionDef) and n.name == "launch")
+        args = [a.arg for a in launch.args.args]
+        self.assertEqual(args, ["setup"])
+        self.assertEqual(ast.unparse(launch.args.defaults[0]), "False")
+        body = ast.unparse(launch)
+        self.assertIn("global app, window, NEXT_GATE_TONE", body)
+        self.assertIn("gate_tone, NEXT_GATE_TONE = (NEXT_GATE_TONE, None)", body)
+        self.assertLess(body.index("capture_tone_matches(gate_png, gate_tone)"),
+                        body.index("refuse_wrong_password()"))
+
+    def test_corrupt_sidecar_recovery_never_reclicks_an_already_checked_radio(self):
+        source = module_source(NATIVE)
+        tree = ast.parse(source)
+        stage = next(n for n in ast.walk(tree)
+                     if isinstance(n, ast.FunctionDef)
+                     and n.name == "verify_appearance_restart_and_recovery")
+        body = ast.unparse(stage)
+        self.assertIn("NEXT_GATE_TONE = 'dark'", body)
+        self.assertIn("NEXT_GATE_TONE = 'light'", body)
+        corrupt = body.index("sidecar.write_bytes(")
+        # After corruption the picker falls back to System in-session, so System
+        # is already checked; clicking it fires no React onChange. Verify UIA
+        # selection, then transition System -> Dark -> System with real changes.
+        self.assertLess(corrupt, body.index("selected_radio('system')"))
+        self.assertLess(body.index("selected_radio('system')"),
+                        body.index("select_appearance('dark')", corrupt))
+        self.assertLess(body.index("select_appearance('dark')", corrupt),
+                        body.index("select_appearance('system')", corrupt))
+
+
 if __name__ == "__main__":
     unittest.main()
