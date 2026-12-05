@@ -1,4 +1,3 @@
-import { money } from './billing-types';
 import type { Invoice } from './billing-types';
 
 // The native document is an immutable invoice-time snapshot, not the current catalogue.
@@ -62,7 +61,10 @@ export function classifyReceiptGst(invoice: Invoice, document: ReceiptGstDocumen
   return { status: 'valid', document };
 }
 
-export function ReceiptGstSummary({ document, translate }: { document: ReceiptGstDocument | null; translate: (s: string) => string }) {
+// `money` is supplied by the receipt so the GST amounts use the receipt's own
+// selected language locale (Bengali digits for an Assamese receipt), matching the
+// rest of the receipt instead of the global active locale.
+export function ReceiptGstSummary({ document, translate, money }: { document: ReceiptGstDocument | null; translate: (s: string) => string; money: (paise: number | string) => string }) {
   if (!document) return <p>{translate('No GST details were saved with this sale (historical receipt).')}</p>;
   return <>
     <p>{translate('Discount:')} {money(document.discountPaise)}</p>

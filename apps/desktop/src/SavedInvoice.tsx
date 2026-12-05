@@ -185,7 +185,7 @@ export function SavedInvoice({ invoice, payments, username, workstationSettings,
       {gstLoading ? <p>{translate('Loading saved GST details…')}</p>
         : gstState.status === 'unreadable' ? <p role="alert">{translate('Saved GST details could not be read. Check access, then reopen this receipt before printing.')}</p>
         : gstState.status === 'inconsistent' ? <p role="alert">{translate('Saved GST details do not match this sale. Do not print this copy — reopen the saved receipt.')}</p>
-        : <ReceiptGstSummary document={gstDocument} translate={translate}/>}
+        : <ReceiptGstSummary document={gstDocument} translate={translate} money={money}/>}
       <p>{translate('Subtotal:')} {money(invoice.subtotalPaise)} {translate('· Tax:')} {money(invoice.taxPaise)}{gstDocument ? null : ` (${invoice.taxBasisPoints / 100}%)`}</p>
       <p className="checkout-total">{translate('Saved total:')} {money(invoice.totalPaise)}</p>
       {creditDue === null ? <p role="alert">{translate('Payment breakdown unavailable. Reopen this receipt before printing.')}</p> : <p className="receipt-amount-due"><strong>{translate('Amount due at sale:')} {money(creditDue)}</strong></p>}

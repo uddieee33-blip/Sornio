@@ -472,8 +472,22 @@ def verify_assamese_receipt():
                          for control in receipt.descendants(control_type="Text"))
         return AS_SAVED_TOTAL in joined and "৩১.৮৮" in joined and "₹31.88" not in joined
 
-    assert poll(30, 0.5, assamese_total_rendered), \
-        "Assamese receipt total must use Bengali digits (₹৩১.৮৮), not Latin"
+    if not poll(30, 0.5, assamese_total_rendered):
+        # Surface the receipt's actual digit form so a stale expectation is
+        # distinguishable from a scoping/read failure (no input values are read).
+        bengali = message_visible("৩১.৮৮")
+        latin = message_visible("₹31.88")
+        try:
+            nodes = [c.window_text() for c in receipt.descendants(control_type="Text")]
+            joined = "".join(nodes)
+            idx = joined.find(AS_SAVED_TOTAL)
+            snippet = joined[idx:idx + 80] if idx >= 0 else "(no total label) " + joined[:160]
+            print("::error::Assamese receipt diag: text_nodes=%d bengali_visible=%s latin_visible=%s snippet=%r"
+                  % (len(nodes), bengali, latin, snippet))
+        except Exception as diag_error:
+            print("::error::Assamese receipt Group unreadable: %s bengali_visible=%s latin_visible=%s"
+                  % (type(diag_error).__name__, bengali, latin))
+        raise AssertionError("Assamese receipt total must use Bengali digits (₹৩১.৮৮), not Latin")
     window.capture_as_image().save(OUTPUT / "windows-assamese-restarted.png")
     select_english()
     print("Installed-desktop Assamese passed: language selection, native restart persistence, "

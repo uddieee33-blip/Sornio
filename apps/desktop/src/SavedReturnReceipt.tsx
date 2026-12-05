@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { money, quantity } from './billing-types';
+import { formatPaiseDisplay, formatQuantityDisplay } from './i18n/format';
+import { languageEntry } from './i18n/registry';
 import type { Invoice } from './billing-types';
 import { invoke } from './native';
 import { clearPrintReceipt, printReceipt } from './receipt-print';
@@ -53,6 +54,13 @@ export function SavedReturnReceipt({
   const gstBlocked = receiptGstBlocked(gstState);
   const gstDocument = gstState.status === 'valid' ? gstState.document : null;
   const translate = (text: string) => language === 'pa' ? (punjabi as Record<string, string>)[text] ?? text : language === 'as' ? (assamese as Record<string, string>)[text] ?? text : text;
+  // Like the sale receipt, a return receipt renders in its OWN selected language;
+  // bind display formatting to that language's locale so amounts match the labels
+  // (Bengali digits for Assamese) regardless of the global active locale. Stored
+  // paise/milli values are never changed.
+  const receiptLocale = languageEntry(language).locale;
+  const money = (paise: number | string) => formatPaiseDisplay(paise, receiptLocale);
+  const quantity = (milli: number) => formatQuantityDisplay(milli, receiptLocale);
 
   useEffect(() => {
     const source = paper.current;
@@ -206,7 +214,7 @@ export function SavedReturnReceipt({
         {gstState.status === 'loading' ? (
           <p>{translate('Loading saved GST return details…')}</p>
         ) : gstDocument ? (
-          <ReceiptGstSummary document={gstDocument} translate={translate} />
+          <ReceiptGstSummary document={gstDocument} translate={translate} money={money} />
         ) : (
           <p>{translate('No GST reversal snapshot was saved with this return.')}</p>
         )}
