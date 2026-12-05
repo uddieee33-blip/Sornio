@@ -602,10 +602,38 @@ class TenderSelection(unittest.TestCase):
         tree = ast.parse(source)
         selections = [node for node in ast.walk(tree) if isinstance(node, ast.Call)
                       and isinstance(node.func, ast.Name) and node.func.id == "select_tender"]
-        self.assertEqual(len(selections), 3, "expected three split-tender selections")
-        for call in selections:
-            self.assertEqual([arg.value for arg in call.args],
-                             ["UPI / card / split", "Split cash amount (₹)"])
+        chosen = sorted(tuple(arg.value for arg in call.args) for call in selections)
+        self.assertEqual(chosen, [
+            ("Credit", "Credit customer reference"),
+            ("UPI / card / split", "Split cash amount (₹)"),
+            ("UPI / card / split", "Split cash amount (₹)"),
+            ("UPI / card / split", "Split cash amount (₹)"),
+        ], "every transaction-type selection must be verified against its own field")
+        # No raw keystroke may drive that select outside the helper.
+        helper = next(node for node in ast.walk(tree)
+                      if isinstance(node, ast.FunctionDef) and node.name == "select_tender")
+        outside = [node for node in ast.walk(tree) if isinstance(node, ast.Constant)
+                   and node.value == "Transaction type" and not
+                   (helper.lineno <= node.lineno <= helper.end_lineno)]
+        self.assertEqual(outside, [], "Transaction type must only be driven by select_tender")
+
+    def test_the_ui_language_is_switched_through_the_verified_helper(self):
+        tree = ast.parse(module_source(NATIVE))
+        helpers = {node.name: node for node in ast.walk(tree)
+                   if isinstance(node, ast.FunctionDef)}
+        for name in ("select_assamese", "select_english"):
+            body = ast.unparse(helpers[name])
+            self.assertIn("select_ui_language(", body,
+                          f"{name} must use the verified language selection")
+        driver = ast.unparse(helpers["select_ui_language"])
+        # It re-focuses and retries rather than trusting one keystroke, and it
+        # waits for copy that only renders in the target language.
+        self.assertIn("focus_ui_language_picker()", driver)
+        self.assertIn("expected_texts", driver)
+        self.assertIn("poll(", driver)
+        self.assertIn("{HOME}", driver)
+        self.assertIn("{END}", driver)
+        self.assertIn("raise AssertionError", driver)
 
     def test_selection_proves_the_tender_changed_and_has_a_deterministic_fallback(self):
         tree = ast.parse(module_source(NATIVE))

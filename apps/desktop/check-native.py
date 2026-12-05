@@ -424,19 +424,42 @@ def focus_ui_language_picker():
     raise AssertionError("Keyboard focus did not reach the UI language picker (ui-language)")
 
 
+def select_ui_language(position, expected_texts):
+    """Drive the real LanguagePicker and PROVE the UI language changed.
+
+    A single {HOME}/{END} + {ENTER} is delivered inconsistently by the hosted
+    runner: one run switched back to English, the next left the UI Assamese (the
+    balance still read ₹৫৩.১৩), so the wait for English copy timed out 30s later
+    naming a label rather than the cause. Re-focus and retry with the packet
+    variant and positional arrows, and after each attempt wait for copy that
+    only renders in the target language.
+    """
+    arrow = "{END}" if position == "last" else "{HOME}"
+    step = "{DOWN}" if position == "last" else "{UP}"
+    attempts = (
+        (arrow + "{ENTER}", True),
+        (arrow + "{ENTER}", False),
+        (step * 3 + "{ENTER}", False),
+    )
+    for sequence, vk_packet in attempts:
+        focus_ui_language_picker()
+        send_keys(sequence, pause=0.2, vk_packet=vk_packet)
+        if all(poll(12, 0.5, lambda text=text: message_visible(text)) for text in expected_texts):
+            return
+    raise AssertionError(
+        f"UI language did not become {position!r}: missing copy {expected_texts!r}. "
+        f"Visible copy: {' | '.join(visible_product_labels()[:60])[:1500]}"
+    )
+
+
 def select_assamese():
     """Drive the real LanguagePicker to Assamese (the last bundled option)."""
-    focus_ui_language_picker()
-    send_keys("{END}{ENTER}", pause=0.2)
-    wait_until(30, 0.5, lambda: message_visible(AS_SAVED_NOTICE))
-    wait_until(30, 0.5, lambda: message_visible(AS_BUSINESS_NAME))
+    select_ui_language("last", (AS_SAVED_NOTICE, AS_BUSINESS_NAME))
 
 
 def select_english():
     """Restore English so the surrounding acceptance runs against English copy."""
-    focus_ui_language_picker()
-    send_keys("{HOME}{ENTER}", pause=0.2)
-    wait_until(30, 0.5, lambda: message_visible("Business name"))
+    select_ui_language("first", ("Business name",))
 
 
 def launch_assamese():
@@ -816,8 +839,7 @@ try:
     fill("Search items for sale", "NATIVE-RICE")
     activate("Add Sample native rice to sale")
     fill("Quantity for Sample native rice (pcs)", "0.750")
-    focus_control("Transaction type", "ComboBox")
-    send_keys("{END}{ENTER}", pause=0.2)
+    select_tender("Credit", "Credit customer reference")
     # A credit sale must name a customer the native store has actually read
     # back, so the store knows the limit and the balance before it posts the
     # debt. A typed reference is not enough any more, and the app says so.
