@@ -592,6 +592,40 @@ class AuditScheduling(unittest.TestCase):
         self.assertLess(build, workflow.index("npm run test:split-payments"))
 
 
+class BaselineUpgradeSeed(unittest.TestCase):
+    """The 0.3.0 seed runs this fixture against a build with no UI language picker."""
+
+    UPGRADE = HERE / "check-upgrade.ps1"
+
+    def test_the_baseline_seed_declares_its_mode(self):
+        script = self.UPGRADE.read_text(encoding="utf-8")
+        seed = next(line for line in script.splitlines()
+                    if "Invoke-NativeCheck 'seed 0.3.0 installed workspace'" in line)
+        self.assertIn("@('--baseline')", seed,
+                      "the 0.3.0 seed must declare that the build predates UI localization")
+
+    def test_the_fixture_accepts_the_baseline_mode(self):
+        source = module_source(NATIVE)
+        self.assertIn("['--baseline']", source, "argv validation must accept --baseline")
+        self.assertIn('BASELINE = "--baseline" in sys.argv', source)
+
+    def test_only_the_assamese_stages_are_skipped_on_the_baseline(self):
+        tree = ast.parse(module_source(NATIVE))
+        guarded = set()
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.If):
+                continue
+            names = {n.func.id for n in ast.walk(node)
+                     if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)}
+            if "verify_assamese_receipt" in names or "verify_assamese_quantity" in names:
+                self.assertIn("BASELINE", ast.unparse(node.test),
+                              "the Assamese stages must be gated on the declared baseline mode")
+                guarded.update(names & {"verify_assamese_receipt", "verify_assamese_quantity"})
+        self.assertEqual(guarded, {"verify_assamese_receipt", "verify_assamese_quantity"})
+        # The skip is explicit and announced, never a silent probe-and-pass.
+        self.assertIn("predates the UI language picker", module_source(NATIVE))
+
+
 class ReceiptLanguageSelection(unittest.TestCase):
     """A select that grows an option must not silently change a positional key."""
 

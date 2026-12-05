@@ -39,6 +39,13 @@ ORIGINAL_NOTE = "Saved in the native app. Reopen without the website."
 # can be read, and a stale expectation there fails as a 30-second locator
 # timeout that says nothing about the cause.
 CREDIT_CUSTOMER_REQUIRED = "Select an existing credit customer and wait for their credit details."
+# The Phase 23 upgrade seeds a genuine 0.3.0 baseline through this same fixture.
+# That build predates UI localization and has no `ui-language` picker at all, so
+# the Assamese acceptance cannot run against it. The caller states that fact
+# explicitly rather than the harness probing and silently skipping: a current
+# build must still pass the Assamese stages, and it does so in the main
+# installed-app fixture.
+BASELINE = "--baseline" in sys.argv
 sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace")
 sys.stderr.reconfigure(encoding="utf-8", errors="backslashreplace")
 app = None
@@ -737,7 +744,7 @@ def stop():
 
 
 try:
-    if sys.argv[1:] not in ([], ['--verify-preserved'], ['--gst']):
+    if sys.argv[1:] not in ([], ['--verify-preserved'], ['--gst'], ['--baseline']):
         raise ValueError('Unknown native acceptance mode')
     if '--gst' in sys.argv:
         from native_gst_scenario import run
@@ -884,7 +891,11 @@ try:
     window.capture_as_image().save(OUTPUT / "windows-local-reopened.png")
 
     # Installed-desktop Assamese acceptance while the saved receipt is on screen.
-    verify_assamese_receipt()
+    if BASELINE:
+        print('baseline mode: 0.3.0 predates the UI language picker; Assamese acceptance '
+              'is asserted by the current-build installed fixture instead.')
+    else:
+        verify_assamese_receipt()
 
     # Acknowledgement clears the checkpoint, not the committed financial data.
     activate("Start next sale")
@@ -902,8 +913,10 @@ try:
 
     # Installed-desktop Assamese: editable quantities stay Latin under the
     # Assamese UI. The checkout is enabled here; the section restores an empty,
-    # English workspace before the backup stage.
-    verify_assamese_quantity()
+    # English workspace before the backup stage. On the 0.3.0 baseline there is
+    # no picker, and the workspace is already empty and English.
+    if not BASELINE:
+        verify_assamese_quantity()
 
     # Real OS file picker, actual encrypted file, wrong-passphrase refusal and full restore.
     recovery_secret = "IndependentBackupPassphrase2026"

@@ -131,7 +131,10 @@ try {
   # 2. Seed realistic data inside the installed 0.3.0 application offline
   Write-Stage 'upgrade-2: seed genuine 0.3.0 workspace offline'
   $env:SORNIO_REVIEW_EXE = $oldApp
-  Invoke-NativeCheck 'seed 0.3.0 installed workspace' @()
+  # 0.3.0 predates UI localization: it has no `ui-language` picker, so the
+  # Assamese acceptance stages cannot run against it. State that explicitly; the
+  # current build still asserts them in the main installed-app fixture.
+  Invoke-NativeCheck 'seed 0.3.0 installed workspace' @('--baseline')
 
   $dbPath = Join-Path $dataDir 'workspace.db'
   if (-not (Test-Path -LiteralPath $dbPath -PathType Leaf)) {
