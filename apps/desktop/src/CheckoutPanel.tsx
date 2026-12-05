@@ -203,6 +203,15 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
   }, []);
   const mounted = useRef(false);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  useEffect(() => {
+    // Shell quick action: bring the counter search up from anywhere in the app.
+    const focusSearch = () => {
+      const element = searchInput.current;
+      if (element && !element.disabled) { element.focus(); element.select(); }
+    };
+    window.addEventListener('sornio-focus-checkout-search', focusSearch);
+    return () => window.removeEventListener('sornio-focus-checkout-search', focusSearch);
+  }, []);
   useEffect(() => { onDirtyChange(cart.length > 0 && pending === null); }, [cart.length, pending, onDirtyChange]);
 
   const clearHeldContext = useCallback(() => {

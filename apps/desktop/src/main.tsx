@@ -31,6 +31,11 @@ import { errorCode, errorMessage } from './access';
 import { I18nProvider, LanguagePicker, useI18n } from './i18n';
 import { AppearancePicker } from './AppearancePicker';
 import { getAppearance } from './appearance';
+import { SettingsCategoryHeader, SettingsHub, type SettingsCategory } from './SettingsHub';
+import {
+  IconChevron, IconCounter, IconCustomers, IconFinance, IconPayments,
+  IconSearch, IconSettings, IconStock, IconSuppliers, IconTables,
+} from './icons';
 import type { Draft, Snapshot } from './workspace-types';
 import brandIcon from '../../../public/brand/icon-192.png';
 import './theme.css';
@@ -47,6 +52,8 @@ const types = [
 function App({ onLocked, session }: { onLocked: (detail?: string) => void; session: LocalSession }) {
   const { t, translate } = useI18n();
   const [workArea, setWorkArea] = useState<WorkArea>('counter');
+  const [railCollapsed, setRailCollapsed] = useState(false);
+  const [settingsCategory, setSettingsCategory] = useState<SettingsCategory>('all');
   const owner = session.principal.role === 'owner';
   const canAdd = session.principal.role !== 'cashier';
   const canCorrect = owner || session.principal.role === 'manager';
@@ -227,23 +234,62 @@ function App({ onLocked, session }: { onLocked: (detail?: string) => void; sessi
     finally { saving.current = false; }
   }
 
-  return <div className="desktop-shell">
+  return <div className={railCollapsed ? 'desktop-shell rail-collapsed' : 'desktop-shell'}>
     <aside className="rail">
-      <a className="wordmark" href="#main" aria-label="Sornio workspace"><img className="brand-mark" src={brandIcon} alt="" width={38} height={38}/>Sornio</a>
+      <div className="rail-head">
+        <a className="wordmark" href="#main" aria-label="Sornio workspace"><img className="brand-mark" src={brandIcon} alt="" width={38} height={38}/>Sornio</a>
+        <button type="button" className="rail-collapse quiet-button" aria-label={railCollapsed ? t('Expand navigation') : t('Collapse navigation')} aria-expanded={!railCollapsed} disabled={busy} onClick={() => setRailCollapsed(value => !value)}>
+          <IconChevron className={railCollapsed ? '' : 'rail-collapse-flip'}/>
+        </button>
+      </div>
       <div className="workspace-name"><span className="eyebrow">{t('THIS DEVICE')}</span><strong>{t('Local workspace')}</strong><span>{t('Windows foundation')}</span></div>
       <nav aria-label="Workspace">{([
-        ...(snapshot?.draft?.businessType === 'cafe' ? [['restaurant', t('Tables & kitchen')] as const] : []), ['counter', t('Counter')], ['stock', translate(businessProfile(draft.businessType).stockLabel)], ['customers', translate(businessProfile(draft.businessType).customerLabel)],
-        ['suppliers', t('Suppliers & purchases')], ['operations', t('Payments & closing')], ...(canSeeFinance ? [['finance', t('Finance')] as const] : []), ['settings', owner ? t('Business & settings') : t('My access')],
-      ] as const).map(([id, label]) => <a key={id} href={`#area-${id}`} className={workArea === id ? 'selected' : ''}
-        aria-current={workArea === id ? 'location' : undefined} onClick={event => {
-          event.preventDefault(); if (busy) return; setWorkArea(id);
-          const target = id === 'counter' ? document.getElementById('checkout-search') : document.getElementById(`area-${id}`);
-          target?.focus({ preventScroll: true }); target?.scrollIntoView({ block: 'start', behavior: 'instant' });
-        }}>{label}</a>)}</nav>
+        {
+          id: 'selling', label: t('Selling'),
+          items: [
+            ...(snapshot?.draft?.businessType === 'cafe' ? [{ id: 'restaurant' as const, label: t('Tables & kitchen'), Icon: IconTables }] : []),
+            { id: 'counter' as const, label: t('Counter'), Icon: IconCounter },
+          ],
+        },
+        {
+          id: 'store', label: t('Store'),
+          items: [
+            { id: 'stock' as const, label: translate(businessProfile(draft.businessType).stockLabel), Icon: IconStock },
+            { id: 'customers' as const, label: translate(businessProfile(draft.businessType).customerLabel), Icon: IconCustomers },
+            { id: 'suppliers' as const, label: t('Suppliers & purchases'), Icon: IconSuppliers },
+          ],
+        },
+        {
+          id: 'money', label: t('Money'),
+          items: [
+            { id: 'operations' as const, label: t('Payments & closing'), Icon: IconPayments },
+            ...(canSeeFinance ? [{ id: 'finance' as const, label: t('Finance'), Icon: IconFinance }] : []),
+          ],
+        },
+        {
+          id: 'admin', label: t('Admin'),
+          items: [{ id: 'settings' as const, label: owner ? t('Business & settings') : t('My access'), Icon: IconSettings }],
+        },
+      ] as const).map(group => <div key={group.id} className="rail-group" role="group" aria-label={group.label}>
+        <p className="rail-group-label" aria-hidden="true">{group.label}</p>
+        {group.items.map(({ id, label, Icon }) => <a key={id} href={`#area-${id}`} title={label} className={workArea === id ? 'selected' : ''}
+          aria-current={workArea === id ? 'location' : undefined} onClick={event => {
+            event.preventDefault(); if (busy) return; setWorkArea(id);
+            const target = id === 'counter' ? document.getElementById('checkout-search') : document.getElementById(`area-${id}`);
+            target?.focus({ preventScroll: true }); target?.scrollIntoView({ block: 'start', behavior: 'instant' });
+          }}><Icon className="rail-icon"/><span className="rail-link-label">{label}</span></a>)}
+      </div>)}</nav>
       <div className="rail-bottom"><span className="status-dot"/> {t('Built for your counter.')}<p>Local review · 0.4.0</p></div>
     </aside>
     <main id="main">
-      <header className="topbar"><span>{session.businessName} · {session.principal.displayName} · {translate(session.principal.role.replaceAll("_", " "))}</span><div className="topbar-actions"><span className="chip"><span className="status-dot"/> {t('On this PC')}</span><button type="button" className="quiet-button" disabled={busy} onClick={() => void lock()}>{t('Lock workspace')}</button></div></header>
+      <header className="topbar"><span className="operator-context">{session.businessName} · {session.principal.displayName} · {translate(session.principal.role.replaceAll("_", " "))}</span><div className="topbar-actions">
+        <button type="button" className="quiet-button topbar-search" disabled={busy} onClick={() => {
+          if (busy) return;
+          setWorkArea('counter');
+          document.getElementById('area-counter')?.scrollIntoView({ block: 'start', behavior: 'instant' });
+          window.dispatchEvent(new Event('sornio-focus-checkout-search'));
+        }}><IconSearch/><span className="topbar-action-label">{t('Find an item to sell')}</span></button>
+        <span className="chip"><span className="status-dot"/> {t('On this PC')}</span><button type="button" className="quiet-button" disabled={busy} onClick={() => void lock()}>{t('Lock workspace')}</button></div></header>
       <div className="page">
         <div className="heading"><div><p className="eyebrow">{t('SORNIO FOR WINDOWS')}</p><h1>{t('Your counter.')}<br/><span>{t('Ready for the day.')}</span></h1><p className="intro">{t('Scan an item, prepare a bill, and keep serving.')}</p></div><span className="review-label">{t('Storage foundation')}<br/>{t('Use test data only')}</span></div>
         <section className="status-panel" aria-label="Local storage status"><span className="status-icon" aria-hidden="true">↳</span><div><strong>{status === 'opening' ? t('Opening local storage') : snapshot ? t('Your draft stays on this device') : native ? t('Local storage needs attention') : t('Installed app required')}</strong><p role={status === 'error' ? 'alert' : 'status'} aria-live="polite">{translate(message)}</p></div><span className="revision">{snapshot ? t('Revision {{0}}', [snapshot.revision]) : t('Local only')}</span></section>
@@ -269,6 +315,9 @@ function App({ onLocked, session }: { onLocked: (detail?: string) => void; sessi
         <section id="area-operations" tabIndex={-1} aria-label="Payments and closing">{native && snapshot ? <RetailPanel session={session} disabled={busy} refreshToken={retailRefresh} workstationSettings={workstationSettings} shopProfile={shopProfile} onChanged={retailChanged} onBusyChange={setRetailBusy} onDirtyChange={setRetailDirty}/> : null}</section>
         <section id="area-finance" tabIndex={-1} aria-label="Financial management">{native && snapshot && canSeeFinance ? <FinancePanel session={session} disabled={busy} onLocked={onLocked} onBusyChange={setFinanceBusy} onDirtyChange={setFinanceDirty} onGstChanged={refreshCheckout}/> : null}</section>
         <section id="area-settings" tabIndex={-1} aria-label="Business and access">
+        <SettingsHub active={settingsCategory} onSelect={setSettingsCategory}/>
+        <div className="settings-category" hidden={settingsCategory !== 'all' && settingsCategory !== 'my-business'}>
+          <SettingsCategoryHeader category="my-business"/>
         <div className="workspace-grid">
           {owner ? <form className="panel" onSubmit={(event) => void save(event)}>
             <div className="panel-heading"><div><p className="eyebrow">{t('FIRST WORKSPACE')}</p><h2>{t('Business preferences.')}</h2></div><span className="small-chip">{draftDirty ? t('Unsaved changes') : snapshot?.draft ? t('Saved') : t('New draft')}</span></div>
@@ -290,7 +339,9 @@ function App({ onLocked, session }: { onLocked: (detail?: string) => void; sessi
           </form> : null}
           <aside className="side-panel"><p className="eyebrow">A STRONGER FOUNDATION</p><h2>A home on<br/>your desktop.</h2><p>The app screens are included in the Windows package. Opening this workspace does not load the public website.</p><div className="divider"/><h3>What this review includes</h3><ul><li>Local draft save and reopen</li><li>Encrypted device storage</li><li>Password lock and unlock</li><li>Local item and stock entry</li><li>Cash and credit checkout</li></ul><p className="footnote">Owner and staff access is enforced on this PC. LAN pairing and cloud backup are not enabled. This review does not replace your current business records.</p></aside>
         </div>
-        {native && snapshot ? <div className="panel"><LanguagePicker disabled={busy}/><AppearancePicker mode={getAppearance()} disabled={busy}/></div> : null}
+        </div>
+        <div className="settings-category" hidden={settingsCategory !== 'all' && settingsCategory !== 'billing-taxes'}>
+          <SettingsCategoryHeader category="billing-taxes"/>
         {native && snapshot && shopProfile && (shopProfile.onboardingCompleted || !owner) ? (
           <ShopOnboardingPanel
             profile={shopProfile}
@@ -304,11 +355,40 @@ function App({ onLocked, session }: { onLocked: (detail?: string) => void; sessi
             onJumpToSection={jumpToSection}
           />
         ) : null}
+        </div>
+        <div className="settings-category" hidden={settingsCategory !== 'all' && settingsCategory !== 'payments'}>
+          <SettingsCategoryHeader category="payments"/>
+          <div className="panel settings-shortcuts">
+            <p className="muted">{t('Cash, UPI and card amounts are recorded at the counter and reviewed in Payments & closing.')}</p>
+            <button type="button" className="quiet-button" disabled={busy} onClick={() => {
+              setWorkArea('operations');
+              const target = document.getElementById('area-operations');
+              target?.focus({ preventScroll: true });
+              target?.scrollIntoView({ block: 'start', behavior: 'instant' });
+            }}>{t('Open Payments & closing')}</button>
+          </div>
+        </div>
+        <div className="settings-category" hidden={settingsCategory !== 'all' && settingsCategory !== 'language-appearance'}>
+          <SettingsCategoryHeader category="language-appearance"/>
+        {native && snapshot ? <div className="panel"><LanguagePicker disabled={busy}/><AppearancePicker mode={getAppearance()} disabled={busy}/></div> : null}
+        </div>
+        <div className="settings-category" hidden={settingsCategory !== 'all' && settingsCategory !== 'printing-devices'}>
+          <SettingsCategoryHeader category="printing-devices"/>
         {native && snapshot ? <WorkstationSettingsPanel owner={owner} disabled={busy} settings={workstationSettings} printers={printers} onSaved={setWorkstationSettings} onPrintersChanged={setPrinters} onLocked={onLocked} onBusyChange={setWorkstationBusy} onDirtyChange={setWorkstationDirty}/> : null}
+        </div>
+        <div className="settings-category" hidden={settingsCategory !== 'all' && settingsCategory !== 'staff-permissions'}>
+          <SettingsCategoryHeader category="staff-permissions"/>
         {native && snapshot && owner ? <StaffPanel disabled={busy || credentialDirty} refreshToken={staffRefresh} onBusyChange={setStaffBusy} onDirtyChange={setStaffDirty} onStaffCountChange={setStaffCount}/> : null}
+        </div>
+        <div className="settings-category" hidden={settingsCategory !== 'all' && settingsCategory !== 'backup-security'}>
+          <SettingsCategoryHeader category="backup-security"/>
         {native && snapshot ? <CredentialsPanel owner={owner} disabled={busy} blockedByDraft={otherDirty} onLocked={onLocked} onBusyChange={setCredentialBusy} onDirtyChange={setCredentialDirty} onStaffChanged={staffChanged}/> : null}
         {native && snapshot && owner ? <BackupPanel configured canConfigureSchedule={owner} backupConfig={backupConfig} onBackupConfigChange={setBackupConfig} disabled={busy || staffDirty || catalogDirty || draftDirty || checkoutDirty || customerDirty || retailDirty || supplierDirty || credentialDirty} onBusyChange={setBackupBusy} onDirtyChange={setBackupDirty} onRestored={onLocked} onLocked={onLocked}/> : null}
-        {native && snapshot && owner ? <SavedCopies revision={snapshot.revision} disabled={busy} dirty={draftDirty} onLocked={onLocked} onRestore={(source) => void restore(source)}/> : null}</section>
+        </div>
+        <div className="settings-category" hidden={settingsCategory !== 'all' && settingsCategory !== 'advanced'}>
+          <SettingsCategoryHeader category="advanced"/>
+        {native && snapshot && owner ? <SavedCopies revision={snapshot.revision} disabled={busy} dirty={draftDirty} onLocked={onLocked} onRestore={(source) => void restore(source)}/> : null}
+        </div></section>
       </div>
     </main>
   </div>;
