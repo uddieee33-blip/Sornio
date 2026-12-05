@@ -696,6 +696,29 @@ class ReceiptLanguageSelection(unittest.TestCase):
                      and isinstance(n.func, ast.Name) and n.func.id == name]
             self.assertEqual(len(calls), 1, f"{name} must be used at its call site")
 
+    def test_checkboxes_are_verified_and_never_untoggled_by_a_retry(self):
+        # A dropped {SPACE} on the item's GST override left "HSN / SAC …" absent
+        # and the next fill timed out. The helper must prove the toggle state and
+        # only press when the box is off, so a retry cannot undo a landed tick.
+        tree = ast.parse(self.SCENARIO.read_text(encoding="utf-8"))
+        helper = next(n for n in ast.walk(tree)
+                      if isinstance(n, ast.FunctionDef) and n.name == "check")
+        body = ast.unparse(helper)
+        self.assertIn("get_toggle_state()", body)
+        self.assertIn("if not toggled():", body)
+        self.assertIn("raise AssertionError", body)
+        self.assertIn("expected_field", body)
+        # The two section-revealing ticks must name the field they reveal.
+        calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call)
+                 and isinstance(n.func, ast.Name) and n.func.id == "check"]
+        with_field = {c.args[0].value: c.args[1].value for c in calls if len(c.args) > 1}
+        self.assertEqual(
+            with_field.get("Set GST details with this item (otherwise it inherits shop defaults)"),
+            "HSN / SAC (4, 6 or 8 digits, optional)")
+        self.assertEqual(
+            with_field.get("Shop is GST-registered (print GSTIN on tax invoices)"),
+            "15-character GSTIN")
+
     def test_the_discount_helper_targets_the_fixed_bill_discount(self):
         # "Amount off (₹)" exists only for invoice_fixed, the LAST option.
         panel = (HERE / "src/CheckoutPanel.tsx").read_text(encoding="utf-8")

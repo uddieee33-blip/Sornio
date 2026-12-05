@@ -16,9 +16,42 @@ def run(ui):
         ui.focus_control(label, "ComboBox")
         keys(key + "{ENTER}", pause=0.15)
 
-    def check(label):
-        ui.focus_control(label, "CheckBox")
-        keys("{SPACE}", pause=0.15)
+    def check(label, expected_field=None):
+        """Tick a checkbox and prove it is actually on.
+
+        A bare {SPACE} is dropped by the hosted runner like any other keystroke,
+        and these checkboxes reveal whole sections: losing the item's GST override
+        tick left "HSN / SAC …" absent, so the next fill waited 45s for a field that
+        was never going to appear. Verify the UIA toggle state, retry, and wait for
+        the revealed field when one is named. Already-on is a success, so a retry
+        can never untoggle what a previous attempt set.
+        """
+        def toggled():
+            try:
+                wrapper = ui.window.child_window(
+                    title=label, control_type="CheckBox",
+                    visible_only=False).wrapper_object()
+                return wrapper.get_toggle_state() == 1
+            except Exception:
+                return False
+
+        def revealed():
+            return expected_field is None or ui.window.child_window(
+                title=expected_field, control_type="Edit",
+                visible_only=False).exists(timeout=0.5)
+
+        for _ in range(4):
+            # Only press when it is currently off, so a retry can never untoggle.
+            if not toggled():
+                ui.focus_control(label, "CheckBox")
+                keys("{SPACE}", pause=0.15)
+            if ui.poll(8, 0.2, toggled) and ui.poll(8, 0.4, revealed):
+                return
+        raise AssertionError(
+            f"Checkbox {label!r} did not turn on"
+            + (f": {expected_field!r} never rendered" if expected_field else "")
+            + f". Visible copy: {' | '.join(ui.ui_texts()[:60])[:1200]}"
+        )
 
     def select_discount_type():
         """Choose the bill-level fixed discount and prove its field rendered.
@@ -185,7 +218,8 @@ def run(ui):
         if cost is not None:
             fill("Purchase / cost price (₹, optional)", cost)
         if override:
-            check("Set GST details with this item (otherwise it inherits shop defaults)")
+            check("Set GST details with this item (otherwise it inherits shop defaults)",
+                  "HSN / SAC (4, 6 or 8 digits, optional)")
             fill("HSN / SAC (4, 6 or 8 digits, optional)", "1006")
             fill("GST rate (%)", "12")
             fill("Cess (%)", "0")
@@ -202,7 +236,7 @@ def run(ui):
     fill("City / town", "Ludhiana")
     fill("State / UT", "Punjab")
     fill("PIN code (6 digits)", "141001")
-    check("Shop is GST-registered (print GSTIN on tax invoices)")
+    check("Shop is GST-registered (print GSTIN on tax invoices)", "15-character GSTIN")
     fill("15-character GSTIN", "03AABCU9603R1ZX")
     activate("Save shop profile")
     wait("Saved shop profile & checkpoint")
