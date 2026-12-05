@@ -20,6 +20,41 @@ def run(ui):
         ui.focus_control(label, "CheckBox")
         keys("{SPACE}", pause=0.15)
 
+    def select_discount_type():
+        """Choose the bill-level fixed discount and prove its field rendered.
+
+        "Amount off (₹)" only exists for the `invoice_fixed` kind; the other three
+        kinds render "Percent off (%)" instead. A dropped `{END}` therefore left
+        the default kind selected and the next fill timed out on a field that was
+        never going to appear. Retry, verify the ComboBox's own selected text, and
+        wait for the dependent field.
+        """
+        options = ("Item · % off", "Item · ₹ off", "Bill · % off", "Bill · ₹ off")
+        name = "Bill · ₹ off"
+        index = options.index(name)
+
+        def selected():
+            try:
+                wrapper = ui.window.child_window(
+                    title="Discount type", control_type="ComboBox",
+                    visible_only=False).wrapper_object()
+                return wrapper.selected_text() == name
+            except Exception:
+                return False
+
+        for _ in range(3):
+            ui.focus_control("Discount type", "ComboBox")
+            keys("{HOME}" + "{DOWN}" * index + "{ENTER}", pause=0.15)
+            if ui.poll(10, 0.2, selected) and ui.poll(
+                    8, 0.4, lambda: ui.window.child_window(
+                        title="Amount off (₹)", control_type="Edit",
+                        visible_only=False).exists(timeout=0.5)):
+                return
+        raise AssertionError(
+            f"Discount type did not become {name!r}: 'Amount off (₹)' never rendered. "
+            f"Visible copy: {' | '.join(ui.ui_texts()[:60])[:1200]}"
+        )
+
     def select_split_tender():
         """Choose the split tender and prove its fields rendered.
 
@@ -209,7 +244,7 @@ def run(ui):
     for sku in ("GST-P1", "GST-P2"):
         fill("Search items for sale", sku)
         keys("{ENTER}", pause=0.2)
-    select("Discount type", "{END}")
+    select_discount_type()
     fill("Amount off (₹)", "3")
     fill("Reason (required)", "Synthetic GST acceptance discount")
     activate("Add discount")

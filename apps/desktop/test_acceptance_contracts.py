@@ -670,17 +670,48 @@ class ReceiptLanguageSelection(unittest.TestCase):
                  and isinstance(node.func, ast.Name) and node.func.id == "select_receipt_language"]
         self.assertEqual(len(calls), 6, "three receipts, each switched to Punjabi and back")
 
-    def test_the_gst_scenario_verifies_its_split_tender_too(self):
+    def test_every_load_bearing_select_is_verified(self):
+        """A dropped positional key must fail at the select, not at a later fill.
+
+        Each of these has cost a full Windows run: the tender left the sale on
+        Cash, the receipt language silently became Assamese, and the discount kind
+        left "% off" selected so "Amount off (₹)" never rendered.
+        """
         source = self.SCENARIO.read_text(encoding="utf-8")
-        self.assertFalse(re.search(r'select\("Transaction type"', source),
-                         "the GST scenario must not select the tender with a bare keystroke")
         tree = ast.parse(source)
-        helper = next(node for node in ast.walk(tree)
-                      if isinstance(node, ast.FunctionDef) and node.name == "select_split_tender")
-        body = ast.unparse(helper)
-        self.assertIn("Split cash amount (₹)", body)
-        self.assertIn("poll(", body)
-        self.assertIn("raise AssertionError", body)
+        helpers = (
+            ("select_split_tender", "Transaction type", "Split cash amount (₹)"),
+            ("select_discount_type", "Discount type", "Amount off (₹)"),
+        )
+        for name, label, field in helpers:
+            self.assertNotIn(f'select("{label}"', source,
+                             f"{name} must not be driven by a bare keystroke")
+            helper = next(node for node in ast.walk(tree)
+                          if isinstance(node, ast.FunctionDef) and node.name == name)
+            body = ast.unparse(helper)
+            self.assertIn(field, body, f"{name} must wait for the field only its option renders")
+            self.assertIn("poll(", body)
+            self.assertIn("raise AssertionError", body)
+            calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call)
+                     and isinstance(n.func, ast.Name) and n.func.id == name]
+            self.assertEqual(len(calls), 1, f"{name} must be used at its call site")
+
+    def test_the_discount_helper_targets_the_fixed_bill_discount(self):
+        # "Amount off (₹)" exists only for invoice_fixed, the LAST option.
+        panel = (HERE / "src/CheckoutPanel.tsx").read_text(encoding="utf-8")
+        start = panel.index('id="discount-kind"')
+        markup = panel[start:panel.index("</select>", start)]
+        values = re.findall(r'<option value="([a-z_]+)">', markup)
+        self.assertEqual(values, ["item_percent", "item_fixed", "invoice_percent", "invoice_fixed"])
+        source = self.SCENARIO.read_text(encoding="utf-8")
+        helper = next(n for n in ast.walk(ast.parse(source))
+                      if isinstance(n, ast.FunctionDef) and n.name == "select_discount_type")
+        options = next(n.value for n in ast.walk(helper)
+                       if isinstance(n, ast.Assign)
+                       and any(isinstance(t, ast.Name) and t.id == "options" for t in n.targets))
+        self.assertEqual(len(options.elts), len(values),
+                         "the harness option order must match the product's discount select")
+        self.assertIn("Bill · ₹ off", ast.unparse(helper))
 
 
 class TenderSelection(unittest.TestCase):
