@@ -1,6 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { invoke } from './native';
-import { errorCode } from './access';
 import { useI18n } from './i18n';
 import type { DesktopKey } from './i18n/state';
 import { applyAppearance, normalizeAppearance, type AppearanceMode } from './appearance';
@@ -22,24 +21,32 @@ export function AppearancePicker({ mode, disabled, onSaved }: {
   onSaved?: (mode: AppearanceMode) => void;
 }) {
   const { t } = useI18n();
-  const [selected, setSelected] = useState<AppearanceMode>(normalizeAppearance(mode));
+  const normalized = normalizeAppearance(mode);
+  const [selected, setSelected] = useState<AppearanceMode>(normalized);
   const [notice, setNotice] = useState('');
+  const requestSeq = useRef(0);
+
+  // Keep the radio group in step if native status resolves or another control
+  // changes the active appearance after mount.
+  useEffect(() => {
+    requestSeq.current += 1;
+    setSelected(normalized);
+  }, [normalized]);
 
   function choose(next: AppearanceMode) {
     if (disabled) return;
+    const seq = ++requestSeq.current;
     setSelected(next);
     applyAppearance(next);
     setNotice('');
     void invoke('set_ui_appearance', { appearance: next }).then(
       () => {
+        if (seq !== requestSeq.current) return;
         setNotice(t('Appearance saved on this PC.'));
         onSaved?.(next);
       },
-      (error: unknown) => {
-        if (errorCode(error) === 'locked') {
-          setNotice(t('The appearance could not be saved. It stays changed until you close Sornio.'));
-          return;
-        }
+      () => {
+        if (seq !== requestSeq.current) return;
         setNotice(t('The appearance could not be saved. It stays changed until you close Sornio.'));
       },
     );
@@ -47,7 +54,7 @@ export function AppearancePicker({ mode, disabled, onSaved }: {
 
   return <fieldset className="appearance-picker" disabled={disabled}>
     <legend>{t('Appearance')}</legend>
-    <div className="appearance-options">
+    <div className="appearance-options" role="radiogroup" aria-label={t('Appearance')}>
       {OPTIONS.map(option => <label key={option.id} htmlFor={`appearance-${option.id}`} className={selected === option.id ? 'appearance-option is-selected' : 'appearance-option'}>
         <input id={`appearance-${option.id}`} type="radio" name="appearance-mode" value={option.id} checked={selected === option.id} onChange={() => choose(option.id)}/>
         <span><strong>{t(option.labelKey)}</strong><small>{t(option.hintKey)}</small></span>

@@ -1,6 +1,6 @@
 # R25 completion report — Premium Design System & Functional Experience
 
-Branch: `arena/291feb3e-sornio` (branched from `main` @ `6f655490c2d41aeb4e361d4e6ddccf94824c20b9`, continuing the R25 lineage of draft PR #218). This report supersedes the earlier [R25 experience foundation report](r25-experience-foundation.md), whose acceptance ledger is preserved there, and fulfils the R25 continuation mission. Final commit: see the PR comment / `git log` (report commit is the branch tip).
+Lineage: `arena/291feb3e-sornio` → `69914e79` (R25 continuation tip, including the three PR #218 Codex review fixes on `0ea631ef`), consolidated and re-qualified on **`arena/8827f1f3-sornio`** (base `main` @ `6f655490c2d41aeb4e361d4e6ddccf94824c20b9`). This report supersedes the earlier [R25 experience foundation report](r25-experience-foundation.md), whose historical initial ledger is preserved there. Final commit and CI ledger: see the draft PR opened from `arena/8827f1f3-sornio`. PR #218 remains open and untouched; no auto-merge or release was performed.
 
 All evidence is real: screenshots are captures of the running desktop UI, test results are command output, and performance numbers are measured on this environment. No mockups were substituted for implementation evidence.
 
@@ -15,19 +15,20 @@ All evidence is real: screenshots are captures of the running desktop UI, test r
 | `390abc2` | Four provisional logo concepts (editable SVGs) + previews |
 | `b1969fe` | Localization continuity report + label stress evidence |
 | `4a1c6c7` | 17 `after-*` captures at comparable states |
-| (tip) | This report and the acceptance ledger |
+| `0ea631ef` → `69914e79` | PR #218 review fixes (WebView2 UIA resiliency, digit/formatting & contract hardening) |
+| `arena/8827f1f3-sornio` tip | Consolidation & qualification: shared `ui_preferences.rs`, unlock-theme clobber fix, additive GST/inclusive breakdown reconciliation, RBAC settings hub, `theme.css` cascade order, bundled 400/700 Indic fonts + print stacks, Assamese R25 translations, `pa`/`hi` subset hardening, native UIA disclosure + installed appearance/upgrade qualification |
 
 ## Implemented functionality
 
-**Theme foundation (Obsidian Precision).** `theme.css` holds centralized semantic tokens (typography, spacing, borders, elevations, buttons, inputs, tables, dialogs, icons, navigation, status indicators) over the fixed palette (Obsidian #0B0D10, Graphite #1A1E25, Signature Blue #345DFF, Soft Blue #B9C9FF, Porcelain #F5F6F8, White #FFFFFF). Light / Dark / System appearance is functional and persisted across restarts via the native `ui-appearance.txt` sidecar (`set_ui_appearance` scoped command; codes `system|light|dark`) — not web storage (browser tests assert it stays empty) and not the versioned workstation-settings schema. Accessible contrast variants are used instead of raw brand colors (e.g. light `--text-muted #5f6874`, `--accent-text #2a4fd8`, dark `--accent-text #B9C9FF`; verified 76/76 contrast checks, `scripts/verify-appearance.mjs`, wired into `npm run verify`). Translucency is restrained; motion is tokenized with full `prefers-reduced-motion` fallbacks.
+**Theme foundation (Obsidian Precision).** `theme.css` holds centralized semantic tokens (typography, spacing, borders, elevations, buttons, inputs, tables, dialogs, icons, navigation, status indicators) over the fixed palette (Obsidian #0B0D10, Graphite #1A1E25, Signature Blue #345DFF, Soft Blue #B9C9FF, Porcelain #F5F6F8, White #FFFFFF). Light / Dark / System appearance is functional and persisted across restarts via the native `ui-appearance.txt` sidecar (`set_ui_appearance` scoped command; codes `system|light|dark`) — not web storage (browser tests assert it stays empty) and not the versioned workstation-settings schema. `theme.css` is imported **before** `style.css` in `main.tsx` so semantic tokens resolve before component rules; hardcoded pale status-banner backgrounds in checkout/alerts were replaced with explicit semantic foreground/background pairs in both light and dark modes. **Unlock-theme fix:** `setup_local_access` and `unlock_workspace` previously returned only `{configured, unlocked}`, so `AccessGate.submit()` reset a restored Dark/Light sidecar to `system` on every unlock; Tauri (`main.rs`), the native review bridge and the mock bridge now include `language` + `appearance` on setup/unlock (and `AccessGate` never clobbers on an omitted field). Accessible contrast variants are used instead of raw brand colors (e.g. light `--text-muted #5f6874`, `--accent-text #2a4fd8`, dark `--accent-text #B9C9FF`; verified 76/76 contrast checks, `scripts/verify-appearance.mjs`, wired into `npm run verify`). Translucency is restrained; motion is tokenized with full `prefers-reduced-motion` fallbacks.
 
-**Desktop shell.** The workspace rail groups modules Selling / Store / Money / Admin with a consistent 18px stroke icon set (`icons.tsx`), per-link titles, and a collapsible mode that keeps every link keyboard-reachable with its full accessible name. The topbar shows live operator context (workspace · role · username) and a quick action, “Find an item to sell”, that raises the counter search from anywhere. Active-workspace emphasis, the RBAC-gated Finance link, exact link names and the pinned focus behaviour are preserved. ≤680px widths get a horizontal wrapping nav; the rail collapses at medium widths.
+**Desktop shell.** The workspace rail groups modules Selling / Store / Money / Admin with a consistent 18px stroke icon set (`icons.tsx`), per-link titles, and a collapsible mode that keeps every link keyboard-reachable with its full accessible name. The topbar shows live operator context (workspace · role · username) and a quick action, “Find an item to sell”, that raises the counter search from anywhere. Active-workspace emphasis, the RBAC-gated Finance link, exact link names and the pinned focus behaviour are preserved. ≤680px widths get a horizontal wrapping nav; between 681px and 1100px the rail stays sticky and compacts further at ≤820px (verified sticky at `y=0` with `0px` horizontal overflow at 900×800 in Chromium).
 
-**Checkout.** The dense form is now a staged flow (1 Items · 2 Current sale · 3 Customer & totals · 4/5 Payment · Discounts, numbered sequentially with conditional stages). Search/scan input is larger; cart rows keep steppers and line totals; the totals show a real breakdown (Subtotal · Discount total · Tax · `Total: …`); the review card carries authorisation feedback; split payments remain; “Find saved receipt” drops to a quiet action. Native calculations remain authoritative — every pinned id, label, shortcut handler, focus rule, idempotent operation id and request shape is unchanged (`verify-desktop-contract` + copy contract both pass).
+**Checkout.** The dense form is now a staged flow (1 Items · 2 Current sale · 3 Customer & totals · 4/5 Payment · Discounts, numbered sequentially with conditional stages). Search/scan input is larger; cart rows keep steppers and line totals; the totals show an additive, reconciled breakdown (`Items total` − `Discount total` = `Taxable value` + `GST`/`Tax` = `Payable now` → `Total: …`), never subtracting the discount twice; under inclusive GST (`CashierState.pricingMode === 'inclusive'`, now exposed to Sell-only roles without Reports permission) it shows `Items total (GST included)`, `GST (included in price)` and an explicit note, and raises a `role="alert"` if any preview fails integer/additive reconciliation (`checkoutTotalsBreakdown` in `checkout-review.ts`); the review card carries authorisation feedback; split payments remain; “Find saved receipt” drops to a quiet action. Native calculations remain authoritative — every pinned id, label, shortcut handler, focus rule, idempotent operation id and request shape is unchanged (`verify-desktop-contract` + copy contract both pass).
 
-**Settings landing.** Eight plain-language categories (My business · Billing and taxes · Payments · Language and appearance · Printing and devices · Staff and permissions · Backup and security · Advanced settings) with hint text and progressive disclosure; “All settings” restores everything. Every control is an existing functional panel — no dead switches — and the default view keeps all panels visible for the acceptance scripts.
+**Settings landing.** Eight plain-language categories (My business · Billing and taxes · Payments · Language and appearance · Printing and devices · Staff and permissions · Backup and security · Advanced settings) with hint text and progressive disclosure; “All settings” restores everything. Every control is an existing functional panel — no dead switches — and the default view keeps all permitted panels visible for the acceptance scripts. **RBAC:** `Staff and permissions` and `Advanced settings` (plus their underlying panels) are owner-only and hidden for manager/assistant/cashier via `settingsCategoriesFor(owner)`; `Backup and security` keeps own-password `CredentialsPanel` for staff while `BackupPanel` stays owner-gated.
 
-**Localization continuity.** See [r25-localization-continuity.md](r25-localization-continuity.md): 23-language roster verified (registry ⇄ Rust parity), catalogue availability recorded separately from picker selectability, `pa` kept receipt-only, 40 new R25 keys added to `en.json`/`as.json` with English fallbacks pending translation review (no fabricated translations), and real-interface stress captures under long German-style compounds, Devanagari, Gurmukhi and a live Assamese switch.
+**Localization continuity.** See [r25-localization-continuity.md](r25-localization-continuity.md) for the full facts: 23-language roster shared from `packages/local-store/src/ui_preferences.rs`; `en` (748 keys) and `as` (748 keys, `translated-not-validated`) are the only UI-selectable languages; `pa` (243 keys, strict subset, full `SavedInvoice`/`SavedReturnReceipt` coverage) and `hi` (128 keys, new starter subset) are `in-progress` and **not** UI-selectable. All 40 new R25 keys now have Assamese values (machine-assisted, unvalidated); only 7 `as` values equal English (tax/payment abbreviations `CGST`, `GST`, `GSTIN:`, `HSN/SAC`, `IGST`, `SGST`, `UPI`). Six OFL Noto Sans WOFF2 faces (Bengali/Gurmukhi/Devanagari × 400/700) are bundled offline, cmap-verified against every catalogue codepoint, with `font-synthesis: none` and both screen-print and `receipt-print.ts` stacks updated. 1,160 conservative hardcoded-string candidates remain in deep domain panels — catalogue parity is not whole-app translation.
 
 **Logo concepts (provisional).** See `docs/design/logo-concepts/`: four editable SVGs (geometric “Counter S” monogram, continuous “till line” symbol, negative-space “gap” precision mark, custom geometric wordmark), each with an electric-blue accent and a monochromatic variant; `preview.html` + `preview-capture.png` show light/dark application previews, Windows icon previews and small-size ladders. **Production branding is unchanged** — founder approval is required before any adoption.
 
@@ -41,24 +42,19 @@ All evidence is real: screenshots are captures of the running desktop UI, test r
 
 ## Test results
 
-| Suite | Result |
+| Suite | Result on `arena/8827f1f3-sornio` (local Linux sandbox) |
 | --- | --- |
-| TypeScript (`tsc --noEmit`, desktop) | PASS — clean |
-| Web JS API typecheck | PASS — no type errors |
-| Production build (desktop Vite) | PASS — `dist` 783 kB JS (209 kB gzip) / 36 kB CSS (7.4 kB gzip) |
-| `verify:desktop-contract` | PASS — 42 checks |
-| `verify:desktop-copy` | PASS — 24 816 product templates |
-| `verify:desktop-i18n` | PASS — 11 checks |
-| `verify:i18n` | PASS — 22 catalogues cover 2 749 phrases |
-| `verify` (theme/appearance/motion + replication) | PASS — appearance 76/76, replication 164 |
-| `verify:money` / `verify:local-schema` / `verify:security` / `verify:auth` / `verify:lock` | PASS — 12 / 214 / 53 / 53 / 10 |
-| `verify:windows-release` | PASS — 43 release-identity checks |
-| `check-ui.cjs` (mocked-IPC browser suite) | PASS — full (incl. responsive light/dark access) |
-| `check-inventory-refresh.cjs` | PASS |
-| `test:split-payments` aggregate + shortcuts + held-bills | PASS — 52 + 2 + 5 tests, 0 fail |
-| Browser acceptance (`check-focus/authorization/backup/checkout/credentials/customers/finance/inventory-recovery/receipts/retail/statement-print/suppliers`) | **BLOCKED** — these 12 suites spawn the Rust review-bridge binary (`packages/local-store/target/debug/examples/cashier_review_bridge`); this environment has no Rust toolchain and cannot install one (network policy). `check-checkout`/`check-credentials` on the Node stand-in fail at the same points as the untouched baseline (git-stash verified) — the stand-in lacks those native flows. |
-| `cargo test` (apps/desktop/src-tauri) | **BLOCKED** — no Rust toolchain in the environment (tests are written, incl. new appearance-sidecar round-trip + corruption-recovery tests, and unchanged elsewhere) |
-| Windows installed-build acceptance | **NOT RUN** — no Windows machine in this environment |
+| Desktop TypeScript + Vite production build | PASS — `cd apps/desktop && npm run build` (single-chunk >500 kB warning pre-exists) |
+| Root `npm run verify` | PASS — exit 0 (db 38, owner/plan 16, key-console 10, reliability 15, operating-db 59, shopkeeper 11, workspace 33, local-schema 214, desktop-contract 42, money 12, windows-release 43, invoice fixtures 61, mobile 63, replication 164, appearance 76/76, motion, i18n) |
+| `test:split-payments` (incl. +4 `checkoutTotalsBreakdown` tests) | PASS — 55/55 |
+| `verify:desktop-i18n` | PASS — 17/17 checks (registry⇄Rust parity, `as` 748, `pa` 243 / `hi` 128 strict subsets, cmap for 64 Bengali / 53 Gurmukhi / 58 Devanagari codepoints in 400 & 700, offline `@font-face` + print stacks) |
+| `verify:desktop-copy` | PASS — 446 expectations, 147 source files, 25,489 templates |
+| `verify:windows-release` | PASS — 43/43 release-identity checks |
+| Python unit tests (`test_native_activation`, `test_native_dialog`, `test_gst_acceptance_math`) + `py_compile` | PASS — 40 tests OK (1 skipped); all touched Python files compile |
+| Local headless Chromium 158: R25 targeted 8-check acceptance (mock bridge) | PASS — 8/8 (boot dark+`as` restore, gate setup, 6 font faces decode, stale appearance reply guard, reload+unlock theme persistence, cashier SettingsHub RBAC, inclusive-GST+discount breakdown, 900px sticky rail / 0px overflow) |
+| Local Chromium 158: existing `check-ui`, `check-focus`, `check-inventory-refresh`, `check-receipts`, `check-statement-print` (mock bridge) | PASS — 5/5; hardcoded `docs/reviews/windows-*-browser.png` outputs restored from `HEAD` so mock captures never replace native evidence |
+| Remaining 9 `check-*.cjs` + `verify-workspace-browser.cjs` + `cargo test` / `cargo fmt` | **CI** — require the Rust toolchain / compiled `cashier_review_bridge` absent locally; 9 scripts hit pre-existing mock-bridge command gaps locally (`export_local_backup`, `reset_local_staff_password`, expenses, suppliers, owner in `list_local_staff`, float discount math) |
+| Installed Windows acceptance (`local-windows`, `installed-gst`, upgrade 0.3.0→0.4.0 & scale) | **CI** — extended in this branch with UIA `open_disclosure` (fixes PR #218 `<summary>` failure), reconciled-breakdown UIA check, installed Dark/Light restart + DB/WAL immutability + corrupt-sidecar recovery, and upgrade sidecar/unlock-preference audit |
 
 Nothing was weakened to obtain green results; the one pre-existing mock-bridge failure in `check-checkout` is documented and baseline-verified, not patched around.
 
@@ -71,8 +67,8 @@ Nothing was weakened to obtain green results; the one pre-existing mock-bridge f
 
 ## Remaining limitations
 
-- Native suites (`cargo test`, 12 `check-*.cjs` acceptance scripts) need a Rust toolchain / Windows machine; they are unchanged and expected to run in CI as before.
-- `as.json` values for the 40 new keys are English fallbacks pending translation review; 20 roster languages have no catalogue yet (documented, not fabricated).
+- Native Rust suites (`cargo test`, `cargo fmt --check`), the 9 Rust-bridge `check-*.cjs` suites, web browser acceptance and installed Windows runners execute in GitHub Actions (no local Rust/Windows toolchain in the sandbox); their final SHA verdict is recorded on the draft PR.
+- Assamese (`as`) is `translated-not-validated` (machine-assisted, not reviewed by a native speaker); 1,160 hardcoded-string candidates remain in deep domain panels. `pa` (243 keys) and `hi` (128 keys) are partial `in-progress` catalogues and not UI-selectable; 19 roster languages have no catalogue. RTL scripts (Kashmiri, Sindhi, Urdu) are unvalidated.
 - Logo concepts are provisional; production branding untouched.
 - The settings hub organizes existing panels only; “Payments” surfaces a jump into Payments & closing rather than duplicating payment configuration (no duplicated state).
 - The rail brand tile still shows the existing placeholder monogram (production branding).
@@ -89,16 +85,16 @@ Nothing was weakened to obtain green results; the one pre-existing mock-bridge f
 | 6 | Simplified settings landing (8 required categories), plain language, progressive disclosure, all existing capabilities kept, no nonfunctional controls | PASS | `SettingsHub.tsx`; `check-ui` + `check-inventory-refresh` pass with default all-visible; settings-hub/filtered captures |
 | 7 | Localization continuity: report preserved, 23-language roster verified, availability/selectability/completeness recorded separately, new strings in architecture, long-label + Indian-script testing, no fabricated translations | PASS | `r25-localization-continuity.md`; `verify:desktop-i18n` 11; `verify:i18n`; `i18n-stress-*` captures |
 | 8 | Genuine before/after screenshots at comparable states (dashboard/shell, checkout, payment/review, settings, light, dark) | PASS | `docs/reviews/screens/` `before-*`×15 / `after-*`×17, real app captures from the same harness |
-| 9a | TypeScript checks | PASS | `tsc --noEmit` clean; web typecheck clean |
-| 9b | Production builds | PASS | desktop Vite build succeeds (sizes above) |
-| 9c | Component regression tests | PASS | `check-ui`, `check-inventory-refresh`, 59 unit tests (0 fail) |
-| 9d | Browser acceptance tests | BLOCKED | 12 suites need the Rust review-bridge binary; no toolchain in environment (baseline-parity documented for the mock stand-in) |
-| 9e | Keyboard accessibility and focus behaviour | BLOCKED | `check-focus` needs the real bridge; keyboard contracts (shortcuts/focus literals) verified by contract + copy suites; `check-ui` passes |
-| 9f | Theme persistence across restart | PASS (mock level) / BLOCKED (native unit execution) | sidecar behaviour + `check-ui` sessions; Rust tests written but `cargo test` cannot run here |
-| 9g | Localization verification | PASS | as 9g evidence above |
-| 9h | Native financial and security regressions | PASS (node-level) / BLOCKED (cargo suite) | `verify:money` 12, `verify:local-schema` 214, `verify:security` 53, `verify:auth` 53, `verify:lock` 10; native tests unchanged, execution blocked |
-| 9i | Windows acceptance where available | NOT RUN | no Windows machine in this environment (`verify:windows-release` 43 config checks pass) |
-| 9j | Performance measurements | PASS | measured runs above |
-| 10 | Completion report on the existing R25 draft PR with ledger | PASS | PR #218 comment linking this report |
+| 9a | TypeScript checks | PASS | desktop `tsc --noEmit` + Vite build clean; web typecheck in root `verify` |
+| 9b | Production builds | PASS | desktop Vite build succeeds; root `npm run build` in `verify` |
+| 9c | Component / unit regression tests | PASS | 55 split-payment/checkout tests, 40 Python tests, 17 i18n checks, 446 copy expectations, root `verify` exit 0 |
+| 9d | Browser acceptance tests | PARTIAL LOCAL / CI | 5 existing `check-*.cjs` + 8 targeted R25 Chromium checks pass locally on mock bridge; 9 Rust-bridge suites + web acceptance run in CI |
+| 9e | Keyboard accessibility and focus behaviour | PARTIAL LOCAL / CI | `check-focus.cjs` passed locally on mock bridge; UIA `open_disclosure` (`ExpandCollapsePattern` → verified focus+Space) added for installed Windows; native UIA keyboard pass runs in CI |
+| 9f | Theme persistence across restart & unlock | PASS (browser+mock) / CI (installed Windows) | unlock-clobber bug found & fixed; reload+unlock verified in Chromium; installed Windows restart paint + corrupt-sidecar recovery + DB/WAL byte-identity added to `check-native.py` and `check-upgrade.ps1` for CI |
+| 9g | Localization verification | PASS (scope-honest) | `verify:desktop-i18n` 17/17; `en`/`as` selectable only; `pa`/`hi` partial non-selectable; 6 Indic WOFF2 faces cmap-verified; 1,160 deep-panel candidates disclosed |
+| 9h | Native financial and security regressions | PASS (node-level) / CI (cargo) | `verify:money` 12, `verify:local-schema` 214, `verify:security`/`verify:auth`, `verify:lock` 10 pass locally; added `cashier_state` inclusive-mode RBAC test + `set_ui_appearance` all-role matrix/non-mutation tests run under `cargo test` in CI |
+| 9i | Windows acceptance | CI | `verify:windows-release` 43/43 locally; installed `local-windows`, `installed-gst`, upgrade & scale run on GitHub Windows runners |
+| 9j | Performance measurements | PASS | measured runs above; single-attribute theme swap; production bundle gzip unchanged apart from localization/font additions (fonts load lazily offline) |
+| 10 | Consolidated draft PR with truthful PASS/FAIL/BLOCKED/NOT RUN ledger | PASS | Draft PR from `arena/8827f1f3-sornio` → `main`; PR #218 left open; no auto-merge |
 
 Scope restrictions were honored: no native financial-engine rewrites, no unrelated modules, no commercial deployment, no gateway/subscription work, no extra PRs, no auto-merge/release.

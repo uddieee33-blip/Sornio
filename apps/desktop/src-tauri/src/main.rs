@@ -28,6 +28,7 @@ use sornio_local_store::retail_operations::{
     BackupConfig, ImportCatalogReceipt, ImportCatalogRequest, ProductDetails, SaveBackupConfig,
     SaveProductDetails, SaveShopProfile, ShopProfile,
 };
+use sornio_local_store::ui_preferences::{self, UI_APPEARANCE_FILE, UI_LANGUAGE_FILE};
 use sornio_local_store::workstation_settings::{SaveWorkstationSettings, WorkstationSettings};
 use sornio_local_store::{
     access::{AccessStatus, Workspace},
@@ -105,6 +106,9 @@ impl From<StoreError> for CommandError {
             StoreError::RateLimited => "rate_limited",
             StoreError::AccessConfigured => "already_configured",
             StoreError::AccessNotConfigured => "not_configured",
+            StoreError::InvalidUiLanguage => "invalid_language",
+            StoreError::InvalidUiAppearance => "invalid_appearance",
+            StoreError::UiPreferenceStorage => "unavailable",
             StoreError::StockConflict => "stock_conflict",
             StoreError::StaleReview => "stale_review",
             StoreError::InvalidInvoice => "invalid_invoice",
@@ -321,14 +325,6 @@ where
     })?
 }
 
-const UI_LANGUAGE_FILE: &str = "ui-language.txt";
-/// Must stay in sync with `LANGUAGE_CODES` in apps/desktop/src/i18n/registry.ts.
-/// The desktop i18n verification script asserts the two lists are identical.
-const UI_LANGUAGE_CODES: &[&str] = &[
-    "en", "as", "bn", "brx", "doi", "gu", "hi", "kn", "ks", "kok", "mai", "ml", "mni", "mr", "ne",
-    "or", "pa", "sa", "sat", "sd", "ta", "te", "ur",
-];
-
 fn ui_language_path(app: &tauri::AppHandle) -> Result<PathBuf, CommandError> {
     Ok(app
         .path()
@@ -338,28 +334,16 @@ fn ui_language_path(app: &tauri::AppHandle) -> Result<PathBuf, CommandError> {
 }
 
 fn validate_ui_language(language: &str) -> Result<(), CommandError> {
-    if UI_LANGUAGE_CODES.contains(&language) {
-        Ok(())
-    } else {
-        Err(CommandError {
-            code: "invalid_language",
-            message: "That interface language is not available.".into(),
-        })
-    }
+    ui_preferences::validate_language(language)
+        .map_err(CommandError::from)
 }
 
 fn normalize_ui_language(raw: &str) -> Option<String> {
-    let code = raw.trim();
-    if UI_LANGUAGE_CODES.contains(&code) {
-        Some(code.to_string())
-    } else {
-        None
-    }
+    ui_preferences::normalize_language(raw)
 }
 
 fn read_ui_language_at(path: &Path) -> Option<String> {
-    let raw = std::fs::read_to_string(path).ok()?;
-    normalize_ui_language(&raw)
+    ui_preferences::read_language_at(path)
 }
 
 fn read_ui_language(app: &tauri::AppHandle) -> Option<String> {
@@ -368,24 +352,9 @@ fn read_ui_language(app: &tauri::AppHandle) -> Option<String> {
 }
 
 fn write_ui_language(path: &Path, language: &str) -> Result<(), CommandError> {
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).map_err(|_| {
-            CommandError::unavailable("The language preference folder is unavailable.")
-        })?;
-    }
-    let temporary = path.with_extension("txt.partial");
-    std::fs::write(&temporary, language.as_bytes())
-        .map_err(|_| CommandError::unavailable("The language could not be saved on this PC."))?;
-    std::fs::rename(&temporary, path)
-        .map_err(|_| CommandError::unavailable("The language could not be saved on this PC."))?;
-    Ok(())
+    ui_preferences::write_language_at(path, language)
+        .map_err(CommandError::from)
 }
-
-const UI_APPEARANCE_FILE: &str = "ui-appearance.txt";
-/// Interface appearance choices. `system` follows the OS light/dark preference;
-/// `light` and `dark` are explicit overrides. Must stay in sync with
-/// `AppearanceMode` in apps/desktop/src/appearance.ts.
-const UI_APPEARANCE_CODES: &[&str] = &["system", "light", "dark"];
 
 fn ui_appearance_path(app: &tauri::AppHandle) -> Result<PathBuf, CommandError> {
     Ok(app
@@ -396,47 +365,30 @@ fn ui_appearance_path(app: &tauri::AppHandle) -> Result<PathBuf, CommandError> {
 }
 
 fn validate_ui_appearance(appearance: &str) -> Result<(), CommandError> {
-    if UI_APPEARANCE_CODES.contains(&appearance) {
-        Ok(())
-    } else {
-        Err(CommandError {
-            code: "invalid_appearance",
-            message: "That interface appearance is not available.".into(),
-        })
-    }
+    ui_preferences::validate_appearance(appearance)
+        .map_err(CommandError::from)
 }
 
 fn normalize_ui_appearance(raw: &str) -> Option<String> {
-    let code = raw.trim();
-    if UI_APPEARANCE_CODES.contains(&code) {
-        Some(code.to_string())
-    } else {
-        None
-    }
+    ui_preferences::normalize_appearance(raw)
 }
 
 fn read_ui_appearance_at(path: &Path) -> Option<String> {
-    let raw = std::fs::read_to_string(path).ok()?;
-    normalize_ui_appearance(&raw)
+    ui_preferences::read_appearance_at(path)
 }
 
 fn read_ui_appearance(app: &tauri::AppHandle) -> Option<String> {
-    let path = app.path().app_local_data_dir().ok()?.join(UI_APPEARANCE_FILE);
+    let path = app
+        .path()
+        .app_local_data_dir()
+        .ok()?
+        .join(UI_APPEARANCE_FILE);
     read_ui_appearance_at(&path)
 }
 
 fn write_ui_appearance(path: &Path, appearance: &str) -> Result<(), CommandError> {
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).map_err(|_| {
-            CommandError::unavailable("The appearance preference folder is unavailable.")
-        })?;
-    }
-    let temporary = path.with_extension("txt.partial");
-    std::fs::write(&temporary, appearance.as_bytes())
-        .map_err(|_| CommandError::unavailable("The appearance could not be saved on this PC."))?;
-    std::fs::rename(&temporary, path)
-        .map_err(|_| CommandError::unavailable("The appearance could not be saved on this PC."))?;
-    Ok(())
+    ui_preferences::write_appearance_at(path, appearance)
+        .map_err(CommandError::from)
 }
 
 #[derive(serde::Serialize)]
@@ -449,17 +401,21 @@ struct AccessStatusResponse {
     appearance: Option<String>,
 }
 
+fn access_status_response(app: &tauri::AppHandle, status: AccessStatus) -> AccessStatusResponse {
+    AccessStatusResponse {
+        status,
+        language: read_ui_language(app),
+        appearance: read_ui_appearance(app),
+    }
+}
+
 #[tauri::command]
 async fn workspace_access_status(
     app: tauri::AppHandle,
     state: tauri::State<'_, LocalState>,
 ) -> Result<AccessStatusResponse, CommandError> {
     let status = with_workspace(state, |w| w.status()).await?;
-    Ok(AccessStatusResponse {
-        status,
-        language: read_ui_language(&app),
-        appearance: read_ui_appearance(&app),
-    })
+    Ok(access_status_response(&app, status))
 }
 
 #[tauri::command]
@@ -492,20 +448,24 @@ async fn set_ui_appearance(
 async fn setup_local_access(
     setup: OwnerSetup,
     password: String,
+    app: tauri::AppHandle,
     state: tauri::State<'_, LocalState>,
-) -> Result<AccessStatus, CommandError> {
+) -> Result<AccessStatusResponse, CommandError> {
     let password = Zeroizing::new(password);
-    with_workspace(state, move |w| w.provision_owner(setup, &password)).await
+    let status = with_workspace(state, move |w| w.provision_owner(setup, &password)).await?;
+    Ok(access_status_response(&app, status))
 }
 
 #[tauri::command]
 async fn unlock_workspace(
     username: String,
     password: String,
+    app: tauri::AppHandle,
     state: tauri::State<'_, LocalState>,
-) -> Result<AccessStatus, CommandError> {
+) -> Result<AccessStatusResponse, CommandError> {
     let password = Zeroizing::new(password);
-    with_workspace(state, move |w| w.login(&username, &password)).await
+    let status = with_workspace(state, move |w| w.login(&username, &password)).await?;
+    Ok(access_status_response(&app, status))
 }
 
 #[tauri::command]
@@ -2281,6 +2241,7 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sornio_local_store::ui_preferences::{UI_APPEARANCE_CODES, UI_LANGUAGE_CODES};
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     const TEST_KEY: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";

@@ -1,5 +1,7 @@
 # R25 experience foundation — partial draft
 
+> Historical initial partial draft — superseded by [r25-premium-design-system.md](r25-premium-design-system.md) and [r25-localization-continuity.md](r25-localization-continuity.md); its initial ledger is preserved verbatim below for lineage.
+
 Baseline: main `6f655490c2d41aeb4e361d4e6ddccf94824c20b9`. The heads of PRs #215 (`1554ffffbc1f5fd1d3ddefe0dcb3e82d9201024a`) and #216 (`94414bc857cecaef9a3ec360f52ee09205c31b33`) are ancestors; #217 was merged into this main commit. PR #126 remains open and is not represented as complete. The initial checkout was clean. Previous Windows qualification at `c33eed` does not qualify this new head.
 
 ## Source findings and changes

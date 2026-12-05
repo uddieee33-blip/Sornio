@@ -30,8 +30,8 @@ import { AccessGate } from './AccessGate';
 import { errorCode, errorMessage } from './access';
 import { I18nProvider, LanguagePicker, useI18n } from './i18n';
 import { AppearancePicker } from './AppearancePicker';
-import { getAppearance } from './appearance';
-import { SettingsCategoryHeader, SettingsHub, type SettingsCategory } from './SettingsHub';
+import { getAppearance, type AppearanceMode } from './appearance';
+import { SettingsCategoryHeader, SettingsHub, settingsCategoriesFor, type SettingsCategory } from './SettingsHub';
 import {
   IconChevron, IconCounter, IconCustomers, IconFinance, IconPayments,
   IconSearch, IconSettings, IconStock, IconSuppliers, IconTables,
@@ -53,6 +53,7 @@ function App({ onLocked, session }: { onLocked: (detail?: string) => void; sessi
   const { t, translate } = useI18n();
   const [workArea, setWorkArea] = useState<WorkArea>('counter');
   const [railCollapsed, setRailCollapsed] = useState(false);
+  const [appearance, setAppearance] = useState<AppearanceMode>(() => getAppearance());
   const [settingsCategory, setSettingsCategory] = useState<SettingsCategory>('all');
   const owner = session.principal.role === 'owner';
   const canAdd = session.principal.role !== 'cashier';
@@ -71,6 +72,11 @@ function App({ onLocked, session }: { onLocked: (detail?: string) => void; sessi
   const restoreFocusRef = useRef<HTMLElement | null>(null);
   useEffect(() => { if (lockPrompt) continueLockRef.current?.focus(); }, [lockPrompt]);
   useEffect(() => { if (reopenPrompt) keepEditingRef.current?.focus(); }, [reopenPrompt]);
+  useEffect(() => {
+    if (settingsCategory !== 'all' && !settingsCategoriesFor(owner).some(category => category.id === settingsCategory)) {
+      setSettingsCategory('all');
+    }
+  }, [owner, settingsCategory]);
   function dismissPrompt(kind: 'lock' | 'reopen') {
     if (kind === 'lock') setLockPrompt(false); else setReopenPrompt(false);
     const previous = restoreFocusRef.current;
@@ -315,7 +321,7 @@ function App({ onLocked, session }: { onLocked: (detail?: string) => void; sessi
         <section id="area-operations" tabIndex={-1} aria-label="Payments and closing">{native && snapshot ? <RetailPanel session={session} disabled={busy} refreshToken={retailRefresh} workstationSettings={workstationSettings} shopProfile={shopProfile} onChanged={retailChanged} onBusyChange={setRetailBusy} onDirtyChange={setRetailDirty}/> : null}</section>
         <section id="area-finance" tabIndex={-1} aria-label="Financial management">{native && snapshot && canSeeFinance ? <FinancePanel session={session} disabled={busy} onLocked={onLocked} onBusyChange={setFinanceBusy} onDirtyChange={setFinanceDirty} onGstChanged={refreshCheckout}/> : null}</section>
         <section id="area-settings" tabIndex={-1} aria-label="Business and access">
-        <SettingsHub active={settingsCategory} onSelect={setSettingsCategory}/>
+        <SettingsHub active={settingsCategory} owner={owner} onSelect={setSettingsCategory}/>
         <div className="settings-category" hidden={settingsCategory !== 'all' && settingsCategory !== 'my-business'}>
           <SettingsCategoryHeader category="my-business"/>
         <div className="workspace-grid">
@@ -337,7 +343,7 @@ function App({ onLocked, session }: { onLocked: (detail?: string) => void; sessi
               </div> : <button className="quiet-button" type="button" disabled={busy} onClick={() => { if (draftDirty) { restoreFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null; setReopenPrompt(true); } else void reopen(); }}>{t('Reopen saved draft')}</button>}
             </div> : null}
           </form> : null}
-          <aside className="side-panel"><p className="eyebrow">A STRONGER FOUNDATION</p><h2>A home on<br/>your desktop.</h2><p>The app screens are included in the Windows package. Opening this workspace does not load the public website.</p><div className="divider"/><h3>What this review includes</h3><ul><li>Local draft save and reopen</li><li>Encrypted device storage</li><li>Password lock and unlock</li><li>Local item and stock entry</li><li>Cash and credit checkout</li></ul><p className="footnote">Owner and staff access is enforced on this PC. LAN pairing and cloud backup are not enabled. This review does not replace your current business records.</p></aside>
+          <aside className="side-panel"><p className="eyebrow">{t("A STRONGER FOUNDATION")}</p><h2>{t("A home on")}<br/>{t("your desktop.")}</h2><p>{t("The app screens are included in the Windows package. Opening this workspace does not load the public website.")}</p><div className="divider"/><h3>{t("What this review includes")}</h3><ul><li>{t("Local draft save and reopen")}</li><li>{t("Encrypted device storage")}</li><li>{t("Password lock and unlock")}</li><li>{t("Local item and stock entry")}</li><li>{t("Cash and credit checkout")}</li></ul><p className="footnote">{t("Owner and staff access is enforced on this PC. LAN pairing and cloud backup are not enabled. This review does not replace your current business records.")}</p></aside>
         </div>
         </div>
         <div className="settings-category" hidden={settingsCategory !== 'all' && settingsCategory !== 'billing-taxes'}>
@@ -370,25 +376,25 @@ function App({ onLocked, session }: { onLocked: (detail?: string) => void; sessi
         </div>
         <div className="settings-category" hidden={settingsCategory !== 'all' && settingsCategory !== 'language-appearance'}>
           <SettingsCategoryHeader category="language-appearance"/>
-        {native && snapshot ? <div className="panel"><LanguagePicker disabled={busy}/><AppearancePicker mode={getAppearance()} disabled={busy}/></div> : null}
+        {native && snapshot ? <div className="panel"><LanguagePicker disabled={busy}/><AppearancePicker mode={appearance} disabled={busy} onSaved={setAppearance}/></div> : null}
         </div>
         <div className="settings-category" hidden={settingsCategory !== 'all' && settingsCategory !== 'printing-devices'}>
           <SettingsCategoryHeader category="printing-devices"/>
         {native && snapshot ? <WorkstationSettingsPanel owner={owner} disabled={busy} settings={workstationSettings} printers={printers} onSaved={setWorkstationSettings} onPrintersChanged={setPrinters} onLocked={onLocked} onBusyChange={setWorkstationBusy} onDirtyChange={setWorkstationDirty}/> : null}
         </div>
-        <div className="settings-category" hidden={settingsCategory !== 'all' && settingsCategory !== 'staff-permissions'}>
+        {owner ? <div className="settings-category" hidden={settingsCategory !== 'all' && settingsCategory !== 'staff-permissions'}>
           <SettingsCategoryHeader category="staff-permissions"/>
-        {native && snapshot && owner ? <StaffPanel disabled={busy || credentialDirty} refreshToken={staffRefresh} onBusyChange={setStaffBusy} onDirtyChange={setStaffDirty} onStaffCountChange={setStaffCount}/> : null}
-        </div>
+        {native && snapshot ? <StaffPanel disabled={busy || credentialDirty} refreshToken={staffRefresh} onBusyChange={setStaffBusy} onDirtyChange={setStaffDirty} onStaffCountChange={setStaffCount}/> : null}
+        </div> : null}
         <div className="settings-category" hidden={settingsCategory !== 'all' && settingsCategory !== 'backup-security'}>
           <SettingsCategoryHeader category="backup-security"/>
         {native && snapshot ? <CredentialsPanel owner={owner} disabled={busy} blockedByDraft={otherDirty} onLocked={onLocked} onBusyChange={setCredentialBusy} onDirtyChange={setCredentialDirty} onStaffChanged={staffChanged}/> : null}
         {native && snapshot && owner ? <BackupPanel configured canConfigureSchedule={owner} backupConfig={backupConfig} onBackupConfigChange={setBackupConfig} disabled={busy || staffDirty || catalogDirty || draftDirty || checkoutDirty || customerDirty || retailDirty || supplierDirty || credentialDirty} onBusyChange={setBackupBusy} onDirtyChange={setBackupDirty} onRestored={onLocked} onLocked={onLocked}/> : null}
         </div>
-        <div className="settings-category" hidden={settingsCategory !== 'all' && settingsCategory !== 'advanced'}>
+        {owner ? <div className="settings-category" hidden={settingsCategory !== 'all' && settingsCategory !== 'advanced'}>
           <SettingsCategoryHeader category="advanced"/>
-        {native && snapshot && owner ? <SavedCopies revision={snapshot.revision} disabled={busy} dirty={draftDirty} onLocked={onLocked} onRestore={(source) => void restore(source)}/> : null}
-        </div></section>
+        {native && snapshot ? <SavedCopies revision={snapshot.revision} disabled={busy} dirty={draftDirty} onLocked={onLocked} onRestore={(source) => void restore(source)}/> : null}
+        </div> : null}</section>
       </div>
     </main>
   </div>;

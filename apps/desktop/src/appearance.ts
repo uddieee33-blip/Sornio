@@ -11,7 +11,7 @@
  * renderer free of localStorage/sessionStorage as the desktop contract requires.
  *
  * Must stay in sync with `UI_APPEARANCE_CODES` in
- * apps/desktop/src-tauri/src/main.rs.
+ * packages/local-store/src/ui_preferences.rs.
  */
 export type AppearanceMode = 'system' | 'light' | 'dark';
 

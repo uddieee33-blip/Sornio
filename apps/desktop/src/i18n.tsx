@@ -58,8 +58,13 @@ export function I18nProvider({ children }: { children: ReactNode }) {
   setActiveLanguage(lang);
 
   useEffect(() => {
-    document.documentElement.lang = entry.locale;
-    document.documentElement.dir = entry.direction;
+    const root = document.documentElement;
+    const previousFont = root.style.fontFamily;
+    root.lang = entry.locale;
+    root.dir = entry.direction;
+    root.dataset.script = entry.defaultScript.toLowerCase();
+    root.style.fontFamily = entry.fontStack.join(', ');
+    return () => { root.style.fontFamily = previousFont; };
   }, [entry]);
 
   const applyLanguage = useCallback((code: string | null | undefined) => {

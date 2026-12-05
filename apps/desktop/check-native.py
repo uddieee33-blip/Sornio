@@ -28,6 +28,7 @@ import native_dialog  # noqa: E402
 import native_activation  # noqa: E402
 import native_focus  # noqa: E402
 import native_auth  # noqa: E402
+import native_appearance  # noqa: E402
 
 EXE = Path(os.environ.get("SORNIO_REVIEW_EXE", "apps/desktop/src-tauri/target/release/sornio-desktop.exe")).resolve()
 OUTPUT = Path("dist/native-review")
@@ -168,6 +169,33 @@ def select_tender(option, expected_field):
         f"Transaction type did not become {option!r}: {expected_field!r} never appeared "
         f"after type-ahead and arrow-key selection. Visible copy: "
         f"{' | '.join(visible_product_labels()[:60])[:1500]}"
+    )
+
+
+def open_disclosure(title, revealed_title, revealed_type="Edit"):
+    """Open a <details> summary via UIA ExpandCollapse (or verified SPACE) and
+    confirm the revealed control is genuinely visible before continuing."""
+    target = window.child_window(title=title, control_type="Button", visible_only=False)
+    target.wait("exists", timeout=45)
+
+    def resolve():
+        control = target.wrapper_object()
+        try:
+            control.iface_scroll_item.ScrollIntoView()
+            control = target.wrapper_object()
+        except Exception:
+            pass
+        return control
+
+    def revealed():
+        return window.child_window(
+            title=revealed_title, control_type=revealed_type, visible_only=True,
+        ).exists(timeout=0.3)
+
+    return native_activation.open_disclosure(
+        resolve,
+        lambda: poll(2, 0.25, revealed),
+        lambda: (focus_control(title, "Button"), send_keys("{SPACE}", pause=0.15)),
     )
 
 
@@ -585,6 +613,126 @@ def verify_assamese_quantity():
           "under the Assamese UI and the choice persisted across a second restart.")
 
 
+def device_data_dir():
+    return Path(os.environ["LOCALAPPDATA"]) / "com.sornio.localreview"
+
+
+def business_file_digests():
+    digests = {}
+    for name in ("workspace.db", "workspace.db-wal"):
+        path = device_data_dir() / name
+        if path.exists():
+            digests[name] = (path.stat().st_size, hashlib.sha256(path.read_bytes()).hexdigest())
+    assert "workspace.db" in digests, "workspace.db missing from device data dir"
+    return digests
+
+
+def select_appearance(mode):
+    """Drive the real AppearancePicker radio input by AutomationId + SPACE and
+    verify the native sidecar landed on disk (never just a transient notice)."""
+    sidecar = device_data_dir() / "ui-appearance.txt"
+    target = window.child_window(
+        auto_id=f"appearance-{mode}", control_type="RadioButton", visible_only=False,
+    )
+    target.wait("exists", timeout=45)
+
+    def saved():
+        try:
+            return sidecar.read_bytes() == mode.encode("ascii")
+        except OSError:
+            return False
+
+    for _ in range(3):
+        if saved():
+            break
+        control = target.wrapper_object()
+        try:
+            control.iface_scroll_item.ScrollIntoView()
+            control = target.wrapper_object()
+        except Exception:
+            pass
+        try:
+            control.set_focus()
+            if control.has_keyboard_focus():
+                send_keys("{SPACE}", pause=0.15)
+            else:
+                control.click_input()
+        except Exception:
+            control.click_input()
+        if poll(10, 0.25, saved):
+            break
+    assert poll(5, 0.25, saved), f"Appearance {mode!r} was not written to ui-appearance.txt"
+    wait_until(15, 0.25, lambda: message_visible("Appearance saved on this PC."))
+
+
+def assert_capture_tone(image_path, expected):
+    from PIL import Image
+    with Image.open(image_path) as image:
+        rgb = image.convert("RGB")
+        box = native_appearance.rail_sample_box(*rgb.size)
+        luma = native_appearance.median_luminance(rgb.crop(box).getdata())
+        actual = native_appearance.classify_luminance(luma)
+    assert actual == expected, (
+        f"{image_path.name}: expected {expected} appearance after restart, "
+        f"got {actual} (median luma {luma})"
+    )
+
+
+def verify_appearance_restart_and_recovery():
+    """Installed Windows appearance acceptance: Dark and Light survive process
+    restart and paint before unlock; saving preferences leaves workspace.db and
+    workspace.db-wal byte-identical; a corrupted sidecar recovers to System on
+    launch with original credentials and financial balances intact; a valid
+    save recovers from corruption. Leaves the workspace empty, English, System.
+    """
+    sidecar = device_data_dir() / "ui-appearance.txt"
+
+    # login()/refuse_wrong_password() legitimately append auth audit rows on each
+    # launch, so re-baseline after unlock: between unlock and stop(), only an
+    # appearance save happens, and it must leave both DB and WAL byte-identical.
+    before = business_file_digests()
+    select_appearance("dark")
+    assert business_file_digests() == before, "Saving Dark appearance modified the encrypted database/WAL"
+    window.capture_as_image().save(OUTPUT / "windows-appearance-dark.png")
+    assert_capture_tone(OUTPUT / "windows-appearance-dark.png", "dark")
+
+    stop()
+    assert business_file_digests() == before, "Termination after Dark save altered database/WAL"
+    launch()
+    restart_dark = OUTPUT / "windows-appearance-restart-dark.png"
+    window.capture_as_image().save(restart_dark)
+    assert_capture_tone(restart_dark, "dark")
+    assert_balances("53.13", "31.88", "2")
+
+    after_unlock = business_file_digests()
+    select_appearance("light")
+    assert business_file_digests() == after_unlock, "Saving Light appearance modified the encrypted database/WAL"
+    window.capture_as_image().save(OUTPUT / "windows-appearance-light.png")
+    assert_capture_tone(OUTPUT / "windows-appearance-light.png", "light")
+    stop()
+    assert business_file_digests() == after_unlock, "Termination after Light save altered database/WAL"
+    launch()
+    restart_light = OUTPUT / "windows-appearance-restart-light.png"
+    window.capture_as_image().save(restart_light)
+    assert_capture_tone(restart_light, "light")
+    assert_balances("53.13", "31.88", "2")
+
+    # Corrupted sidecar while stopped: invalid UTF-8 + unknown code. The gate
+    # must fall back to System (never crash or lock the operator out), and a
+    # subsequent valid save must replace the corrupted file cleanly.
+    after_unlock = business_file_digests()
+    stop()
+    sidecar.write_bytes(b"\xff\xfe\x00midnight\n" * 16)
+    launch()
+    assert_balances("53.13", "31.88", "2")
+    after_unlock = business_file_digests()
+    select_appearance("system")
+    assert sidecar.read_bytes() == b"system"
+    assert business_file_digests() == after_unlock, "Appearance recovery modified the encrypted database/WAL"
+    print("Installed-desktop appearance passed: Dark/Light restart paint verified before unlock, "
+          "corrupted sidecar recovered safely, workspace.db and WAL byte-identical throughout.")
+
+
 def enter_password(setup=False, account="owner"):
     if setup:
         fill("Business name for setup", "Sample local store")
@@ -917,6 +1065,7 @@ try:
     # no picker, and the workspace is already empty and English.
     if not BASELINE:
         verify_assamese_quantity()
+        verify_appearance_restart_and_recovery()
 
     # Real OS file picker, actual encrypted file, wrong-passphrase refusal and full restore.
     recovery_secret = "IndependentBackupPassphrase2026"

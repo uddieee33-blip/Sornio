@@ -69,7 +69,10 @@ export function AccessGate({ children }: { children: (onLocked: (detail?: string
         ? { username, password }
         : { setup: { businessName: business, businessType, displayName, username }, password });
       const identity = await invoke<LocalSession>('read_local_session');
-      setNativeSession(identity); setSession(identity); applyLanguage(status.language); applyAppearance(normalizeAppearance(status.appearance)); setAccess(status);
+      setNativeSession(identity); setSession(identity); applyLanguage(status.language);
+      // Never clobber a sidecar-restored theme if a status reply omits appearance.
+      if (status.appearance !== undefined) applyAppearance(normalizeAppearance(status.appearance));
+      setAccess(status);
     } catch (error: unknown) {
       setMessage(errorMessage(error, 'Local access could not be opened. Try again.'));
       if (errorCode(error) === 'already_configured' || errorCode(error) === 'not_configured') {

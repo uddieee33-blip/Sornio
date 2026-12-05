@@ -36,4 +36,4 @@ for (const file of readdirSync(src).filter(name => name.endsWith('.tsx'))) {
   }
   visit(tree);
 }
-console.log(JSON.stringify({ note: 'Key counts do not establish translation quality, rendering, receipt completeness or production readiness. Punjabi is receipt-only, not a selectable desktop UI catalogue. Hardcoded strings are conservative static candidates.', languages: rows, hardcodedCandidates: hardcoded }, null, 2));
+console.log(JSON.stringify({ note: 'Key counts do not establish translation quality, rendering, receipt completeness or production readiness. Punjabi and Hindi have partial catalogues only (Punjabi selectable for receipts, neither selectable as a full desktop UI language). Hardcoded strings are conservative static candidates.', languages: rows, hardcodedCandidates: hardcoded }, null, 2));

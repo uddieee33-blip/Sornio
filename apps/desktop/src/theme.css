@@ -81,7 +81,7 @@
   --focus-ring: var(--signature-blue);
 
   /* ---- Typography ---- */
-  --font-ui: Inter, "Segoe UI", system-ui, "Sornio Gurmukhi", "Sornio Bengali", sans-serif;
+  --font-ui: Inter, "Segoe UI", system-ui, "Sornio Gurmukhi", "Sornio Bengali", "Sornio Devanagari", sans-serif;
   --text-3xs: 10px;
   --text-2xs: 11px;
   --text-xs: 12px;
