@@ -50,7 +50,7 @@ qualification is delegated to GitHub Actions.
 | Root production build | Pass |
 | Desktop `tsc --noEmit && vite build` | Pass; existing large-chunk warning only |
 | Desktop receipt/payment tests | 55/55 pass |
-| Acceptance contracts | 68/68 pass |
+| Acceptance contracts | 69/69 pass |
 | Native helper regressions | 56 run, 55 pass, 1 Windows-only skip |
 | Mocked-IPC UI check | Pass, including Overview values, finance read failure and skip link |
 | Mocked-IPC focus/readiness check | Pass, including delayed checkout, F2 and preserved typing |
@@ -63,7 +63,7 @@ Run links are authoritative and may outlive local screenshots.
 
 | Workflow | Run | Status |
 | --- | --- | --- |
-| Windows local workspace, installer, upgrade/offline and native acceptance | [47664370051](https://github.com/uddieee33-blip/Sornio/actions/runs/47664370051) | Pending behind the preceding `2171233` run |
+| Windows local workspace, installer, upgrade/offline and native acceptance | [47667046018](https://github.com/uddieee33-blip/Sornio/actions/runs/47667046018) | Pending; preceding run exposed and fixed hidden-panel balance assertions |
 | Native local-store debug/release tests | [47664376149](https://github.com/uddieee33-blip/Sornio/actions/runs/47664376149) | In progress; preceding `2171233` run passed 443 tests per profile, 9 ignored |
 | Workspace browser and native integration review | [47664370033](https://github.com/uddieee33-blip/Sornio/actions/runs/47664370033) | In progress; earlier unbounded run timed out at 45m |
 | Bounded browser and native integration review | [47664369667](https://github.com/uddieee33-blip/Sornio/actions/runs/47664369667) | Pass on `6759709`, including checkout recovery and visible inventory assertions |
