@@ -179,6 +179,11 @@ class WorkAreaNavigation(unittest.TestCase):
     def test_late_native_stages_leave_the_previous_work_area_explicitly(self):
         source = module_source(NATIVE)
         self.assertIn(
+            'activate_work_area("counter")\n    assert saved_invoice_id() == credit_id, "Saved invoice changed after restart"',
+            source,
+            "the reopened receipt must be read in Counter, not the Settings panel left by the draft check",
+        )
+        self.assertIn(
             'activate("Start next retail operation")\n    activate_work_area("counter")\n    activate("Refresh checkout")',
             source,
             "the mixed split sale must leave Payments & closing before using Checkout",

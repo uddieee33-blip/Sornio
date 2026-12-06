@@ -1207,10 +1207,10 @@ try:
     note = focus_control("Workspace note", "Edit")
     assert note.get_value() == ORIGINAL_NOTE, "Restored note changed after unlock/reopen"
     window.child_window(title="Restore saved copy 3", control_type="Button", visible_only=False).wait("exists", timeout=30)
+    activate_work_area("counter")
     assert saved_invoice_id() == credit_id, "Saved invoice changed after restart"
     assert_balances("53.13", "31.88", "2")
     window.capture_as_image().save(OUTPUT / "windows-local-reopened.png")
-    activate_work_area("counter")
 
     # Installed-desktop Assamese acceptance while the saved receipt is on screen.
     if BASELINE:
