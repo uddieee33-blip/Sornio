@@ -1072,7 +1072,6 @@ try:
         assert_saved_total('1,000.00')
         window.capture_as_image().save(OUTPUT / 'windows-installed-preserved.png')
         activate_work_area("suppliers")
-        activate_link('Suppliers & purchases')
         activate('Open supplier native-supplier-1')
         wait_until(30, 0.5, lambda: message_visible('Supplier statement · closing balance ₹125.00'))
         activate('Open order PO-1')
@@ -1566,6 +1565,7 @@ try:
     activate("Confirm retail operation")
     window.child_window(title="Start next retail operation", control_type="Button", visible_only=False).wait("exists", timeout=30)
     activate("Start next retail operation")
+    activate_work_area("counter")
     activate("Refresh checkout")
     assert_balances("95.64", "0.00", "1.75")
     fill("Search items for sale", "NATIVE-RICE")
@@ -1613,6 +1613,7 @@ try:
     # The ₹400.00 credit part needs headroom: native-customer-1 has a ₹50.00
     # limit, so create a fresh customer through the owner UI with NO credit
     # limit (blank means no limit) and use it for this sale.
+    activate_work_area("customers")
     if window.child_window(title="Cancel customer edit", control_type="Button", visible_only=False).exists(timeout=0.1):
         activate("Cancel customer edit")
     fill("Customer ID", "native-customer-2")
@@ -1624,6 +1625,7 @@ try:
     activate("Save customer")
     wait_until(30, 0.5, lambda: message_visible("Customer saved."))
     # A ₹1,000.00-priced item so the invoice total is exact at 0% tax.
+    activate_work_area("stock")
     fill("Item name", "Phase 5 acceptance ghee")
     fill("Item code (optional)", "P5-GHEE-1000")
     fill("Unit price (₹)", "1000.00")
@@ -1635,6 +1637,7 @@ try:
     # After the restart the checkout panel shows the last saved receipt, so the
     # fresh-sale button is "Start next sale" (the retail panel's own button only
     # exists while a retail-operation receipt is pending).
+    activate_work_area("counter")
     activate("Start next sale")
     activate("Refresh checkout")
     assert_balances("101.64", "4.63", "1.5")
@@ -1694,7 +1697,7 @@ try:
     print("Native retail release: real cash/UPI split, pending/unverified separation, explicit manual statement match, forced match receipt recovery, authorized return, cash refund, pending digital refund, atomic stock restoration, saved CA CSV and exact cashier variance passed.")
     # Phase 22: operate the full lifecycle through the installed release app.
     purchasing_started = time.monotonic()
-    activate_link("Suppliers & purchases")
+    activate_work_area("suppliers")
     wait_until(30, 0.2, lambda: message_visible("Suppliers are up to date."))
     fill("Supplier ID", "native-supplier-1")
     fill("Supplier name", "Native supplier")
@@ -1755,7 +1758,7 @@ try:
     FIRST_RECEIPT_ACCRUAL = int(parsed.group(1).replace(",", "")) * 100 + int(parsed.group(2))
     stop()
     launch()
-    activate_link("Suppliers & purchases")
+    activate_work_area("suppliers")
     activate("Open supplier native-supplier-1")
     wait_until(30, 0.5, lambda: message_visible(opening_balance))
     assert_closing_balance(FIRST_RECEIPT_ACCRUAL)
@@ -1788,13 +1791,14 @@ try:
     window.capture_as_image().save(OUTPUT / "windows-purchasing-lifecycle.png")
     stop()
     launch()
-    activate_link("Suppliers & purchases")
+    activate_work_area("suppliers")
     activate("Open supplier native-supplier-1")
     wait_until(30, 0.5, lambda: message_visible("Supplier statement · closing balance ₹125.00"))
     activate("Open order PO-1")
     wait_until(30, 0.5, lambda: message_visible("PO-1 · Closed"))
     window.capture_as_image().save(OUTPUT / "windows-purchasing-reopened.png")
     # Export and restore the actual purchasing records through the OS pickers.
+    activate_work_area("settings")
     attach_backup_controls()
     purchasing_backup, backup_id, digest = export_backup(
         Path(os.environ["TEMP"]) / ("purchasing-" + str(uuid4()) + ".sorniobackup"))
@@ -1833,7 +1837,7 @@ try:
     activate("Create safety backup and restore")
     assert_locked()
     enter_password()
-    activate_link("Suppliers & purchases")
+    activate_work_area("suppliers")
     activate("Open supplier native-supplier-1")
     wait_until(30, 0.5, lambda: message_visible("Supplier statement · closing balance ₹125.00"))
     activate("Open order PO-1")

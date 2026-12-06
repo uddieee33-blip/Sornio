@@ -148,6 +148,42 @@ class WorkAreaNavigation(unittest.TestCase):
         self.assertIn('auto_id=f"area-{area}"', source)
         self.assertIn('auto_id="area-overview"', source, "launch must verify the Overview-first landing panel")
 
+    def test_gst_scenario_navigates_every_hidden_work_area_in_order(self):
+        source = module_source(HERE / "native_gst_scenario.py")
+        calls = re.findall(r'activate_work_area\("([^"]+)"\)', source)
+        self.assertEqual(calls, [
+            "finance", "stock", "customers", "counter", "stock", "counter",
+            "operations", "suppliers", "suppliers", "suppliers",
+        ])
+
+    def test_late_native_stages_leave_the_previous_work_area_explicitly(self):
+        source = module_source(NATIVE)
+        self.assertIn(
+            'activate("Start next retail operation")\n    activate_work_area("counter")\n    activate("Refresh checkout")',
+            source,
+            "the mixed split sale must leave Payments & closing before using Checkout",
+        )
+        self.assertIn(
+            'activate_work_area("customers")\n    if window.child_window(title="Cancel customer edit"',
+            source,
+            "the Phase 5 customer must be created in the customer work area",
+        )
+        self.assertIn(
+            'activate_work_area("stock")\n    fill("Item name", "Phase 5 acceptance ghee")',
+            source,
+            "the Phase 5 item must be created in the stock work area",
+        )
+        self.assertIn(
+            'activate_work_area("counter")\n    activate("Start next sale")\n    activate("Refresh checkout")',
+            source,
+            "the Phase 5 sale must return to Checkout after item creation",
+        )
+        self.assertIn(
+            'activate_work_area("settings")\n    attach_backup_controls()\n    purchasing_backup',
+            source,
+            "purchasing backup controls live in Settings, not the supplier panel",
+        )
+
 
 class StockArithmetic(unittest.TestCase):
     def test_audit_stock_baseline_matches_the_gui_assertions(self):
