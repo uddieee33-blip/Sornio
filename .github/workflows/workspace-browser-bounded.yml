@@ -1,0 +1,127 @@
+name: Desktop browser qualification (bounded)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  desktop-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      CARGO_TERM_COLOR: never
+      CARGO_BUILD_JOBS: '2'
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84bfbd3f7d6820020 # v4
+        with:
+          node-version: 24
+          cache: npm
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: packages/local-store
+      - name: Install desktop dependencies
+        run: npm ci --prefix apps/desktop
+      - name: Build the real native review bridge
+        run: cargo build --locked --manifest-path packages/local-store/Cargo.toml --example cashier_review_bridge
+      - name: Build the desktop UI
+        run: npm run build --prefix apps/desktop
+      - name: Install isolated browser tooling
+        run: |
+          npm install --prefix "$RUNNER_TEMP/sornio-browser" --no-package-lock playwright@1.62.1
+          node "$RUNNER_TEMP/sornio-browser/node_modules/playwright/cli.js" install --with-deps chromium
+      - name: Run bounded desktop browser checks
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm run dev --prefix apps/desktop > /tmp/sornio-desktop-server.log 2>&1 &
+          desktop_pid=$!
+          trap 'kill "$desktop_pid" || true' EXIT
+          ready=0
+          for attempt in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:1420 > /dev/null; then ready=1; break; fi
+            if ! kill -0 "$desktop_pid" 2>/dev/null; then break; fi
+            sleep 1
+          done
+          if [ "$ready" -ne 1 ]; then
+            echo "::error::the desktop dev server never became ready on port 1420"
+            tail -40 /tmp/sornio-desktop-server.log || true
+            exit 1
+          fi
+          export NODE_PATH="$RUNNER_TEMP/sornio-browser/node_modules"
+          log=/tmp/sornio-desktop-checks.log
+          : > "$log"
+          failed_checks=()
+          failed_code=0
+          run_check() {
+            local name="$1"; shift
+            local check_log="/tmp/sornio-desktop-check-$name.log"
+            echo "::group::Desktop UI check $name"
+            set +e
+            timeout --signal=TERM --kill-after=5s 120s \
+              node "apps/desktop/$name.cjs" "$@" 2>&1 | tee -a "$log" "$check_log"
+            local -a statuses=("${PIPESTATUS[@]}")
+            set -e
+            local code=${statuses[0]}
+            if [ "${statuses[1]}" -ne 0 ]; then
+              echo "::error::Desktop UI check $name log write failed"
+              if [ "$code" -eq 0 ]; then code=${statuses[1]}; fi
+            fi
+            if [ "$code" -ne 0 ]; then
+              echo "::error::Desktop UI check $name failed or timed out (exit ${code})"
+              tail -40 "$check_log" | sed -e 's/%/%25/g' -e 's/\r/%0D/g' -e 's/$/%0A/' | tr -d '\n' \
+                | sed "s/^/::error::desktop UI check $name failure: /" || true
+              failed_checks+=("$name")
+              if [ "$failed_code" -eq 0 ]; then failed_code=$code; fi
+            else
+              echo "desktop UI check $name passed"
+            fi
+            echo "::endgroup::"
+          }
+          run_check check-ui
+          run_check check-focus
+          run_check check-inventory-refresh
+          run_check check-checkout http://127.0.0.1:1420 "" /tmp/sornio-screenshots/checkout
+          run_check check-receipts http://127.0.0.1:1420 "" /tmp/sornio-screenshots/receipts
+          run_check check-authorization
+          run_check check-backup
+          run_check check-credentials
+          run_check check-customers
+          run_check check-statement-print http://127.0.0.1:1420 "" /tmp/sornio-screenshots/customer-statements
+          run_check check-retail
+          run_check check-inventory-recovery
+          run_check check-suppliers
+          run_check check-finance
+          echo "::group::R27 gallery capture"
+          set +e
+          timeout --signal=TERM --kill-after=5s 120s \
+            node apps/desktop/capture-previews.mjs http://127.0.0.1:1420 "" /tmp/sornio-screenshots/r27 r27- 2>&1 \
+            | tee -a "$log" /tmp/sornio-desktop-check-capture.log
+          capture_status=("${PIPESTATUS[@]}")
+          set -e
+          if [ "${capture_status[0]}" -ne 0 ]; then
+            failed_checks+=("capture-previews")
+            if [ "$failed_code" -eq 0 ]; then failed_code=${capture_status[0]}; fi
+          fi
+          echo "::endgroup::"
+          if [ "${#failed_checks[@]}" -gt 0 ]; then
+            echo "::error::${#failed_checks[@]} desktop check(s) failed: ${failed_checks[*]}"
+            exit "$failed_code"
+          fi
+      - name: Upload desktop browser evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: Sornio-desktop-browser-bounded
+          path: |
+            /tmp/sornio-screenshots/
+            /tmp/sornio-desktop-server.log
+            /tmp/sornio-desktop-checks.log
+            /tmp/sornio-desktop-check-*.log
+          if-no-files-found: ignore
+          retention-days: 7
