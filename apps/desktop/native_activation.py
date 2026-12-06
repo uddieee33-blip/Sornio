@@ -106,10 +106,22 @@ def radio_selection_details(control) -> dict:
     (MSAA STATE_SYSTEM_CHECKED). Returning each probe's value or exception
     type makes failures diagnosable instead of looking like an unchecked box.
     """
+    def legacy_state():
+        # pywinauto exposes no iface_legacy_accessible shortcut; query the COM
+        # pattern directly (lazy import keeps Linux unit tests platform-free).
+        from pywinauto.windows.uia_defines import IUIA
+        client = IUIA().ui_automation_client
+        pattern = control.element_info._element.GetCurrentPattern(
+            client.UIA_LegacyIAccessiblePatternId
+        ).QueryInterface(client.IUIAutomationLegacyIAccessiblePattern)
+        return pattern.CurrentState
+
     probes = {
+        # Matches pywinauto UIAWrapper.is_selected() ("Usually applied for
+        # controls like: a radio button, a tree view item, a list item").
+        "selection_item": lambda: control.iface_selection_item.CurrentIsSelected,
         "toggle": lambda: control.iface_toggle.CurrentToggleState,
-        "selection_item": lambda: control.iface_selection_item.IsSelected,
-        "legacy_state": lambda: control.iface_legacy_accessible.CurrentState,
+        "legacy_state": legacy_state,
     }
     details = {}
     for name, probe in probes.items():
@@ -123,7 +135,7 @@ def radio_selection_details(control) -> dict:
 def radio_is_selected(control) -> bool:
     """True when any supported UIA pattern reports the radio as checked."""
     details = radio_selection_details(control)
-    if details["toggle"] == 1 or details["selection_item"] == 1:
+    if details["selection_item"] == 1 or details["toggle"] == 1:
         return True
     legacy = details["legacy_state"]
     return isinstance(legacy, int) and bool(legacy & STATE_SYSTEM_CHECKED)

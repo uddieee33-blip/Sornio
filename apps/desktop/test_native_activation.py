@@ -162,8 +162,8 @@ class UnsupportedPattern:
 def fake_radio(toggle=None, selected=None, legacy=None):
     return type("C", (), {
         "iface_toggle": UnsupportedPattern() if toggle is None else FakeToggle(toggle),
-        "iface_selection_item": UnsupportedPattern() if selected is None else type("S", (), {"IsSelected": selected})(),
-        "iface_legacy_accessible": UnsupportedPattern() if legacy is None else type("L", (), {"CurrentState": legacy})(),
+        "iface_selection_item": UnsupportedPattern() if selected is None else type("S", (), {"CurrentIsSelected": selected})(),
+        "element_info": UnsupportedPattern() if legacy is None else type("E", (), {"CurrentState": legacy})(),
     })()
 
 
@@ -179,13 +179,28 @@ class RadioSelectionTests(unittest.TestCase):
         self.assertFalse(na.radio_is_selected(fake_radio(selected=0)))
 
     def test_legacy_msaa_checked_bit_fallback_when_uia_patterns_missing(self):
-        self.assertTrue(na.radio_is_selected(fake_radio(legacy=0x10 | 0x04)))
-        self.assertFalse(na.radio_is_selected(fake_radio(legacy=0x04)))
+        import types
+        from unittest import mock
+        control = fake_radio()
+        fake_module = types.ModuleType("pywinauto.windows.uia_defines")
+        fake_module.IUIA = mock.MagicMock()
+        client = fake_module.IUIA.return_value.ui_automation_client
+        client.UIA_LegacyIAccessiblePatternId = 10018
+        control.element_info = mock.MagicMock()
+        legacy = control.element_info._element.GetCurrentPattern.return_value.QueryInterface.return_value
+        with mock.patch.dict("sys.modules", {"pywinauto.windows.uia_defines": fake_module}):
+            legacy.CurrentState = 0x10 | 0x04
+            self.assertTrue(na.radio_is_selected(control))
+            legacy.CurrentState = 0x04
+            self.assertFalse(na.radio_is_selected(control))
+        control.element_info._element.GetCurrentPattern.assert_called_with(10018)
 
     def test_all_patterns_unsupported_returns_false_with_diagnostics(self):
         control = fake_radio()
         self.assertFalse(na.radio_is_selected(control))
         details = na.radio_selection_details(control)
         self.assertEqual(set(details), {"toggle", "selection_item", "legacy_state"})
-        for value in details.values():
-            self.assertIn("RuntimeError: pattern not supported", value)
+        self.assertIn("RuntimeError: pattern not supported", details["selection_item"])
+        self.assertIn("RuntimeError: pattern not supported", details["toggle"])
+        self.assertTrue("pattern not supported" in details["legacy_state"]
+                        or "No module named 'pywinauto'" in details["legacy_state"])
