@@ -1,5 +1,8 @@
 name: Desktop browser qualification (bounded)
 on:
+  push:
+    branches: ['arena/*']
+    paths: ['.github/workflows/workspace-browser-bounded.yml']
   workflow_dispatch:
 permissions:
   contents: read
