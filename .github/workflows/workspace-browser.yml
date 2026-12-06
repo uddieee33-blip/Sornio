@@ -14,7 +14,10 @@ permissions:
 jobs:
   browser:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # Native debug/release tests can take ~25 minutes on a cold runner. Keep
+    # enough room for the desktop checks without allowing one stale locator to
+    # consume the entire job; each desktop check also has its own bound below.
+    timeout-minutes: 75
     env:
       RUST_TEST_THREADS: '4'
       CARGO_BUILD_JOBS: '2'
@@ -253,8 +256,12 @@ jobs:
             local name="$1"; shift
             local -a statuses
             local check_log="/tmp/sornio-desktop-check-$name.log"
+            echo "::group::Desktop UI check $name"
             set +e
-            node "apps/desktop/$name.cjs" "$@" 2>&1 | tee -a "$log" "$check_log"
+            # A stale hidden-panel locator must fail its own check with a named
+            # timeout, not hang the whole job behind an opaque cancellation.
+            timeout --signal=TERM --kill-after=5s 120s \
+              node "apps/desktop/$name.cjs" "$@" 2>&1 | tee -a "$log" "$check_log"
             statuses=("${PIPESTATUS[@]}")
             set -e
             local code=${statuses[0]}
@@ -271,6 +278,7 @@ jobs:
             else
               echo "desktop UI check $name passed"
             fi
+            echo "::endgroup::"
             return 0
           }
           run_check check-ui
@@ -290,6 +298,7 @@ jobs:
           # Genuine browser renders of the real React UI. The bridge is
           # synthetic IPC, so these are design evidence, never native proof.
           NODE_PATH="$RUNNER_TEMP/sornio-browser/node_modules" \
+            timeout --signal=TERM --kill-after=5s 120s \
             node apps/desktop/capture-previews.mjs http://127.0.0.1:1420 "" /tmp/sornio-screenshots/r27 r27-
           if [ "${#failed_checks[@]}" -gt 0 ]; then
             echo "::error::${#failed_checks[@]} desktop UI check(s) failed: ${failed_checks[*]}"
