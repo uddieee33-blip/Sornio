@@ -210,7 +210,11 @@ async function stopBridge() {
     assert.match(firstId,/^[a-f0-9-]{36}$/);
     assert.equal(await label('Saved invoice ID').getAttribute('readonly'),'');
     await page.getByText('Cash recorded: ₹55.79',{exact:true}).waitFor();
+    // Inventory is hidden while Counter is selected; inspect the actual
+    // refreshed count in its visible work area rather than a hidden row.
+    await navigate('stock');
     await page.getByRole('list',{name:'Saved local items'}).getByText('8.75 kg',{exact:true}).waitFor();
+    await navigate('counter');
     const firstRequest = calls.find(call=>call.command==='post_local_invoice').args.request;
     assert.deepEqual(Object.keys(firstRequest.lines[0]).sort(),['expectedRevision','productId','quantityMilli']);
     assert.equal(firstRequest.operationId,firstId);
