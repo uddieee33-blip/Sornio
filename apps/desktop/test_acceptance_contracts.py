@@ -861,6 +861,16 @@ class InstalledAppearanceWiring(unittest.TestCase):
         self.assertLess(body.index("capture_tone_matches(gate_png, gate_tone)"),
                         body.index("refuse_wrong_password()"))
 
+    def test_assamese_quantity_reads_a_fresh_polled_handle(self):
+        tree = ast.parse(module_source(NATIVE))
+        stage = next(n for n in ast.walk(tree)
+                     if isinstance(n, ast.FunctionDef) and n.name == "verify_assamese_quantity")
+        body = ast.unparse(stage)
+        self.assertNotIn("qty.get_value()", body)
+        self.assertIn("quantity_value()", body)
+        self.assertIn("poll(5, 0.25,", body)
+        self.assertIn("observed", body)
+
     def test_corrupt_sidecar_recovery_never_reclicks_an_already_checked_radio(self):
         source = module_source(NATIVE)
         tree = ast.parse(source)

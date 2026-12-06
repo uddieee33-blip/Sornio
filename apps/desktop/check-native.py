@@ -601,9 +601,28 @@ def verify_assamese_quantity():
     # chrome and the receipt localize, so these locators work under Assamese.
     fill("Search items for sale", "NATIVE-RICE")
     send_keys("{ENTER}", pause=0.2)
-    qty = focus_control("Quantity for Sample native rice (pcs)", "Edit")
-    fill("Quantity for Sample native rice (pcs)", "1.250")
-    assert qty.get_value() == "1.250", "Editable quantity must stay Latin ASCII under Assamese UI"
+    def quantity_value():
+        # Re-resolve a fresh UIA handle: a wrapper captured before ScrollIntoView
+        # or a trailing keystroke still dispatching can read back stale text.
+        try:
+            control = window.child_window(
+                title="Quantity for Sample native rice (pcs)", control_type="Edit",
+                visible_only=False,
+            ).wrapper_object()
+            return control.get_value()
+        except Exception:
+            return None
+
+    # fill() retries only once without polling; under the full-script Assamese
+    # font/digit relayout WebView2 can lag a trailing keystroke behind get_value().
+    for _ in range(3):
+        fill("Quantity for Sample native rice (pcs)", "1.250")
+        if poll(5, 0.25, lambda: quantity_value() == "1.250"):
+            break
+    observed = quantity_value()
+    assert observed == "1.250", (
+        f"Editable quantity must stay Latin ASCII under Assamese UI (observed {observed!r})"
+    )
     window.capture_as_image().save(OUTPUT / "windows-assamese-quantity.png")
     stop()
     launch_assamese()
