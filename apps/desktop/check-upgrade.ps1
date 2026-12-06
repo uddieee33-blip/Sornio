@@ -143,6 +143,13 @@ try {
   $evidence.preUpgradeDbBytes = Assert-CiphertextHeader $dbPath 'baseline 0.3.0 workspace.db'
   $evidence.preUpgradeDbSha256 = (Get-FileHash -LiteralPath $dbPath -Algorithm SHA256).Hash.ToLowerInvariant()
 
+  # Seed device-level UI sidecars alongside the 0.3.0 workspace: the NSIS in-place
+  # upgrade must preserve them byte-for-byte, and upgraded 0.4.0 must read them.
+  $appearanceSidecar = Join-Path $dataDir 'ui-appearance.txt'
+  $languageSidecar = Join-Path $dataDir 'ui-language.txt'
+  [System.IO.File]::WriteAllText($appearanceSidecar, 'dark', [System.Text.UTF8Encoding]::new($false))
+  $preUpgradeAppearanceSha = (Get-FileHash -LiteralPath $appearanceSidecar -Algorithm SHA256).Hash
+
   # 3. Genuine IN-PLACE upgrade: run 0.4.0 installer directly over 0.3.0 (no uninstall!)
   Write-Stage 'upgrade-3: in-place upgrade 0.3.0 -> 0.4.0'
   $newApp = Invoke-SilentInstall $newInstaller $installDir
@@ -157,6 +164,13 @@ try {
   $env:SORNIO_REVIEW_EXE = $newApp
   Invoke-NativeCheck 'upgraded 0.4.0 offline reopen with original credentials' @('--verify-preserved')
   $evidence.postUpgradeReopenPassed = $true
+  if ((Get-FileHash -LiteralPath $appearanceSidecar -Algorithm SHA256).Hash -ne $preUpgradeAppearanceSha) {
+    throw "In-place upgrade altered ui-appearance.txt"
+  }
+  # Seed after --verify-preserved (whose UIA gate driver uses English labels), so
+  # step 6 proves the upgraded build also reads the language sidecar.
+  [System.IO.File]::WriteAllText($languageSidecar, 'as', [System.Text.UTF8Encoding]::new($false))
+  $evidence.uiSidecarsPreservedByInstallerUpgrade = $true
 
   # 5. Verify automatic pre-migration encrypted backup (v23 -> current schema)
   Write-Stage 'upgrade-5: verify automatic pre-migration safety backup'
@@ -204,9 +218,20 @@ def call(cmd, args):
     if not resp.get("ok"):
         raise RuntimeError(f"{cmd} failed: {resp}")
     return resp["value"]
+def call_raw(cmd, args):
+    proc.stdin.write(json.dumps({"command": cmd, "args": args}) + "\n")
+    proc.stdin.flush()
+    line = proc.stdout.readline()
+    if not line:
+        raise RuntimeError(f"{cmd}: bridge closed stdout")
+    return json.loads(line)
+
 try:
+    gate = call("workspace_access_status", {})
+    assert gate.get("appearance") == "dark" and gate.get("language") == "as", gate
     unlocked = call("unlock_workspace", {"username": "owner", "password": "SornioReviewAccess2026"})
     assert unlocked.get("unlocked") is True, unlocked
+    assert unlocked.get("appearance") == "dark" and unlocked.get("language") == "as", unlocked
     session = call("read_local_session", {})
     scope = session["scope"]
     initial = call("read_workstation_settings", {"scope": scope})
@@ -226,9 +251,28 @@ try:
     assert saved["revision"] == 2 and saved["receiptLayout"] == "58mm", saved
     reread = call("read_workstation_settings", {"scope": scope})
     assert reread["receiptLayout"] == "58mm" and reread["printerName"] == "TVS RP-3200" and reread["revision"] == 2, reread
+
+    import pathlib
+    cashier = call("read_cashier_state", {"scope": scope})
+    assert cashier.get("pricingMode") in ("exclusive", "inclusive"), cashier.get("pricingMode")
+    for bad in ("DARK", " dark", "dark ", "auto", "../dark", "", "\ufeffdark"):
+        resp = call_raw("set_ui_appearance", {"scope": scope, "appearance": bad})
+        assert resp.get("ok") is False and resp["error"]["code"] == "invalid_appearance", (bad, resp)
+    assert pathlib.Path(data_dir, "ui-appearance.txt").read_text(encoding="utf-8") == "dark"
+    call("set_ui_appearance", {"scope": scope, "appearance": "light"})
+    assert call("workspace_access_status", {}).get("appearance") == "light"
+    call("set_ui_appearance", {"scope": scope, "appearance": "dark"})
+    call("lock_workspace", {})
+    locked_resp = call_raw("set_ui_appearance", {"scope": scope, "appearance": "light"})
+    assert locked_resp.get("ok") is False and locked_resp["error"]["code"] == "locked", locked_resp
+    assert call("workspace_access_status", {}).get("appearance") == "dark"
+    re_unlocked = call("unlock_workspace", {"username": "owner", "password": "SornioReviewAccess2026"})
+    assert re_unlocked.get("appearance") == "dark" and re_unlocked.get("language") == "as", re_unlocked
+    print("Upgraded UI sidecar audit passed: survived installer upgrade, malformed values rejected, locked writes refused")
 finally:
     proc.stdin.close()
     proc.wait(timeout=10)
+    pathlib.Path(data_dir, "ui-language.txt").write_text("en", encoding="utf-8")
 '@
   $wsAuditPy | python - $auditBridge $dataDir
   if ($LASTEXITCODE -ne 0) {

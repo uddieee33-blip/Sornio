@@ -8,6 +8,7 @@ import type { AccessStatus } from './access';
 import { setNativeSession } from './native';
 import type { LocalSession } from './native';
 import { useI18n } from './i18n';
+import { applyAppearance, normalizeAppearance } from './appearance';
 import brandIcon from '../../../public/brand/icon-192.png';
 
 export function AccessGate({ children }: { children: (onLocked: (detail?: string) => void, session: LocalSession) => ReactNode }) {
@@ -49,6 +50,7 @@ export function AccessGate({ children }: { children: (onLocked: (detail?: string
     invoke<AccessStatus>('workspace_access_status').then((status) => {
       if (current) {
         applyLanguage(status.language);
+        applyAppearance(normalizeAppearance(status.appearance));
         setAccess(status);
       }
     }).catch((error: unknown) => {
@@ -67,7 +69,10 @@ export function AccessGate({ children }: { children: (onLocked: (detail?: string
         ? { username, password }
         : { setup: { businessName: business, businessType, displayName, username }, password });
       const identity = await invoke<LocalSession>('read_local_session');
-      setNativeSession(identity); setSession(identity); applyLanguage(status.language); setAccess(status);
+      setNativeSession(identity); setSession(identity); applyLanguage(status.language);
+      // Never clobber a sidecar-restored theme if a status reply omits appearance.
+      if (status.appearance !== undefined) applyAppearance(normalizeAppearance(status.appearance));
+      setAccess(status);
     } catch (error: unknown) {
       setMessage(errorMessage(error, 'Local access could not be opened. Try again.'));
       if (errorCode(error) === 'already_configured' || errorCode(error) === 'not_configured') {
@@ -76,6 +81,7 @@ export function AccessGate({ children }: { children: (onLocked: (detail?: string
         try {
           const next = await invoke<AccessStatus>('workspace_access_status');
           applyLanguage(next.language);
+          applyAppearance(normalizeAppearance(next.appearance));
           setAccess(next);
         } catch { /* Keep the existing error and locked form. */ }
       }

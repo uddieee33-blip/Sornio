@@ -1,8 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { invoke } from './native';
-import punjabi from './locales/pa.json';
-import assamese from './locales/as.json';
-import { getActiveLanguage } from './i18n/state';
+import { translateStatic as translate } from './i18n/state';
 import { allocateNativeDiscounts, calculateNativeInvoice, validateNativeInvoiceRequest } from '../../../packages/business-domain/src/native-invoice';
 import type { NativeDiscount } from '../../../packages/business-domain/src/native-invoice';
 import { indianDay } from './retail-types';
@@ -25,6 +23,7 @@ import type { ShopProfile } from './shop-types';
 import {
   buildCheckoutRequestFromReview,
   buildTransactionKey,
+  checkoutTotalsBreakdown,
   classifyQuoteError,
   isReviewedSaleInvalidatedByQuote,
   isReviewedSaleInvalidatedByState,
@@ -35,16 +34,10 @@ import type {
   PendingReviewRequest,
   ReviewedRetailPayment,
   ReviewedSaleSnapshot,
+  PricingMode,
 } from './checkout-review';
 
 type InvoicePreview = NativeQuotePreview;
-const translate = (label: keyof typeof punjabi) => {
-  const active = getActiveLanguage();
-  if (active === 'as' || (active === 'en' && navigator.language.toLowerCase().startsWith('as'))) {
-    return (assamese as Record<string, string>)[label] ?? label;
-  }
-  return navigator.language.toLowerCase().startsWith('pa') ? punjabi[label] : label;
-};
 
 type CartLine = { productId: string; typedQuantity: string };
 type FocusTarget =
@@ -104,6 +97,7 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
   const defaultTaxStr = formatBasisPointsInput(shopProfile?.defaultTaxBps ?? 0);
   const [cart, setCart] = useState<CartLine[]>([]);
   const [gstEnabled, setGstEnabled] = useState(false);
+  const [pricingMode, setPricingMode] = useState<PricingMode>('exclusive');
   const [canApproveDiscounts, setCanApproveDiscounts] = useState(false);
   const [discounts, setDiscounts] = useState<NativeDiscount[]>([]);
   const [discountKind, setDiscountKind] = useState<NativeDiscount['kind']>('item_percent');
@@ -203,6 +197,15 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
   }, []);
   const mounted = useRef(false);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  useEffect(() => {
+    // Shell quick action: bring the counter search up from anywhere in the app.
+    const focusSearch = () => {
+      const element = searchInput.current;
+      if (element && !element.disabled) { element.focus(); element.select(); }
+    };
+    window.addEventListener('sornio-focus-checkout-search', focusSearch);
+    return () => window.removeEventListener('sornio-focus-checkout-search', focusSearch);
+  }, []);
   useEffect(() => { onDirtyChange(cart.length > 0 && pending === null); }, [cart.length, pending, onDirtyChange]);
 
   const clearHeldContext = useCallback(() => {
@@ -233,7 +236,7 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
     immediateQuoteEpochRef.current = nextEpoch;
     setQuoteEpoch(nextEpoch);
     updatePendingReview(null);
-    setReportsAllowed(state.reportsAllowed); setGstEnabled(Boolean(state.gstEnabled)); setCanApproveDiscounts(Boolean(state.canApproveDiscounts)); setProducts(state.products); setBalances(state.balances); setReady(true);
+    setReportsAllowed(state.reportsAllowed); setGstEnabled(Boolean(state.gstEnabled)); setPricingMode(state.pricingMode === 'inclusive' ? 'inclusive' : 'exclusive'); setCanApproveDiscounts(Boolean(state.canApproveDiscounts)); setProducts(state.products); setBalances(state.balances); setReady(true);
     if (state.checkout) {
       setFrozenReview(null);
       clearHeldContext();
@@ -460,7 +463,7 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
       try {
         const state = await invoke<CashierState>('read_cashier_state');
         if (!mounted.current) return;
-        setReportsAllowed(state.reportsAllowed); setGstEnabled(Boolean(state.gstEnabled)); setProducts(state.products); setBalances(state.balances); setReady(true);
+        setReportsAllowed(state.reportsAllowed); setGstEnabled(Boolean(state.gstEnabled)); setPricingMode(state.pricingMode === 'inclusive' ? 'inclusive' : 'exclusive'); setProducts(state.products); setBalances(state.balances); setReady(true);
         setMessage('Sale saved on this PC. Stock and balances are up to date.');
       } catch (error: unknown) {
         if (!mounted.current) return;
@@ -709,6 +712,7 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
       transactionKey,
       taxBasisPoints,
       gstEnabled,
+      pricingMode,
       preview: { ...computed, lineTotalsPaise: [...computed.lineTotalsPaise] },
       lines,
       discounts: discounts.map(discount => ({ ...discount })),
@@ -721,7 +725,7 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
       creditSplitPaise,
       retailPayments,
     };
-  }, [cart, productMap, taxBasisPoints, transactionKey, gstEnabled, discounts, discountTotalPaise, canApproveDiscounts, discountApprover, tender, paymentAmounts, paymentReferences, customer, creditCustomer]);
+  }, [cart, productMap, taxBasisPoints, transactionKey, gstEnabled, pricingMode, discounts, discountTotalPaise, canApproveDiscounts, discountApprover, tender, paymentAmounts, paymentReferences, customer, creditCustomer]);
 
   const fulfillPendingReviewRef = useRef<((computed: InvoicePreview, key: string, epoch: number) => void) | null>(null);
   const blockedRef = useRef(blocked);
@@ -1025,13 +1029,20 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
 
   const displayedPreview = reviewedSale ? reviewedSale.preview : preview;
   const displayedGstEnabled = reviewedSale ? reviewedSale.gstEnabled : gstEnabled;
+  const displayedPricingMode = reviewedSale ? (reviewedSale.pricingMode ?? 'exclusive') : pricingMode;
+  const displayedDiscountTotal = reviewedSale ? reviewedSale.discountTotalPaise : discountTotalPaise;
+  const totalsBreakdown = displayedPreview
+    ? checkoutTotalsBreakdown(displayedPreview, displayedDiscountTotal, displayedGstEnabled, displayedPricingMode)
+    : null;
 
   return <section className="panel checkout-panel" id="checkout" aria-labelledby="checkout-heading">
     <div className="panel-heading"><div><p className="eyebrow">LOCAL CASHIER</p><h2 id="checkout-heading">Checkout</h2></div>
       <button type="button" className="quiet-button" disabled={busy || disabled} onClick={() => void refresh()}>Refresh checkout</button></div>
+    <div className="checkout-status-strip">
     <p className="muted">F2 / Command+F: find item · F3: edit quantity · Enter: add exact code · F4 / Command+B: review · Alt+Enter / Command+Enter: confirm when focused · F8: recover pending sale</p>
     {reportsAllowed ? <div className="checkout-balances" aria-label="Local ledger balances" aria-busy={!ready}><p>{`Cash recorded: ${money(balances.cashPaise)}`}</p><p>{`Credit receivable: ${money(balances.creditPaise)}`}</p>{!ready ? <p>Balances need refresh.</p> : null}</div> : null}
     <p role={failed ? 'alert' : 'status'} aria-live="polite">{message}</p>
+    </div>
     {!invoice && !pending ? <div className="held-bill-toolbar">
       <button type="button" className="quiet-button" disabled={busy || disabled || heldPending !== null} onClick={() => { if (heldOpen) setHeldOpen(false); else void listHeld(); }}>{heldOpen ? 'Close held bills' : 'Held bills'}</button>
       {cart.length > 0 ? <><label htmlFor="held-bill-note">Bill note (optional)</label><input id="held-bill-note" maxLength={80} value={heldNote} disabled={blocked || review} placeholder="Customer name or short note" onChange={e => setHeldNote(e.target.value)}/>
@@ -1053,7 +1064,7 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
       </li>)}</ul>}
       {cart.length > 0 ? <p>Hold or finish the current bill before resuming another.</p> : null}
     </section> : null}
-    {!invoice && !pending ? <button type="button" disabled={busy || disabled} onClick={() => { setHistoryOpen(true); setHistoricInvoice(null); setHistoricPayments([]); setHistory([]); pendingFocus.current = { kind: 'receipt-lookup' }; }}>Find saved receipt</button> : null}
+    {!invoice && !pending ? <button type="button" className="quiet-button" disabled={busy || disabled} onClick={() => { setHistoryOpen(true); setHistoricInvoice(null); setHistoricPayments([]); setHistory([]); pendingFocus.current = { kind: 'receipt-lookup' }; }}>Find saved receipt</button> : null}
     {historyOpen && !invoice && !pending ? <section aria-label="Saved receipts">
       <button type="button" disabled={busy || disabled} onClick={closeHistory}>Back to checkout</button>
       <label htmlFor="receipt-lookup">Receipt ID to reopen</label><input ref={receiptLookupInput} id="receipt-lookup" maxLength={80} value={receiptId} disabled={busy || disabled} onChange={e => setReceiptId(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && !e.repeat && !e.nativeEvent.isComposing && receiptId.trim()) { e.preventDefault(); void openReceipt(receiptId); } }}/>
@@ -1068,6 +1079,7 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
         {refused ? <button type="button" className="quiet-button" disabled={busy || disabled} onClick={() => void release(false)}>Edit refused sale</button> : null}
       </div> : null}
       <fieldset disabled={blocked || review}>
+        <div className="checkout-stage"><p className="checkout-stage-label">{translate('1 · Items')}</p>
         <label htmlFor="checkout-search">Search items for sale</label><input ref={searchInput} id="checkout-search" onKeyDown={event => {
           const suffixMode = workstationSettings?.barcodeSuffix ?? 'enter_or_tab';
           if (event.repeat || event.nativeEvent.isComposing || blocked || review) return;
@@ -1096,6 +1108,8 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
         </li>)}</ul>
         {matching.length > 50 ? <p className="muted">Showing the first 50 matches. Refine the search.</p> : null}
         {matching.length === 0 ? <p className="muted">No matching sale items.</p> : null}
+        </div>
+        <div className="checkout-stage"><p className="checkout-stage-label">{translate('2 · Current sale')}</p>
         {cart.length > 0 && !heldActive ? (
           <div className="checkout-cart-actions">
             {clearCartPrompt ? <>
@@ -1221,11 +1235,14 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
             <button type="button" className="quiet-button" aria-label={`Remove ${product?.name ?? line.productId} from sale`} onClick={() => { pendingFocus.current = { kind: 'search', select: false }; setCart(lines => lines.filter(entry => entry.productId !== line.productId)); setDiscounts(list => list.flatMap(entry => entry.lineIndex === null ? [entry] : entry.lineIndex === index ? [] : entry.lineIndex > index ? [{ ...entry, lineIndex: entry.lineIndex - 1 }] : [entry])); }}>Remove</button>
           </div></li>;
         })}</ul>
+        </div>
+        <div className="checkout-stage"><p className="checkout-stage-label">{translate('3 · Customer & totals')}</p>
         <div className="checkout-options">{gstEnabled ? <p>{translate('GST uses shop defaults and item overrides.')}</p> : <div><label htmlFor="sale-tax">Tax (%)</label><input id="sale-tax" inputMode="decimal" maxLength={8} value={tax} onChange={event => setTax(event.target.value)}/></div>}
           <div><label htmlFor="sale-tender">Transaction type</label><select id="sale-tender" value={tender} onChange={event => setTender(event.target.value as 'cash' | 'credit' | 'retail')}><option value="cash">Cash</option><option value="retail">UPI / card / split</option><option value="credit">Credit</option></select></div>
           {needsCreditCustomer ? <div><CustomerLookup disabled={blocked || review} refreshToken={creditRefreshKey} selectedId={customer} onSelect={setCustomer} onResolved={setCreditCustomer}/><label htmlFor="sale-customer">{tender === 'credit' ? 'Credit customer reference' : 'Customer reference for a credit split (optional)'}</label><input id="sale-customer" maxLength={80} value={customer} onChange={event => setCustomer(event.target.value)}/><small>Choose an existing customer above. Their reference is filled automatically.</small></div> : null}
         </div>
-        {tender === 'retail' ? <fieldset className="payment-allocation"><legend>Allocate payment</legend>
+        </div>
+        {tender === 'retail' ? <div className="checkout-stage"><p className="checkout-stage-label">{translate('4 · Payment')}</p><fieldset className="payment-allocation"><legend>Allocate payment</legend>
           <div className="allocation-totals" aria-live="polite">
             <p>Payable<strong>{preview ? money(preview.totalPaise) : '—'}</strong></p>
             <p>Allocated<strong>{allocation.invalidMethod ? '—' : money(allocation.allocatedPaise)}</strong></p>
@@ -1242,7 +1259,8 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
               {method === 'upi' || method === 'card' ? <><label htmlFor={`split-ref-${method}`}>{method === 'upi' ? 'UPI' : 'Card terminal'} reference (optional, unverified)</label><input id={`split-ref-${method}`} maxLength={80} value={paymentReferences[method]} onChange={e => setPaymentReferences(previous => ({ ...previous, [method]: e.target.value }))}/></> : null}
             </div>;
           })}</div>
-        </fieldset> : null}
+        </fieldset></div> : null}
+        <div className="checkout-stage"><p className="checkout-stage-label">{translate(tender === 'retail' ? '5 · Discounts' : '4 · Discounts')}</p>
         <fieldset className="discount-entry"><legend>Discount (optional)</legend>
           {discounts.length > 0 ? <ul aria-label="Discounts on this sale">{discounts.map((discount, index) => (
             <li key={index}>
@@ -1251,7 +1269,6 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
               <button type="button" className="quiet-button" aria-label={`Remove discount ${index + 1}`} onClick={() => removeDiscount(index)}>Remove</button>
             </li>
           ))}</ul> : <p className="muted">No discounts on this sale.</p>}
-          {discountTotalPaise > 0 ? <p className="checkout-total">Discount total: −{money(discountTotalPaise)}</p> : null}
           <div className="discount-form">
             <label htmlFor="discount-kind">Discount type</label>
             <select id="discount-kind" value={discountKind} onChange={event => setDiscountKind(event.target.value as NativeDiscount['kind'])}>
@@ -1270,13 +1287,22 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
           </div>
           {!canApproveDiscounts ? <p className="field-hint">Only a signed-in owner or manager can complete a discounted sale. Remove the discount or ask them to sign in.</p> : <p className="field-hint">You can authorise this discount. It is recorded with the sale.</p>}
         </fieldset>
+        </div>
       </fieldset>
       {!pending && cart.length ? <>
         {currentQuoteError && !review ? <div className="checkout-quote-error" role="alert">
           <p>{currentQuoteError.message}</p>
           <button type="button" className="quiet-button" disabled={busy || disabled} onClick={() => void refresh()}>{translate('Refresh prices, stock and tax')}</button>
         </div> : <p className="muted">{activePendingReview ? translate('Calculating authoritative totals before review…') : problem || 'Preview only. The native store checks prices, stock and totals before saving.'}</p>}
-        {displayedPreview ? <p className="checkout-total">Subtotal: {money(displayedPreview.subtotalPaise)} · {displayedGstEnabled ? translate('GST') : 'Tax'} {money(displayedPreview.taxPaise)}<br/><output aria-live="polite">Total: {money(displayedPreview.totalPaise)}</output></p> : null}
+        {displayedPreview ? <div className="checkout-totals">
+          <p className="checkout-total-row"><span className="checkout-total-label">{totalsBreakdown?.taxIncluded ? translate('Items total (GST included)') : translate('Items total')}</span><strong>{money(totalsBreakdown?.itemsTotalPaise ?? 0)}</strong></p>
+          {(totalsBreakdown?.discountPaise ?? 0) > 0 ? <p className="checkout-total-row"><span className="checkout-total-label">{translate('Discount total')}</span><strong>−{money(totalsBreakdown?.discountPaise ?? 0)}</strong></p> : null}
+          <p className="checkout-total-row"><span className="checkout-total-label">{translate('Taxable value')}</span><strong>{money(displayedPreview.subtotalPaise)}</strong></p>
+          <p className="checkout-total-row"><span className="checkout-total-label">{displayedGstEnabled ? translate('GST') : translate('Tax')}{totalsBreakdown?.taxIncluded ? ` (${translate('included in price')})` : ''}</span><strong>{money(displayedPreview.taxPaise)}</strong></p>
+          {totalsBreakdown?.taxIncluded ? <p className="checkout-tax-note muted">{translate('GST is included in the item prices above.')}</p> : null}
+          {totalsBreakdown && !totalsBreakdown.reconciles ? <p className="checkout-tax-note error-text" role="alert">{translate('Totals do not reconcile. Refresh checkout before saving.')}</p> : null}
+          <p className="checkout-total">{translate('Payable now')}<output aria-live="polite">Total: {money(displayedPreview.totalPaise)}</output></p>
+        </div> : null}
         {reviewedSale ? <div role="group" aria-label="Confirm sale">
           <div className="checkout-review-summary">
             <ul aria-label="Review sale items">{reviewedSale.lines.map(line => (

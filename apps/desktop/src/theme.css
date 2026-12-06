@@ -1,0 +1,434 @@
+/*
+ * Sornio — Obsidian Precision theme foundation.
+ *
+ * One semantic token layer for the whole desktop application. Screens consume
+ * semantic tokens (--surface, --text-primary, --accent, --status-*, …) and
+ * never raw brand colours, so the Light, Dark and System appearances each
+ * resolve every surface, control and status pair together.
+ *
+ * Brand primitives (provisional Obsidian Precision direction):
+ *   Obsidian #0B0D10 · Graphite #1A1E25 · Signature Blue #345DFF
+ *   Soft Blue #B9C9FF · Porcelain #F5F6F8 · White #FFFFFF
+ *
+ * Appearance resolution:
+ *   - no data-appearance attribute (or "system"): follow prefers-color-scheme;
+ *   - data-appearance="light": force the light token set;
+ *   - data-appearance="dark": force the dark token set.
+ * The choice is persisted natively (ui-appearance.txt sidecar) and applied by
+ * apps/desktop/src/appearance.ts before paint where possible.
+ *
+ * Contrast policy: every text/background pair below is held to WCAG AA (4.5:1
+ * for body and small text, 3:1 for large text, borders and focus indicators);
+ * scripts/verify-appearance.mjs recomputes the pairs from this file. Where the
+ * raw brand colour is not accessible for a use, a dedicated variant is defined
+ * (for example --accent-text on light, --soft-blue on dark) instead of reusing
+ * the fill colour blindly.
+ */
+
+:root {
+  /* ---- Brand primitives ---- */
+  --obsidian: #0b0d10;
+  --graphite: #1a1e25;
+  --signature-blue: #345dff;
+  --soft-blue: #b9c9ff;
+  --porcelain: #f5f6f8;
+  --white: #ffffff;
+
+  /* ---- Semantic surfaces (light appearance) ---- */
+  --canvas: var(--porcelain);
+  --surface: var(--white);
+  --surface-raised: var(--white);
+  --surface-subtle: #eef0f4;
+  --surface-sunken: #e4e7ec;
+  --surface-inverse: var(--graphite);
+  --surface-translucent: rgba(255, 255, 255, 0.86);
+  --surface-overlay: rgba(11, 13, 16, 0.38);
+
+  /* ---- Semantic text ---- */
+  --text-primary: #131820;
+  --text-secondary: #57616e;
+  --text-muted: #5f6874;
+  --text-on-accent: var(--white);
+  --text-on-inverse: var(--porcelain);
+
+  /* ---- Lines ---- */
+  --border: #dcdfe6;
+  --border-strong: #c2c8d2;
+
+  /* ---- Accent (accessible variants, not blind brand reuse) ---- */
+  --accent: var(--signature-blue);
+  --accent-text: #2a4fd8; /* deepened Signature Blue: 4.5:1+ even on --surface-subtle */
+  --accent-soft: #e9edff;
+  --accent-soft-text: #2447d6;
+  --accent-border: #b9c9ff;
+  --accent-hover: #2447d6;
+  --accent-quiet: #f1f3f9;
+
+  /* ---- Status (verified pairs; light warning 8.7:1, error 9.1:1, success 9.0:1) ---- */
+  --status-success-bg: #eef8f2;
+  --status-success-text: #174d32;
+  --status-success-border: #b8dec8;
+  --status-warning-bg: #faf7ee;
+  --status-warning-text: #604100;
+  --status-warning-border: #ebd09b;
+  --status-error-bg: #fff1ef;
+  --status-error-text: #79261b;
+  --status-error-border: #e4b3ac;
+  --status-info-bg: #e9edff;
+  --status-info-text: #2447d6;
+  --status-info-border: #b9c9ff;
+
+  --focus-ring: var(--signature-blue);
+
+  /* ---- Typography ---- */
+  --font-ui: Inter, "Segoe UI", system-ui, "Sornio Gurmukhi", "Sornio Bengali", "Sornio Devanagari", sans-serif;
+  --text-3xs: 10px;
+  --text-2xs: 11px;
+  --text-xs: 12px;
+  --text-sm: 13px;
+  --text-md: 15px;
+  --text-lg: 18px;
+  --text-xl: 22px;
+  --text-2xl: 28px;
+  --text-3xl: 38px;
+  --leading-tight: 1.12;
+  --leading-snug: 1.35;
+  --leading-normal: 1.65;
+  --tracking-wide: 0.14em;
+  --tracking-tight: -0.015em;
+  --weight-medium: 550;
+  --weight-semibold: 620;
+  --weight-bold: 700;
+
+  /* ---- Spacing scale (4px grid) ---- */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-7: 32px;
+  --space-8: 40px;
+
+  /* ---- Geometry ---- */
+  --radius-control: 12px;
+  --radius-card: 16px;
+  --radius-panel: 24px;
+  --radius-pill: 999px;
+  --control-height: 44px;
+  --panel-padding: 28px;
+
+  /* ---- Elevation ---- */
+  --shadow-1: 0 1px 2px rgba(11, 13, 16, 0.06);
+  --shadow-2: 0 10px 30px rgba(11, 13, 16, 0.10);
+  --shadow-3: 0 18px 70px rgba(52, 93, 255, 0.10);
+
+  /* ---- Motion (multiplied out under reduced motion) ---- */
+  --motion-fast: 120ms;
+  --motion-base: 200ms;
+  --motion-slow: 320ms;
+  --motion-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+
+  /* ---- Legacy aliases consumed by existing rules ---- */
+  --panel: var(--surface);
+  --muted: var(--text-secondary);
+  --line: var(--border);
+  --text: var(--text-primary);
+
+  color-scheme: light;
+}
+
+/* Dark token set — applied for the system preference or an explicit choice. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-appearance='light']) {
+    --canvas: var(--obsidian);
+    --surface: var(--graphite);
+    --surface-raised: #222831;
+    --surface-subtle: #222b37;
+    --surface-sunken: #14181e;
+    --surface-inverse: var(--porcelain);
+    --surface-translucent: rgba(26, 30, 37, 0.88);
+    --surface-overlay: rgba(11, 13, 16, 0.55);
+    --text-primary: #e2e8f1;
+    --text-secondary: #a7b0be;
+    --text-muted: #8d97a5;
+    --text-on-accent: var(--white);
+    --text-on-inverse: var(--obsidian);
+    --border: #323e4d;
+    --border-strong: #465364;
+    --accent: var(--signature-blue);
+    --accent-text: var(--soft-blue); /* 10:1 on graphite */
+    --accent-soft: #232f4e;
+    --accent-soft-text: var(--soft-blue);
+    --accent-border: #3d4d7a;
+    --accent-hover: #4a6dff;
+    --accent-quiet: #20262f;
+    --status-success-bg: #173b2b;
+    --status-success-text: #d5f4df;
+    --status-success-border: #2c6247;
+    --status-warning-bg: #493815;
+    --status-warning-text: #fff0bd;
+    --status-warning-border: #7a6027;
+    --status-error-bg: #502a28;
+    --status-error-text: #ffe0dc;
+    --status-error-border: #7d4541;
+    --status-info-bg: #232f4e;
+    --status-info-text: var(--soft-blue);
+    --status-info-border: #3d4d7a;
+    --focus-ring: var(--soft-blue);
+    --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.4);
+    --shadow-2: 0 10px 30px rgba(0, 0, 0, 0.45);
+    --shadow-3: 0 18px 70px rgba(0, 0, 0, 0.5);
+    color-scheme: dark;
+  }
+}
+
+:root[data-appearance='dark'] {
+  --canvas: var(--obsidian);
+  --surface: var(--graphite);
+  --surface-raised: #222831;
+  --surface-subtle: #222b37;
+  --surface-sunken: #14181e;
+  --surface-inverse: var(--porcelain);
+  --surface-translucent: rgba(26, 30, 37, 0.88);
+  --surface-overlay: rgba(11, 13, 16, 0.55);
+  --text-primary: #e2e8f1;
+  --text-secondary: #a7b0be;
+  --text-muted: #8d97a5;
+  --text-on-accent: var(--white);
+  --text-on-inverse: var(--obsidian);
+  --border: #323e4d;
+  --border-strong: #465364;
+  --accent: var(--signature-blue);
+  --accent-text: var(--soft-blue);
+  --accent-soft: #232f4e;
+  --accent-soft-text: var(--soft-blue);
+  --accent-border: #3d4d7a;
+  --accent-hover: #4a6dff;
+  --accent-quiet: #20262f;
+  --status-success-bg: #173b2b;
+  --status-success-text: #d5f4df;
+  --status-success-border: #2c6247;
+  --status-warning-bg: #493815;
+  --status-warning-text: #fff0bd;
+  --status-warning-border: #7a6027;
+  --status-error-bg: #502a28;
+  --status-error-text: #ffe0dc;
+  --status-error-border: #7d4541;
+  --status-info-bg: #232f4e;
+  --status-info-text: var(--soft-blue);
+  --status-info-border: #3d4d7a;
+  --focus-ring: var(--soft-blue);
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow-2: 0 10px 30px rgba(0, 0, 0, 0.45);
+  --shadow-3: 0 18px 70px rgba(0, 0, 0, 0.5);
+  color-scheme: dark;
+}
+
+/* ---- Unified primitives: every screen reuses these surfaces and controls ---- */
+
+body {
+  background: var(--canvas);
+  color: var(--text-primary);
+  font-family: var(--font-ui);
+  font-synthesis: none;
+}
+
+::selection {
+  background: var(--accent-soft);
+  color: var(--accent-soft-text);
+}
+
+:focus-visible {
+  outline: 3px solid var(--focus-ring);
+  outline-offset: 3px;
+}
+
+button {
+  background: var(--accent);
+  color: var(--text-on-accent);
+  border-radius: var(--radius-control);
+  font-weight: var(--weight-semibold);
+  transition: background var(--motion-fast) var(--motion-ease), transform var(--motion-fast) var(--motion-ease), box-shadow var(--motion-fast) var(--motion-ease);
+}
+
+button:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+
+button:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.quiet-button,
+.ghost {
+  background: var(--surface);
+  color: var(--accent-text);
+  border: 1px solid var(--border);
+}
+
+.quiet-button:hover:not(:disabled),
+.ghost:hover:not(:disabled) {
+  background: var(--accent-quiet);
+  border-color: var(--accent-border);
+}
+
+input,
+textarea,
+select {
+  background: var(--surface);
+  color: var(--text-primary);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  transition: border-color var(--motion-fast) var(--motion-ease), box-shadow var(--motion-fast) var(--motion-ease);
+}
+
+input:hover:not(:disabled),
+textarea:hover:not(:disabled),
+select:hover:not(:disabled) {
+  border-color: var(--border-strong);
+}
+
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+
+input[aria-invalid='true'] {
+  border-color: var(--status-error-border);
+  background: var(--status-error-bg);
+}
+
+table {
+  border-color: var(--border);
+}
+
+/* Dialogs and grouped prompts sit on translucent framing, never raw overlays. */
+.lock-prompt,
+.reopen-prompt {
+  background: var(--surface-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-2);
+}
+
+/* Operational status pills: semantic pairs only. */
+.status-pill {
+  background: var(--surface-subtle);
+  color: var(--text-secondary);
+  border-color: var(--border);
+}
+.status-pill.saved {
+  background: var(--status-success-bg);
+  color: var(--status-success-text);
+  border-color: var(--status-success-border);
+}
+.status-pill.warning {
+  background: var(--status-warning-bg);
+  color: var(--status-warning-text);
+  border-color: var(--status-warning-border);
+}
+.status-pill.error {
+  background: var(--status-error-bg);
+  color: var(--status-error-text);
+  border-color: var(--status-error-border);
+}
+
+.saved-banner {
+  background: var(--status-success-bg);
+  color: var(--status-success-text);
+  border-color: var(--status-success-border);
+}
+.error-banner,
+.printer-warning {
+  background: var(--status-error-bg);
+  color: var(--status-error-text);
+  border-color: var(--status-error-border);
+}
+.held-bill-warnings {
+  background: var(--status-warning-bg);
+  color: var(--status-warning-text);
+  border-color: var(--status-warning-border);
+}
+.reprint-banner {
+  background: var(--status-warning-bg);
+  color: var(--status-warning-text);
+  border-color: var(--status-warning-border);
+}
+
+/* Restrained translucency for the fixed shell chrome only. */
+.rail,
+.topbar {
+  background: var(--surface-translucent);
+  backdrop-filter: blur(14px) saturate(1.15);
+  -webkit-backdrop-filter: blur(14px) saturate(1.15);
+}
+
+/* Motion is a usability aid, never decoration. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* ---- Appearance selector (System / Light / Dark) ---- */
+.appearance-picker {
+  margin-top: 18px;
+  padding-top: 14px;
+  border: 0;
+  border-top: 1px solid var(--border);
+}
+.appearance-picker legend {
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
+  padding: 0;
+}
+.appearance-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+  gap: 10px;
+  margin: 12px 0;
+}
+.appearance-option {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  padding: 12px 14px;
+  cursor: pointer;
+  margin: 0;
+  font-size: var(--text-xs);
+  background: var(--surface);
+  transition: border-color var(--motion-fast) var(--motion-ease), background var(--motion-fast) var(--motion-ease);
+}
+.appearance-option:hover {
+  border-color: var(--border-strong);
+}
+.appearance-option.is-selected {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+}
+.appearance-option input {
+  width: auto;
+  margin: 2px 0 0;
+}
+.appearance-option strong {
+  display: block;
+  font-size: var(--text-xs);
+  color: var(--text-primary);
+}
+.appearance-option small {
+  display: block;
+  color: var(--text-secondary);
+  font-size: var(--text-2xs);
+  line-height: 1.6;
+  margin-top: 3px;
+}

@@ -98,10 +98,22 @@ for (const code of bundled) {
 
 // --- 3. Registry <-> Rust sync and availability ------------------------------
 const main = read('apps/desktop/src-tauri/src/main.rs');
-const rustList = main.match(/const UI_LANGUAGE_CODES: &\[&str\] = &\[([\s\S]*?)\];/)?.[1] ?? '';
+const uiPrefs = read('packages/local-store/src/ui_preferences.rs');
+const rustList = uiPrefs.match(/pub const UI_LANGUAGE_CODES: &\[&str\] = &\[([\s\S]*?)\];/)?.[1] ?? '';
 const rustCodes = [...rustList.matchAll(/"([a-z]+)"/g)].map((m) => m[1]);
 assert.deepEqual(rustCodes, [...registry.LANGUAGE_CODES], 'Rust UI_LANGUAGE_CODES differs from registry LANGUAGE_CODES');
+assert.ok(main.includes('use sornio_local_store::ui_preferences::'), 'Tauri main.rs must delegate sidecar validation to ui_preferences');
+assert.ok(!main.includes('const UI_LANGUAGE_CODES:'), 'Tauri main.rs must not keep a duplicate UI_LANGUAGE_CODES list');
 ok(`registry LANGUAGE_CODES and Rust UI_LANGUAGE_CODES agree (${rustCodes.length} codes, order included)`);
+
+const rustAppearanceList = uiPrefs.match(/pub const UI_APPEARANCE_CODES: &\[&str\] = &\[([\s\S]*?)\];/)?.[1] ?? '';
+const rustAppearanceCodes = [...rustAppearanceList.matchAll(/"([a-z]+)"/g)].map((m) => m[1]);
+const appearanceTs = read('apps/desktop/src/appearance.ts');
+const tsAppearanceList = appearanceTs.match(/APPEARANCE_MODES[^=]*=\s*\[([\s\S]*?)\]/)?.[1] ?? '';
+const tsAppearanceCodes = [...tsAppearanceList.matchAll(/'([a-z]+)'/g)].map((m) => m[1]);
+assert.deepEqual(rustAppearanceCodes, tsAppearanceCodes, 'Rust UI_APPEARANCE_CODES differs from TS APPEARANCE_MODES');
+assert.deepEqual(rustAppearanceCodes, ['system', 'light', 'dark'], 'appearance codes must be system/light/dark');
+ok(`native UI_APPEARANCE_CODES and renderer APPEARANCE_MODES agree (${rustAppearanceCodes.join(', ')})`);
 
 for (const entry of registry.LANGUAGES) {
   if (entry.available) {
@@ -115,6 +127,25 @@ ok(`available languages ${available.join(', ')} all have bundled catalogues`);
 // Honesty: Assamese is translated but NOT yet linguistically validated.
 assert.equal(registry.languageEntry('as').status, 'translated-not-validated', 'Assamese must not claim complete before native review');
 ok('Assamese status is translated-not-validated (no fabricated approval)');
+
+// Partial catalogues (receipt-only / in-progress UI): must be strict subsets of
+// the English source, must match placeholder slots, and must NEVER be marked
+// selectable until they reach full parity AND native linguistic review.
+const stateTs = read('apps/desktop/src/i18n/state.ts');
+for (const code of ['pa', 'hi']) {
+  const cat = JSON.parse(read(`apps/desktop/src/locales/${code}.json`));
+  const keys = Object.keys(cat);
+  const extra = keys.filter((k) => !(k in en));
+  assert.deepEqual(extra, [], `${code} partial catalogue has keys absent from en: ${extra.join(', ')}`);
+  for (const k of keys) {
+    assert.deepEqual(messages.parameterIndices(cat[k]), messages.parameterIndices(en[k]), `${code} placeholder mismatch for key: ${k}`);
+  }
+  const entry = registry.languageEntry(code);
+  assert.equal(entry.available, false, `partial ${code} catalogue (${keys.length}/${enKeys.length} keys) must not be selectable as full UI`);
+  assert.equal(entry.status, 'in-progress', `partial ${code} catalogue must be marked in-progress`);
+  assert.ok(!new RegExp(`CATALOGUES[^;]*\\b${code}\\s*:`).test(stateTs), `partial ${code} catalogue must not be registered as a full UI catalogue`);
+  ok(`${code} partial catalogue: ${keys.length}/${enKeys.length} keys, zero orphan keys, matching slots, not selectable as full UI`);
+}
 
 // --- 3b. Unused-key detection (conservative) ---------------------------------
 // A key is "used" if its English source string appears anywhere the renderer or
@@ -134,7 +165,8 @@ function walk(dir) {
   return out;
 }
 const referenceSource = walk(path('apps/desktop/src')).map((f) => readFileSync(f, 'utf8')).join('\n')
-  + '\n' + main + '\n' + read('packages/business-domain/src/daily-workspace.ts');
+  + '\n' + main + '\n' + read('packages/business-domain/src/daily-workspace.ts')
+  + '\n' + read('packages/business-domain/src/business-profiles.ts');
 const dynamicRefs = ['assistant manager', '{0, plural, one {# item} other {# items}}'];
 const unused = enKeys.filter((k) => !referenceSource.includes(k) && !dynamicRefs.includes(k));
 assert.deepEqual(unused, [], `unused catalogue keys: ${unused.join(', ')}`);
@@ -295,5 +327,42 @@ for (const weight of ['400', '700']) {
   assert.equal(missing.length, 0, `Bengali font ${weight} missing Assamese glyphs: ${missing.map((cp) => String.fromCodePoint(cp)).join('')}`);
 }
 ok(`bundled Bengali fonts (400/700) cover all ${required.length} Assamese codepoints used by the catalogue`);
+
+const paCatalogue = JSON.parse(read('apps/desktop/src/locales/pa.json'));
+const paChars = new Set([...Object.values(paCatalogue).join(''), 'ਪੰਜਾਬੀ']);
+const isGurmukhiScript = (cp) => (cp >= 0x0a00 && cp <= 0x0a7f) || (cp >= 0x0951 && cp <= 0x0952)
+  || (cp >= 0x0964 && cp <= 0x0965) || cp === 0x200c || cp === 0x200d || cp === 0x25cc;
+const paRequired = [...paChars].map((c) => c.codePointAt(0)).filter(isGurmukhiScript);
+for (const weight of ['400', '700']) {
+  const covered = woff2Codepoints(`apps/desktop/public/fonts/noto-sans-gurmukhi-${weight}.woff2`);
+  const missing = paRequired.filter((cp) => !covered.has(cp));
+  assert.equal(missing.length, 0, `Gurmukhi font ${weight} missing glyphs: ${missing.map((cp) => String.fromCodePoint(cp) + '(U+' + cp.toString(16) + ')').join('')}`);
+}
+ok(`bundled Gurmukhi fonts (400/700) cover all ${paRequired.length} codepoints used by the Punjabi catalogue`);
+
+const hiCatalogue = JSON.parse(read('apps/desktop/src/locales/hi.json'));
+// Includes the Devanagari long-label stress fixture from r25-localization-continuity.
+const hiChars = new Set([...Object.values(hiCatalogue).join(''), 'हिन्दी', 'बहुत लंबा हिंदी नाम जो काउंटर और रसीद पर लपेटता है']);
+const isDevanagariScript = (cp) => (cp >= 0x0900 && cp <= 0x097f) || (cp >= 0x1cd0 && cp <= 0x1cf9)
+  || cp === 0x200c || cp === 0x200d || cp === 0x25cc;
+const hiRequired = [...hiChars].map((c) => c.codePointAt(0)).filter(isDevanagariScript);
+for (const weight of ['400', '700']) {
+  const covered = woff2Codepoints(`apps/desktop/public/fonts/noto-sans-devanagari-${weight}.woff2`);
+  const missing = hiRequired.filter((cp) => !covered.has(cp));
+  assert.equal(missing.length, 0, `Devanagari font ${weight} missing glyphs: ${missing.map((cp) => String.fromCodePoint(cp) + '(U+' + cp.toString(16) + ')').join('')}`);
+}
+ok(`bundled Devanagari fonts (400/700) cover all ${hiRequired.length} codepoints used by the Hindi catalogue and stress fixture`);
+
+// Every @font-face url in style.css must resolve to a bundled offline font, and
+// print CSS must include the same bundled Indic families as the screen stack.
+const styleCss = read('apps/desktop/src/style.css');
+for (const [, fontUrl] of styleCss.matchAll(/@font-face\{[^}]*url\("(\/fonts\/[^"]+)"\)/g)) {
+  assert.ok(existsSync(path(`apps/desktop/public${fontUrl}`)), `missing bundled font file: ${fontUrl}`);
+}
+const printTs = read('apps/desktop/src/receipt-print.ts');
+for (const family of ['"Sornio Gurmukhi"', '"Sornio Bengali"', '"Sornio Devanagari"']) {
+  assert.ok(printTs.includes(family), `receipt-print.ts print stack is missing bundled family ${family}`);
+}
+ok('every @font-face resolves offline; print stack includes all bundled Indic families');
 
 console.log(`\n${checks} desktop i18n checks passed`);

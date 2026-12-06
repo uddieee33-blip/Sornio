@@ -355,8 +355,9 @@ def run(ui):
     add_item("GST P1 sample", "GST-P1", "100", "2", "30", override=True)
     add_item("GST P2 sample", "GST-P2", "200", "2", "60")
     add_item("GST vendor sample", "GST-VENDOR", "80", "0", None)
-    # The native details summary is a real expandable WebView UIA button.
-    activate("Bulk CSV product import (for shop setup)")
+    # The native details summary is a real expandable WebView UIA button; Invoke
+    # alone can return without toggling <details>, so verify Paste CSV rows appears.
+    ui.open_disclosure("Bulk CSV product import (for shop setup)", "Paste CSV rows")
     # Headerless 12-column tax-aware layout (csv-import.ts): name,sku,category,
     # purchase_price,selling_price,opening_stock,unit,hsn_sac,tax_classification,
     # gst_rate,cess_rate,cess_fixed_rupees. The unit belongs in column 7, not 4;
@@ -389,6 +390,19 @@ def run(ui):
     fill("Find credit customer", "gst-review-customer")
     activate("Use customer gst-review-customer")
     ui.wait_enabled("Review sale")
+    # R25 reconciled counter breakdown: gross ₹300.00 − ₹3.00 discount = ₹297.00
+    # taxable (never subtotal − discount again), + ₹21.78 GST = ₹318.78 payable.
+    # WebView exposes labels and interpolated amounts as separate UIA Text nodes
+    # (see assert_saved_total), so join adjacent text nodes before comparing.
+    ui.wait_until(30, 0.5, lambda: all(
+        needle in "".join("".join(ui.ui_texts()).split())
+        for needle in (
+            "Itemstotal₹300.00",
+            "Discounttotal−₹3.00",
+            "Taxablevalue₹297.00",
+            "PayablenowTotal:₹318.78",
+        )
+    ))
     activate("Review sale")
     screenshot("reviewed-sale")
     activate("Confirm sale")
