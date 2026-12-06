@@ -329,7 +329,11 @@ def run(ui):
         activate("Acknowledge item save")
 
     ui.launch(setup=True)
+    # R26 is Overview-first. Open the real onboarding disclosure from the home
+    # screen instead of assuming the shop editor is already on screen.
+    wait("Set up your Indian retail shop on this PC")
     activate("Edit shop & GST profile")
+    wait("Registered / counter shop name")
     fill("Registered / counter shop name", "Sornio synthetic GST shop")
     fill("Shop / Owner phone (India)", "9876543210")
     fill("Shop street / market address", "Review only")
@@ -340,7 +344,7 @@ def run(ui):
     fill("15-character GSTIN", "03AABCU9603R1ZX")
     activate("Save shop profile")
     wait("Saved shop profile & checkpoint")
-    ui.activate_link("Finance")
+    ui.activate_work_area("finance")
     open_gst_tab()
     activate("Edit GST settings")
     check("Record GST components at checkout")
@@ -352,11 +356,14 @@ def run(ui):
     wait("GST settings saved.")
     screenshot("settings")
 
+    ui.activate_work_area("stock")
+    ui.wait_enabled("Save item on this PC")
     add_item("GST P1 sample", "GST-P1", "100", "2", "30", override=True)
     add_item("GST P2 sample", "GST-P2", "200", "2", "60")
     add_item("GST vendor sample", "GST-VENDOR", "80", "0", None)
-    # The native details summary is a real expandable WebView UIA button.
-    activate("Bulk CSV product import (for shop setup)")
+    # The native details summary is a real expandable WebView UIA button; Invoke
+    # alone can return without toggling <details>, so verify Paste CSV rows appears.
+    ui.open_disclosure("Bulk CSV product import (for shop setup)", "Paste CSV rows")
     # Headerless 12-column tax-aware layout (csv-import.ts): name,sku,category,
     # purchase_price,selling_price,opening_stock,unit,hsn_sac,tax_classification,
     # gst_rate,cess_rate,cess_fixed_rupees. The unit belongs in column 7, not 4;
@@ -366,10 +373,14 @@ def run(ui):
     activate("Import CSV rows")
     wait("GST CSV sample")
 
+    ui.activate_work_area("customers")
+    ui.wait_enabled("Save customer")
     fill("Customer ID", "gst-review-customer")
     fill("Customer name", "GST review customer")
     activate("Save customer")
     wait("Customer saved.")
+    ui.activate_work_area("counter")
+    ui.wait_enabled("Search items for sale", "Edit")
     for sku in ("GST-P1", "GST-P2"):
         fill("Search items for sale", sku)
         keys("{ENTER}", pause=0.2)
@@ -389,6 +400,19 @@ def run(ui):
     fill("Find credit customer", "gst-review-customer")
     activate("Use customer gst-review-customer")
     ui.wait_enabled("Review sale")
+    # R25 reconciled counter breakdown: gross ₹300.00 − ₹3.00 discount = ₹297.00
+    # taxable (never subtotal − discount again), + ₹21.78 GST = ₹318.78 payable.
+    # WebView exposes labels and interpolated amounts as separate UIA Text nodes
+    # (see assert_saved_total), so join adjacent text nodes before comparing.
+    ui.wait_until(30, 0.5, lambda: all(
+        needle in "".join("".join(ui.ui_texts()).split())
+        for needle in (
+            "Itemstotal₹300.00",
+            "Discounttotal−₹3.00",
+            "Taxablevalue₹297.00",
+            "PayablenowTotal:₹318.78",
+        )
+    ))
     activate("Review sale")
     screenshot("reviewed-sale")
     activate("Confirm sale")
@@ -404,11 +428,13 @@ def run(ui):
     activate("Start next sale")
 
     # Change the current rate through the item settings before opening its return.
+    ui.activate_work_area("stock")
     choose_item("Item to configure", "GST P1 sample")
     # HSN and rate assertions in the post-run audit ensure the selected item was P1.
     fill("GST rate (%)", "18")
     save_tax_details()
 
+    ui.activate_work_area("counter")
     # --- Historical receipt immutability (R23 #10) ---------------------------
     # Reopen the ORIGINAL saved sales receipt through the installed app AFTER the
     # current P1 rate changed to 18%. The invoice-time GST snapshot, line
@@ -457,7 +483,7 @@ def run(ui):
     select_receipt_language("English", "Saved total:")
     activate("Back to checkout")
 
-    ui.activate_link("Payments & closing")
+    ui.activate_work_area("operations")
     fill("Invoice ID for payment records", sale)
     fill("Return quantity for line 1: GST P1 sample (pcs)", "0.500")
     fill("Return or correction reason", "Synthetic GST acceptance return")
@@ -474,7 +500,7 @@ def run(ui):
     screenshot("return-punjabi")
     select_receipt_language("English", "Total return value:")
 
-    ui.activate_link("Suppliers & purchases")
+    ui.activate_work_area("suppliers")
     fill("Supplier ID", "gst-review-vendor")
     fill("Supplier name", "GST review vendor")
     fill("GSTIN", "22AAACL6442L1ZK")
@@ -501,7 +527,7 @@ def run(ui):
     screenshot("supplier-tax-pending")
     ui.stop()
     ui.launch()
-    ui.activate_link("Suppliers & purchases")
+    ui.activate_work_area("suppliers")
     activate("Open supplier gst-review-vendor")
     activate("Record GST for GST-INVOICE-1")
     fill("Taxable amount (₹)", "100")
@@ -521,7 +547,7 @@ def run(ui):
     screenshot("supplier-return")
     ui.stop()
     ui.launch()
-    ui.activate_link("Suppliers & purchases")
+    ui.activate_work_area("suppliers")
     activate("Open supplier gst-review-vendor")
     ui.assert_closing_balance(4850)
     ui.stop()

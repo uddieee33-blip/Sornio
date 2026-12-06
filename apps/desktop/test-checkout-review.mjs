@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   buildCheckoutRequestFromReview,
   buildTransactionKey,
+  checkoutTotalsBreakdown,
   classifyQuoteError,
   isReviewedSaleInvalidatedByQuote,
   isReviewedSaleInvalidatedByState,
@@ -173,4 +174,49 @@ test('quote error classification produces clear recovery explanations for stock 
   assert.deepEqual(classifyQuoteError('product_missing', 'raw', copy), { message: 'Item changed copy', recoverable: true });
   assert.deepEqual(classifyQuoteError('unavailable', 'Transport failed', copy), { message: 'Transport failed', recoverable: true });
   assert.deepEqual(classifyQuoteError(null, '', copy), { message: 'Fallback copy', recoverable: true });
+});
+
+test('checkout totals breakdown reconciles exclusive GST with discounts without double-counting', () => {
+  // 2 × ₹100.00, 10% discount (₹20.00) → taxable ₹180.00 + 18% GST ₹32.40 = ₹212.40.
+  const preview = { subtotalPaise: 18000, taxPaise: 3240, totalPaise: 21240, lineTotalsPaise: [18000], reviewDigest: 'x' };
+  assert.deepEqual(checkoutTotalsBreakdown(preview, 2000, true, 'exclusive'), {
+    taxIncluded: false,
+    itemsTotalPaise: 20000,
+    discountPaise: 2000,
+    taxablePaise: 18000,
+    taxPaise: 3240,
+    totalPaise: 21240,
+    reconciles: true,
+  });
+});
+
+test('checkout totals breakdown reconciles inclusive GST with discounts without re-adding tax', () => {
+  // gst.rs inclusive: shelf 2 × ₹118.00 = ₹236.00 − 10% discount ₹23.60 = net ₹212.40;
+  // included tax = 21240 × 1800 / 11800 = ₹32.40; taxable = ₹180.00.
+  const preview = { subtotalPaise: 18000, taxPaise: 3240, totalPaise: 21240, lineTotalsPaise: [18000], reviewDigest: 'x' };
+  const breakdown = checkoutTotalsBreakdown(preview, 2360, true, 'inclusive');
+  assert.deepEqual(breakdown, {
+    taxIncluded: true,
+    itemsTotalPaise: 23600,
+    discountPaise: 2360,
+    taxablePaise: 18000,
+    taxPaise: 3240,
+    totalPaise: 21240,
+    reconciles: true,
+  });
+  assert.equal(breakdown.itemsTotalPaise - breakdown.discountPaise, breakdown.totalPaise);
+  assert.equal(breakdown.taxablePaise + breakdown.taxPaise, breakdown.totalPaise);
+});
+
+test('checkout totals breakdown treats scalar tax as added even if pricingMode is stale, and flags non-reconciling quotes', () => {
+  const scalar = { subtotalPaise: 9000, taxPaise: 1620, totalPaise: 10620, lineTotalsPaise: [9000], reviewDigest: 'x' };
+  const breakdown = checkoutTotalsBreakdown(scalar, 1000, false, 'inclusive');
+  assert.equal(breakdown.taxIncluded, false);
+  assert.equal(breakdown.itemsTotalPaise, 10000);
+  assert.equal(breakdown.reconciles, true);
+
+  const inconsistent = { subtotalPaise: 9000, taxPaise: 1620, totalPaise: 99999, lineTotalsPaise: [9000], reviewDigest: 'x' };
+  assert.equal(checkoutTotalsBreakdown(inconsistent, 1000, false, 'exclusive').reconciles, false);
+  const overflow = { subtotalPaise: Number.MAX_SAFE_INTEGER, taxPaise: 100, totalPaise: 100, lineTotalsPaise: [], reviewDigest: 'x' };
+  assert.equal(checkoutTotalsBreakdown(overflow, 100, false, 'exclusive').reconciles, false);
 });

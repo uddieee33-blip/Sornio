@@ -114,6 +114,97 @@ class GstReconciliationAudit(unittest.TestCase):
             self.audit_module.verify_unsettled_upi_return(retail, ids, self.fixture)
 
 
+class WorkAreaNavigation(unittest.TestCase):
+    """Installed acceptance must navigate the Overview-first shell deliberately."""
+
+    def test_every_work_area_has_a_matching_stable_nav_and_panel_id(self):
+        source = (HERE / "src/main.tsx").read_text(encoding="utf-8")
+        match = re.search(r"type WorkArea = ([^;]+);", source)
+        self.assertIsNotNone(match, "the desktop WorkArea union is missing")
+        areas = re.findall(r"'([^']+)'", match.group(1))
+        self.assertEqual(areas[0], "overview", "Overview must remain the first work area")
+        self.assertIn("useState<WorkArea>('overview')", source)
+        for area in areas:
+            with self.subTest(area=area):
+                self.assertIn(f'id="area-{area}"', source)
+                self.assertIn('href={`#area-${id}`}', source)
+        self.assertIn('id={`nav-${id}`}', source, "rail links need stable native locators")
+
+    def test_unlock_verification_observes_the_visible_overview_landing_panel(self):
+        source = module_source(NATIVE)
+        body = source.split("def workspace_unlocked():", 1)[1].split("def submit_unlock_via_password():", 1)[0]
+        self.assertIn('auto_id="area-overview", visible_only=True', body)
+        self.assertLess(
+            body.index('auto_id="area-overview"'),
+            body.index('"Business name", "Search items for sale", "Saved invoice ID"'),
+            "the Overview-first landing proof must precede legacy baseline fallbacks",
+        )
+
+    def test_native_scenario_opens_overview_before_the_onboarding_editor(self):
+        source = (HERE / "native_gst_scenario.py").read_text(encoding="utf-8")
+        self.assertIn("ui.launch(setup=True)", source)
+        self.assertLess(source.index("ui.launch(setup=True)"), source.index("Edit shop & GST profile"))
+        self.assertIn("Registered / counter shop name", source)
+        self.assertIn('auto_id="area-overview"', module_source(NATIVE))
+
+    def test_native_transitions_do_not_assume_a_scroll_only_page(self):
+        source = module_source(NATIVE)
+        calls = re.findall(r'activate_work_area\("([^"]+)"\)', source)
+        self.assertTrue(calls)
+        self.assertEqual(set(calls), {
+            "counter", "stock", "customers", "suppliers", "operations", "settings",
+        }, "a native stage lost its explicit work-area navigation")
+        self.assertIn('auto_id=f"nav-{area}"', source)
+        self.assertIn('auto_id=f"area-{area}"', source)
+        self.assertIn('auto_id="area-overview"', source, "launch must verify the Overview-first landing panel")
+
+    def test_native_balance_assertions_read_visible_work_areas_and_restore(self):
+        source = module_source(NATIVE)
+        balance = source.split("def assert_balances(cash, credit, stock):", 1)[1].split("\ndef ", 1)[0]
+        self.assertLess(balance.index('activate_work_area("counter")'), balance.index('Cash recorded:'))
+        self.assertLess(balance.index('Credit receivable:'), balance.index('activate_work_area("stock")'))
+        self.assertIn('activate_work_area("stock")', balance)
+        self.assertIn('activate_work_area(original_area)', balance)
+        self.assertIn("finally:", balance)
+        self.assertIn("CURRENT_AREA = area", source)
+
+    def test_gst_scenario_navigates_every_hidden_work_area_in_order(self):
+        source = module_source(HERE / "native_gst_scenario.py")
+        calls = re.findall(r'activate_work_area\("([^"]+)"\)', source)
+        self.assertEqual(calls, [
+            "finance", "stock", "customers", "counter", "stock", "counter",
+            "operations", "suppliers", "suppliers", "suppliers",
+        ])
+
+    def test_late_native_stages_leave_the_previous_work_area_explicitly(self):
+        source = module_source(NATIVE)
+        self.assertIn(
+            'activate("Start next retail operation")\n    activate_work_area("counter")\n    activate("Refresh checkout")',
+            source,
+            "the mixed split sale must leave Payments & closing before using Checkout",
+        )
+        self.assertIn(
+            'activate_work_area("customers")\n    if window.child_window(title="Cancel customer edit"',
+            source,
+            "the Phase 5 customer must be created in the customer work area",
+        )
+        self.assertIn(
+            'activate_work_area("stock")\n    fill("Item name", "Phase 5 acceptance ghee")',
+            source,
+            "the Phase 5 item must be created in the stock work area",
+        )
+        self.assertIn(
+            'activate_work_area("counter")\n    activate("Start next sale")\n    activate("Refresh checkout")',
+            source,
+            "the Phase 5 sale must return to Checkout after item creation",
+        )
+        self.assertIn(
+            'activate_work_area("settings")\n    attach_backup_controls()\n    purchasing_backup',
+            source,
+            "purchasing backup controls live in Settings, not the supplier panel",
+        )
+
+
 class StockArithmetic(unittest.TestCase):
     def test_audit_stock_baseline_matches_the_gui_assertions(self):
         # The GUI reads 1.5 pcs immediately before purchasing begins. That number
@@ -843,6 +934,59 @@ class TenderSelection(unittest.TestCase):
         self.assertIn("{HOME}", body)
         self.assertIn("{DOWN}", body)
         self.assertIn("raise AssertionError", body)
+
+
+class InstalledAppearanceWiring(unittest.TestCase):
+    """R25 installed appearance stage must survive real radio and launch contracts."""
+
+    def test_launch_signature_is_stable_and_consumes_gate_tone_once(self):
+        tree = ast.parse(module_source(NATIVE))
+        launch = next(n for n in ast.walk(tree)
+                      if isinstance(n, ast.FunctionDef) and n.name == "launch")
+        args = [a.arg for a in launch.args.args]
+        self.assertEqual(args, ["setup"])
+        self.assertEqual(ast.unparse(launch.args.defaults[0]), "False")
+        body = ast.unparse(launch)
+        self.assertIn("global app, window, NEXT_GATE_TONE", body)
+        self.assertIn("gate_tone, NEXT_GATE_TONE = (NEXT_GATE_TONE, None)", body)
+        self.assertLess(body.index("capture_tone_matches(gate_png, gate_tone)"),
+                        body.index("refuse_wrong_password()"))
+
+    def test_assamese_quantity_reads_a_fresh_polled_handle(self):
+        tree = ast.parse(module_source(NATIVE))
+        stage = next(n for n in ast.walk(tree)
+                     if isinstance(n, ast.FunctionDef) and n.name == "verify_assamese_quantity")
+        body = ast.unparse(stage)
+        self.assertNotIn("qty.get_value()", body)
+        self.assertIn("quantity_value()", body)
+        self.assertIn("poll(5, 0.25,", body)
+        self.assertIn("observed", body)
+
+    def test_appearance_radios_scroll_into_view_and_verify_every_saved_selection(self):
+        tree = ast.parse(module_source(NATIVE))
+        funcs = {n.name: ast.unparse(n) for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)}
+        self.assertIn("ScrollIntoView()", funcs["radio_control"])
+        self.assertIn("require_selected_radio(mode)", funcs["select_appearance"])
+        self.assertIn("appearance_radio_details()", funcs["require_selected_radio"])
+
+    def test_corrupt_sidecar_recovery_never_reclicks_an_already_checked_radio(self):
+        source = module_source(NATIVE)
+        tree = ast.parse(source)
+        stage = next(n for n in ast.walk(tree)
+                     if isinstance(n, ast.FunctionDef)
+                     and n.name == "verify_appearance_restart_and_recovery")
+        body = ast.unparse(stage)
+        self.assertIn("NEXT_GATE_TONE = 'dark'", body)
+        self.assertIn("NEXT_GATE_TONE = 'light'", body)
+        corrupt = body.index("sidecar.write_bytes(")
+        # After corruption the picker falls back to System in-session, so System
+        # is already checked; clicking it fires no React onChange. Verify UIA
+        # selection, then transition System -> Dark -> System with real changes.
+        self.assertLess(corrupt, body.index("selected_radio('system')"))
+        self.assertLess(body.index("selected_radio('system')"),
+                        body.index("select_appearance('dark')", corrupt))
+        self.assertLess(body.index("select_appearance('dark')", corrupt),
+                        body.index("select_appearance('system')", corrupt))
 
 
 if __name__ == "__main__":

@@ -63,6 +63,12 @@ async function stopBridge() {
     const label = name => page.getByLabel(name, { exact: true }), button = name => page.getByRole('button', { name, exact: true });
     const panel = page.getByRole('region', { name: 'Customers & credit', exact: true });
     const password = 'Synthetic customer password 2026';
+    const nav = area => page.locator(`.rail nav a[data-work-area="${area}"]`);
+    const navigate = async area => {
+      await page.waitForFunction(()=>document.querySelector('#main')?.getAttribute('aria-busy')==='false');
+      await nav(area).click();
+      await page.waitForFunction(id=>document.querySelector(`#area-${id}`)?.hidden===false,area);
+    };
     const alert = text => page.getByRole('alert').filter({ hasText: text });
     async function ready() { await button('Refresh customer accounts').click(); await panel.getByText('Customer accounts are up to date.', { exact: true }).waitFor(); }
     async function acknowledge() { await button('Start next credit entry').click(); await panel.getByText('Customer accounts are up to date.', { exact: true }).waitFor(); }
@@ -78,21 +84,24 @@ async function stopBridge() {
     await label('Business name for setup').fill('Customer ledger review'); await label('Owner name').fill('Owner');
     await label('Local password').fill(password); await label('Confirm password').fill(password); await button('Set up local access').click();
     nativeScope = (await native('read_local_session')).scope;
+    await navigate('customers');
     await panel.getByText('Customer accounts are up to date.', { exact: true }).waitFor();
-    await page.getByText('Checkout is ready. Totals are previews until the sale is saved.', { exact: true }).waitFor();
-    await label('Transaction type').selectOption('credit');
-    await page.waitForFunction(() => globalThis.customerFinds >= 2);
     await label('Customer ID').fill('customer-1'); await label('Customer name').fill('Asha <shop>');
     await label('Customer phone (optional)').fill('+91 98765 43210'); await label('Credit limit (₹, blank for no limit)').fill('200.00');
     await button('Save customer').click(); await panel.getByText('Customer saved.', { exact: true }).waitFor();
-    await button('Use customer customer-1').waitFor(); // Existing lookup refreshes after account creation.
     assert.equal((await native('find_local_customers', { search: '9876543210', overdueOnly: false }))[0].phone, '+919876543210');
     await native('add_local_product', { request: { operationId: 'rice', name: 'Rice', sku: 'RICE', unit: 'kg', unitPricePaise: 10000, openingStockMilli: 10000 } });
+    await navigate('counter');
+    await page.getByText('Checkout is ready. Totals are previews until the sale is saved.', { exact: true }).waitFor();
+    await label('Transaction type').selectOption('credit');
+    await page.waitForFunction(() => globalThis.customerFinds >= 2);
+    await button('Use customer customer-1').waitFor(); // The native customer lookup refreshes after account creation.
     await button('Refresh checkout').click(); await button('Add Rice to sale').click(); await label('Transaction type').selectOption('credit');
     await label('Find credit customer').fill('9876543210'); await button('Use customer customer-1').click();
     assert.equal(await label('Credit customer reference').inputValue(), 'customer-1');
     await button('Review sale').click(); await button('Confirm sale').click(); await label('Saved invoice ID').waitFor();
     const invoice = await label('Saved invoice ID').inputValue(); await button('Start next sale').click();
+    await navigate('customers');
     await ready(); await button('Open customer customer-1').click();
     await panel.getByText('Outstanding: ₹100.00 · Overdue: ₹0.00 · Limit: ₹200.00', { exact: true }).waitFor();
     // No financial writes when leaving review. A delayed/lost response never creates a fresh ID.
@@ -113,6 +122,7 @@ async function stopBridge() {
     assert.equal((await native('read_cashier_state')).balances.cashPaise, '2501');
     await stopBridge(); startBridge(); await page.reload();
     await label('Local password').fill(password); await button('Unlock workspace').click();
+    await navigate('customers');
     assert.equal(await receipt(), payment); await acknowledge();
     await entry('repayment', '100.00'); await button('Confirm credit entry').click();
     await button('Edit refused credit entry').waitFor(); assert.equal(await label('Saved credit entry ID').count(), 0);
@@ -151,6 +161,7 @@ async function stopBridge() {
     await page.emulateMedia({ media: 'screen' });
     assert.ok((await printable.textContent()).includes(invoice));
     // Limits reject the whole original invoice, including stock and native ledger.
+    await navigate('counter');
     await button('Add Rice to sale').click(); await label('Quantity for Rice (kg)').fill('3'); await label('Transaction type').selectOption('credit');
     await button('Use customer customer-1').click();
     // The store reads the customer back before a credit sale may be reviewed,
@@ -164,6 +175,7 @@ async function stopBridge() {
     assert.equal((await native('list_local_invoices', { after: 0 })).length, 1);
     assert.equal((await native('list_local_products'))[0].stockMilli, 9000);
     await button('Remove Rice from sale').click();
+    await navigate('customers');
     // Link a previously posted credit sale without rewriting its invoice, even
     // if the first transfer reply is lost and account revisions advance.
     for (const id of ['legacy-ref', 'named-account']) await native('save_local_customer', { r: { operationId: `profile-${id}`, id, name: id, phone: null, creditLimitPaise: null, creditDays: 30, expectedRevision: null } });
@@ -181,8 +193,10 @@ async function stopBridge() {
     // Native permission and scope checks still apply to forged IPC calls.
     await native('create_local_staff', { details: { username: 'cashier', displayName: 'Cashier', role: 'cashier' }, password });
     await button('Lock workspace').click(); if (await button('Discard edits and lock').count()) await button('Discard edits and lock').click(); await label('Account name').fill('cashier'); await label('Local password').fill(password); await button('Unlock workspace').click();
+    await navigate('customers');
     await button('Refresh customer accounts').waitFor(); await ready(); await button('Open customer customer-1').click();
     assert.equal(await label('Customer name').count(), 0); assert.equal(await label('Show overdue accounts').count(), 0);
+    await label('Credit entry type').waitFor();
     assert.deepEqual(await label('Credit entry type').locator('option').allTextContents(), ['Cash repayment']);
     const denied = await rpc('prepare_local_credit', { scope: nativeScope, r: { operationId: 'forged', customerId: 'customer-1', expectedRevision: 1, kind: 'opening_due', amountPaise: 100, reason: 'forged', dueOn: '2020-01-01', reverseOf: null } });
     assert.equal(denied.error.code, 'forbidden');

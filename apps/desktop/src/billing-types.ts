@@ -8,6 +8,7 @@ export type Invoice = {
 };
 export type CashierState = {
   gstEnabled?: boolean;
+  pricingMode?: 'inclusive' | 'exclusive';
   activeHeldBill?: import('./held-bills').ResumedBill | null;
   products: Product[];
   checkout: { request: CheckoutRequest; invoice: Invoice | null; retailRequest?: RetailRequest } | null;

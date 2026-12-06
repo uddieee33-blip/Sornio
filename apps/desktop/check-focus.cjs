@@ -37,21 +37,31 @@ function rpc(command, args = {}) { return new Promise((resolve, reject) => { que
     });
     await page.addInitScript(() => {
       globalThis.isTauri = true;
-      globalThis.focusReviewReads = 0;
+      globalThis.focusReviewReads = 0; globalThis.focusReviewResolved = 0;
       globalThis.__TAURI_INTERNALS__ = { invoke: async (command, args = {}) => {
         if (command === 'read_cashier_state') globalThis.focusReviewReads++;
-        const r = await globalThis.focusReviewInvoke(command, args); if (!r.ok) throw r.error; return r.value;
+        const r = await globalThis.focusReviewInvoke(command, args);
+        if (command === 'read_cashier_state') globalThis.focusReviewResolved++;
+        if (!r.ok) throw r.error; return r.value;
       } };
     });
     const label = name => page.getByLabel(name, { exact: true }), button = name => page.getByRole('button', { name, exact: true });
+    const nav = area => page.locator(`.rail nav a[data-work-area="${area}"]`);
+    const navigate = async area => {
+      await page.waitForFunction(()=>document.querySelector('#main')?.getAttribute('aria-busy')==='false');
+      await nav(area).click();
+      await page.waitForFunction(id=>document.querySelector(`#area-${id}`)?.hidden===false,area);
+    };
     const note = label('Workspace note'), search = label('Search items for sale');
     await page.goto(process.argv[2] || 'http://127.0.0.1:1420');
     await label('Local password').fill(password); await button('Unlock workspace').click();
     await page.getByText('Your saved draft is ready on this PC.', { exact: true }).waitFor();
+    await navigate('counter');
     await page.waitForFunction(() => globalThis.focusReviewReads > 0);
+    await navigate('settings');
     await note.focus(); await note.press('End');
     initialReleased = true; releaseInitial();
-    await page.getByText('Checkout is ready. Totals are previews until the sale is saved.', { exact: true }).waitFor();
+    await page.waitForFunction(() => globalThis.focusReviewResolved > 0);
     // Let the readiness render and its passive focus effect both finish.
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     await page.keyboard.type(' + intended edit');
@@ -64,11 +74,15 @@ function rpc(command, args = {}) { return new Promise((resolve, reject) => { que
     await page.getByText('Saved to this PC. You can close and reopen Sornio.', { exact: true }).waitFor();
     assert.equal((await native('load_workspace', { scope })).draft.note, observed.note);
 
+    // Returning to Counter opens fresh native state only when the work area is active.
+    await navigate('counter');
+    await page.getByText('Checkout is ready. Totals are previews until the sale is saved.', { exact: true }).waitFor();
     // An explicit checkout refresh still returns the cashier to item search.
     await button('Refresh checkout').click();
     await page.waitForFunction(() => document.activeElement?.id === 'checkout-search');
-    // Keyboard navigation remains explicit and works after visiting another form.
-    await note.focus(); await button('Refresh checkout').focus(); await page.keyboard.press('F2');
+    // F2 remains explicit even when a different form currently owns focus.
+    await navigate('settings');
+    await note.focus(); await page.keyboard.press('F2');
     await page.waitForFunction(() => document.activeElement?.id === 'checkout-search');
     assert.deepEqual(errors, []);
     assert.equal((await native('list_local_invoices', { scope, after: 0 })).length, 0);
