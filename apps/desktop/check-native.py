@@ -600,8 +600,8 @@ def verify_assamese_receipt():
     # native sidecar is read back through workspace_access_status on launch).
     launch_assamese()
     activate_work_area("counter")
-    wait_until(30, 0.5, lambda: message_visible(AS_BUSINESS_NAME))
-    # The remounted receipt renders in Assamese with Bengali digits (₹৩১.৮৮).
+    # The business-name label belongs to Settings; the localized receipt is the
+    # visible Counter evidence after this restart.
     wait_until(30, 0.5, lambda: message_visible(AS_RECEIPT_HEADING))
     # WebView exposes the label and the interpolated amount as separate UIA nodes
     # (see assert_saved_total), and Bengali digits with a Latin decimal point can
@@ -676,6 +676,7 @@ def verify_assamese_quantity():
     window.capture_as_image().save(OUTPUT / "windows-assamese-quantity.png")
     stop()
     launch_assamese()
+    activate_work_area("settings")
     wait_until(30, 0.5, lambda: message_visible(AS_BUSINESS_NAME))
     select_english()
     print("Installed-desktop Assamese passed: an editable quantity accepted Latin input (1.250) "

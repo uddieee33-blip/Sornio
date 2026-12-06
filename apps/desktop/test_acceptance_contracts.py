@@ -168,6 +168,23 @@ class WorkAreaNavigation(unittest.TestCase):
         self.assertIn("finally:", balance)
         self.assertIn("CURRENT_AREA = area", source)
 
+    def test_assamese_receipt_checks_use_the_visible_counter_panel(self):
+        source = module_source(NATIVE)
+        receipt = source.split("def verify_assamese_receipt():", 1)[1].split("\ndef ", 1)[0]
+        self.assertIn(
+            'activate_work_area("counter")\n    # The business-name label belongs to Settings;',
+            receipt,
+        )
+        self.assertNotIn(
+            'activate_work_area("counter")\n    wait_until(30, 0.5, lambda: message_visible(AS_BUSINESS_NAME))',
+            receipt,
+        )
+        self.assertIn('wait_until(30, 0.5, lambda: message_visible(AS_RECEIPT_HEADING))', receipt)
+        self.assertIn(
+            'launch_assamese()\n    activate_work_area("settings")\n    wait_until(30, 0.5, lambda: message_visible(AS_BUSINESS_NAME))',
+            source,
+        )
+
     def test_gst_scenario_navigates_every_hidden_work_area_in_order(self):
         source = module_source(HERE / "native_gst_scenario.py")
         calls = re.findall(r'activate_work_area\("([^"]+)"\)', source)
