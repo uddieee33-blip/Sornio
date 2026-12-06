@@ -906,6 +906,11 @@ def access_alert_text():
 
 
 def workspace_unlocked():
+    # R26+ unlocks on Overview, where none of the legacy editor/search/receipt
+    # controls is visible. Prove the actual landing panel first; retain the
+    # control fallback for the immutable 0.3.0 upgrade baseline.
+    if window.child_window(auto_id="area-overview", visible_only=True).exists(timeout=0.1):
+        return True
     for title in ("Business name", "Search items for sale", "Saved invoice ID"):
         if window.child_window(title=title, control_type="Edit", visible_only=False).exists(timeout=0.1):
             return True

@@ -130,6 +130,16 @@ class WorkAreaNavigation(unittest.TestCase):
                 self.assertIn('href={`#area-${id}`}', source)
         self.assertIn('id={`nav-${id}`}', source, "rail links need stable native locators")
 
+    def test_unlock_verification_observes_the_visible_overview_landing_panel(self):
+        source = module_source(NATIVE)
+        body = source.split("def workspace_unlocked():", 1)[1].split("def submit_unlock_via_password():", 1)[0]
+        self.assertIn('auto_id="area-overview", visible_only=True', body)
+        self.assertLess(
+            body.index('auto_id="area-overview"'),
+            body.index('"Business name", "Search items for sale", "Saved invoice ID"'),
+            "the Overview-first landing proof must precede legacy baseline fallbacks",
+        )
+
     def test_native_scenario_opens_overview_before_the_onboarding_editor(self):
         source = (HERE / "native_gst_scenario.py").read_text(encoding="utf-8")
         self.assertIn("ui.launch(setup=True)", source)
