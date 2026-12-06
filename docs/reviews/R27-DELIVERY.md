@@ -19,6 +19,8 @@ qualification in progress. Not approved for merge or commercial release.
 - Corrected Windows acceptance/GST onboarding navigation, late-stage
   customer/stock/checkout/settings transitions and fail-closed unlock
   verification.
+- Refreshed inventory after clearing a recovered saved checkout whose post
+  reply was lost; corrected checkout checks to inspect visible work areas.
 - Keyboard skip link, English/Assamese/Punjabi R27 copy, a 24-pair R26→R27
   browser gallery and a ten-task founder-usability implementation review.
 
@@ -61,13 +63,13 @@ Run links are authoritative and may outlive local screenshots.
 
 | Workflow | Run | Status |
 | --- | --- | --- |
-| Windows local workspace, installer, upgrade/offline and native acceptance | [47662012190](https://github.com/uddieee33-blip/Sornio/actions/runs/47662012190) | In progress |
-| Native local-store debug/release tests | [47662012245](https://github.com/uddieee33-blip/Sornio/actions/runs/47662012245) | Pass: 443 tests per profile, 9 ignored |
-| Workspace browser and native integration review | [47654618174](https://github.com/uddieee33-blip/Sornio/actions/runs/47654618174) | Superseded; timed out at 45m |
-| Bounded browser and native integration review | [47662034306](https://github.com/uddieee33-blip/Sornio/actions/runs/47662034306) | Fail: checkout post-reply-loss stock refresh; targeted fix pending qualification |
-| Lint/types/build/dependency audit/historical SQLCipher | [47662012320](https://github.com/uddieee33-blip/Sornio/actions/runs/47662012320) | Pass |
-| macOS desktop workspace | [47662012189](https://github.com/uddieee33-blip/Sornio/actions/runs/47662012189) | In progress |
-| PostgreSQL replication | [47662012252](https://github.com/uddieee33-blip/Sornio/actions/runs/47662012252) | Pass |
+| Windows local workspace, installer, upgrade/offline and native acceptance | [47664370051](https://github.com/uddieee33-blip/Sornio/actions/runs/47664370051) | Pending behind the preceding `2171233` run |
+| Native local-store debug/release tests | [47664376149](https://github.com/uddieee33-blip/Sornio/actions/runs/47664376149) | In progress; preceding `2171233` run passed 443 tests per profile, 9 ignored |
+| Workspace browser and native integration review | [47664370033](https://github.com/uddieee33-blip/Sornio/actions/runs/47664370033) | In progress; earlier unbounded run timed out at 45m |
+| Bounded browser and native integration review | [47664369667](https://github.com/uddieee33-blip/Sornio/actions/runs/47664369667) | Pass on `6759709`, including checkout recovery and visible inventory assertions |
+| Lint/types/build/dependency audit/historical SQLCipher | [47664376200](https://github.com/uddieee33-blip/Sornio/actions/runs/47664376200) | Pass |
+| macOS desktop workspace | [47664376340](https://github.com/uddieee33-blip/Sornio/actions/runs/47664376340) | Pending |
+| PostgreSQL replication | [47664376179](https://github.com/uddieee33-blip/Sornio/actions/runs/47664376179) | Pass |
 
 Native evidence will be recorded here only after the corresponding jobs finish.
 A browser pass must never be substituted for a native Windows pass.
