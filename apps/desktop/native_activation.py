@@ -92,3 +92,32 @@ def open_disclosure(resolve_control, is_revealed, focus_and_space, attempts=4):
         f"Disclosure did not reveal its content after {attempts} attempts; "
         f"exception types={sorted(set(errors))}"
     )
+
+
+# MSAA STATE_SYSTEM_CHECKED on IAccessible.get_accState / LegacyIAccessible.State.
+STATE_SYSTEM_CHECKED = 0x10
+
+
+def radio_is_selected(control) -> bool:
+    """Read a WebView2 <input type="radio"> checked state across UIA providers.
+
+    Chromium exposes radio checkedness through TogglePattern or
+    SelectionItemPattern depending on grouping, and always through
+    LegacyIAccessible (MSAA STATE_SYSTEM_CHECKED). Querying only one pattern
+    raises NoPatternInterfaceError/COMError on the others and previously looked
+    identical to an unchecked radio. Unsupported patterns are skipped; a
+    supported pattern reporting unchecked returns False unless another
+    supported pattern reports checked.
+    """
+    probes = (
+        lambda: control.get_toggle_state() == 1,
+        lambda: bool(control.iface_selection_item.IsSelected),
+        lambda: bool(control.iface_legacy_accessible.State & STATE_SYSTEM_CHECKED),
+    )
+    for probe in probes:
+        try:
+            if probe():
+                return True
+        except Exception:
+            continue
+    return False

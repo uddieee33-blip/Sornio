@@ -711,7 +711,7 @@ def selected_radio(mode):
         control = window.child_window(
             auto_id=f"appearance-{mode}", control_type="RadioButton", visible_only=False,
         ).wrapper_object()
-        return bool(control.iface_selection_item.IsSelected)
+        return native_activation.radio_is_selected(control)
     except Exception:
         return False
 

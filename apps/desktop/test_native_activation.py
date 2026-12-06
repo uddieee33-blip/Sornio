@@ -147,3 +147,52 @@ class AppearanceLuminanceTests(unittest.TestCase):
         self.assertEqual(box, (6, 230, 56, 652))
         with self.assertRaises(ValueError):
             nap.rail_sample_box(100, 300)
+
+
+class UnsupportedPattern:
+    def __getattr__(self, _name):
+        raise RuntimeError("pattern not supported")
+
+
+class RadioSelectionTests(unittest.TestCase):
+    def test_toggle_pattern_reports_checked_even_without_selection_item(self):
+        control = type("C", (), {
+            "get_toggle_state": lambda self: 1,
+            "iface_selection_item": UnsupportedPattern(),
+            "iface_legacy_accessible": UnsupportedPattern(),
+        })()
+        self.assertTrue(na.radio_is_selected(control))
+
+    def test_toggle_pattern_unchecked_returns_false(self):
+        control = type("C", (), {
+            "get_toggle_state": lambda self: 0,
+            "iface_selection_item": UnsupportedPattern(),
+            "iface_legacy_accessible": UnsupportedPattern(),
+        })()
+        self.assertFalse(na.radio_is_selected(control))
+
+    def test_selection_item_fallback_when_toggle_pattern_missing(self):
+        control = type("C", (), {
+            "get_toggle_state": lambda self: (_ for _ in ()).throw(RuntimeError("no toggle")),
+            "iface_selection_item": type("S", (), {"IsSelected": 1})(),
+            "iface_legacy_accessible": UnsupportedPattern(),
+        })()
+        self.assertTrue(na.radio_is_selected(control))
+
+    def test_legacy_msaa_checked_bit_fallback_when_uia_patterns_missing(self):
+        control = type("C", (), {
+            "get_toggle_state": lambda self: (_ for _ in ()).throw(RuntimeError("no toggle")),
+            "iface_selection_item": UnsupportedPattern(),
+            "iface_legacy_accessible": type("L", (), {"State": 0x10 | 0x04})(),
+        })()
+        self.assertTrue(na.radio_is_selected(control))
+        control.iface_legacy_accessible = type("L", (), {"State": 0x04})()
+        self.assertFalse(na.radio_is_selected(control))
+
+    def test_all_patterns_unsupported_returns_false(self):
+        control = type("C", (), {
+            "get_toggle_state": lambda self: (_ for _ in ()).throw(RuntimeError("no toggle")),
+            "iface_selection_item": UnsupportedPattern(),
+            "iface_legacy_accessible": UnsupportedPattern(),
+        })()
+        self.assertFalse(na.radio_is_selected(control))
