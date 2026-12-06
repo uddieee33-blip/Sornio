@@ -226,6 +226,11 @@ class WorkAreaNavigation(unittest.TestCase):
             source,
             "purchasing backup controls live in Settings, not the supplier panel",
         )
+        self.assertIn(
+            '"sha256": digest,\n    }) + "\\n", encoding="utf-8")\n    activate_work_area("suppliers")\n    activate("Open supplier native-supplier-1")\n    activate("Open order PO-1")\n    fill("Amount (₹)", "20")',
+            source,
+            "post-backup supplier payment must leave Settings and reopen the order",
+        )
 
 
 class StockArithmetic(unittest.TestCase):

@@ -1826,6 +1826,9 @@ try:
     (OUTPUT / "purchasing-backup-receipt.json").write_text(json.dumps({
         "path": str(purchasing_backup), "backupId": backup_id, "sha256": digest,
     }) + "\n", encoding="utf-8")
+    activate_work_area("suppliers")
+    activate("Open supplier native-supplier-1")
+    activate("Open order PO-1")
     fill("Amount (₹)", "20")
     fill("Payment reference", "NATIVE-AFTER-BACKUP")
     activate("Record payment")
