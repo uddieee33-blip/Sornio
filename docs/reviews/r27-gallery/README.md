@@ -16,7 +16,7 @@ bridge. They are **design evidence only**:
 - no claim about native financial correctness.
 
 Installed evidence is published separately by the R27 Windows workflow and
-summarized in `../../R27-DELIVERY.md`.
+summarized in `../R27-DELIVERY.md`.
 
 ## Recreate
 

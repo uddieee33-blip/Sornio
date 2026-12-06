@@ -48,9 +48,11 @@ qualification is delegated to GitHub Actions.
 | Root production build | Pass |
 | Desktop `tsc --noEmit && vite build` | Pass; existing large-chunk warning only |
 | Desktop receipt/payment tests | 55/55 pass |
-| Acceptance contracts | 67/67 pass |
+| Acceptance contracts | 68/68 pass |
 | Native helper regressions | 56 run, 55 pass, 1 Windows-only skip |
 | Mocked-IPC UI check | Pass, including Overview values, finance read failure and skip link |
+| Mocked-IPC focus/readiness check | Pass, including delayed checkout, F2 and preserved typing |
+| Mocked-IPC inventory refresh check | Pass, including reply loss, receipt recovery and acknowledgement |
 | R26/R27 gallery recapture | 25 R26 + 28 R27 genuine browser screenshots |
 
 ## GitHub Actions qualification
@@ -59,12 +61,13 @@ Run links are authoritative and may outlive local screenshots.
 
 | Workflow | Run | Status |
 | --- | --- | --- |
-| Windows local workspace, installer, upgrade/offline and native acceptance | [47652993545](https://github.com/uddieee33-blip/Sornio/actions/runs/47652993545) | In progress |
-| Native local-store debug/release tests | [47652993315](https://github.com/uddieee33-blip/Sornio/actions/runs/47652993315) | In progress |
-| Workspace browser and native integration review | [47652993304](https://github.com/uddieee33-blip/Sornio/actions/runs/47652993304) | In progress |
-| Lint/types/build/dependency audit/historical SQLCipher | [47652993322](https://github.com/uddieee33-blip/Sornio/actions/runs/47652993322) | In progress |
-| macOS desktop workspace | [47652993313](https://github.com/uddieee33-blip/Sornio/actions/runs/47652993313) | In progress |
-| PostgreSQL replication | [47652993302](https://github.com/uddieee33-blip/Sornio/actions/runs/47652993302) | In progress |
+| Windows local workspace, installer, upgrade/offline and native acceptance | [47662012190](https://github.com/uddieee33-blip/Sornio/actions/runs/47662012190) | In progress |
+| Native local-store debug/release tests | [47662012245](https://github.com/uddieee33-blip/Sornio/actions/runs/47662012245) | Pass: 443 tests per profile, 9 ignored |
+| Workspace browser and native integration review | [47654618174](https://github.com/uddieee33-blip/Sornio/actions/runs/47654618174) | Superseded; timed out at 45m |
+| Bounded browser and native integration review | [47662034306](https://github.com/uddieee33-blip/Sornio/actions/runs/47662034306) | Fail: checkout post-reply-loss stock refresh; targeted fix pending qualification |
+| Lint/types/build/dependency audit/historical SQLCipher | [47662012320](https://github.com/uddieee33-blip/Sornio/actions/runs/47662012320) | Pass |
+| macOS desktop workspace | [47662012189](https://github.com/uddieee33-blip/Sornio/actions/runs/47662012189) | In progress |
+| PostgreSQL replication | [47662012252](https://github.com/uddieee33-blip/Sornio/actions/runs/47662012252) | Pass |
 
 Native evidence will be recorded here only after the corresponding jobs finish.
 A browser pass must never be substituted for a native Windows pass.

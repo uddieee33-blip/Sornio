@@ -503,7 +503,13 @@ export function CheckoutPanel({ active = true, username, disabled, refreshToken,
       pendingFocus.current = { kind: 'search', select: false };
       if (saved) { clearHeldContext(); setPaymentAmounts({ cash: '', upi: '', card: '', credit: '' }); setPaymentReferences({ upi: '', card: '' }); setCart([]); setTax(defaultTaxStr); setTender('cash'); setCustomer(''); setSearch(''); setDiscounts([]); setDiscountApprover(''); }
       const state = await invoke<CashierState>('read_cashier_state');
-      if (mounted.current) { apply(state, { explicitRefresh: true }); setFailed(false); if (pending.tender === 'retail') onPosted(); }
+      if (mounted.current) {
+        apply(state, { explicitRefresh: true }); setFailed(false);
+        // A lost post reply leaves no saved invoice in React even though the
+        // native write committed. Clearing that pending request must refresh
+        // stock/customer panels just like the original successful post.
+        if (saved && (pending.tender === 'retail' || !invoice)) onPosted();
+      }
     } catch (error: unknown) {
       if (!mounted.current) return;
       if (errorCode(error) === 'locked') { onLocked(); return; }
