@@ -1842,6 +1842,7 @@ try:
     activate("Record payment")
     assert_closing_balance(0)
     window.capture_as_image().save(OUTPUT / "windows-purchasing-settled.png")
+    activate_work_area("settings")
     activate("Choose encrypted backup…")
     pick_native_file("Choose encrypted Sornio backup", purchasing_backup, mode="open")
     fill("Current Owner password", PASSWORD)

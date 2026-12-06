@@ -231,6 +231,11 @@ class WorkAreaNavigation(unittest.TestCase):
             source,
             "post-backup supplier payment must leave Settings and reopen the order",
         )
+        self.assertIn(
+            'window.capture_as_image().save(OUTPUT / "windows-purchasing-settled.png")\n    activate_work_area("settings")\n    activate("Choose encrypted backup…")',
+            source,
+            "the purchasing restore picker must be opened from Settings",
+        )
 
 
 class StockArithmetic(unittest.TestCase):
