@@ -634,6 +634,7 @@ def verify_assamese_receipt():
         raise AssertionError("Assamese receipt total must use Bengali digits (₹৩১.৮৮), not Latin")
     window.capture_as_image().save(OUTPUT / "windows-assamese-restarted.png")
     select_english()
+    activate_work_area("counter")
     print("Installed-desktop Assamese passed: language selection, native restart persistence, "
           "and a saved receipt rendered in Assamese with Bengali digits.")
 

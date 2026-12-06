@@ -180,6 +180,7 @@ class WorkAreaNavigation(unittest.TestCase):
             receipt,
         )
         self.assertIn('wait_until(30, 0.5, lambda: message_visible(AS_RECEIPT_HEADING))', receipt)
+        self.assertIn('select_english()\n    activate_work_area("counter")', receipt)
         self.assertIn(
             'launch_assamese()\n    activate_work_area("settings")\n    wait_until(30, 0.5, lambda: message_visible(AS_BUSINESS_NAME))',
             source,
