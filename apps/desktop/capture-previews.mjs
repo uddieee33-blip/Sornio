@@ -20,7 +20,6 @@
  * Set SORNIO_REVIEW_BRIDGE to use the real Rust review bridge instead of the
  * Node stand-in.
  */
-/* eslint-disable @typescript-eslint/no-require-imports -- Standalone review runner. */
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
@@ -65,7 +64,15 @@ function rpc(command, args = {}) {
     const page = await browser.newPage({ viewport: { width: 1365, height: 1000 } });
     page.setDefaultTimeout(20000);
     let nativeScope;
+    let financeMode = 'normal';
+    await page.exposeFunction('previewSetFinanceMode', mode => { financeMode = mode; });
     await page.exposeFunction('previewInvoke', async (command, args) => {
+      if (command === 'read_finance_overview' && financeMode === 'error') {
+        return { ok: false, error: { code: 'unavailable', message: 'Synthetic finance read failure for gallery evidence.' } };
+      }
+      if (command === 'read_finance_overview' && financeMode === 'loading') {
+        await new Promise(resolve => setTimeout(resolve, 4000));
+      }
       const reply = await rpc(command, args);
       if (['add_local_product', 'adjust_local_stock'].includes(command) && reply.ok) {
         await rpc('acknowledge_local_inventory', { scope: nativeScope, operationId: args.request.operationId });
@@ -95,6 +102,16 @@ function rpc(command, args = {}) {
       captured.push(path);
       console.log(`captured ${path}`);
     };
+    // R26 is a single visible work area, not a scroll-only document. Navigate
+    // through the same rail control a keyboard user uses and wait for the
+    // destination panel before capturing it.
+    const openArea = async (area, focusId) => {
+      await page.locator(`.rail nav a[data-work-area="${area}"]`).click();
+      const panel = page.locator(`#area-${area}`);
+      await panel.waitFor({ state: 'visible' });
+      if (focusId) await page.locator(`#${focusId}`).waitFor({ state: 'visible' });
+      await page.evaluate(() => window.scrollTo(0, 0));
+    };
 
     // Seed a small kirana catalogue through the review bridge before the UI opens.
     const setup = await rpc('setup_local_access', {
@@ -114,6 +131,7 @@ function rpc(command, args = {}) {
     ];
     for (const [id, name, sku, unit, unitPricePaise, openingStockMilli] of catalogue) {
       await native('add_local_product', { request: { operationId: id, name, sku, unit, unitPricePaise, openingStockMilli } });
+      await native('acknowledge_local_inventory', { operationId: id });
     }
     await native('save_local_customer', { r: { operationId: 'preview-customer-1', id: 'customer-1', name: 'Asha Kaur', phone: null, creditLimitPaise: null, creditDays: 30, expectedRevision: null } });
 
@@ -135,8 +153,27 @@ function rpc(command, args = {}) {
     await shot('shell-light');
     await page.locator('.rail').screenshot({ path: join(outDir, `${prefix}nav-rail.png`) }).then(() => { captured.push(join(outDir, `${prefix}nav-rail.png`)); console.log(`captured ${join(outDir, `${prefix}nav-rail.png`)}`); });
 
+    // R27 Overview evidence includes explicit loading and read-failure states.
+    // R26 has no finance cards, so the same harness simply records its shell.
+    if (await page.locator('[data-overview-metric="sales"]').count()) {
+      await page.evaluate(() => globalThis.previewSetFinanceMode('loading'));
+      await openArea('stock'); await openArea('overview');
+      await page.locator('[data-overview-value="sales"]').getByText('Loading…', { exact: true }).waitFor();
+      await shot('overview-loading');
+      await page.evaluate(() => globalThis.previewSetFinanceMode('normal'));
+      await page.locator('[data-overview-value="sales"]').filter({ hasNotText: 'Loading…' }).waitFor();
+      await page.evaluate(() => globalThis.previewSetFinanceMode('error'));
+      await openArea('stock'); await openArea('overview');
+      await page.locator('[data-overview-value="sales"]').getByText('Unavailable', { exact: true }).waitFor();
+      await shot('overview-error');
+      await page.evaluate(() => globalThis.previewSetFinanceMode('normal'));
+      await openArea('stock'); await openArea('overview');
+      await page.locator('[data-overview-value="sales"]').filter({ hasNotText: 'Unavailable' }).waitFor();
+      await shot('overview-light');
+    }
+
     // 3. Checkout: empty search + catalogue, then a filled cart.
-    await page.locator('#checkout').scrollIntoViewIfNeeded();
+    await openArea('counter', 'checkout-search');
     await page.getByRole('button', { name: 'Refresh checkout', exact: true }).click();
     await page.getByText('Checkout is ready. Totals are previews until the sale is saved.', { exact: true }).waitFor();
     await page.locator('#checkout').screenshot({ path: join(outDir, `${prefix}checkout-empty.png`) }).then(() => { captured.push(join(outDir, `${prefix}checkout-empty.png`)); console.log(`captured ${join(outDir, `${prefix}checkout-empty.png`)}`); });
@@ -147,7 +184,6 @@ function rpc(command, args = {}) {
       await search.press('Enter');
     }
     await page.getByLabel('Quantity for Preview Basmati Rice (kg)', { exact: true }).fill('2.5');
-    await page.locator('#checkout').scrollIntoViewIfNeeded();
     await shot('checkout-cart');
 
     // 4. Payment: split tender allocation.
@@ -167,25 +203,36 @@ function rpc(command, args = {}) {
     await page.locator('#checkout').screenshot({ path: join(outDir, `${prefix}checkout-receipt.png`) }).then(() => { captured.push(join(outDir, `${prefix}checkout-receipt.png`)); console.log(`captured ${join(outDir, `${prefix}checkout-receipt.png`)}`); });
     await page.getByRole('button', { name: 'Start next sale', exact: true }).click();
 
-    // 6. Settings area (top of the section).
-    await page.locator('#area-settings').scrollIntoViewIfNeeded();
+    // 6. Every real work area, light. Empty supplier/cart lists are genuine
+    // rendered states; the figures come from the synthetic review bridge.
+    for (const area of ['stock', 'customers', 'suppliers', 'operations', 'finance']) {
+      await openArea(area);
+      await page.waitForTimeout(350);
+      await shot(`${area}-light`);
+    }
+    await openArea('settings');
     await shot('settings-light');
 
-    // 7. Dark appearance: shell, checkout, settings.
+    // 7. Dark appearance across the same product surfaces.
     await page.emulateMedia({ colorScheme: 'dark' });
-    await page.evaluate(() => window.scrollTo(0, 0));
+    await openArea('overview');
     await shot('shell-dark');
-    await page.locator('#checkout').scrollIntoViewIfNeeded();
+    await openArea('counter', 'checkout-search');
     await shot('checkout-dark');
-    await page.locator('#area-settings').scrollIntoViewIfNeeded();
+    for (const area of ['stock', 'customers', 'suppliers', 'operations', 'finance']) {
+      await openArea(area);
+      await page.waitForTimeout(350);
+      await shot(`${area}-dark`);
+    }
+    await openArea('settings');
     await shot('settings-dark');
     await page.emulateMedia({ colorScheme: 'light' });
 
     // 8. Smaller Windows display (1024x768 class).
     await page.setViewportSize({ width: 1024, height: 768 });
-    await page.evaluate(() => window.scrollTo(0, 0));
+    await openArea('overview');
     await shot('shell-1024');
-    await page.locator('#checkout').scrollIntoViewIfNeeded();
+    await openArea('counter', 'checkout-search');
     await shot('checkout-1024');
     await page.setViewportSize({ width: 1365, height: 1000 });
 

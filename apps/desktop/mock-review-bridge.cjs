@@ -735,6 +735,35 @@ const handlers = {
     return { ...product };
   },
   read_cashier_state: () => cashierState(),
+  // Synthetic review-bridge report for the Overview card. This is deliberately
+  // simple display data, not the native financial engine; CI's real bridge and
+  // Windows acceptance remain authoritative for paise, permissions and reports.
+  read_finance_overview: args => {
+    if (!['owner', 'manager'].includes(local.principal?.role)) throw fail('forbidden');
+    const invoices = state.invoices.filter(invoice => {
+      const day = istDay(invoice.createdAt);
+      return day >= args.from && day <= args.to;
+    });
+    const subtotal = invoices.reduce((sum, invoice) => sum + BigInt(invoice.subtotalPaise), 0n);
+    const tax = invoices.reduce((sum, invoice) => sum + BigInt(invoice.taxPaise), 0n);
+    const zero = {
+      from: args.from, to: args.to, status: 'actual', grossSalesPaise: String(subtotal),
+      discountsPaise: '0', discountsRecorded: false, salesReturnsPaise: '0', netSalesPaise: String(subtotal),
+      cogsPaise: '0', grossProfitPaise: String(subtotal), operatingExpensesPaise: '0', operatingProfitPaise: String(subtotal),
+      otherIncomePaise: '0', otherExpensesPaise: '0', netProfitPaise: String(subtotal),
+      gstOnSalesPaise: String(tax), gstOnReturnsPaise: '0', gstNetPayablePaise: String(tax), capitalExpensesPaise: '0',
+      cashFromSalesPaise: '0', digitalSalesPaise: '0', creditSalesPaise: '0', creditCollectionsPaise: '0',
+      supplierPaymentsPaise: '0', inventoryPurchasesPaise: '0', unknownCostMilli: '0', notes: [],
+    };
+    return {
+      from: args.from, to: args.to, profit: zero,
+      position: {
+        asOf: args.to, cashPaise: state.balances.cashPaise, bankPaise: '0', upiClearingPaise: '0', cardClearingPaise: '0',
+        receivablesPaise: state.balances.creditPaise, payablesPaise: '0', inventoryPaise: '0', gstPayablePaise: String(tax),
+      },
+      cashOpening: {}, cashClosing: {}, reconciliationStatus: 'reconciled', alerts: [],
+    };
+  },
   quote_local_invoice: args => quoteInvoice(args.request),
   prepare_local_checkout: args => {
     if (!/^[0-9a-f]{64}$/.test(args.request.reviewDigest ?? '')) throw fail('stale_review');

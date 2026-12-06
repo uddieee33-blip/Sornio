@@ -329,7 +329,11 @@ def run(ui):
         activate("Acknowledge item save")
 
     ui.launch(setup=True)
+    # R26 is Overview-first. Open the real onboarding disclosure from the home
+    # screen instead of assuming the shop editor is already on screen.
+    wait("Set up your Indian retail shop on this PC")
     activate("Edit shop & GST profile")
+    wait("Registered / counter shop name")
     fill("Registered / counter shop name", "Sornio synthetic GST shop")
     fill("Shop / Owner phone (India)", "9876543210")
     fill("Shop street / market address", "Review only")

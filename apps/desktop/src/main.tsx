@@ -26,7 +26,8 @@ import type { Principal } from './native';
 import type { Product } from './billing-types';
 import type { LocalSession } from './native';
 import { CheckoutPanel } from './CheckoutPanel';
-import { WorkspaceOverview } from './WorkspaceOverview';
+import { WorkspaceOverview, type OverviewFinanceState } from './WorkspaceOverview';
+import type { Overview as FinanceOverview } from './finance-types';
 import { AccessGate } from './AccessGate';
 import { errorCode, errorMessage } from './access';
 import { I18nProvider, LanguagePicker, useI18n } from './i18n';
@@ -42,9 +43,17 @@ import brandIcon from '../../../public/brand/icon-192.png';
 import './theme.css';
 import './style.css';
 import './workspace.css';
+import './quiet-precision.css';
 
 type WorkArea = 'overview' | 'restaurant' | 'counter' | 'stock' | 'customers' | 'suppliers' | 'operations' | 'finance' | 'settings';
 const empty: Draft = { businessName: '', businessType: 'kirana', note: '' };
+function businessDateToday(): string {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit',
+  }).formatToParts(new Date());
+  const value = (type: string) => parts.find(part => part.type === type)?.value ?? '';
+  return `${value('year')}-${value('month')}-${value('day')}`;
+}
 const types = [
   ['kirana', 'Grocery & kiryana'], ['general', 'General store'], ['cafe', 'Café & restaurant'],
   ['gym', 'Gym & fitness'], ['salon', 'Salon'], ['electronics', 'Electronics'],
@@ -64,6 +73,7 @@ function App({ onLocked, session }: { onLocked: (detail?: string) => void; sessi
   const canSeeFinance = canCorrect;
   const native = isTauri();
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
+  const workspaceReady = snapshot !== null;
   const [draft, setDraft] = useState<Draft>(empty);
   const [status, setStatus] = useState<'opening' | 'ready' | 'saving' | 'error'>(native ? 'opening' : 'error');
   const [message, setMessage] = useState(native ? 'Opening your local workspace…' : 'Open the installed Windows app to use the local workspace.');
@@ -114,6 +124,9 @@ function App({ onLocked, session }: { onLocked: (detail?: string) => void; sessi
   const [backupConfig, setBackupConfig] = useState<BackupConfig | null>(null);
   const [staffCount, setStaffCount] = useState(1);
   const [productCount, setProductCount] = useState<number | null>(null);
+  const [outOfStockCount, setOutOfStockCount] = useState<number | null>(null);
+  const [overviewFinance, setOverviewFinance] = useState<FinanceOverview | null>(null);
+  const [overviewFinanceState, setOverviewFinanceState] = useState<OverviewFinanceState>('loading');
   const [retailBusy, setRetailBusy] = useState(false), [retailDirty, setRetailDirty] = useState(false), [retailRefresh, setRetailRefresh] = useState(0);
   const [customerRefresh, setCustomerRefresh] = useState(0);
   const [inventoryRefresh, setInventoryRefresh] = useState(0);
@@ -142,7 +155,10 @@ function App({ onLocked, session }: { onLocked: (detail?: string) => void; sessi
         if (current) setShopProfile(profile);
       }).catch(() => undefined);
       void invoke<Product[]>('list_local_products').then((items) => {
-        if (current) setProductCount(items.length);
+        if (current) {
+          setProductCount(items.length);
+          setOutOfStockCount(items.filter(item => item.stockMilli <= 0).length);
+        }
       }).catch(() => undefined);
       if (owner) {
         void invoke<BackupConfig>('read_backup_config').then((cfg) => {
@@ -165,10 +181,34 @@ function App({ onLocked, session }: { onLocked: (detail?: string) => void; sessi
     if (!native) return;
     let current = true;
     void invoke<Product[]>('list_local_products').then((items) => {
-      if (current) setProductCount(items.length);
+      if (current) {
+        setProductCount(items.length);
+        setOutOfStockCount(items.filter(item => item.stockMilli <= 0).length);
+      }
     }).catch(() => undefined);
     return () => { current = false; };
   }, [native, inventoryRefresh, checkoutRefresh]);
+
+  useEffect(() => {
+    if (!native || !workspaceReady || !canSeeFinance || workArea !== 'overview') return;
+    let current = true;
+    const today = businessDateToday();
+    void Promise.resolve().then(() => {
+      if (!current) return null;
+      setOverviewFinanceState('loading');
+      return invoke<FinanceOverview>('read_finance_overview', { from: today, to: today });
+    }).then((report) => {
+      if (!current || !report) return;
+      setOverviewFinance(report);
+      setOverviewFinanceState('ready');
+    }).catch((error: unknown) => {
+      if (!current) return;
+      if (errorCode(error) === 'locked') { onLocked(); return; }
+      setOverviewFinance(null);
+      setOverviewFinanceState('error');
+    });
+    return () => { current = false; };
+  }, [native, workspaceReady, canSeeFinance, workArea, inventoryRefresh, checkoutRefresh, retailRefresh, onLocked]);
 
   const jumpToSection = useCallback((sectionId: string) => {
     const destinations: Record<string, { area: WorkArea; settings?: SettingsCategory }> = {
@@ -293,6 +333,7 @@ function App({ onLocked, session }: { onLocked: (detail?: string) => void; sessi
   }
 
   return <div className={railCollapsed ? 'desktop-shell rail-collapsed' : 'desktop-shell'}>
+    <a className="skip-link" href="#main">{t('Skip to workspace')}</a>
     <aside className="rail">
       <div className="rail-head">
         <a className="wordmark" href="#main" aria-label="Sornio workspace"><img className="brand-mark" src={brandIcon} alt="" width={38} height={38}/>Sornio</a>
@@ -334,7 +375,7 @@ function App({ onLocked, session }: { onLocked: (detail?: string) => void; sessi
         },
       ] as const).map(group => <div key={group.id} className="rail-group" role="group" aria-label={group.label}>
         <p className="rail-group-label" aria-hidden="true">{group.label}</p>
-        {group.items.map(({ id, label, Icon }) => <a key={id} href={`#area-${id}`} title={label} data-work-area={id}
+        {group.items.map(({ id, label, Icon }) => <a key={id} id={`nav-${id}`} href={`#area-${id}`} title={label} data-work-area={id}
           className={workArea === id ? 'selected' : ''} aria-controls={`area-${id}`}
           aria-current={workArea === id ? 'page' : undefined} aria-disabled={busy || undefined} onClick={event => {
             event.preventDefault();
@@ -355,7 +396,10 @@ function App({ onLocked, session }: { onLocked: (detail?: string) => void; sessi
           <WorkspaceOverview
             businessName={snapshot?.draft?.businessName || session.businessName}
             productCount={snapshot ? productCount : null}
+            outOfStockCount={snapshot ? outOfStockCount : null}
             canSeeFinance={canSeeFinance}
+            finance={overviewFinance}
+            financeState={overviewFinanceState}
             disabled={busy || !native || !snapshot}
             onOpenCounter={() => navigateTo('counter', 'checkout-search')}
             onOpenStock={() => navigateTo('stock')}

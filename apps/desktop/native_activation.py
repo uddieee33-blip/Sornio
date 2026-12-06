@@ -107,11 +107,16 @@ def radio_selection_details(control) -> dict:
     type makes failures diagnosable instead of looking like an unchecked box.
     """
     def legacy_state():
+        # Observe the control before initializing pywinauto's COM client. On a
+        # genuinely unsupported control this preserves the useful
+        # "pattern not supported" diagnostic even on Windows, where creating
+        # IUIA() itself can fail first and hide the actual contract violation.
+        element = control.element_info._element
         # pywinauto exposes no iface_legacy_accessible shortcut; query the COM
         # pattern directly (lazy import keeps Linux unit tests platform-free).
         from pywinauto.windows.uia_defines import IUIA
         client = IUIA().ui_automation_client
-        pattern = control.element_info._element.GetCurrentPattern(
+        pattern = element.GetCurrentPattern(
             client.UIA_LegacyIAccessiblePatternId
         ).QueryInterface(client.IUIAutomationLegacyIAccessiblePattern)
         return pattern.CurrentState

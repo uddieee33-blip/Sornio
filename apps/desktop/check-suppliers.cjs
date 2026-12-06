@@ -49,7 +49,7 @@ function bridge() {
     await label('Business name for setup').fill('Purchasing review shop'); await label('Owner name').fill('Owner');
     await label('Local password').fill(password); await label('Confirm password').fill(password); await button('Set up local access').click();
     await navigate('suppliers');
-    await page.getByRole('heading', { name: 'Suppliers & purchases', exact: true }).waitFor();
+    await page.locator('#suppliers-heading').waitFor();
 
     const identity = (await transport.rpc('read_local_session')).value;
     async function rawScoped(command, args = {}) { return transport.rpc(command, { ...args, scope: identity.scope }); }
@@ -73,7 +73,7 @@ function bridge() {
     await button('Lock workspace').click();
     await page.getByRole('heading', { name: 'Welcome back.', exact: true }).waitFor();
     await label('Account name').fill('owner'); await label('Local password').fill(password); await button('Unlock workspace').click(); await navigate('suppliers');
-    await page.getByRole('heading', { name: 'Suppliers & purchases', exact: true }).waitFor();
+    await page.locator('#suppliers-heading').waitFor();
 
     // --- Supplier create (UI) ---
     await label('Supplier ID').fill('acme');
@@ -204,7 +204,7 @@ function bridge() {
     // --- RBAC: assistant_manager may manage orders but may not approve or pay ---
     await button('Lock workspace').click();
     await label('Account name').fill('assistant'); await label('Local password').fill(password); await button('Unlock workspace').click(); await navigate('suppliers');
-    await page.getByRole('heading', { name: 'Suppliers & purchases', exact: true }).waitFor();
+    await page.locator('#suppliers-heading').waitFor();
     assert.equal(await button('Approve order').count(), 0);
     assert.equal(await button('Record payment').count(), 0);
     assert.equal((await rawScoped('decide_purchase_order', { r: { operationId: 'assistant-decide-forbidden', id: 'PO', expectedRevision: 1, decision: 'approve', reason: null } })).error.code, 'forbidden');
@@ -233,14 +233,14 @@ function bridge() {
     // --- RBAC: manager may approve and pay (UI surface, raw IPC) ---
     await button('Lock workspace').click();
     await label('Account name').fill('manager'); await label('Local password').fill(password); await button('Unlock workspace').click(); await navigate('suppliers');
-    await page.getByRole('heading', { name: 'Suppliers & purchases', exact: true }).waitFor();
+    await page.locator('#suppliers-heading').waitFor();
     assert.equal((await rawScoped('find_local_suppliers', { search: '', includeArchived: false })).ok, true);
     assert.equal((await rawScoped('decide_purchase_order', { r: { operationId: 'manager-decide-allowed-but-order-closed', id: 'PO', expectedRevision: 1, decision: 'approve', reason: null } })).error?.code !== 'forbidden', true);
 
     // --- Back to owner; the workspace must still be coherent ---
     await button('Lock workspace').click();
     await label('Account name').fill('owner'); await label('Local password').fill(password); await button('Unlock workspace').click(); await navigate('suppliers');
-    await page.getByRole('heading', { name: 'Suppliers & purchases', exact: true }).waitFor();
+    await page.locator('#suppliers-heading').waitFor();
     await button('Refresh suppliers').click();
     await page.getByText('Suppliers are up to date.', { exact: true }).waitFor();
 

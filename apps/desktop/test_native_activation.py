@@ -204,3 +204,21 @@ class RadioSelectionTests(unittest.TestCase):
         self.assertIn("RuntimeError: pattern not supported", details["toggle"])
         self.assertTrue("pattern not supported" in details["legacy_state"]
                         or "No module named 'pywinauto'" in details["legacy_state"])
+
+    def test_unsupported_control_is_reported_before_windows_com_initialization(self):
+        # Windows installs pywinauto. Its IUIA() constructor can fail before the
+        # probe reaches the fake control, replacing the actionable diagnostic
+        # with an unrelated COM error. The control contract must be observed
+        # first; fail-closed behavior is unchanged.
+        import types
+        from unittest import mock
+
+        class UnavailableClient:
+            def __init__(self):
+                raise AssertionError("COM client must not be initialized")
+
+        fake_module = types.ModuleType("pywinauto.windows.uia_defines")
+        fake_module.IUIA = UnavailableClient
+        with mock.patch.dict("sys.modules", {"pywinauto.windows.uia_defines": fake_module}):
+            details = na.radio_selection_details(fake_radio())
+        self.assertIn("RuntimeError: pattern not supported", details["legacy_state"])

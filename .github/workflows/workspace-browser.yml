@@ -287,6 +287,10 @@ jobs:
           run_check check-inventory-recovery
           run_check check-suppliers
           run_check check-finance
+          # Genuine browser renders of the real React UI. The bridge is
+          # synthetic IPC, so these are design evidence, never native proof.
+          NODE_PATH="$RUNNER_TEMP/sornio-browser/node_modules" \
+            node apps/desktop/capture-previews.mjs http://127.0.0.1:1420 "" /tmp/sornio-screenshots/r27 r27-
           if [ "${#failed_checks[@]}" -gt 0 ]; then
             echo "::error::${#failed_checks[@]} desktop UI check(s) failed: ${failed_checks[*]}"
             echo "::error::full desktop UI check log follows"

@@ -1,87 +1,72 @@
 /*
- * Sornio — Obsidian Precision theme foundation.
+ * Sornio — Quiet Precision desktop foundation.
  *
- * One semantic token layer for the whole desktop application. Screens consume
- * semantic tokens (--surface, --text-primary, --accent, --status-*, …) and
- * never raw brand colours, so the Light, Dark and System appearances each
- * resolve every surface, control and status pair together.
+ * A calm, high-clarity working surface for long counter shifts: warm paper,
+ * deep botanical ink, restrained jade, and quiet hairlines. The visual system
+ * is semantic rather than decorative. Every work area consumes the same
+ * surfaces, typography, spacing, geometry, elevation, focus and status tokens.
  *
- * Brand primitives (provisional Obsidian Precision direction):
- *   Obsidian #0B0D10 · Graphite #1A1E25 · Signature Blue #345DFF
- *   Soft Blue #B9C9FF · Porcelain #F5F6F8 · White #FFFFFF
- *
- * Appearance resolution:
- *   - no data-appearance attribute (or "system"): follow prefers-color-scheme;
- *   - data-appearance="light": force the light token set;
- *   - data-appearance="dark": force the dark token set.
- * The choice is persisted natively (ui-appearance.txt sidecar) and applied by
- * apps/desktop/src/appearance.ts before paint where possible.
- *
- * Contrast policy: every text/background pair below is held to WCAG AA (4.5:1
- * for body and small text, 3:1 for large text, borders and focus indicators);
- * scripts/verify-appearance.mjs recomputes the pairs from this file. Where the
- * raw brand colour is not accessible for a use, a dedicated variant is defined
- * (for example --accent-text on light, --soft-blue on dark) instead of reusing
- * the fill colour blindly.
+ * Native Light / Dark / System persistence is unchanged. `appearance.ts` applies
+ * data-appearance before paint; the two dark blocks below intentionally resolve
+ * identically. scripts/verify-appearance.mjs measures the actual token pairs.
  */
-
 :root {
-  /* ---- Brand primitives ---- */
-  --obsidian: #0b0d10;
-  --graphite: #1a1e25;
-  --signature-blue: #345dff;
-  --soft-blue: #b9c9ff;
-  --porcelain: #f5f6f8;
-  --white: #ffffff;
+  /* Quiet Precision primitives */
+  --qp-paper: #f3f1ea;
+  --qp-surface: #fffdf8;
+  --qp-ink: #17251f;
+  --qp-jade: #17634f;
+  --qp-jade-soft: #e2efe8;
+  --qp-stone: #e7e3d9;
 
-  /* ---- Semantic surfaces (light appearance) ---- */
-  --canvas: var(--porcelain);
-  --surface: var(--white);
-  --surface-raised: var(--white);
-  --surface-subtle: #eef0f4;
-  --surface-sunken: #e4e7ec;
-  --surface-inverse: var(--graphite);
-  --surface-translucent: rgba(255, 255, 255, 0.86);
-  --surface-overlay: rgba(11, 13, 16, 0.38);
+  /* Semantic surfaces — light */
+  --canvas: var(--qp-paper);
+  --surface: var(--qp-surface);
+  --surface-raised: #fffefa;
+  --surface-subtle: #eeece4;
+  --surface-sunken: #e4e1d7;
+  --surface-inverse: #1d2d26;
+  --surface-translucent: rgba(255, 253, 248, 0.92);
+  --surface-overlay: rgba(18, 30, 25, 0.42);
 
-  /* ---- Semantic text ---- */
-  --text-primary: #131820;
-  --text-secondary: #57616e;
-  --text-muted: #5f6874;
-  --text-on-accent: var(--white);
-  --text-on-inverse: var(--porcelain);
+  /* Semantic text */
+  --text-primary: var(--qp-ink);
+  --text-secondary: #45584e;
+  --text-muted: #56675d;
+  --text-on-accent: #ffffff;
+  --text-on-inverse: #f7f6ef;
 
-  /* ---- Lines ---- */
-  --border: #dcdfe6;
-  --border-strong: #c2c8d2;
+  /* Quiet structure */
+  --border: #cccbc1;
+  --border-strong: #a8ada2;
 
-  /* ---- Accent (accessible variants, not blind brand reuse) ---- */
-  --accent: var(--signature-blue);
-  --accent-text: #2a4fd8; /* deepened Signature Blue: 4.5:1+ even on --surface-subtle */
-  --accent-soft: #e9edff;
-  --accent-soft-text: #2447d6;
-  --accent-border: #b9c9ff;
-  --accent-hover: #2447d6;
-  --accent-quiet: #f1f3f9;
+  /* Jade: a deep working accent, never a glow */
+  --accent: var(--qp-jade);
+  --accent-text: #14543f;
+  --accent-soft: var(--qp-jade-soft);
+  --accent-soft-text: #164f3d;
+  --accent-border: #a7c8b8;
+  --accent-hover: #104e3c;
+  --accent-quiet: #edf3ee;
 
-  /* ---- Status (verified pairs; light warning 8.7:1, error 9.1:1, success 9.0:1) ---- */
-  --status-success-bg: #eef8f2;
-  --status-success-text: #174d32;
-  --status-success-border: #b8dec8;
-  --status-warning-bg: #faf7ee;
-  --status-warning-text: #604100;
-  --status-warning-border: #ebd09b;
-  --status-error-bg: #fff1ef;
-  --status-error-text: #79261b;
-  --status-error-border: #e4b3ac;
-  --status-info-bg: #e9edff;
-  --status-info-text: #2447d6;
-  --status-info-border: #b9c9ff;
+  /* Status pairs */
+  --status-success-bg: #e8f3eb;
+  --status-success-text: #194e32;
+  --status-success-border: #afd0ba;
+  --status-warning-bg: #f8f0dc;
+  --status-warning-text: #624400;
+  --status-warning-border: #dfc68e;
+  --status-error-bg: #faeae6;
+  --status-error-text: #792a20;
+  --status-error-border: #dfb0a7;
+  --status-info-bg: #e6eff4;
+  --status-info-text: #244e65;
+  --status-info-border: #acc8d7;
+  --focus-ring: #14624c;
 
-  --focus-ring: var(--signature-blue);
-
-  /* ---- Typography ---- */
+  /* Typography: compact enough for data, open enough for Indic scripts */
   --font-ui: Inter, "Segoe UI", system-ui, "Sornio Gurmukhi", "Sornio Bengali", "Sornio Devanagari", sans-serif;
+  --font-numeric: Inter, "Segoe UI", system-ui, sans-serif;
   --text-3xs: 10px;
   --text-2xs: 11px;
   --text-xs: 12px;
@@ -91,16 +76,16 @@
   --text-xl: 22px;
   --text-2xl: 28px;
   --text-3xl: 38px;
-  --leading-tight: 1.12;
-  --leading-snug: 1.35;
-  --leading-normal: 1.65;
-  --tracking-wide: 0.14em;
+  --leading-tight: 1.15;
+  --leading-snug: 1.4;
+  --leading-normal: 1.6;
+  --tracking-wide: 0.12em;
   --tracking-tight: -0.015em;
   --weight-medium: 550;
   --weight-semibold: 620;
   --weight-bold: 700;
 
-  /* ---- Spacing scale (4px grid) ---- */
+  /* Spacing — 4px working grid */
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
@@ -110,26 +95,28 @@
   --space-7: 32px;
   --space-8: 40px;
 
-  /* ---- Geometry ---- */
-  --radius-control: 12px;
-  --radius-card: 16px;
-  --radius-panel: 24px;
+  /* Geometry and density */
+  --radius-control: 9px;
+  --radius-card: 14px;
+  --radius-panel: 20px;
   --radius-pill: 999px;
-  --control-height: 44px;
-  --panel-padding: 28px;
+  --control-height: 42px;
+  --control-height-compact: 36px;
+  --panel-padding: 24px;
+  --row-height: 44px;
 
-  /* ---- Elevation ---- */
-  --shadow-1: 0 1px 2px rgba(11, 13, 16, 0.06);
-  --shadow-2: 0 10px 30px rgba(11, 13, 16, 0.10);
-  --shadow-3: 0 18px 70px rgba(52, 93, 255, 0.10);
+  /* Restrained elevation: separation first, shadow second */
+  --shadow-1: 0 1px 2px rgba(23, 37, 31, 0.05);
+  --shadow-2: 0 8px 24px rgba(23, 37, 31, 0.09);
+  --shadow-3: 0 16px 48px rgba(23, 37, 31, 0.12);
 
-  /* ---- Motion (multiplied out under reduced motion) ---- */
-  --motion-fast: 120ms;
-  --motion-base: 200ms;
-  --motion-slow: 320ms;
+  /* Purposeful motion only */
+  --motion-fast: 100ms;
+  --motion-base: 180ms;
+  --motion-slow: 280ms;
   --motion-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
 
-  /* ---- Legacy aliases consumed by existing rules ---- */
+  /* Legacy aliases consumed by existing rules */
   --panel: var(--surface);
   --muted: var(--text-secondary);
   --line: var(--border);
@@ -138,90 +125,91 @@
   color-scheme: light;
 }
 
-/* Dark token set — applied for the system preference or an explicit choice. */
+/* Dark token set — system preference. */
 @media (prefers-color-scheme: dark) {
   :root:not([data-appearance='light']) {
-    --canvas: var(--obsidian);
-    --surface: var(--graphite);
-    --surface-raised: #222831;
-    --surface-subtle: #222b37;
-    --surface-sunken: #14181e;
-    --surface-inverse: var(--porcelain);
-    --surface-translucent: rgba(26, 30, 37, 0.88);
-    --surface-overlay: rgba(11, 13, 16, 0.55);
-    --text-primary: #e2e8f1;
-    --text-secondary: #a7b0be;
-    --text-muted: #8d97a5;
-    --text-on-accent: var(--white);
-    --text-on-inverse: var(--obsidian);
-    --border: #323e4d;
-    --border-strong: #465364;
-    --accent: var(--signature-blue);
-    --accent-text: var(--soft-blue); /* 10:1 on graphite */
-    --accent-soft: #232f4e;
-    --accent-soft-text: var(--soft-blue);
-    --accent-border: #3d4d7a;
-    --accent-hover: #4a6dff;
-    --accent-quiet: #20262f;
-    --status-success-bg: #173b2b;
-    --status-success-text: #d5f4df;
-    --status-success-border: #2c6247;
-    --status-warning-bg: #493815;
-    --status-warning-text: #fff0bd;
-    --status-warning-border: #7a6027;
-    --status-error-bg: #502a28;
-    --status-error-text: #ffe0dc;
-    --status-error-border: #7d4541;
-    --status-info-bg: #232f4e;
-    --status-info-text: var(--soft-blue);
-    --status-info-border: #3d4d7a;
-    --focus-ring: var(--soft-blue);
-    --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.4);
-    --shadow-2: 0 10px 30px rgba(0, 0, 0, 0.45);
-    --shadow-3: 0 18px 70px rgba(0, 0, 0, 0.5);
+    --canvas: #111814;
+    --surface: #1b241f;
+    --surface-raised: #222d27;
+    --surface-subtle: #26332b;
+    --surface-sunken: #0e1511;
+    --surface-inverse: #edf1e8;
+    --surface-translucent: rgba(27, 36, 31, 0.92);
+    --surface-overlay: rgba(4, 9, 6, 0.62);
+    --text-primary: #edf1e8;
+    --text-secondary: #bcc8be;
+    --text-muted: #a8b6aa;
+    --text-on-accent: #10251b;
+    --text-on-inverse: #17251f;
+    --border: #3b4a41;
+    --border-strong: #62756a;
+    --accent: #8bcdaa;
+    --accent-text: #a2dbc0;
+    --accent-soft: #243c30;
+    --accent-soft-text: #b5e7cd;
+    --accent-border: #416b55;
+    --accent-hover: #a4dfc1;
+    --accent-quiet: #202e26;
+    --status-success-bg: #1b3b2b;
+    --status-success-text: #d4f1dd;
+    --status-success-border: #356348;
+    --status-warning-bg: #403619;
+    --status-warning-text: #ffe9ad;
+    --status-warning-border: #74602e;
+    --status-error-bg: #472723;
+    --status-error-text: #ffdcd5;
+    --status-error-border: #7a4941;
+    --status-info-bg: #213946;
+    --status-info-text: #d0e9f5;
+    --status-info-border: #3d6477;
+    --focus-ring: #a2dbc0;
+    --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.35);
+    --shadow-2: 0 8px 24px rgba(0, 0, 0, 0.38);
+    --shadow-3: 0 16px 48px rgba(0, 0, 0, 0.44);
     color-scheme: dark;
   }
 }
 
+/* Dark token set — explicit native appearance choice. */
 :root[data-appearance='dark'] {
-  --canvas: var(--obsidian);
-  --surface: var(--graphite);
-  --surface-raised: #222831;
-  --surface-subtle: #222b37;
-  --surface-sunken: #14181e;
-  --surface-inverse: var(--porcelain);
-  --surface-translucent: rgba(26, 30, 37, 0.88);
-  --surface-overlay: rgba(11, 13, 16, 0.55);
-  --text-primary: #e2e8f1;
-  --text-secondary: #a7b0be;
-  --text-muted: #8d97a5;
-  --text-on-accent: var(--white);
-  --text-on-inverse: var(--obsidian);
-  --border: #323e4d;
-  --border-strong: #465364;
-  --accent: var(--signature-blue);
-  --accent-text: var(--soft-blue);
-  --accent-soft: #232f4e;
-  --accent-soft-text: var(--soft-blue);
-  --accent-border: #3d4d7a;
-  --accent-hover: #4a6dff;
-  --accent-quiet: #20262f;
-  --status-success-bg: #173b2b;
-  --status-success-text: #d5f4df;
-  --status-success-border: #2c6247;
-  --status-warning-bg: #493815;
-  --status-warning-text: #fff0bd;
-  --status-warning-border: #7a6027;
-  --status-error-bg: #502a28;
-  --status-error-text: #ffe0dc;
-  --status-error-border: #7d4541;
-  --status-info-bg: #232f4e;
-  --status-info-text: var(--soft-blue);
-  --status-info-border: #3d4d7a;
-  --focus-ring: var(--soft-blue);
-  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.4);
-  --shadow-2: 0 10px 30px rgba(0, 0, 0, 0.45);
-  --shadow-3: 0 18px 70px rgba(0, 0, 0, 0.5);
+  --canvas: #111814;
+  --surface: #1b241f;
+  --surface-raised: #222d27;
+  --surface-subtle: #26332b;
+  --surface-sunken: #0e1511;
+  --surface-inverse: #edf1e8;
+  --surface-translucent: rgba(27, 36, 31, 0.92);
+  --surface-overlay: rgba(4, 9, 6, 0.62);
+  --text-primary: #edf1e8;
+  --text-secondary: #bcc8be;
+  --text-muted: #a8b6aa;
+  --text-on-accent: #10251b;
+  --text-on-inverse: #17251f;
+  --border: #3b4a41;
+  --border-strong: #62756a;
+  --accent: #8bcdaa;
+  --accent-text: #a2dbc0;
+  --accent-soft: #243c30;
+  --accent-soft-text: #b5e7cd;
+  --accent-border: #416b55;
+  --accent-hover: #a4dfc1;
+  --accent-quiet: #202e26;
+  --status-success-bg: #1b3b2b;
+  --status-success-text: #d4f1dd;
+  --status-success-border: #356348;
+  --status-warning-bg: #403619;
+  --status-warning-text: #ffe9ad;
+  --status-warning-border: #74602e;
+  --status-error-bg: #472723;
+  --status-error-text: #ffdcd5;
+  --status-error-border: #7a4941;
+  --status-info-bg: #213946;
+  --status-info-text: #d0e9f5;
+  --status-info-border: #3d6477;
+  --focus-ring: #a2dbc0;
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --shadow-2: 0 8px 24px rgba(0, 0, 0, 0.38);
+  --shadow-3: 0 16px 48px rgba(0, 0, 0, 0.44);
   color-scheme: dark;
 }
 

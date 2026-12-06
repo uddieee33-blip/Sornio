@@ -1,4 +1,6 @@
 import { useI18n } from './i18n';
+import { formatPaiseDisplay } from './i18n/format';
+import type { Overview as FinanceOverview } from './finance-types';
 import {
   IconCounter,
   IconCustomers,
@@ -8,10 +10,15 @@ import {
   IconSuppliers,
 } from './icons';
 
+export type OverviewFinanceState = 'loading' | 'ready' | 'error';
+
 export function WorkspaceOverview({
   businessName,
   productCount,
+  outOfStockCount,
   canSeeFinance,
+  finance,
+  financeState,
   disabled,
   onOpenCounter,
   onOpenStock,
@@ -23,7 +30,10 @@ export function WorkspaceOverview({
 }: {
   businessName: string;
   productCount: number | null;
+  outOfStockCount: number | null;
   canSeeFinance: boolean;
+  finance: FinanceOverview | null;
+  financeState: OverviewFinanceState;
   disabled: boolean;
   onOpenCounter: () => void;
   onOpenStock: () => void;
@@ -35,11 +45,16 @@ export function WorkspaceOverview({
 }) {
   const { t, locale } = useI18n();
   const countLabel = productCount === null ? '—' : new Intl.NumberFormat(locale).format(productCount);
+  const stockLabel = outOfStockCount === null ? '—' : new Intl.NumberFormat(locale).format(outOfStockCount);
   const catalogNote = productCount === null
     ? t('Catalog count will appear when available.')
     : productCount === 0
       ? t('No items in the catalog yet.')
       : t('Items are read from the local workspace on this PC.');
+  const reportStatus = finance?.profit.status;
+  const statusLabel = reportStatus === 'actual' ? t('Actual')
+    : reportStatus === 'estimated' ? t('Estimated')
+      : reportStatus === 'incomplete' ? t('Incomplete') : null;
 
   const actions = [
     {
@@ -96,7 +111,7 @@ export function WorkspaceOverview({
   ];
 
   return <section className="overview-workspace" aria-label={t('Overview')}>
-    <div className="overview-summary">
+    <div className="overview-hero">
       <div className="overview-business">
         <span className="overview-brand-mark" aria-hidden="true">S</span>
         <div className="overview-business-copy">
@@ -105,15 +120,57 @@ export function WorkspaceOverview({
           <p>{t('Your business data stays on this PC in this review build.')}</p>
         </div>
       </div>
-      <div className="overview-catalog" aria-live="polite">
-        <span className="overview-catalog-label">{t('Items in your local catalog')}</span>
-        <strong>{countLabel}</strong>
-        <span className="overview-catalog-note">{catalogNote}</span>
-        <button type="button" className="quiet-button" disabled={disabled} onClick={onOpenStock}>
-          {t('Open items & stock')}
+      <div className="overview-next-action">
+        <p className="eyebrow">{t('Ready for the next bill?')}</p>
+        <p>{t('Start with an item. Sornio keeps the totals and stock together.')}</p>
+        <button type="button" disabled={disabled} onClick={onOpenCounter}>
+          {t('Start a sale')}<span aria-hidden="true">→</span>
         </button>
       </div>
     </div>
+
+    <section className="overview-metrics" aria-label={t('Today at a glance')}>
+      <article className="overview-metric" data-overview-metric="catalog">
+        <div className="overview-metric-heading"><span>{t('Catalog')}</span><IconStock/></div>
+        <strong data-overview-value="catalog">{countLabel}</strong>
+        <p>{catalogNote}</p>
+        <button type="button" className="quiet-button" disabled={disabled} onClick={onOpenStock}>
+          {t('Open items & stock')}
+        </button>
+      </article>
+      <article className="overview-metric" data-overview-metric="stock">
+        <div className="overview-metric-heading"><span>{t('Out of stock')}</span><IconStock/></div>
+        <strong data-overview-value="out-of-stock">{stockLabel}</strong>
+        <p>{outOfStockCount === 0 ? t('Every catalog item has stock recorded.') : t('Review these items before the next sale.')}</p>
+        <button type="button" className="quiet-button" disabled={disabled} onClick={onOpenStock}>
+          {t('Review stock')}
+        </button>
+      </article>
+      {canSeeFinance ? <>
+        <article className="overview-metric" data-overview-metric="sales" aria-busy={financeState === 'loading'}>
+          <div className="overview-metric-heading"><span>{t('Net sales today')}</span><IconFinance/></div>
+          {financeState === 'loading' ? <strong className="overview-metric-loading" data-overview-value="sales">{t('Loading…')}</strong>
+            : financeState === 'error' || !finance ? <strong className="overview-metric-unavailable" data-overview-value="sales">{t('Unavailable')}</strong>
+              : <strong data-overview-value="sales">{formatPaiseDisplay(finance.profit.netSalesPaise, locale)}</strong>}
+          {financeState === 'error' ? <p role="status">{t('The financial summary could not be read. Open Finance to review the source reports.')}</p>
+            : <p>{t('Sales less returns, from native journals.')}</p>}
+          <div className="overview-metric-footer">
+            {statusLabel ? <span className={`status-pill ${reportStatus === 'actual' ? 'saved' : 'warning'}`}>{statusLabel}</span> : null}
+            <button type="button" className="text-button" disabled={disabled} onClick={onOpenReports}>{t('Open Finance')}</button>
+          </div>
+        </article>
+        <article className="overview-metric" data-overview-metric="receivables" aria-busy={financeState === 'loading'}>
+          <div className="overview-metric-heading"><span>{t('Customer receivables')}</span><IconCustomers/></div>
+          {financeState === 'loading' ? <strong className="overview-metric-loading" data-overview-value="receivables">{t('Loading…')}</strong>
+            : financeState === 'error' || !finance ? <strong className="overview-metric-unavailable" data-overview-value="receivables">{t('Unavailable')}</strong>
+              : <strong data-overview-value="receivables">{formatPaiseDisplay(finance.position.receivablesPaise, locale)}</strong>}
+          <p>{t('Outstanding customer credit recorded on this PC.')}</p>
+          <button type="button" className="quiet-button" disabled={disabled} onClick={onOpenCustomers}>
+            {t('Review customers')}
+          </button>
+        </article>
+      </> : null}
+    </section>
 
     <div className="overview-section-heading">
       <div>

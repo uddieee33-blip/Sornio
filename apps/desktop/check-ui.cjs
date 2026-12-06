@@ -15,7 +15,7 @@ const baseUrl = process.argv[2] || 'http://127.0.0.1:1420';
   assert.equal(await page.evaluate(()=>localStorage.length+sessionStorage.length),0);
   await page.addInitScript(()=>{
    globalThis.isTauri=true;
-   globalThis.review={access:{configured:false,unlocked:false},password:'',snapshot:{revision:0,draft:null},copies:[],products:[],productDetails:{},shopProfile:{businessName:'Review store',retailCategory:'kirana_grocery',ownerPhone:'',ownerEmail:'',addressLine:'',city:'',stateName:'',stateCode:'',postalCode:'',gstRegistered:false,gstin:'',currencyCode:'INR',timezone:'Asia/Kolkata',defaultTaxBps:0,onboardingStep:'shop_profile',onboardingCompleted:false,revision:1,updatedAt:'2026-12-01T00:00:00.000Z'},backupConfig:{destinationDir:'',reminderFrequency:'daily',lastBackupAt:null,lastBackupPath:'',lastBackupId:'',lastBackupSha256:'',revision:1,updatedAt:'2026-12-01T00:00:00.000Z'},stockOps:{},stockRequests:[],calls:[],failLock:false,rateLimited:false};
+   globalThis.review={access:{configured:false,unlocked:false},password:'',snapshot:{revision:0,draft:null},copies:[],products:[],productDetails:{},shopProfile:{businessName:'Review store',retailCategory:'kirana_grocery',ownerPhone:'',ownerEmail:'',addressLine:'',city:'',stateName:'',stateCode:'',postalCode:'',gstRegistered:false,gstin:'',currencyCode:'INR',timezone:'Asia/Kolkata',defaultTaxBps:0,onboardingStep:'shop_profile',onboardingCompleted:false,revision:1,updatedAt:'2026-12-01T00:00:00.000Z'},backupConfig:{destinationDir:'',reminderFrequency:'daily',lastBackupAt:null,lastBackupPath:'',lastBackupId:'',lastBackupSha256:'',revision:1,updatedAt:'2026-12-01T00:00:00.000Z'},stockOps:{},stockRequests:[],calls:[],failLock:false,rateLimited:false,failFinanceOverview:false};
    globalThis.__TAURI_INTERNALS__={invoke:async(command,args={})=>{
     await new Promise(r=>setTimeout(r,20)); const s=globalThis.review; s.calls.push(command);
     if(command==='read_local_session')return {scope:{businessId:'review-business',workspaceId:'review-workspace'},businessName:'Review store',principal:{id:'owner',username:'owner',displayName:'Owner',role:'owner',enabled:true,revision:1}};
@@ -68,7 +68,10 @@ const baseUrl = process.argv[2] || 'http://127.0.0.1:1420';
      return {operationId:r.operationId,importedCount:products.length,products,details,createdAt:'2026-12-01T00:01:00.000Z'};
     }
     if(command==='read_local_retail')return {summary:{day:args.day,username:args.username,actorId:'owner',through:0,openingFloatPaise:0,netCashPaise:'0',expectedCashPaise:'0',countedCashPaise:null,variancePaise:null,cashRecordedPaise:'0',digitalRecordedPaise:'0',digitalPendingPaise:'0',manuallyMatchedPaise:'0',externallyVerifiedPaise:'0',refundPendingPaise:'0',unattributedCashPaise:'0',upiRecordedPaise:'0',cardRecordedPaise:'0',creditRecordedPaise:'0',cashExpensesPaise:'0',cashInflowsPaise:'0',invoiceCount:0,splitInvoiceCount:0,closingId:null,state:'open'},pending:null,invoice:null,payments:[],refunds:[],cashAdjustments:[],closings:[]};
-    if(command==='read_finance_overview')return {from:args.from,to:args.to,profit:{from:args.from,to:args.to,status:'reconciled',grossSalesPaise:'0',discountsPaise:'0',discountsRecorded:false,salesReturnsPaise:'0',netSalesPaise:'0',cogsPaise:'0',grossProfitPaise:'0',operatingExpensesPaise:'0',operatingProfitPaise:'0',otherIncomePaise:'0',otherExpensesPaise:'0',netProfitPaise:'0',gstOnSalesPaise:'0',gstOnReturnsPaise:'0',gstNetPayablePaise:'0',capitalExpensesPaise:'0',unknownCostMilli:'0',notes:[]},position:{asOf:args.to,cashPaise:'0',bankPaise:'0',upiClearingPaise:'0',cardClearingPaise:'0',receivablesPaise:'0',payablesPaise:'0',inventoryPaise:'0'},reconciliationStatus:'reconciled',alerts:[]};
+    if(command==='read_finance_overview'){
+     if(s.failFinanceOverview)throw {code:'unavailable',message:'Synthetic finance read failure.'};
+     return {from:args.from,to:args.to,profit:{from:args.from,to:args.to,status:'actual',grossSalesPaise:'0',discountsPaise:'0',discountsRecorded:false,salesReturnsPaise:'0',netSalesPaise:'0',cogsPaise:'0',grossProfitPaise:'0',operatingExpensesPaise:'0',operatingProfitPaise:'0',otherIncomePaise:'0',otherExpensesPaise:'0',netProfitPaise:'0',gstOnSalesPaise:'0',gstOnReturnsPaise:'0',gstNetPayablePaise:'0',capitalExpensesPaise:'0',cashFromSalesPaise:'0',digitalSalesPaise:'0',creditSalesPaise:'0',creditCollectionsPaise:'0',supplierPaymentsPaise:'0',inventoryPurchasesPaise:'0',unknownCostMilli:'0',notes:[]},position:{asOf:args.to,cashPaise:'0',bankPaise:'0',upiClearingPaise:'0',cardClearingPaise:'0',receivablesPaise:'0',payablesPaise:'0',inventoryPaise:'0'},reconciliationStatus:'reconciled',alerts:[]};
+    }
     if(command==='read_finance_expense_breakdown')return {from:args.from,to:args.to,operatingTotalPaise:'0',capitalTotalPaise:'0',supplierCashReclassifiedPaise:'0',rows:[],status:'reconciled',notes:[]};
     if(command==='list_finance_expenses'||command==='read_finance_expense_approvers')return [];
     if(command==='pending_local_inventory')return s.inventoryReceipt??null;
@@ -164,7 +167,18 @@ const baseUrl = process.argv[2] || 'http://127.0.0.1:1420';
   assert.equal(await page.locator('#area-counter').isVisible(),false);
   assert.equal(await page.locator('#area-stock').isVisible(),false);
   assert.equal(await page.evaluate(()=>globalThis.review.calls.includes('read_cashier_state')),false,'Overview must not load an inactive checkout.');
+  assert.equal(await page.getByRole('link',{name:'Skip to workspace',exact:true}).count(),1);
+  await page.locator('[data-overview-value="catalog"]').getByText('0',{exact:true}).waitFor();
+  await page.locator('[data-overview-value="sales"]').getByText('₹0.00',{exact:true}).waitFor();
+  await page.locator('[data-overview-value="receivables"]').getByText('₹0.00',{exact:true}).waitFor();
   await captureArea('overview');
+  await page.evaluate(()=>{globalThis.review.failFinanceOverview=true;});
+  await navigate('stock'); await navigate('overview');
+  await page.locator('[data-overview-value="sales"]').getByText('Unavailable',{exact:true}).waitFor();
+  assert.equal(await page.getByText('The financial summary could not be read. Open Finance to review the source reports.',{exact:true}).count(),1);
+  await page.evaluate(()=>{globalThis.review.failFinanceOverview=false;});
+  await navigate('stock'); await navigate('overview');
+  await page.locator('[data-overview-value="sales"]').getByText('₹0.00',{exact:true}).waitFor();
   await page.getByRole('button',{name:/Record an expense/}).click();
   await page.waitForFunction(()=>document.querySelector('#finance-tab-expenses')?.getAttribute('aria-selected')==='true');
   await page.locator('#finance-tab-expenses').focus();

@@ -114,6 +114,41 @@ class GstReconciliationAudit(unittest.TestCase):
             self.audit_module.verify_unsettled_upi_return(retail, ids, self.fixture)
 
 
+class WorkAreaNavigation(unittest.TestCase):
+    """Installed acceptance must navigate the Overview-first shell deliberately."""
+
+    def test_every_work_area_has_a_matching_stable_nav_and_panel_id(self):
+        source = (HERE / "src/main.tsx").read_text(encoding="utf-8")
+        match = re.search(r"type WorkArea = ([^;]+);", source)
+        self.assertIsNotNone(match, "the desktop WorkArea union is missing")
+        areas = re.findall(r"'([^']+)'", match.group(1))
+        self.assertEqual(areas[0], "overview", "Overview must remain the first work area")
+        self.assertIn("useState<WorkArea>('overview')", source)
+        for area in areas:
+            with self.subTest(area=area):
+                self.assertIn(f'id="area-{area}"', source)
+                self.assertIn('href={`#area-${id}`}', source)
+        self.assertIn('id={`nav-${id}`}', source, "rail links need stable native locators")
+
+    def test_native_scenario_opens_overview_before_the_onboarding_editor(self):
+        source = (HERE / "native_gst_scenario.py").read_text(encoding="utf-8")
+        self.assertIn("ui.launch(setup=True)", source)
+        self.assertLess(source.index("ui.launch(setup=True)"), source.index("Edit shop & GST profile"))
+        self.assertIn("Registered / counter shop name", source)
+        self.assertIn('auto_id="area-overview"', module_source(NATIVE))
+
+    def test_native_transitions_do_not_assume_a_scroll_only_page(self):
+        source = module_source(NATIVE)
+        calls = re.findall(r'activate_work_area\("([^"]+)"\)', source)
+        self.assertTrue(calls)
+        self.assertEqual(set(calls), {
+            "counter", "stock", "customers", "suppliers", "operations", "settings",
+        }, "a native stage lost its explicit work-area navigation")
+        self.assertIn('auto_id=f"nav-{area}"', source)
+        self.assertIn('auto_id=f"area-{area}"', source)
+        self.assertIn('auto_id="area-overview"', source, "launch must verify the Overview-first landing panel")
+
+
 class StockArithmetic(unittest.TestCase):
     def test_audit_stock_baseline_matches_the_gui_assertions(self):
         # The GUI reads 1.5 pcs immediately before purchasing begins. That number
