@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { invoke } from './native';
 import punjabi from './locales/pa.json';
 import assamese from './locales/as.json';
@@ -72,7 +72,9 @@ function gstDraft(config: GstConfig): GstDraft {
   };
 }
 
-type Tab = 'overview' | 'profit' | 'expenses' | 'cashbook' | 'inventory' | 'parties' | 'reconciliation' | 'gst' | 'export';
+export type FinanceTab = 'overview' | 'profit' | 'expenses' | 'cashbook' | 'inventory' | 'parties' | 'reconciliation' | 'gst' | 'export';
+export type FinanceNavigationRequest = { tab: FinanceTab; requestId: number };
+type Tab = FinanceTab;
 type Grain = 'day' | 'week' | 'month';
 type Pending =
   | { command: 'post_finance_expense'; request: PostExpenseRequest; label: string }
@@ -104,7 +106,8 @@ const CASHBOOK_ROWS_SHOWN = 200;
  * time and every posting is an append-only native operation with its own
  * operation id, so a retry can never create a second entry.
  */
-export function FinancePanel({ session, disabled, onLocked, onBusyChange, onDirtyChange, onGstChanged }: {
+export function FinancePanel({ navigationRequest, session, disabled, onLocked, onBusyChange, onDirtyChange, onGstChanged }: {
+  navigationRequest?: FinanceNavigationRequest | null;
   session: LocalSession; disabled: boolean; onLocked: () => void; onBusyChange: (busy: boolean) => void; onDirtyChange: (dirty: boolean) => void; onGstChanged: () => void;
 }) {
   const owner = session.principal.role === 'owner';
@@ -165,8 +168,15 @@ export function FinancePanel({ session, disabled, onLocked, onBusyChange, onDirt
   const mounted = useRef(false);
   const version = useRef(0);
   const working = useRef(false);
+  const tabButtons = useRef<Array<HTMLButtonElement | null>>([]);
 
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  useEffect(() => {
+    if (!navigationRequest) return;
+    version.current += 1;
+    setTab(navigationRequest.tab);
+    setHistory([]);
+  }, [navigationRequest]);
   useEffect(() => {
     onDirtyChange(editingGstConfig !== null || pending !== null || expenseAmount !== '' || expenseDescription !== '' || expenseReference !== ''
       || expenseAttachment !== '' || expenseAttachmentNote !== '' || reversalReason !== '' || movementAmount !== ''
@@ -385,6 +395,20 @@ export function FinancePanel({ session, disabled, onLocked, onBusyChange, onDirt
   const unknownRows = valuation?.rows.filter(row => row.unknownCostMilli > 0) ?? [];
   const movementKinds = Object.keys(CASH_MOVEMENT_LABELS).filter(kind => owner || !OWNER_ONLY_MOVEMENTS.includes(kind));
   const reportRows = (rows: PeriodSummary[]) => rows.slice(0, 60);
+  function handleTabKeyDown(event: ReactKeyboardEvent<HTMLElement>, index: number) {
+    const next = event.key === 'ArrowRight' ? (index + 1) % TABS.length
+      : event.key === 'ArrowLeft' ? (index + TABS.length - 1) % TABS.length
+        : event.key === 'Home' ? 0
+          : event.key === 'End' ? TABS.length - 1
+            : -1;
+    if (next < 0) return;
+    event.preventDefault();
+    const nextTab = TABS[next];
+    version.current += 1;
+    setTab(nextTab);
+    setHistory([]);
+    tabButtons.current[next]?.focus();
+  }
 
   return <section className="panel finance-panel" aria-labelledby="finance-heading" aria-busy={busy}>
     <h2 id="finance-heading">Financial management</h2>
@@ -396,10 +420,15 @@ export function FinancePanel({ session, disabled, onLocked, onBusyChange, onDirt
       <option value="pa">ਪੰਜਾਬੀ</option>
       <option value="as">অসমীয়া</option>
     </select>
-    <div className="finance-tabs" role="tablist" aria-label="Financial reports">
-      {TABS.map(id => <button key={id} type="button" role="tab" aria-selected={tab === id} className={tab === id ? 'selected' : undefined}
+    <div className="finance-tabs" role="tablist" aria-label="Financial reports" onKeyDown={event => {
+      const index = TABS.indexOf(tab);
+      if (index >= 0) handleTabKeyDown(event, index);
+    }}>
+      {TABS.map((id, index) => <button key={id} id={`finance-tab-${id}`} ref={element => { tabButtons.current[index] = element; }} type="button" role="tab"
+        aria-selected={tab === id} aria-controls="finance-tabpanel" tabIndex={tab === id ? 0 : -1} className={tab === id ? 'selected' : undefined}
         disabled={disabled || busy} onClick={() => { version.current += 1; setTab(id); setHistory([]); }}>{translate(TAB_LABELS[id])}</button>)}
     </div>
+    <div id="finance-tabpanel" role="tabpanel" aria-labelledby={`finance-tab-${tab}`} tabIndex={0}>
     <fieldset disabled={disabled || busy}>
       <legend>Report period (Asia/Kolkata business dates)</legend>
       <label htmlFor="finance-from">From</label>
@@ -716,5 +745,6 @@ export function FinancePanel({ session, disabled, onLocked, onBusyChange, onDirt
         <label htmlFor="finance-export-preview">CSV preview</label><textarea id="finance-export-preview" readOnly rows={8} value={exported.csv}/>
       </div> : null}
     </div> : null}
+    </div>
   </section>;
 }

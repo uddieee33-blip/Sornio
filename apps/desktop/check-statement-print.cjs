@@ -35,11 +35,18 @@ function bridge() {
     });
     const button = name => page.getByRole('button', { name, exact: true }), label = name => page.getByLabel(name, { exact: true });
     const panel = page.getByRole('region', { name: 'Customers & credit', exact: true });
+    const nav = area => page.locator(`.rail nav a[data-work-area="${area}"]`);
+    const navigate = async area => {
+      await page.waitForFunction(()=>document.querySelector('#main')?.getAttribute('aria-busy')==='false');
+      await nav(area).click();
+      await page.waitForFunction(id=>document.querySelector(`#area-${id}`)?.hidden===false,area);
+    };
     const printRoot = page.locator('[data-sornio-print-root]');
     const alert = text => page.getByRole('alert').filter({ hasText: text });
     await page.goto(process.argv[2] || 'http://127.0.0.1:1420');
     await label('Business name for setup').fill('Synthetic statement shop'); await label('Owner name').fill('Synthetic owner');
     await label('Local password').fill(password); await label('Confirm password').fill(password); await button('Set up local access').click();
+    await navigate('customers');
     await button('Refresh customer accounts').waitFor();
     const scope = (await transport.rpc('read_local_session')).value.scope;
     async function native(command, args = {}) { const r = await admin.rpc(command, { ...args, scope }); assert.equal(r.ok, true, JSON.stringify(r.error)); return r.value; }
@@ -128,18 +135,22 @@ function bridge() {
     const reviewed = { ...r, expectedTotalPaise: quote.totalPaise, reviewDigest: quote.reviewDigest };
     await native('prepare_local_checkout', { request: reviewed }); await native('post_local_invoice', { request: reviewed }); await native('clear_local_checkout', { operationId: r.operationId, saved: true });
     const afterSale = await state();
+    await navigate('counter');
     await button('Find saved receipt').click(); await label('Receipt ID to reopen').fill(r.operationId); await button('Open saved receipt').click();
     const receiptPrintsBefore = await page.evaluate(() => window.__printCalls);
     await button('Print saved receipt').click(); await receiptPrinted(receiptPrintsBefore);
     assert.equal(await printRoot.getAttribute('data-sornio-print-kind'), 'receipt');
+    await navigate('customers');
     const statementPrintsBefore = await page.evaluate(() => window.__printCalls);
     await button('Print customer statement').click(); await printed(statementPrintsBefore); assert.equal(await printRoot.count(), 1); assert.equal(await printRoot.getAttribute('data-sornio-print-kind'), 'statement');
+    await navigate('counter');
     const secondReceiptPrintsBefore = await page.evaluate(() => window.__printCalls);
     await button('Print saved receipt').click(); await receiptPrinted(secondReceiptPrintsBefore);
     assert.equal(await printRoot.count(), 1); assert.equal(await printRoot.getAttribute('data-sornio-print-kind'), 'receipt');
     await page.evaluate(() => window.dispatchEvent(new Event('afterprint'))); assert.deepEqual(await state(), afterSale); assert.equal(financialPosts(), posts);
     // Cashier preparation requires a still-enabled human at the final native read.
     await button('Lock workspace').click(); await label('Account name').fill('cashier'); await label('Local password').fill(password); await button('Unlock workspace').click();
+    await navigate('customers');
     await button('Refresh customer accounts').waitFor(); await open(); await prepare();
     await page.evaluate(() => { Object.defineProperty(document.fonts, 'ready', { configurable: true, value: new Promise(r => { window.__releaseFonts = r; }) }); });
     const countBeforeRevocation = await page.evaluate(() => window.__printCalls);

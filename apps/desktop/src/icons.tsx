@@ -27,6 +27,10 @@ function Svg({ className, children }: IconProps & { children: React.ReactNode })
   );
 }
 
+export function IconOverview(props: IconProps) {
+  return <Svg {...props}><rect x="3.5" y="3.5" width="7" height="7" rx="1.4" /><rect x="13.5" y="3.5" width="7" height="7" rx="1.4" /><rect x="3.5" y="13.5" width="7" height="7" rx="1.4" /><path d="M13.5 15h7M13.5 18.5h7" /></Svg>;
+}
+
 export function IconCounter(props: IconProps) {
   return <Svg {...props}><path d="M3 5h2l2.4 9.6a1.5 1.5 0 0 0 1.45 1.15h7.6a1.5 1.5 0 0 0 1.45-1.15L20 8H6.2" /><circle cx="10" cy="20" r="1.2" /><circle cx="17" cy="20" r="1.2" /><path d="M13 3v5M11 5.5 13 3l2 2.5" /></Svg>;
 }

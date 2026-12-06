@@ -99,9 +99,17 @@ async function stopBridge() {
     await button('Set up local access').click();
     nativeScope = (await native('read_local_session')).scope;
     await native('save_local_customer', { r: { operationId: 'profile-customer-1', id: 'customer-1', name: 'Customer One', phone: null, creditLimitPaise: null, creditDays: 30, expectedRevision: null } });
+    const nav = area => page.locator(`.rail nav a[data-work-area="${area}"]`);
+    const navigate = async area => {
+      await page.waitForFunction(()=>document.querySelector('#main')?.getAttribute('aria-busy')==='false');
+      await nav(area).click();
+      await page.waitForFunction(id=>document.querySelector(`#area-${id}`)?.hidden===false,area);
+    };
+    await navigate('counter');
+    await page.getByText('Checkout is ready. Totals are previews until the sale is saved.', { exact: true }).waitFor();
+    await navigate('stock');
     await label('Item name').fill('Review rice'); await label('Item code (optional)').fill('RICE');
     await label('Stock unit').selectOption('kg'); await label('Unit price (₹)').fill('42.50'); await label('Opening stock').fill('10');
-    await page.getByText('Checkout is ready. Totals are previews until the sale is saved.', { exact: true }).waitFor();
     holdNextRead = true;
     await button('Save item on this PC').click();
     await page.getByText('Saved item changes to this PC.', { exact: true }).waitFor();
@@ -110,6 +118,7 @@ async function stopBridge() {
     for (const [id, name, unit, price, stock] of [['oil','Review oil','litre',10000,5000],['cloth','Review cloth','metre',1999,3000],['widget','Review widget','pcs',199,2000],['burst','Review burst','pcs',199,10000]]) {
       await native('add_local_product', { request: { operationId: id, name, sku: id === 'widget' ? '001234' : id.toUpperCase(), unit, unitPricePaise: price, openingStockMilli: stock } });
     }
+    await navigate('counter');
     await button('Refresh checkout').click();
     await page.getByText('Cash recorded: ₹0.00', { exact: true }).waitFor();
     await button('Add Review oil to sale').waitFor();
@@ -218,6 +227,7 @@ async function stopBridge() {
     const uncertain = calls.filter(call=>call.command==='post_local_invoice').at(-1).args.request;
     await stopBridge(); startBridge(); await page.reload();
     await label('Local password').fill(password); await button('Unlock workspace').click();
+    await navigate('counter');
     await saved().waitFor();
     assert.equal(await label('Saved invoice ID').inputValue(),uncertain.operationId);
     const attempts = calls.filter(call=>call.command==='post_local_invoice'&&call.args.request.operationId===uncertain.operationId);
@@ -240,6 +250,7 @@ async function stopBridge() {
     assert.equal(await label('Saved invoice ID').count(),0);
     assert.equal((await rpc('read_cashier_state', {scope: nativeScope})).error.code,'locked');
     await label('Local password').fill(password); await button('Unlock workspace').click();
+    await navigate('counter');
     await button('Retry same sale').waitFor();
     await button('Retry same sale').click(); await saved().waitFor();
     assert.equal(await label('Saved invoice ID').inputValue(),prepared.operationId);

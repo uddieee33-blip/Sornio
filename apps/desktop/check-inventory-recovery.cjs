@@ -46,13 +46,16 @@ async function stop() { if (child && child.exitCode === null && child.signalCode
   });
   const button = name => page.getByRole('button', { name, exact: true });
   const label = name => page.getByLabel(name, { exact: true });
+  const nav=area=>page.locator(`.rail nav a[data-work-area="${area}"]`);
+  const navigate=async area=>{await page.waitForFunction(()=>document.querySelector('#main')?.getAttribute('aria-busy')==='false');await nav(area).click();await page.waitForFunction(id=>document.querySelector(`#area-${id}`)?.hidden===false,area);};
   const errors = [];page.on('pageerror',e=>errors.push(e.message));
   await page.goto(process.argv[2] || 'http://127.0.0.1:1420');
   await label('Local password').fill(password);await button('Unlock workspace').click();
+  await navigate('stock');
   await label('Item to adjust').selectOption('rice');await label('Quantity change').fill('2');await label('Reason for stock change').fill('One delivery');await button('Save stock change').click();
   await button('Retry item save').waitFor();assert.equal((await native('list_local_products'))[0].stockMilli,12000);
   assert.equal((await native('pending_local_inventory')).operationId,original.operationId);
-  await stop();start();await page.reload();await label('Local password').fill(password);await button('Unlock workspace').click();
+  await stop();start();await page.reload();await label('Local password').fill(password);await button('Unlock workspace').click();await navigate('stock');
   await button('Acknowledge item save').waitFor();assert.equal(await button('Retry item save').count(),0);assert.equal(await button('Save stock change').isDisabled(),true);
   assert.equal((await native('pending_local_inventory')).operationId,original.operationId);
   assert.equal((await native('adjust_local_stock',{request:original})).stockMilli,12000);
@@ -67,7 +70,7 @@ async function stop() { if (child && child.exitCode === null && child.signalCode
   await button('Acknowledge item save').waitFor();assert.equal((await native('list_local_products'))[0].stockMilli,14000);
   await button('Acknowledge item save').click();await page.getByText('Saved item change acknowledged.',{exact:true}).waitFor();
   assert.equal(await native('pending_local_inventory'),null);assert.equal((await native('list_local_products'))[0].stockMilli,14000);
-  await button('Lock workspace').click();await label('Local password').fill(password);await button('Unlock workspace').click();await label('Item to adjust').waitFor();assert.equal(await button('Acknowledge item save').count(),0);
+  await button('Lock workspace').click();await label('Local password').fill(password);await button('Unlock workspace').click();await navigate('stock');await label('Item to adjust').waitFor();assert.equal(await button('Acknowledge item save').count(),0);
   assert.deepEqual(errors,[]);assert.equal(await page.evaluate(()=>localStorage.length+sessionStorage.length),0);
   console.log('Inventory React/native recovery passed: committed reply loss, native process kill/restart, exact receipt replay, replacement-ID/altered-payload/duplicate-SKU/missing-item refusals, lost acknowledgement/retry, distinct second delivery (10 -> 12 -> 14 kg) and unlock recovery.');
 })().catch(error => { console.error(error); process.exitCode = 1; }).finally(async () => { if (browser) await browser.close();await stop();rmSync(directory,{recursive:true,force:true}); });

@@ -64,8 +64,8 @@ function describeDiscount(discount: NativeDiscount, lineName: (index: number) =>
     : `${amount} the bill`;
 }
 
-export function CheckoutPanel({ username, disabled, refreshToken, customerRefreshToken, workstationSettings, printers, shopProfile, onLocked, onDirtyChange, onBusyChange, onPosted }: {
-  username: string; disabled: boolean; refreshToken: number; customerRefreshToken: number;
+export function CheckoutPanel({ active = true, username, disabled, refreshToken, customerRefreshToken, workstationSettings, printers, shopProfile, onLocked, onDirtyChange, onBusyChange, onPosted }: {
+  active?: boolean; username: string; disabled: boolean; refreshToken: number; customerRefreshToken: number;
   workstationSettings?: WorkstationSettings; printers?: readonly LocalPrinterInfo[];
   shopProfile?: ShopProfile | null;
   onLocked: () => void; onDirtyChange: (dirty: boolean) => void; onBusyChange: (busy: boolean) => void; onPosted: () => void;
@@ -159,7 +159,7 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
   }, [pending, invoice, busy]);
   useEffect(() => {
     const target = pendingFocus.current;
-    if (!target || busy) return;
+    if (!active || !target || busy) return;
     if (target.kind === 'search' && !review && !historyOpen && !pending && !invoice && searchInput.current && !searchInput.current.disabled) {
       pendingFocus.current = null;
       searchInput.current.focus();
@@ -177,17 +177,17 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
     }
   });
   useEffect(() => {
-    if (!ready || busy || invoice || pending || historyOpen) return;
-    const searchEl = searchInput.current, active = document.activeElement;
+    if (!active || !ready || busy || invoice || pending || historyOpen) return;
+    const searchEl = searchInput.current, focusedElement = document.activeElement;
     if (!searchEl) return;
     // A delayed read must not redirect typing from another form or an active
     // checkout editor. Initial entry and explicit cashier actions can focus search.
-    if (active && active !== document.body && active !== document.documentElement) {
-      if (!searchEl.closest('#checkout')?.contains(active)) return;
-      if (active !== searchEl && (active.matches('input, textarea, select') || active instanceof HTMLElement && active.isContentEditable)) return;
+    if (focusedElement && focusedElement !== document.body && focusedElement !== document.documentElement) {
+      if (!searchEl.closest('#checkout')?.contains(focusedElement)) return;
+      if (focusedElement !== searchEl && (focusedElement.matches('input, textarea, select') || focusedElement instanceof HTMLElement && focusedElement.isContentEditable)) return;
     }
     searchEl.focus();
-  }, [ready, busy, invoice, pending, historyOpen]);
+  }, [active, ready, busy, invoice, pending, historyOpen]);
 
   const submitting = useRef(false);
   const readGeneration = useRef(0);
@@ -201,11 +201,11 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
     // Shell quick action: bring the counter search up from anywhere in the app.
     const focusSearch = () => {
       const element = searchInput.current;
-      if (element && !element.disabled) { element.focus(); element.select(); }
+      if (active && element && !element.disabled) { element.focus(); element.select(); }
     };
     window.addEventListener('sornio-focus-checkout-search', focusSearch);
     return () => window.removeEventListener('sornio-focus-checkout-search', focusSearch);
-  }, []);
+  }, [active]);
   useEffect(() => { onDirtyChange(cart.length > 0 && pending === null); }, [cart.length, pending, onDirtyChange]);
 
   const clearHeldContext = useCallback(() => {
@@ -290,6 +290,7 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
   }, [remember, restoreHeld, emptyBill, clearHeldContext, defaultTaxStr, setTax, setFrozenReview, updatePendingReview]);
 
   useEffect(() => {
+    if (!active) return;
     let current = true;
     const generation = ++readGeneration.current;
     invoke<CashierState>('read_cashier_state').then(state => { if (current && generation === readGeneration.current) { apply(state); } }).catch((error: unknown) => {
@@ -298,7 +299,7 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
       setReady(false); setFailed(true); setMessage(errorMessage(error, 'Checkout could not be opened. Refresh checkout to retry.'));
     });
     return () => { current = false; };
-  }, [refreshToken, onLocked, apply]);
+  }, [active, refreshToken, onLocked, apply]);
 
   async function listHeld() {
     if (submitting.current || disabled || pending || heldPending) return;
@@ -957,7 +958,7 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
 
   useEffect(() => {
     function handleWindowKeyDown(event: KeyboardEvent) {
-      if (event.defaultPrevented || disabled || busy || heldPending) return;
+      if (!active || event.defaultPrevented || disabled || busy || heldPending) return;
       // Do not intercept Command shortcuts while another workspace form has focus.
       if (event.metaKey && !searchInput.current?.closest('#checkout')?.contains(document.activeElement)) return;
       const key = cashierNavigationKey(event); if (!key) return;

@@ -13,7 +13,7 @@ import { InventoryPanel } from './InventoryPanel';
 import { RetailPanel } from './RetailPanel';
 import { CustomerPanel } from './CustomerPanel';
 import { SupplierPanel } from './SupplierPanel';
-import { FinancePanel } from './FinancePanel';
+import { FinancePanel, type FinanceNavigationRequest } from './FinancePanel';
 import { StaffPanel } from './StaffPanel';
 import { BackupPanel } from './BackupPanel';
 import { CredentialsPanel } from './CredentialsPanel';
@@ -26,6 +26,7 @@ import type { Principal } from './native';
 import type { Product } from './billing-types';
 import type { LocalSession } from './native';
 import { CheckoutPanel } from './CheckoutPanel';
+import { WorkspaceOverview } from './WorkspaceOverview';
 import { AccessGate } from './AccessGate';
 import { errorCode, errorMessage } from './access';
 import { I18nProvider, LanguagePicker, useI18n } from './i18n';
@@ -34,14 +35,15 @@ import { getAppearance, type AppearanceMode } from './appearance';
 import { SettingsCategoryHeader, SettingsHub, settingsCategoriesFor, type SettingsCategory } from './SettingsHub';
 import {
   IconChevron, IconCounter, IconCustomers, IconFinance, IconPayments,
-  IconSearch, IconSettings, IconStock, IconSuppliers, IconTables,
+  IconOverview, IconSearch, IconSettings, IconStock, IconSuppliers, IconTables,
 } from './icons';
 import type { Draft, Snapshot } from './workspace-types';
 import brandIcon from '../../../public/brand/icon-192.png';
 import './theme.css';
 import './style.css';
+import './workspace.css';
 
-type WorkArea = 'restaurant' | 'counter' | 'stock' | 'customers' | 'suppliers' | 'operations' | 'finance' | 'settings';
+type WorkArea = 'overview' | 'restaurant' | 'counter' | 'stock' | 'customers' | 'suppliers' | 'operations' | 'finance' | 'settings';
 const empty: Draft = { businessName: '', businessType: 'kirana', note: '' };
 const types = [
   ['kirana', 'Grocery & kiryana'], ['general', 'General store'], ['cafe', 'Café & restaurant'],
@@ -51,10 +53,12 @@ const types = [
 
 function App({ onLocked, session }: { onLocked: (detail?: string) => void; session: LocalSession }) {
   const { t, translate } = useI18n();
-  const [workArea, setWorkArea] = useState<WorkArea>('counter');
+  const [workArea, setWorkArea] = useState<WorkArea>('overview');
   const [railCollapsed, setRailCollapsed] = useState(false);
   const [appearance, setAppearance] = useState<AppearanceMode>(() => getAppearance());
   const [settingsCategory, setSettingsCategory] = useState<SettingsCategory>('all');
+  const [financeNavigation, setFinanceNavigation] = useState<FinanceNavigationRequest | null>(null);
+  const financeNavigationId = useRef(0);
   const owner = session.principal.role === 'owner';
   const canAdd = session.principal.role !== 'cashier';
   const canCorrect = owner || session.principal.role === 'manager';
@@ -110,7 +114,7 @@ function App({ onLocked, session }: { onLocked: (detail?: string) => void; sessi
   const [shopProfile, setShopProfile] = useState<ShopProfile | null>(null);
   const [backupConfig, setBackupConfig] = useState<BackupConfig | null>(null);
   const [staffCount, setStaffCount] = useState(1);
-  const [productCount, setProductCount] = useState(0);
+  const [productCount, setProductCount] = useState<number | null>(null);
   const [retailBusy, setRetailBusy] = useState(false), [retailDirty, setRetailDirty] = useState(false), [retailRefresh, setRetailRefresh] = useState(0);
   const [customerRefresh, setCustomerRefresh] = useState(0);
   const [inventoryRefresh, setInventoryRefresh] = useState(0);
@@ -168,16 +172,17 @@ function App({ onLocked, session }: { onLocked: (detail?: string) => void; sessi
   }, [native, inventoryRefresh, checkoutRefresh]);
 
   const jumpToSection = useCallback((sectionId: string) => {
-    const map: Record<string, WorkArea> = {
-      'desktop-section-stock': 'stock',
-      'desktop-section-admin': 'settings',
-      'desktop-section-backup': 'settings',
+    const destinations: Record<string, { area: WorkArea; settings?: SettingsCategory }> = {
+      'desktop-section-stock': { area: 'stock' },
+      'desktop-section-admin': { area: 'settings', settings: 'all' },
+      'desktop-section-backup': { area: 'settings', settings: 'backup-security' },
     };
-    const area = map[sectionId];
-    if (area) setWorkArea(area);
-    const targetId = sectionId === 'desktop-section-stock' ? 'area-stock' : 'area-settings';
-    queueMicrotask(() => {
-      const target = document.getElementById(targetId);
+    const destination = destinations[sectionId];
+    if (!destination) return;
+    setWorkArea(destination.area);
+    if (destination.settings) setSettingsCategory(destination.settings);
+    requestAnimationFrame(() => {
+      const target = document.getElementById(`area-${destination.area}`);
       target?.focus({ preventScroll: true });
       target?.scrollIntoView({ block: 'start', behavior: 'instant' });
     });
@@ -228,6 +233,52 @@ function App({ onLocked, session }: { onLocked: (detail?: string) => void; sessi
   }
 
   const busy = backupBusy || staffBusy || credentialBusy || retailBusy || customerBusy || checkoutBusy || catalogBusy || supplierBusy || workstationBusy || financeBusy || status === 'opening' || status === 'saving';
+  const areaTitle = workArea === 'overview' ? t('Your day, at a glance.')
+    : workArea === 'restaurant' ? t('Tables & kitchen')
+      : workArea === 'counter' ? t('Counter')
+        : workArea === 'stock' ? translate(businessProfile(draft.businessType).stockLabel)
+          : workArea === 'customers' ? translate(businessProfile(draft.businessType).customerLabel)
+            : workArea === 'suppliers' ? t('Suppliers & purchases')
+              : workArea === 'operations' ? t('Payments & closing')
+                : workArea === 'finance' ? t('Finance')
+                  : owner ? t('Business & settings') : t('My access');
+  const areaDescription = workArea === 'overview' ? t('Choose the next task from a focused workspace.')
+    : workArea === 'counter' ? t('Find an item to sell')
+      : workArea === 'stock' ? t('Add items, update prices, and record counted quantities.')
+        : workArea === 'customers' ? t('Review customer balances and statements.')
+          : workArea === 'suppliers' ? t('Create supplier orders, receive goods, and track invoices.')
+            : workArea === 'operations' ? t('Review cash, digital payments, and close the day.')
+              : workArea === 'finance' ? t('Review profit, GST, cashbook, and reconciliation.')
+                : workArea === 'settings' ? t('Choose what to set up. Everything stays on this PC.')
+                  : t('Tables, orders, and kitchen workflow.');
+  const navigateTo = useCallback((area: WorkArea, focusId?: string) => {
+    if (busy) return;
+    setWorkArea(area);
+    requestAnimationFrame(() => {
+      const target = document.getElementById(focusId ?? `area-${area}`);
+      target?.focus({ preventScroll: true });
+      target?.scrollIntoView({ block: 'start', behavior: 'instant' });
+    });
+  }, [busy]);
+  const openFinanceTab = useCallback((tab: FinanceNavigationRequest['tab']) => {
+    setFinanceNavigation({ tab, requestId: ++financeNavigationId.current });
+    navigateTo('finance', `finance-tab-${tab}`);
+  }, [navigateTo]);
+
+  useEffect(() => {
+    const onShortcut = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || busy || lockPrompt || reopenPrompt || workArea === 'counter') return;
+      const plainF2 = event.key === 'F2' && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey;
+      const commandFind = event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'f';
+      const editable = event.target instanceof HTMLElement
+        && (event.target.matches('input, textarea, select') || event.target.isContentEditable);
+      if (!plainF2 && !(commandFind && !editable)) return;
+      event.preventDefault();
+      navigateTo('counter', 'checkout-search');
+    };
+    window.addEventListener('keydown', onShortcut);
+    return () => window.removeEventListener('keydown', onShortcut);
+  }, [busy, lockPrompt, reopenPrompt, workArea, navigateTo]);
 
   async function lock(discard = false) {
     if (!native || saving.current || busy) return;
@@ -252,6 +303,10 @@ function App({ onLocked, session }: { onLocked: (detail?: string) => void; sessi
       </div>
       <div className="workspace-name"><span className="eyebrow">{t('THIS DEVICE')}</span><strong>{t('Local workspace')}</strong><span>{t('Windows foundation')}</span></div>
       <nav aria-label="Workspace">{([
+        {
+          id: 'workspace', label: t('Workspace'),
+          items: [{ id: 'overview' as const, label: t('Overview'), Icon: IconOverview }],
+        },
         {
           id: 'selling', label: t('Selling'),
           items: [
@@ -280,49 +335,59 @@ function App({ onLocked, session }: { onLocked: (detail?: string) => void; sessi
         },
       ] as const).map(group => <div key={group.id} className="rail-group" role="group" aria-label={group.label}>
         <p className="rail-group-label" aria-hidden="true">{group.label}</p>
-        {group.items.map(({ id, label, Icon }) => <a key={id} href={`#area-${id}`} title={label} className={workArea === id ? 'selected' : ''}
-          aria-current={workArea === id ? 'location' : undefined} onClick={event => {
-            event.preventDefault(); if (busy) return; setWorkArea(id);
-            const target = id === 'counter' ? document.getElementById('checkout-search') : document.getElementById(`area-${id}`);
-            target?.focus({ preventScroll: true }); target?.scrollIntoView({ block: 'start', behavior: 'instant' });
+        {group.items.map(({ id, label, Icon }) => <a key={id} href={`#area-${id}`} title={label} data-work-area={id}
+          className={workArea === id ? 'selected' : ''} aria-controls={`area-${id}`}
+          aria-current={workArea === id ? 'page' : undefined} aria-disabled={busy || undefined} onClick={event => {
+            event.preventDefault();
+            navigateTo(id, id === 'counter' ? 'checkout-search' : undefined);
           }}><Icon className="rail-icon"/><span className="rail-link-label">{label}</span></a>)}
       </div>)}</nav>
       <div className="rail-bottom"><span className="status-dot"/> {t('Built for your counter.')}<p>Local review · 0.4.0</p></div>
     </aside>
-    <main id="main">
+    <main id="main" aria-busy={busy}>
       <header className="topbar"><span className="operator-context">{session.businessName} · {session.principal.displayName} · {translate(session.principal.role.replaceAll("_", " "))}</span><div className="topbar-actions">
-        <button type="button" className="quiet-button topbar-search" disabled={busy} onClick={() => {
-          if (busy) return;
-          setWorkArea('counter');
-          document.getElementById('area-counter')?.scrollIntoView({ block: 'start', behavior: 'instant' });
-          window.dispatchEvent(new Event('sornio-focus-checkout-search'));
-        }}><IconSearch/><span className="topbar-action-label">{t('Find an item to sell')}</span></button>
+        <button type="button" className="quiet-button topbar-search" disabled={busy} onClick={() => navigateTo('counter', 'checkout-search')}><IconSearch/><span className="topbar-action-label">{t('Find an item to sell')}</span></button>
         <span className="chip"><span className="status-dot"/> {t('On this PC')}</span><button type="button" className="quiet-button" disabled={busy} onClick={() => void lock()}>{t('Lock workspace')}</button></div></header>
       <div className="page">
-        <div className="heading"><div><p className="eyebrow">{t('SORNIO FOR WINDOWS')}</p><h1>{t('Your counter.')}<br/><span>{t('Ready for the day.')}</span></h1><p className="intro">{t('Scan an item, prepare a bill, and keep serving.')}</p></div><span className="review-label">{t('Storage foundation')}<br/>{t('Use test data only')}</span></div>
+        <div className="heading"><div><p className="eyebrow">{t('SORNIO FOR WINDOWS')}</p><h1 id="page-heading">{areaTitle}</h1><p className="intro">{areaDescription}</p></div><span className="review-label">{t('Use test data only')}</span></div>
         <section className="status-panel" aria-label="Local storage status"><span className="status-icon" aria-hidden="true">↳</span><div><strong>{status === 'opening' ? t('Opening local storage') : snapshot ? t('Your draft stays on this device') : native ? t('Local storage needs attention') : t('Installed app required')}</strong><p role={status === 'error' ? 'alert' : 'status'} aria-live="polite">{translate(message)}</p></div><span className="revision">{snapshot ? t('Revision {{0}}', [snapshot.revision]) : t('Local only')}</span></section>
         {lockPrompt ? <section className="panel lock-prompt" role="group" aria-label="Lock unsaved workspace" onKeyDown={event => { if (event.key === 'Escape' && !busy) { event.preventDefault(); dismissPrompt('lock'); } }}><p>{t('Locking will discard your unsaved edits. Save them first, or discard them to lock.')}</p><button ref={continueLockRef} className="quiet-button" type="button" disabled={busy} onClick={() => dismissPrompt('lock')}>{t('Continue editing')}</button><button type="button" disabled={busy} onClick={() => void lock(true)}>{t('Discard edits and lock')}</button></section> : null}
-        {native && snapshot?.draft?.businessType === 'cafe' ? <section id="area-restaurant" tabIndex={-1} aria-label="Restaurant"><RestaurantPanel username={session.principal.username} owner={owner} disabled={busy}/></section> : null}
-        {native && snapshot && shopProfile && !shopProfile.onboardingCompleted && owner ? (
-          <ShopOnboardingPanel
-            profile={shopProfile}
-            canEdit={owner}
-            disabled={busy}
-            staffCount={staffCount}
-            productCount={productCount}
-            workstationSettings={workstationSettings}
-            backupConfig={backupConfig}
-            onSaved={setShopProfile}
-            onJumpToSection={jumpToSection}
+        <section id="area-overview" tabIndex={-1} aria-label="Overview" aria-labelledby="page-heading" hidden={workArea !== 'overview'}>
+          <WorkspaceOverview
+            businessName={snapshot?.draft?.businessName || session.businessName}
+            productCount={snapshot ? productCount : null}
+            canSeeFinance={canSeeFinance}
+            disabled={busy || !native || !snapshot}
+            onOpenCounter={() => navigateTo('counter', 'checkout-search')}
+            onOpenStock={() => navigateTo('stock')}
+            onOpenCustomers={() => navigateTo('customers')}
+            onOpenSuppliers={() => navigateTo('suppliers')}
+            onOpenPayments={() => navigateTo('operations')}
+            onOpenExpenses={() => openFinanceTab('expenses')}
+            onOpenReports={() => openFinanceTab('overview')}
           />
-        ) : null}
-        <section id="area-counter" tabIndex={-1} aria-label="Counter">{native && snapshot ? <CheckoutPanel username={session.principal.username} customerRefreshToken={customerRefresh} disabled={busy} refreshToken={checkoutRefresh} workstationSettings={workstationSettings} printers={printers} shopProfile={shopProfile} onLocked={onLocked} onDirtyChange={setCheckoutDirty} onBusyChange={setCheckoutBusy} onPosted={refreshInventory}/> : null}</section>
-        <section id="area-stock" tabIndex={-1} aria-label="Items and stock">{native && snapshot && hasCapability(draft.businessType, 'stockReview') ? <GroceryStockPanel refreshToken={inventoryRefresh} onLocked={onLocked}/> : null}{native && snapshot ? <InventoryPanel canAdd={canAdd} canCorrect={canCorrect} canManageGst={owner} refreshToken={inventoryRefresh} onSaved={refreshCheckout} disabled={busy} onLocked={onLocked} onDirtyChange={setCatalogDirty} onBusyChange={setCatalogBusy}/> : null}</section>
-        <section id="area-customers" tabIndex={-1} aria-label="Customers and udhaar">{native && snapshot ? <CustomerPanel role={session.principal.role} disabled={busy} refreshToken={customerRefresh} onChanged={refreshCheckout} onBusyChange={setCustomerBusy} onDirtyChange={setCustomerDirty}/> : null}</section>
-        <section id="area-suppliers" tabIndex={-1} aria-label="Suppliers and purchases">{native && snapshot ? <SupplierPanel role={session.principal.role} disabled={busy} refreshToken={supplierRefresh} onChanged={refreshInventory} onBusyChange={setSupplierBusy} onDirtyChange={setSupplierDirty}/> : null}</section>
-        <section id="area-operations" tabIndex={-1} aria-label="Payments and closing">{native && snapshot ? <RetailPanel session={session} disabled={busy} refreshToken={retailRefresh} workstationSettings={workstationSettings} shopProfile={shopProfile} onChanged={retailChanged} onBusyChange={setRetailBusy} onDirtyChange={setRetailDirty}/> : null}</section>
-        <section id="area-finance" tabIndex={-1} aria-label="Financial management">{native && snapshot && canSeeFinance ? <FinancePanel session={session} disabled={busy} onLocked={onLocked} onBusyChange={setFinanceBusy} onDirtyChange={setFinanceDirty} onGstChanged={refreshCheckout}/> : null}</section>
-        <section id="area-settings" tabIndex={-1} aria-label="Business and access">
+          {native && snapshot && shopProfile && !shopProfile.onboardingCompleted && owner ? (
+            <ShopOnboardingPanel
+              profile={shopProfile}
+              canEdit={owner}
+              disabled={busy}
+              staffCount={staffCount}
+              productCount={productCount}
+              workstationSettings={workstationSettings}
+              backupConfig={backupConfig}
+              onSaved={setShopProfile}
+              onJumpToSection={jumpToSection}
+            />
+          ) : null}
+        </section>
+        {native && snapshot?.draft?.businessType === 'cafe' ? <section id="area-restaurant" tabIndex={-1} aria-label="Restaurant" aria-labelledby="page-heading" hidden={workArea !== 'restaurant'}><RestaurantPanel username={session.principal.username} owner={owner} disabled={busy}/></section> : null}
+        <section id="area-counter" tabIndex={-1} aria-label="Counter" aria-labelledby="page-heading" hidden={workArea !== 'counter'}>{native && snapshot ? <CheckoutPanel active={workArea === 'counter'} username={session.principal.username} customerRefreshToken={customerRefresh} disabled={busy} refreshToken={checkoutRefresh} workstationSettings={workstationSettings} printers={printers} shopProfile={shopProfile} onLocked={onLocked} onDirtyChange={setCheckoutDirty} onBusyChange={setCheckoutBusy} onPosted={refreshInventory}/> : null}</section>
+        <section id="area-stock" tabIndex={-1} aria-label="Items and stock" aria-labelledby="page-heading" hidden={workArea !== 'stock'}>{native && snapshot && hasCapability(draft.businessType, 'stockReview') ? <GroceryStockPanel refreshToken={inventoryRefresh} onLocked={onLocked}/> : null}{native && snapshot ? <InventoryPanel canAdd={canAdd} canCorrect={canCorrect} canManageGst={owner} refreshToken={inventoryRefresh} onSaved={refreshCheckout} disabled={busy} onLocked={onLocked} onDirtyChange={setCatalogDirty} onBusyChange={setCatalogBusy}/> : null}</section>
+        <section id="area-customers" tabIndex={-1} aria-label="Customers and udhaar" aria-labelledby="page-heading" hidden={workArea !== 'customers'}>{native && snapshot ? <CustomerPanel role={session.principal.role} disabled={busy} refreshToken={customerRefresh} onChanged={refreshCheckout} onBusyChange={setCustomerBusy} onDirtyChange={setCustomerDirty}/> : null}</section>
+        <section id="area-suppliers" tabIndex={-1} aria-label="Suppliers and purchases" aria-labelledby="page-heading" hidden={workArea !== 'suppliers'}>{native && snapshot ? <SupplierPanel role={session.principal.role} disabled={busy} refreshToken={supplierRefresh} onChanged={refreshInventory} onBusyChange={setSupplierBusy} onDirtyChange={setSupplierDirty}/> : null}</section>
+        <section id="area-operations" tabIndex={-1} aria-label="Payments and closing" aria-labelledby="page-heading" hidden={workArea !== 'operations'}>{native && snapshot ? <RetailPanel session={session} disabled={busy} refreshToken={retailRefresh} workstationSettings={workstationSettings} shopProfile={shopProfile} onChanged={retailChanged} onBusyChange={setRetailBusy} onDirtyChange={setRetailDirty}/> : null}</section>
+        <section id="area-finance" tabIndex={-1} aria-label="Financial management" aria-labelledby="page-heading" hidden={workArea !== 'finance'}>{native && snapshot && canSeeFinance ? <FinancePanel navigationRequest={financeNavigation} session={session} disabled={busy} onLocked={onLocked} onBusyChange={setFinanceBusy} onDirtyChange={setFinanceDirty} onGstChanged={refreshCheckout}/> : null}</section>
+        <section id="area-settings" tabIndex={-1} aria-label="Business and access" aria-labelledby="page-heading" hidden={workArea !== 'settings'}>
         <SettingsHub active={settingsCategory} owner={owner} onSelect={setSettingsCategory}/>
         <div className="settings-category" hidden={settingsCategory !== 'all' && settingsCategory !== 'my-business'}>
           <SettingsCategoryHeader category="my-business"/>
@@ -368,12 +433,7 @@ function App({ onLocked, session }: { onLocked: (detail?: string) => void; sessi
           <SettingsCategoryHeader category="payments"/>
           <div className="panel settings-shortcuts">
             <p className="muted">{t('Cash, UPI and card amounts are recorded at the counter and reviewed in Payments & closing.')}</p>
-            <button type="button" className="quiet-button" disabled={busy} onClick={() => {
-              setWorkArea('operations');
-              const target = document.getElementById('area-operations');
-              target?.focus({ preventScroll: true });
-              target?.scrollIntoView({ block: 'start', behavior: 'instant' });
-            }}>{t('Open Payments & closing')}</button>
+            <button type="button" className="quiet-button" disabled={busy} onClick={() => navigateTo('operations')}>{t('Open Payments & closing')}</button>
           </div>
         </div>
         <div className="settings-category" hidden={settingsCategory !== 'all' && settingsCategory !== 'language-appearance'}>

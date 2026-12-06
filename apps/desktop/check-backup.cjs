@@ -29,10 +29,13 @@ async function stop() { if(child.exitCode!==null || child.signalCode!==null)retu
   await page.exposeFunction('nativeBackupInvoke',(command,args)=>rpc(command,args));
   await page.addInitScript(()=>{globalThis.isTauri=true;globalThis.__TAURI_INTERNALS__={invoke:async(command,args={})=>{const r=await globalThis.nativeBackupInvoke(command,args);if(!r.ok)throw r.error;return r.value;}};});
   const button=name=>page.getByRole('button',{name,exact:true});const label=name=>page.getByLabel(name,{exact:true});
+  const nav=area=>page.locator(`.rail nav a[data-work-area="${area}"]`);
+  const navigate=async area=>{await page.waitForFunction(()=>document.querySelector('#main')?.getAttribute('aria-busy')==='false');await nav(area).click();await page.waitForFunction(id=>document.querySelector(`#area-${id}`)?.hidden===false,area);};
   const login='Native backup login password';const secret='Independent offline backup passphrase!';
   await page.goto(process.argv[2]||'http://127.0.0.1:1420');
   await label('Business name for setup').fill('Backup test shop');await label('Owner name').fill('Recovery owner');await label('Local password').fill(login);await label('Confirm password').fill(login);await button('Set up local access').click();
   nativeScope=(await native('read_local_session')).scope;
+  await navigate('settings');
   await label('Business name').fill('Backup test shop');await label('Workspace note').fill('Before backup private note');await button('Save local draft').click();
   await page.getByText('Saved to this PC. You can close and reopen Sornio.',{exact:true}).waitFor();
   await native('add_local_product',{request:{operationId:'rice',name:'Rice',sku:'RICE',unit:'kg',unitPricePaise:4250,openingStockMilli:10000}});
@@ -44,6 +47,7 @@ async function stop() { if(child.exitCode!==null || child.signalCode!==null)retu
   await native('post_local_invoice',{request:reviewedBackupSale});
   await native('clear_local_checkout',{operationId:'backup-sale',saved:true});
   await page.reload();await label('Local password').fill(login);await button('Unlock workspace').click();
+  await navigate('settings');
   await button('Open backup controls').click();
   async function credentials(recovery=secret) {await label('Current Owner password').fill(login);await label('Recovery passphrase').fill(recovery);await label('Original Owner password from backup').fill(login);}
   await label('Current Owner password').fill(login);await label('Recovery passphrase').fill(secret);await label('Confirm recovery passphrase for export').fill(secret);
@@ -69,6 +73,7 @@ async function stop() { if(child.exitCode!==null || child.signalCode!==null)retu
   await label('Local password').waitFor();await page.getByRole('alert').filter({hasText:'That password did not unlock this workspace.'}).waitFor();
   assert.equal(await label('Workspace note').count(),0,'Authentication denial left the private workspace visible');
   await label('Local password').fill(login);await button('Unlock workspace').click();
+  await navigate('settings');
   await button('Open backup controls').click();await button('Choose encrypted backup…').click();await page.getByText('synthetic.sorniobackup',{exact:true}).waitFor();
   await credentials();await button('Verify and preview backup').click();await page.getByRole('group',{name:'Verified backup preview'}).waitFor();
   await page.getByText('Invoices: 1',{exact:false}).waitFor();
@@ -81,11 +86,13 @@ async function stop() { if(child.exitCode!==null || child.signalCode!==null)retu
   const text=await page.locator('label[for="backup-phrase"]').innerText();const phrase=text.slice(5,-11);
   await credentials();await phraseLabel.fill(phrase);await button('Create safety backup and restore').click();
   await label('Local password').waitFor();await label('Local password').fill(login);await button('Unlock workspace').click();
+  await navigate('settings');
   assert.equal((await native('load_workspace')).draft.note,'Before backup private note');
   await page.waitForFunction(()=>document.querySelector('#workspace-note')?.value==='Before backup private note');
   assert.equal(await label('Workspace note').inputValue(),'Before backup private note');
   assert.equal((await native('list_local_invoices',{after:0})).length,1);
   await stop();start();await page.reload();await label('Local password').fill(login);await button('Unlock workspace').click();
+  await navigate('settings');
   assert.equal((await native('load_workspace')).draft.note,'Before backup private note');
   await page.waitForFunction(()=>document.querySelector('#workspace-note')?.value==='Before backup private note');
   assert.equal(await label('Workspace note').inputValue(),'Before backup private note');
