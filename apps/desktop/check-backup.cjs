@@ -15,7 +15,8 @@ let child, queue = [], stderr = '';
 function start() {
  child = spawn(binary, [join(directory, 'synthetic.db')], {env:{...process.env,SORNIO_REVIEW_BACKUP:backup},stdio:['pipe','pipe','pipe']});
  child.stderr.on('data', b => { stderr += b; });
- child.on('exit', () => { for (const p of queue.splice(0)) p.reject(new Error('Native fixture exited')); });
+ child.stdin.on('error', error => { for (const p of queue.splice(0)) p.reject(new Error(`Native fixture stdin failed: ${error.message}; ${stderr}`)); });
+ child.on('exit', () => { for (const p of queue.splice(0)) p.reject(new Error(`Native fixture exited; ${stderr}`)); });
  createInterface({input:child.stdout}).on('line',line => { const p=queue.shift();if(p)try{p.resolve(JSON.parse(line));}catch(e){p.reject(e);} });
 }
 function rpc(command,args={}) { return new Promise((resolve,reject)=>{queue.push({resolve,reject});child.stdin.write(JSON.stringify({command,args})+'\n');}); }

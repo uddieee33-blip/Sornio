@@ -110,15 +110,18 @@ async function stopBridge() {
     await navigate('stock');
     await label('Item name').fill('Review rice'); await label('Item code (optional)').fill('RICE');
     await label('Stock unit').selectOption('kg'); await label('Unit price (₹)').fill('42.50'); await label('Opening stock').fill('10');
-    holdNextRead = true;
     await button('Save item on this PC').click();
     await page.getByText('Saved item changes to this PC.', { exact: true }).waitFor();
     await button('Acknowledge item save').click();
-    await readReady;
     for (const [id, name, unit, price, stock] of [['oil','Review oil','litre',10000,5000],['cloth','Review cloth','metre',1999,3000],['widget','Review widget','pcs',199,2000],['burst','Review burst','pcs',199,10000]]) {
       await native('add_local_product', { request: { operationId: id, name, sku: id === 'widget' ? '001234' : id.toUpperCase(), unit, unitPricePaise: price, openingStockMilli: stock } });
     }
+    // Hold the first read caused by entering Counter, not a hidden-panel read:
+    // CheckoutPanel intentionally does not read while inactive. The explicit
+    // refresh below must win over this older in-flight response.
+    holdNextRead = true;
     await navigate('counter');
+    await readReady;
     await button('Refresh checkout').click();
     await page.getByText('Cash recorded: ₹0.00', { exact: true }).waitFor();
     await button('Add Review oil to sale').waitFor();

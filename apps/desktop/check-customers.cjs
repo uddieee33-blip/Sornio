@@ -196,6 +196,7 @@ async function stopBridge() {
     await navigate('customers');
     await button('Refresh customer accounts').waitFor(); await ready(); await button('Open customer customer-1').click();
     assert.equal(await label('Customer name').count(), 0); assert.equal(await label('Show overdue accounts').count(), 0);
+    await label('Credit entry type').waitFor();
     assert.deepEqual(await label('Credit entry type').locator('option').allTextContents(), ['Cash repayment']);
     const denied = await rpc('prepare_local_credit', { scope: nativeScope, r: { operationId: 'forged', customerId: 'customer-1', expectedRevision: 1, kind: 'opening_due', amountPaise: 100, reason: 'forged', dueOn: '2020-01-01', reverseOf: null } });
     assert.equal(denied.error.code, 'forbidden');

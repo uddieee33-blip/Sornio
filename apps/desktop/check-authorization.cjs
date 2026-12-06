@@ -75,6 +75,7 @@ function bridge() {
     assert.equal((await raw('load_workspace', {}, { businessId: 'wrong', workspaceId: identity.scope.workspaceId })).code, 'workspace_mismatch');
     for (const [username, canAdd, canCorrect, reports] of [['manager', true, true, true], ['assistant', true, false, false], ['cashier', false, false, false]]) {
       await button('Lock workspace').click(); await label('Account name').fill(username); await label('Local password').fill(password); await button('Unlock workspace').click();
+      await page.locator('#area-overview').waitFor({ state: 'visible' });
       assert.equal(await page.getByRole('button',{name:/Record an expense/}).count(),reports?1:0,'Finance quick actions must follow the native role boundary.');
       await navigate('stock');
       assert.equal(await page.getByRole('heading', { name: 'Staff access', exact: true }).count(), 0);
