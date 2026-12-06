@@ -809,7 +809,8 @@ const handlers = {
     const request = args.r;
     const existing = state.customers.find(c => c.id === request.id);
     const customer = {
-      id: request.id, name: request.name, phone: request.phone ?? null,
+      id: request.id, name: request.name,
+      phone: request.phone?.trim() ? request.phone.replace(/[ ()-]/g, '') : null,
       creditLimitPaise: request.creditLimitPaise ?? null, creditDays: request.creditDays ?? 0,
       balancePaise: existing?.balancePaise ?? '0', overduePaise: '0',
       availableCreditPaise: request.creditLimitPaise === null ? null : String(request.creditLimitPaise - Number(existing?.balancePaise ?? 0)),
@@ -825,7 +826,9 @@ const handlers = {
   },
   find_local_customers: args => {
     const search = (args.search ?? '').toLowerCase();
-    return state.customers.filter(c => !search || c.name.toLowerCase().includes(search) || c.id.toLowerCase().includes(search)).map(c => ({ ...c }));
+    const phoneSearch = search.replace(/\D/g, '');
+    return state.customers.filter(c => !search || c.name.toLowerCase().includes(search) || c.id.toLowerCase().includes(search)
+      || (phoneSearch && String(c.phone ?? '').replace(/\D/g, '').includes(phoneSearch))).map(c => ({ ...c }));
   },
   prepare_local_credit: () => null,
   post_local_credit: args => {

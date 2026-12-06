@@ -73,7 +73,6 @@ function gstDraft(config: GstConfig): GstDraft {
 }
 
 export type FinanceTab = 'overview' | 'profit' | 'expenses' | 'cashbook' | 'inventory' | 'parties' | 'reconciliation' | 'gst' | 'export';
-export type FinanceNavigationRequest = { tab: FinanceTab; requestId: number };
 type Tab = FinanceTab;
 type Grain = 'day' | 'week' | 'month';
 type Pending =
@@ -106,14 +105,15 @@ const CASHBOOK_ROWS_SHOWN = 200;
  * time and every posting is an append-only native operation with its own
  * operation id, so a retry can never create a second entry.
  */
-export function FinancePanel({ navigationRequest, session, disabled, onLocked, onBusyChange, onDirtyChange, onGstChanged }: {
-  navigationRequest?: FinanceNavigationRequest | null;
+export function FinancePanel({ activeTab, onTabChange, session, disabled, onLocked, onBusyChange, onDirtyChange, onGstChanged }: {
+  activeTab: Tab;
+  onTabChange: (tab: Tab) => void;
   session: LocalSession; disabled: boolean; onLocked: () => void; onBusyChange: (busy: boolean) => void; onDirtyChange: (dirty: boolean) => void; onGstChanged: () => void;
 }) {
   const owner = session.principal.role === 'owner';
   const manager = owner || session.principal.role === 'manager';
   const today = indianDay();
-  const [tab, setTab] = useState<Tab>('overview');
+  const tab = activeTab;
   const [language, setLanguage] = useState<'en' | 'pa' | 'as'>(() => getActiveLanguage() === 'as' ? 'as' : 'en');
   const translate = (text: string) => language === 'pa' ? (punjabi as Record<string, string>)[text] ?? text : language === 'as' ? (assamese as Record<string, string>)[text] ?? text : text;
   const [from, setFrom] = useState(`${today.slice(0, 8)}01`);
@@ -171,12 +171,6 @@ export function FinancePanel({ navigationRequest, session, disabled, onLocked, o
   const tabButtons = useRef<Array<HTMLButtonElement | null>>([]);
 
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
-  useEffect(() => {
-    if (!navigationRequest) return;
-    version.current += 1;
-    setTab(navigationRequest.tab);
-    setHistory([]);
-  }, [navigationRequest]);
   useEffect(() => {
     onDirtyChange(editingGstConfig !== null || pending !== null || expenseAmount !== '' || expenseDescription !== '' || expenseReference !== ''
       || expenseAttachment !== '' || expenseAttachmentNote !== '' || reversalReason !== '' || movementAmount !== ''
@@ -405,7 +399,7 @@ export function FinancePanel({ navigationRequest, session, disabled, onLocked, o
     event.preventDefault();
     const nextTab = TABS[next];
     version.current += 1;
-    setTab(nextTab);
+    onTabChange(nextTab);
     setHistory([]);
     tabButtons.current[next]?.focus();
   }
@@ -426,7 +420,7 @@ export function FinancePanel({ navigationRequest, session, disabled, onLocked, o
     }}>
       {TABS.map((id, index) => <button key={id} id={`finance-tab-${id}`} ref={element => { tabButtons.current[index] = element; }} type="button" role="tab"
         aria-selected={tab === id} aria-controls="finance-tabpanel" tabIndex={tab === id ? 0 : -1} className={tab === id ? 'selected' : undefined}
-        disabled={disabled || busy} onClick={() => { version.current += 1; setTab(id); setHistory([]); }}>{translate(TAB_LABELS[id])}</button>)}
+        disabled={disabled || busy} onClick={() => { version.current += 1; onTabChange(id); setHistory([]); }}>{translate(TAB_LABELS[id])}</button>)}
     </div>
     <div id="finance-tabpanel" role="tabpanel" aria-labelledby={`finance-tab-${tab}`} tabIndex={0}>
     <fieldset disabled={disabled || busy}>

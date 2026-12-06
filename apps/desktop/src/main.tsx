@@ -13,7 +13,7 @@ import { InventoryPanel } from './InventoryPanel';
 import { RetailPanel } from './RetailPanel';
 import { CustomerPanel } from './CustomerPanel';
 import { SupplierPanel } from './SupplierPanel';
-import { FinancePanel, type FinanceNavigationRequest } from './FinancePanel';
+import { FinancePanel, type FinanceTab } from './FinancePanel';
 import { StaffPanel } from './StaffPanel';
 import { BackupPanel } from './BackupPanel';
 import { CredentialsPanel } from './CredentialsPanel';
@@ -57,8 +57,7 @@ function App({ onLocked, session }: { onLocked: (detail?: string) => void; sessi
   const [railCollapsed, setRailCollapsed] = useState(false);
   const [appearance, setAppearance] = useState<AppearanceMode>(() => getAppearance());
   const [settingsCategory, setSettingsCategory] = useState<SettingsCategory>('all');
-  const [financeNavigation, setFinanceNavigation] = useState<FinanceNavigationRequest | null>(null);
-  const financeNavigationId = useRef(0);
+  const [financeTab, setFinanceTab] = useState<FinanceTab>('overview');
   const owner = session.principal.role === 'owner';
   const canAdd = session.principal.role !== 'cashier';
   const canCorrect = owner || session.principal.role === 'manager';
@@ -260,8 +259,8 @@ function App({ onLocked, session }: { onLocked: (detail?: string) => void; sessi
       target?.scrollIntoView({ block: 'start', behavior: 'instant' });
     });
   }, [busy]);
-  const openFinanceTab = useCallback((tab: FinanceNavigationRequest['tab']) => {
-    setFinanceNavigation({ tab, requestId: ++financeNavigationId.current });
+  const openFinanceTab = useCallback((tab: FinanceTab) => {
+    setFinanceTab(tab);
     navigateTo('finance', `finance-tab-${tab}`);
   }, [navigateTo]);
 
@@ -386,7 +385,7 @@ function App({ onLocked, session }: { onLocked: (detail?: string) => void; sessi
         <section id="area-customers" tabIndex={-1} aria-label="Customers and udhaar" aria-labelledby="page-heading" hidden={workArea !== 'customers'}>{native && snapshot ? <CustomerPanel role={session.principal.role} disabled={busy} refreshToken={customerRefresh} onChanged={refreshCheckout} onBusyChange={setCustomerBusy} onDirtyChange={setCustomerDirty}/> : null}</section>
         <section id="area-suppliers" tabIndex={-1} aria-label="Suppliers and purchases" aria-labelledby="page-heading" hidden={workArea !== 'suppliers'}>{native && snapshot ? <SupplierPanel role={session.principal.role} disabled={busy} refreshToken={supplierRefresh} onChanged={refreshInventory} onBusyChange={setSupplierBusy} onDirtyChange={setSupplierDirty}/> : null}</section>
         <section id="area-operations" tabIndex={-1} aria-label="Payments and closing" aria-labelledby="page-heading" hidden={workArea !== 'operations'}>{native && snapshot ? <RetailPanel session={session} disabled={busy} refreshToken={retailRefresh} workstationSettings={workstationSettings} shopProfile={shopProfile} onChanged={retailChanged} onBusyChange={setRetailBusy} onDirtyChange={setRetailDirty}/> : null}</section>
-        <section id="area-finance" tabIndex={-1} aria-label="Financial management" aria-labelledby="page-heading" hidden={workArea !== 'finance'}>{native && snapshot && canSeeFinance ? <FinancePanel navigationRequest={financeNavigation} session={session} disabled={busy} onLocked={onLocked} onBusyChange={setFinanceBusy} onDirtyChange={setFinanceDirty} onGstChanged={refreshCheckout}/> : null}</section>
+        <section id="area-finance" tabIndex={-1} aria-label="Financial management" aria-labelledby="page-heading" hidden={workArea !== 'finance'}>{native && snapshot && canSeeFinance ? <FinancePanel activeTab={financeTab} onTabChange={setFinanceTab} session={session} disabled={busy} onLocked={onLocked} onBusyChange={setFinanceBusy} onDirtyChange={setFinanceDirty} onGstChanged={refreshCheckout}/> : null}</section>
         <section id="area-settings" tabIndex={-1} aria-label="Business and access" aria-labelledby="page-heading" hidden={workArea !== 'settings'}>
         <SettingsHub active={settingsCategory} owner={owner} onSelect={setSettingsCategory}/>
         <div className="settings-category" hidden={settingsCategory !== 'all' && settingsCategory !== 'my-business'}>
