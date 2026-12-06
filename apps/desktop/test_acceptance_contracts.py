@@ -158,6 +158,16 @@ class WorkAreaNavigation(unittest.TestCase):
         self.assertIn('auto_id=f"area-{area}"', source)
         self.assertIn('auto_id="area-overview"', source, "launch must verify the Overview-first landing panel")
 
+    def test_native_balance_assertions_read_visible_work_areas_and_restore(self):
+        source = module_source(NATIVE)
+        balance = source.split("def assert_balances(cash, credit, stock):", 1)[1].split("\ndef ", 1)[0]
+        self.assertLess(balance.index('activate_work_area("counter")'), balance.index('Cash recorded:'))
+        self.assertLess(balance.index('Credit receivable:'), balance.index('activate_work_area("stock")'))
+        self.assertIn('activate_work_area("stock")', balance)
+        self.assertIn('activate_work_area(original_area)', balance)
+        self.assertIn("finally:", balance)
+        self.assertIn("CURRENT_AREA = area", source)
+
     def test_gst_scenario_navigates_every_hidden_work_area_in_order(self):
         source = module_source(HERE / "native_gst_scenario.py")
         calls = re.findall(r'activate_work_area\("([^"]+)"\)', source)

@@ -51,6 +51,7 @@ sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace")
 sys.stderr.reconfigure(encoding="utf-8", errors="backslashreplace")
 app = None
 window = None
+CURRENT_AREA = "overview"
 
 
 def focus_control(title, control_type):
@@ -222,6 +223,7 @@ def activate_work_area(area):
     installed acceptance after a UI-language change, when translating the link
     name in the harness would itself become a second localization to maintain.
     """
+    global CURRENT_AREA
     for control_type in ("Hyperlink", "Button"):
         target = window.child_window(auto_id=f"nav-{area}", control_type=control_type,
                                      visible_only=False)
@@ -238,6 +240,7 @@ def activate_work_area(area):
         wait_until(15, 0.2, lambda: window.child_window(
             auto_id=f"area-{area}", visible_only=True,
         ).exists(timeout=0.2))
+        CURRENT_AREA = area
         return
     raise AssertionError(f"Navigation link not found for work area: {area}")
 
@@ -342,9 +345,20 @@ def assert_locked():
 
 
 def assert_balances(cash, credit, stock):
-    wait_until(30, 0.5, lambda: message_visible(f"Cash recorded: ₹{cash}"))
-    wait_until(30, 0.5, lambda: message_visible(f"Credit receivable: ₹{credit}"))
-    wait_until(30, 0.5, lambda: message_visible(f"{stock} pcs"))
+    global CURRENT_AREA
+    original_area = CURRENT_AREA
+    try:
+        # UIA does not reliably expose hidden WebView panels. Read each figure
+        # in the work area that actually renders it, then leave the caller on
+        # its original panel so the next installed-app action stays valid.
+        activate_work_area("counter")
+        wait_until(30, 0.5, lambda: message_visible(f"Cash recorded: ₹{cash}"))
+        wait_until(30, 0.5, lambda: message_visible(f"Credit receivable: ₹{credit}"))
+        activate_work_area("stock")
+        wait_until(30, 0.5, lambda: message_visible(f"{stock} pcs"))
+    finally:
+        if CURRENT_AREA != original_area:
+            activate_work_area(original_area)
 
 
 def assert_closing_balance(paise):
