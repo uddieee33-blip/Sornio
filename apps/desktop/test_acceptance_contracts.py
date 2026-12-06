@@ -871,6 +871,13 @@ class InstalledAppearanceWiring(unittest.TestCase):
         self.assertIn("poll(5, 0.25,", body)
         self.assertIn("observed", body)
 
+    def test_appearance_radios_scroll_into_view_and_verify_every_saved_selection(self):
+        tree = ast.parse(module_source(NATIVE))
+        funcs = {n.name: ast.unparse(n) for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)}
+        self.assertIn("ScrollIntoView()", funcs["radio_control"])
+        self.assertIn("require_selected_radio(mode)", funcs["select_appearance"])
+        self.assertIn("appearance_radio_details()", funcs["require_selected_radio"])
+
     def test_corrupt_sidecar_recovery_never_reclicks_an_already_checked_radio(self):
         source = module_source(NATIVE)
         tree = ast.parse(source)

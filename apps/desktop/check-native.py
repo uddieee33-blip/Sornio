@@ -682,6 +682,7 @@ def select_appearance(mode):
             break
     assert poll(5, 0.25, saved), f"Appearance {mode!r} was not written to ui-appearance.txt"
     wait_until(15, 0.25, lambda: message_visible("Appearance saved on this PC."))
+    require_selected_radio(mode)
 
 
 def assert_capture_tone(image_path, expected):
@@ -706,14 +707,45 @@ def capture_tone_matches(image_path, expected):
         return False
 
 
+def radio_control(mode):
+    """Resolve an AppearancePicker radio and realize it on screen first:
+    WebView2 sits Settings far below Checkout, and offscreen UIA nodes do not
+    reliably populate TogglePattern/SelectionItem state until scrolled in."""
+    target = window.child_window(
+        auto_id=f"appearance-{mode}", control_type="RadioButton", visible_only=False,
+    )
+    control = target.wrapper_object()
+    try:
+        control.iface_scroll_item.ScrollIntoView()
+        control = target.wrapper_object()
+    except Exception:
+        pass
+    return control
+
+
+def appearance_radio_details():
+    details = {}
+    for mode in ("system", "light", "dark"):
+        try:
+            details[mode] = native_activation.radio_selection_details(radio_control(mode))
+        except Exception as error:
+            details[mode] = f"{type(error).__name__}: {error}"
+    return details
+
+
 def selected_radio(mode):
     try:
-        control = window.child_window(
-            auto_id=f"appearance-{mode}", control_type="RadioButton", visible_only=False,
-        ).wrapper_object()
-        return native_activation.radio_is_selected(control)
+        return native_activation.radio_is_selected(radio_control(mode))
     except Exception:
         return False
+
+
+def require_selected_radio(mode):
+    if not poll(15, 0.25, lambda: selected_radio(mode)):
+        raise AssertionError(
+            f"Appearance radio {mode!r} did not report checked in UIA; "
+            f"all radio probes={appearance_radio_details()}"
+        )
 
 
 def verify_appearance_restart_and_recovery():
@@ -768,7 +800,7 @@ def verify_appearance_restart_and_recovery():
     assert_balances("53.13", "31.88", "2")
     after_unlock = business_file_digests()
     # Corrupt read falls back to System in-session without rewriting the file.
-    wait_until(15, 0.25, lambda: selected_radio("system"))
+    require_selected_radio("system")
     assert sidecar.read_bytes() == b"\xff\xfe\x00midnight\n" * 16, "Corrupt sidecar was rewritten on read"
     # Space/click on an already-checked radio fires no React onChange, so save
     # Dark first (proving a valid write replaces the corrupt bytes), then System

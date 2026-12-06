@@ -94,30 +94,36 @@ def open_disclosure(resolve_control, is_revealed, focus_and_space, attempts=4):
     )
 
 
-# MSAA STATE_SYSTEM_CHECKED on IAccessible.get_accState / LegacyIAccessible.State.
+# MSAA STATE_SYSTEM_CHECKED on IUIA_LegacyIAccessiblePattern.CurrentState.
 STATE_SYSTEM_CHECKED = 0x10
 
 
-def radio_is_selected(control) -> bool:
-    """Read a WebView2 <input type="radio"> checked state across UIA providers.
+def radio_selection_details(control) -> dict:
+    """Return every UIA checkedness signal a WebView2 radio exposes.
 
-    Chromium exposes radio checkedness through TogglePattern or
-    SelectionItemPattern depending on grouping, and always through
-    LegacyIAccessible (MSAA STATE_SYSTEM_CHECKED). Querying only one pattern
-    raises NoPatternInterfaceError/COMError on the others and previously looked
-    identical to an unchecked radio. Unsupported patterns are skipped; a
-    supported pattern reporting unchecked returns False unless another
-    supported pattern reports checked.
+    Chromium exposes radio checkedness through TogglePattern (or
+    SelectionItemPattern depending on grouping) and LegacyIAccessible
+    (MSAA STATE_SYSTEM_CHECKED). Returning each probe's value or exception
+    type makes failures diagnosable instead of looking like an unchecked box.
     """
-    probes = (
-        lambda: control.get_toggle_state() == 1,
-        lambda: bool(control.iface_selection_item.IsSelected),
-        lambda: bool(control.iface_legacy_accessible.State & STATE_SYSTEM_CHECKED),
-    )
-    for probe in probes:
+    probes = {
+        "toggle": lambda: control.iface_toggle.CurrentToggleState,
+        "selection_item": lambda: control.iface_selection_item.IsSelected,
+        "legacy_state": lambda: control.iface_legacy_accessible.CurrentState,
+    }
+    details = {}
+    for name, probe in probes.items():
         try:
-            if probe():
-                return True
-        except Exception:
-            continue
-    return False
+            details[name] = int(probe())
+        except Exception as error:
+            details[name] = f"{type(error).__name__}: {error}"
+    return details
+
+
+def radio_is_selected(control) -> bool:
+    """True when any supported UIA pattern reports the radio as checked."""
+    details = radio_selection_details(control)
+    if details["toggle"] == 1 or details["selection_item"] == 1:
+        return True
+    legacy = details["legacy_state"]
+    return isinstance(legacy, int) and bool(legacy & STATE_SYSTEM_CHECKED)

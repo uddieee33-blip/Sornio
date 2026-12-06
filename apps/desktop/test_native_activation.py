@@ -149,50 +149,43 @@ class AppearanceLuminanceTests(unittest.TestCase):
             nap.rail_sample_box(100, 300)
 
 
+class FakeToggle:
+    def __init__(self, state):
+        self.CurrentToggleState = state
+
+
 class UnsupportedPattern:
     def __getattr__(self, _name):
         raise RuntimeError("pattern not supported")
 
 
+def fake_radio(toggle=None, selected=None, legacy=None):
+    return type("C", (), {
+        "iface_toggle": UnsupportedPattern() if toggle is None else FakeToggle(toggle),
+        "iface_selection_item": UnsupportedPattern() if selected is None else type("S", (), {"IsSelected": selected})(),
+        "iface_legacy_accessible": UnsupportedPattern() if legacy is None else type("L", (), {"CurrentState": legacy})(),
+    })()
+
+
 class RadioSelectionTests(unittest.TestCase):
-    def test_toggle_pattern_reports_checked_even_without_selection_item(self):
-        control = type("C", (), {
-            "get_toggle_state": lambda self: 1,
-            "iface_selection_item": UnsupportedPattern(),
-            "iface_legacy_accessible": UnsupportedPattern(),
-        })()
-        self.assertTrue(na.radio_is_selected(control))
+    def test_toggle_pattern_reports_checked_even_without_other_patterns(self):
+        self.assertTrue(na.radio_is_selected(fake_radio(toggle=1)))
 
     def test_toggle_pattern_unchecked_returns_false(self):
-        control = type("C", (), {
-            "get_toggle_state": lambda self: 0,
-            "iface_selection_item": UnsupportedPattern(),
-            "iface_legacy_accessible": UnsupportedPattern(),
-        })()
-        self.assertFalse(na.radio_is_selected(control))
+        self.assertFalse(na.radio_is_selected(fake_radio(toggle=0)))
 
     def test_selection_item_fallback_when_toggle_pattern_missing(self):
-        control = type("C", (), {
-            "get_toggle_state": lambda self: (_ for _ in ()).throw(RuntimeError("no toggle")),
-            "iface_selection_item": type("S", (), {"IsSelected": 1})(),
-            "iface_legacy_accessible": UnsupportedPattern(),
-        })()
-        self.assertTrue(na.radio_is_selected(control))
+        self.assertTrue(na.radio_is_selected(fake_radio(selected=1)))
+        self.assertFalse(na.radio_is_selected(fake_radio(selected=0)))
 
     def test_legacy_msaa_checked_bit_fallback_when_uia_patterns_missing(self):
-        control = type("C", (), {
-            "get_toggle_state": lambda self: (_ for _ in ()).throw(RuntimeError("no toggle")),
-            "iface_selection_item": UnsupportedPattern(),
-            "iface_legacy_accessible": type("L", (), {"State": 0x10 | 0x04})(),
-        })()
-        self.assertTrue(na.radio_is_selected(control))
-        control.iface_legacy_accessible = type("L", (), {"State": 0x04})()
-        self.assertFalse(na.radio_is_selected(control))
+        self.assertTrue(na.radio_is_selected(fake_radio(legacy=0x10 | 0x04)))
+        self.assertFalse(na.radio_is_selected(fake_radio(legacy=0x04)))
 
-    def test_all_patterns_unsupported_returns_false(self):
-        control = type("C", (), {
-            "get_toggle_state": lambda self: (_ for _ in ()).throw(RuntimeError("no toggle")),
-            "iface_selection_item": UnsupportedPattern(),
-            "iface_legacy_accessible": UnsupportedPattern(),
-        })()
+    def test_all_patterns_unsupported_returns_false_with_diagnostics(self):
+        control = fake_radio()
         self.assertFalse(na.radio_is_selected(control))
+        details = na.radio_selection_details(control)
+        self.assertEqual(set(details), {"toggle", "selection_item", "legacy_state"})
+        for value in details.values():
+            self.assertIn("RuntimeError: pattern not supported", value)
