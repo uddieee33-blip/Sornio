@@ -546,3 +546,44 @@ th { font-variant-numeric: tabular-nums; }
   .checkout-workbench { grid-template-columns: 1fr; }
   .checkout-summary { position: static; }
 }
+
+/* R28.3.1: keep money and input fields legible at the workbench's actual
+   column width, not just at the window breakpoint. */
+.checkout-composition { container-type: inline-size; }
+.checkout-summary .checkout-total { display: block; line-height: 1.3; }
+.checkout-summary .checkout-total span, .checkout-summary .checkout-total output { display: block; }
+.checkout-summary .checkout-total output { margin-top: 6px; font-size: 1.35em; overflow-wrap: anywhere; }
+.checkout-summary .checkout-total-row { gap: 10px; }
+.checkout-workbench.is-reviewing .checkout-summary { grid-column: 1 / -1; grid-row: 1; }
+.checkout-workbench.is-reviewing .checkout-summary .checkout-review-summary { max-width: 760px; }
+.checkout-workbench.is-reviewing .checkout-compose { grid-column: 1 / -1; }
+.checkout-complete { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; justify-content: space-between; padding: 16px; margin-top: 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface-subtle); }
+.checkout-complete p { margin: 5px 0; }
+.checkout-complete strong { font-size: 16px; }
+@container (max-width: 600px) {
+  .checkout-composition .allocation-methods { grid-template-columns: 1fr; }
+  .checkout-composition .allocation-entry input { flex: 1 1 110px; }
+  .checkout-composition .allocation-totals { gap: 8px; }
+  .checkout-composition .allocation-totals strong { font-size: 15px; overflow-wrap: normal; }
+}
+@container (max-width: 310px) {
+  .checkout-composition .allocation-totals { grid-template-columns: 1fr; }
+  .checkout-composition .allocation-totals p { display: flex; justify-content: space-between; gap: 8px; margin: 0; }
+}
+.checkout-composition .checkout-quantity { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+.checkout-composition .checkout-quantity > div:first-child { min-width: 0; }
+.checkout-composition .checkout-quantity-steps { display: flex; flex-wrap: nowrap; align-self: center; }
+.checkout-composition .checkout-line-total { grid-column: 1; align-self: center; font-size: 13px; }
+.checkout-composition .checkout-quantity > button { grid-column: 2; }
+.checkout-summary .checkout-total .checkout-total-prefix { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.checkout-composition .checkout-quantity small { margin-top: 7px; }
+.counter-page { padding-top: 18px; }
+.counter-page > .heading { margin-bottom: 12px; }
+.counter-page > .heading h1 { font-size: 26px; }
+.counter-page > .heading .eyebrow, .counter-page > .heading .intro { margin: 0; }
+.counter-page > .status-panel { margin-bottom: 12px; padding-block: 8px; }
+.checkout-shortcuts { color: var(--text-secondary); font-size: 12px; }
+.checkout-shortcuts summary { cursor: pointer; font-weight: 600; }
+.checkout-shortcuts p { max-width: 480px; margin: 8px 0 0 !important; }
+.checkout-status-strip { gap: 8px 18px; }
+.checkout-status-strip p[role] { font-size: 13px; }

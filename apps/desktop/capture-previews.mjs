@@ -203,7 +203,28 @@ function rpc(command, args = {}) {
       await search.press('Enter');
     }
     await page.getByLabel(scenario === 'cycle' ? 'Quantity for Preview Tyre 26 x 2.10 (pcs)' : 'Quantity for Preview Basmati Rice (kg)', { exact: true }).fill(scenario === 'cycle' ? '2' : '2.5');
+    if (scenario === 'cycle') await page.getByText('Total: ₹1,985.00', { exact: true }).waitFor();
     await shot('checkout-cart');
+    if (scenario === 'cycle') {
+      for (const size of [{width:1280,height:720}, {width:1366,height:768}, {width:1920,height:1080}]) {
+        await page.setViewportSize(size);
+        await page.locator('.checkout-workbench').scrollIntoViewIfNeeded();
+        await shot(`checkout-cart-${size.width}`);
+      }
+      await page.setViewportSize({width:1365,height:1000});
+      await search.fill('TYRE');
+      await page.locator('.checkout-discovery').screenshot({ path: join(outDir, `${prefix}checkout-search.png`) });
+      captured.push(join(outDir, `${prefix}checkout-search.png`));
+      await search.fill('');
+      await page.getByLabel('Transaction type', { exact: true }).selectOption('credit');
+      await page.locator('.checkout-composition').scrollIntoViewIfNeeded();
+      await page.getByLabel('Find credit customer', { exact: true }).fill('Asha');
+      await page.getByRole('button', { name: 'Use customer customer-1', exact: true }).click();
+      await page.locator('[aria-label="Selected credit customer"] strong').waitFor();
+      await page.locator('.checkout-composition').screenshot({ path: join(outDir, `${prefix}checkout-credit.png`) });
+      captured.push(join(outDir, `${prefix}checkout-credit.png`));
+      await page.getByLabel('Transaction type', { exact: true }).selectOption('cash');
+    }
 
     // 4. Payment: split tender allocation.
     await page.getByLabel('Transaction type', { exact: true }).selectOption('retail');

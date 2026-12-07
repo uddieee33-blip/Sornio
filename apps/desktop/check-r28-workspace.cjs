@@ -132,6 +132,21 @@ const executablePath = process.argv[3] || undefined;
     // select the actual Sell tab, not just change the heading.
     await page.getByRole('button', { name: 'Add Tyre 26 x 2.10 to sale', exact: true }).click();
     assert.equal(await page.getByLabel('Quantity for Tyre 26 x 2.10 (pcs)', { exact: true }).inputValue(), '1');
+    // Payment inputs and cart controls must fit the actual column, not merely
+    // the outer viewport. This caught collapsed amount fields and overlapping
+    // quantity controls after the three-column workbench was introduced.
+    for (const viewport of [{width:1280,height:720}, {width:1366,height:768}, {width:1920,height:1080}]) {
+      await page.setViewportSize(viewport);
+      await page.getByLabel('Transaction type', { exact: true }).selectOption('retail');
+      const amount = await page.getByLabel('Split cash amount (₹)', { exact: true }).boundingBox();
+      const remaining = await page.getByRole('button', { name: 'Use remaining for cash', exact: true }).boundingBox();
+      assert.ok(amount && remaining && amount.width >= 80 && amount.x + amount.width <= remaining.x + 1, `split controls collapsed at ${viewport.width}`);
+      const qty = await page.getByLabel('Quantity for Tyre 26 x 2.10 (pcs)', { exact: true }).boundingBox();
+      const step = await page.getByRole('button', { name: 'Increase quantity · Tyre 26 x 2.10', exact: true }).boundingBox();
+      assert.ok(qty && step && qty.x + qty.width <= step.x + 1, `quantity controls overlap at ${viewport.width}`);
+      await page.getByLabel('Transaction type', { exact: true }).selectOption('cash');
+    }
+    await page.setViewportSize({ width: 1365, height: 1000 });
     await tab('Take payment').click();
     await revealed('payments');
     await page.keyboard.press('F2');

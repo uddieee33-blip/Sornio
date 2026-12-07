@@ -1064,12 +1064,13 @@ export function CheckoutPanel({ active = true, openReceipts = 0, username, disab
     <div className="panel-heading"><div><p className="eyebrow">LOCAL CASHIER</p><h2 id="checkout-heading">Checkout</h2></div>
       <button type="button" className="quiet-button" disabled={busy || disabled} onClick={() => void refresh()}>Refresh checkout</button></div>
     <div className="checkout-status-strip">
-    <p className="muted">F2 / Command+F: find item · F3: edit quantity · Enter: add exact code · F4 / Command+B: review · Alt+Enter / Command+Enter: confirm when focused · F8: recover pending sale</p>
+    <details className="checkout-shortcuts"><summary>Keyboard shortcuts</summary><p className="muted">F2 / Command+F: find item · F3: edit quantity · Enter: add exact code · F4 / Command+B: review · Alt+Enter / Command+Enter: confirm when focused · F8: recover pending sale</p></details>
     {reportsAllowed ? <div className="checkout-balances" aria-label="Local ledger balances" aria-busy={!ready}><p>{`Cash recorded: ${money(balances.cashPaise)}`}</p><p>{`Credit receivable: ${money(balances.creditPaise)}`}</p>{!ready ? <p>Balances need refresh.</p> : null}</div> : null}
     <p role={failed ? 'alert' : 'status'} aria-live="polite">{message}</p>
     </div>
     {!invoice && !pending ? <div className="held-bill-toolbar">
       <button type="button" className="quiet-button" disabled={busy || disabled || heldPending !== null} onClick={() => { if (heldOpen) setHeldOpen(false); else void listHeld(); }}>{heldOpen ? 'Close held bills' : 'Held bills'}</button>
+      <button type="button" className="quiet-button" disabled={busy || disabled} onClick={() => { setHistoryOpen(true); setHistoricInvoice(null); setHistoricPayments([]); setHistory([]); pendingFocus.current = { kind: 'receipt-lookup' }; }}>Find saved receipt</button>
       {cart.length > 0 ? <><label htmlFor="held-bill-note">Bill note (optional)</label><input id="held-bill-note" maxLength={80} value={heldNote} disabled={blocked || review} placeholder="Customer name or short note" onChange={e => setHeldNote(e.target.value)}/>
         <button type="button" disabled={blocked || review} onClick={holdBill}>Hold bill</button></> : null}
     </div> : null}
@@ -1089,7 +1090,6 @@ export function CheckoutPanel({ active = true, openReceipts = 0, username, disab
       </li>)}</ul>}
       {cart.length > 0 ? <p>Hold or finish the current bill before resuming another.</p> : null}
     </section> : null}
-    {!invoice && !pending ? <button type="button" className="quiet-button" disabled={busy || disabled} onClick={() => { setHistoryOpen(true); setHistoricInvoice(null); setHistoricPayments([]); setHistory([]); pendingFocus.current = { kind: 'receipt-lookup' }; }}>Find saved receipt</button> : null}
     {historyOpen && !invoice && !pending ? <section aria-label="Saved receipts">
       <button type="button" disabled={busy || disabled} onClick={closeHistory}>Back to checkout</button>
       <label htmlFor="receipt-lookup">Receipt ID to reopen</label><input ref={receiptLookupInput} id="receipt-lookup" maxLength={80} value={receiptId} disabled={busy || disabled} onChange={e => setReceiptId(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && !e.repeat && !e.nativeEvent.isComposing && receiptId.trim()) { e.preventDefault(); void openReceipt(receiptId); } }}/>
@@ -1098,12 +1098,15 @@ export function CheckoutPanel({ active = true, openReceipts = 0, username, disab
       {historicInvoice ? <SavedInvoice key={historicInvoice.id} invoice={historicInvoice} payments={historicPayments} username={username} workstationSettings={workstationSettings} printers={printers} shopProfile={shopProfile} isReprint/> : null}
       {reportsAllowed && history.length ? <><p>Saved receipts, oldest first. Opening or printing does not create a sale.</p><ul>{history.map(record => <li key={record.invoice.id}><button type="button" disabled={busy || disabled} onClick={() => void openReceipt(record.invoice.id)}>{record.invoice.id} · {money(record.invoice.totalPaise)}</button></li>)}</ul>{history.length === 100 ? <button type="button" disabled={busy || disabled} onClick={() => void receipts(history[history.length - 1].sequence)}>Next receipts</button> : null}</> : null}
     </section> : null}
-    {invoice ? <><SavedInvoice key={invoice.id} invoice={invoice} payments={invoicePayments} username={username} workstationSettings={workstationSettings} printers={printers} shopProfile={shopProfile}/><button type="button" disabled={busy || disabled || !ready} onClick={() => void release(true)}>Start next sale</button></> : <>
+    {invoice ? <><div className="checkout-complete" role="status">
+      <div><strong>Sale saved on this PC</strong><p>Reference: {invoice.invoiceNumber ?? invoice.id}</p><p>Recorded total: {money(invoice.totalPaise)}</p><p>{invoice.tender === 'retail' ? 'UPI and card amounts, if used, remain unverified until reconciled.' : invoice.tender === 'credit' ? 'Customer credit is outstanding on the account.' : 'Cash sale recorded.'}</p></div>
+      <button type="button" disabled={busy || disabled || !ready} onClick={() => void release(true)}>Start next sale</button>
+    </div><SavedInvoice key={invoice.id} invoice={invoice} payments={invoicePayments} username={username} workstationSettings={workstationSettings} printers={printers} shopProfile={shopProfile}/></> : <>
       {pending ? <div className="pending-stock"><p>Confirmation ID: <span className="operation-id">{pending.operationId}</span></p><p>The exact request is kept on this PC. Locking or reopening the app preserves it (press F8 to retry).</p>
         <button ref={retryButton} aria-keyshortcuts="Alt+Enter Meta+Enter" type="button" disabled={busy || disabled} onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); if (deliberateCheckoutConfirm({key:event.key,altKey:event.altKey,metaKey:event.metaKey,ctrlKey:event.ctrlKey,shiftKey:event.shiftKey,repeat:event.repeat,isComposing:event.nativeEvent.isComposing})) void confirm(pending); } }} onClick={() => void confirm(pending)}>Retry same sale</button>
         {refused ? <button type="button" className="quiet-button" disabled={busy || disabled} onClick={() => void release(false)}>Edit refused sale</button> : null}
       </div> : null}
-      <div className="checkout-workbench">
+      <div className={`checkout-workbench${reviewedSale ? " is-reviewing" : ""}`}>
       <fieldset className="checkout-compose" disabled={blocked || review}>
         <div className="checkout-discovery"><div className="checkout-stage"><p className="checkout-stage-label">{translate('1 · Items')}</p>
         <label htmlFor="checkout-search">Search items for sale</label><input ref={searchInput} id="checkout-search" onKeyDown={event => {
@@ -1331,10 +1334,10 @@ export function CheckoutPanel({ active = true, openReceipts = 0, username, disab
           <p className="checkout-total-row"><span className="checkout-total-label">{displayedGstEnabled ? translate('GST') : translate('Tax')}{totalsBreakdown?.taxIncluded ? ` (${translate('included in price')})` : ''}</span><strong>{money(displayedPreview.taxPaise)}</strong></p>
           {totalsBreakdown?.taxIncluded ? <p className="checkout-tax-note muted">{translate('GST is included in the item prices above.')}</p> : null}
           {totalsBreakdown && !totalsBreakdown.reconciles ? <p className="checkout-tax-note error-text" role="alert">{translate('Totals do not reconcile. Refresh checkout before saving.')}</p> : null}
-          <p className="checkout-total">{translate('Payable now')}<output aria-live="polite">Total: {money(displayedPreview.totalPaise)}</output></p>
+          <p className="checkout-total"><span>{translate('Payable now')}</span><output aria-live="polite"><span className="checkout-total-prefix">Total: </span>{money(displayedPreview.totalPaise)}</output></p>
         </div> : null}
         {reviewedSale ? <div role="group" aria-label="Confirm sale">
-          <div className="checkout-review-summary">
+          <h3>Review sale</h3><div className="checkout-review-summary">
             <ul aria-label="Review sale items">{reviewedSale.lines.map(line => (
               <li key={line.productId}>
                 <span>{line.name} · {quantity(line.quantityMilli)} {line.unit} × {money(line.unitPricePaise)}</span>
