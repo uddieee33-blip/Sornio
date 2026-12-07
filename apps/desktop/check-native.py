@@ -1140,13 +1140,14 @@ try:
         activate_work_area("counter")
         wait_until(30, 0.5, lambda: message_visible('Cash recorded: ₹701.64'))
         wait_until(30, 0.5, lambda: message_visible('Credit receivable: ₹404.63'))
-        window.child_window(title='Restore saved copy 3', control_type='Button', visible_only=False).wait('exists', timeout=30)
         # The last posted sale (the Phase 5 ₹1,000.00 mixed cash+credit split)
         # must be the preserved receipt after reinstall; it is a checkout
         # receipt, not a retail-panel operation.
         assert saved_invoice_id(), 'Preserved sale receipt missing after reinstall'
         assert_saved_total('1,000.00')
         window.capture_as_image().save(OUTPUT / 'windows-installed-preserved.png')
+        activate_work_area("settings")
+        window.child_window(title='Restore saved copy 3', control_type='Button', visible_only=False).wait('exists', timeout=30)
         activate_work_area("suppliers")
         activate('Open supplier native-supplier-1')
         wait_until(30, 0.5, lambda: message_visible('Supplier statement · closing balance ₹125.00'))

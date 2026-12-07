@@ -186,6 +186,14 @@ class WorkAreaNavigation(unittest.TestCase):
             "the reinstall preservation stage must leave Settings before reading Counter balances",
         )
 
+    def test_preserved_receipt_returns_to_settings_before_backup_controls(self):
+        source = module_source(NATIVE)
+        self.assertIn(
+            "assert_saved_total('1,000.00')\n        window.capture_as_image().save(OUTPUT / 'windows-installed-preserved.png')\n        activate_work_area(\"settings\")\n        window.child_window(title='Restore saved copy 3'",
+            source,
+            "preserved Counter receipt checks must finish before Settings backup controls are read",
+        )
+
     def test_native_goods_receipt_selection_proves_the_return_fields(self):
         source = module_source(NATIVE)
         helper = source.split("def select_goods_receipt():", 1)[1].split("\ndef ", 1)[0]
