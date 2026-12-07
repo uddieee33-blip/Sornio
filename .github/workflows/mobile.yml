@@ -132,7 +132,7 @@ jobs:
             echo "$badge"
             echo "::notice::$badge"
           fi
-      - uses: actions/upload-artifact@v7.0.2
+      - uses: actions/upload-artifact@v7
         with:
           name: Sornio-companion-android-debug
           path: apps/mobile/android/app/build/outputs/apk/debug/app-debug.apk
@@ -411,7 +411,7 @@ jobs:
           fi
           { echo "# ${{ matrix.label }} simulator job"; echo "udid=$UDID"; echo "runtime=${{ steps.boot.outputs.runtime }}"; } > artifacts/summary.md
 
-      - uses: actions/upload-artifact@v7.0.2
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: simulator-${{ matrix.family }}
@@ -588,7 +588,7 @@ jobs:
           cp /tmp/xcodebuild-test.log artifacts/xcodebuild-test.log 2>/dev/null
           xcrun simctl list devices > artifacts/simulators.txt 2>&1
 
-      - uses: actions/upload-artifact@v7.0.2
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: Sornio-${{ matrix.family }}-UI-Acceptance
