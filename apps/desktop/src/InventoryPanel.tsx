@@ -6,6 +6,8 @@ import { errorCode, errorMessage } from './access';
 import { formatPaiseInput, money, quantity } from './billing-types';
 import type { Product } from './billing-types';
 import { parseProductCatalogCsv } from './csv-import';
+import { StockWorkspace, type StockTab } from './StockWorkspace';
+import { useI18n } from './i18n';
 import type { GstConfig, ProductTax, ProductTaxInput } from './finance-types';
 import type {
   ImportCatalogReceipt,
@@ -85,9 +87,10 @@ const SAMPLE_INDIAN_RETAIL_CSV = [
   'Amul Taaza Toned Milk 1L,8901262150118,Dairy,litre,66.00,72.00,30,,,,,',
 ].join('\n');
 
-export function InventoryPanel({ canAdd, canCorrect, canManageGst, disabled, onLocked, onDirtyChange, onBusyChange, refreshToken, onSaved }: {
-  canAdd: boolean; canCorrect: boolean; canManageGst: boolean; refreshToken: number; onSaved: () => void; disabled: boolean; onLocked: () => void; onDirtyChange: (dirty: boolean) => void; onBusyChange: (busy: boolean) => void;
+export function InventoryPanel({ canAdd, canCorrect, canManageGst, disabled, onLocked, onDirtyChange, onBusyChange, refreshToken, onSaved, onCountChange }: {
+  canAdd: boolean; canCorrect: boolean; canManageGst: boolean; refreshToken: number; onSaved: () => void; disabled: boolean; onLocked: () => void; onDirtyChange: (dirty: boolean) => void; onBusyChange: (busy: boolean) => void; onCountChange?: (count: number, outOfStock: number) => void;
 }) {
+  const { t } = useI18n();
   const [products, setProducts] = useState<Product[]>([]);
   const [detailsByProduct, setDetailsByProduct] = useState<Record<string, ProductDetails>>({});
   const [form, setForm] = useState(empty);
@@ -95,6 +98,8 @@ export function InventoryPanel({ canAdd, canCorrect, canManageGst, disabled, onL
   const [delta, setDelta] = useState('');
   const [reason, setReason] = useState('');
   const [search, setSearch] = useState('');
+  /** Which group of item work is open. All four panels stay the same code. */
+  const [tab, setTab] = useState<StockTab>('items');
   const [csvText, setCsvText] = useState('');
   const [csvStatus, setCsvStatus] = useState('');
   const [taxRows, setTaxRows] = useState<ProductTax[] | null>(null);
@@ -509,136 +514,163 @@ export function InventoryPanel({ canAdd, canCorrect, canManageGst, disabled, onL
       : products;
   }, [detailsByProduct, products, search]);
   const shown = useMemo(() => matching.slice(0, 100), [matching]);
+  // The shell shows how big the catalogue is; the count comes from the same
+  // native read this panel already performs.
+  useEffect(() => {
+    onCountChange?.(products.length, products.filter(item => item.stockMilli <= 0).length);
+  }, [products, onCountChange]);
+  const tabs = [
+    ...(canAdd ? [{ id: 'items' as const, label: 'Add an item' }] : []),
+    ...(canCorrect ? [{ id: 'receive' as const, label: 'Count or delivery' }] : []),
+    ...(canManageGst ? [{ id: 'gst' as const, label: 'GST details' }] : []),
+    ...(canAdd ? [{ id: 'import' as const, label: 'Bulk CSV import' }] : []),
+  ];
+  // A role that may not add items still needs to see the list, so the table is
+  // always present and the action tabs follow it.
+  const activeTab = tabs.some(entry => entry.id === tab) ? tab : (tabs[0]?.id ?? 'items');
   const selectableProducts = useMemo(() => {
     if (!selection || shown.some(item => item.id === selection)) return shown;
     const selected = products.find(item => item.id === selection);
     return selected ? [selected, ...shown] : shown;
   }, [products, selection, shown]);
-  return <section className="panel inventory-panel" aria-labelledby="inventory-heading" aria-busy={busy}>
-    <div className="panel-heading"><div><p className="eyebrow">LOCAL STOCK REVIEW</p><h2 id="inventory-heading">Items & stock</h2></div><span className="small-chip">{products.length} items</span></div>
-    <p className="muted">Add sample items and record counted stock. These records belong to this PC’s review workspace. Use Checkout to record a cash or credit sale.</p>
-    <p role={failed ? 'alert' : 'status'} aria-live="polite">{message}</p>
-    {reloadFailed ? <div className="pending-stock" role="alert"><p>The item save is durable, but the latest items or counts are not loaded. Retry the read; do not repeat the save.</p><button type="button" disabled={busy || disabled} onClick={() => void reload()}>Retry loading saved items</button></div> : null}
-    {pending ? <div className="pending-stock"><p>Item save ID: <span className="operation-id">{pending.request.operationId}</span></p>{savedInventory ? <><p>Item change saved. The receipt remains on this PC until acknowledged.</p><button type="button" disabled={busy || disabled} onClick={() => void acknowledge()}>Acknowledge item save</button></> : <><p>This save is waiting for confirmation. Retry uses the same save ID and values.</p><button type="button" disabled={busy || disabled} onClick={() => void submit(pending)}>Retry item save</button></>}</div> : null}
-    <div className="inventory-forms">
-      {canAdd ? <form onSubmit={add} aria-label="Add local item"><fieldset disabled={blocked || pending !== null}>
-        <legend>Add an item</legend>
-        <label htmlFor="item-name">Item name</label><input id="item-name" maxLength={120} required value={form.name} onChange={e => setForm({ ...form, name: e.target.value })}/>
-        <label htmlFor="item-sku">Item code (optional)</label><input id="item-sku" maxLength={80} placeholder="Barcode or SKU" value={form.sku} onChange={e => setForm({ ...form, sku: e.target.value })}/>
-        <label htmlFor="item-category">Item category (optional)</label><input id="item-category" maxLength={80} placeholder="Staples, Dairy, Medicines, Accessories" value={form.category} onChange={e => setForm({ ...form, category: e.target.value })}/>
-        <label htmlFor="item-unit">Stock unit</label><select id="item-unit" value={form.unit} onChange={e => setForm({ ...form, unit: e.target.value })}><option value="pcs">Pieces</option><option value="kg">Kilograms</option><option value="litre">Litres</option><option value="metre">Metres</option></select>
-        <label htmlFor="item-cost">Purchase / cost price (₹, optional)</label><input id="item-cost" inputMode="decimal" maxLength={24} placeholder="0.00" value={form.costPrice} onChange={e => setForm({ ...form, costPrice: e.target.value })}/>
-        <label htmlFor="item-price">Unit price (₹)</label><input id="item-price" inputMode="decimal" maxLength={24} required value={form.price} onChange={e => setForm({ ...form, price: e.target.value })}/>
-        <label htmlFor="item-stock">Opening stock</label><input id="item-stock" inputMode="decimal" maxLength={24} required value={form.quantity} onChange={e => setForm({ ...form, quantity: e.target.value })}/>
-        {canManageGst ? <div className="item-tax-setup">
-          <label htmlFor="item-tax-enabled"><input id="item-tax-enabled" type="checkbox" checked={form.taxEnabled} onChange={e => setForm({ ...form, taxEnabled: e.target.checked })}/> Set GST details with this item (otherwise it inherits shop defaults)</label>
-          {form.taxEnabled ? <>
-            <label htmlFor="item-hsn">HSN / SAC (4, 6 or 8 digits, optional)</label>
-            <input id="item-hsn" inputMode="numeric" maxLength={8} placeholder="e.g. 1006" value={form.hsnSac} onChange={e => setForm({ ...form, hsnSac: e.target.value })}/>
-            <label htmlFor="item-tax-class">Tax treatment</label>
-            <select id="item-tax-class" value={form.taxClassification} onChange={e => setForm({ ...form, taxClassification: e.target.value as ProductTax['classification'] })}>{taxClassifications.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select>
-            <label htmlFor="item-tax-rate">GST rate (%)</label>
-            <input id="item-tax-rate" inputMode="decimal" maxLength={8} required placeholder="0 = explicit zero" value={form.taxRate} onChange={e => setForm({ ...form, taxRate: e.target.value })}/>
-            <label htmlFor="item-cess-rate">Cess (%)</label>
-            <input id="item-cess-rate" inputMode="decimal" maxLength={8} required placeholder="0 = no cess" value={form.cessRate} onChange={e => setForm({ ...form, cessRate: e.target.value })}/>
-            <label htmlFor="item-cess-fixed">Fixed cess per unit (₹)</label>
-            <input id="item-cess-fixed" inputMode="decimal" maxLength={24} required placeholder="0.00" value={form.cessFixed} onChange={e => setForm({ ...form, cessFixed: e.target.value })}/>
-            <p className="muted">These values are saved atomically with the item and opening stock. Rates are never inferred from HSN/SAC.</p>
+  return <StockWorkspace
+    itemCount={products.length}
+    outOfStockCount={products.filter(item => item.stockMilli <= 0).length}
+    search={search}
+    onSearch={setSearch}
+    tabs={tabs}
+    activeTab={activeTab}
+    onSelectTab={id => setTab(id)}
+  >
+    <section className="panel inventory-panel" aria-labelledby="inventory-heading" aria-busy={busy}>
+      <div className="panel-heading"><div><p className="eyebrow">LOCAL STOCK REVIEW</p><h2 id="inventory-heading">Items &amp; stock</h2></div><span className="small-chip">{products.length} items</span></div>
+      <p className="muted">Add sample items and record counted stock. These records belong to this PC’s review workspace. Use Checkout to record a cash or credit sale.</p>
+      <p role={failed ? 'alert' : 'status'} aria-live="polite">{message}</p>
+      {reloadFailed ? <div className="pending-stock" role="alert"><p>The item save is durable, but the latest items or counts are not loaded. Retry the read; do not repeat the save.</p><button type="button" disabled={busy || disabled} onClick={() => void reload()}>Retry loading saved items</button></div> : null}
+      {pending ? <div className="pending-stock"><p>Item save ID: <span className="operation-id">{pending.request.operationId}</span></p>{savedInventory ? <><p>Item change saved. The receipt remains on this PC until acknowledged.</p><button type="button" disabled={busy || disabled} onClick={() => void acknowledge()}>Acknowledge item save</button></> : <><p>This save is waiting for confirmation. Retry uses the same save ID and values.</p><button type="button" disabled={busy || disabled} onClick={() => void submit(pending)}>Retry item save</button></>}</div> : null}
+      <div className="inventory-forms">
+        {canAdd && activeTab === 'items' ? <form onSubmit={add} aria-label="Add local item"><fieldset disabled={blocked || pending !== null}>
+          <legend>Add an item</legend>
+          <label htmlFor="item-name">Item name</label><input id="item-name" maxLength={120} required value={form.name} onChange={e => setForm({ ...form, name: e.target.value })}/>
+          <label htmlFor="item-sku">Item code (optional)</label><input id="item-sku" maxLength={80} placeholder="Barcode or SKU" value={form.sku} onChange={e => setForm({ ...form, sku: e.target.value })}/>
+          <label htmlFor="item-category">Item category (optional)</label><input id="item-category" maxLength={80} placeholder="Staples, Dairy, Medicines, Accessories" value={form.category} onChange={e => setForm({ ...form, category: e.target.value })}/>
+          <label htmlFor="item-unit">Stock unit</label><select id="item-unit" value={form.unit} onChange={e => setForm({ ...form, unit: e.target.value })}><option value="pcs">Pieces</option><option value="kg">Kilograms</option><option value="litre">Litres</option><option value="metre">Metres</option></select>
+          <label htmlFor="item-cost">Purchase / cost price (₹, optional)</label><input id="item-cost" inputMode="decimal" maxLength={24} placeholder="0.00" value={form.costPrice} onChange={e => setForm({ ...form, costPrice: e.target.value })}/>
+          <label htmlFor="item-price">Unit price (₹)</label><input id="item-price" inputMode="decimal" maxLength={24} required value={form.price} onChange={e => setForm({ ...form, price: e.target.value })}/>
+          <label htmlFor="item-stock">Opening stock</label><input id="item-stock" inputMode="decimal" maxLength={24} required value={form.quantity} onChange={e => setForm({ ...form, quantity: e.target.value })}/>
+          {canManageGst ? <div className="item-tax-setup">
+            <label htmlFor="item-tax-enabled"><input id="item-tax-enabled" type="checkbox" checked={form.taxEnabled} onChange={e => setForm({ ...form, taxEnabled: e.target.checked })}/> Set GST details with this item (otherwise it inherits shop defaults)</label>
+            {form.taxEnabled ? <>
+              <label htmlFor="item-hsn">HSN / SAC (4, 6 or 8 digits, optional)</label>
+              <input id="item-hsn" inputMode="numeric" maxLength={8} placeholder="e.g. 1006" value={form.hsnSac} onChange={e => setForm({ ...form, hsnSac: e.target.value })}/>
+              <label htmlFor="item-tax-class">Tax treatment</label>
+              <select id="item-tax-class" value={form.taxClassification} onChange={e => setForm({ ...form, taxClassification: e.target.value as ProductTax['classification'] })}>{taxClassifications.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select>
+              <label htmlFor="item-tax-rate">GST rate (%)</label>
+              <input id="item-tax-rate" inputMode="decimal" maxLength={8} required placeholder="0 = explicit zero" value={form.taxRate} onChange={e => setForm({ ...form, taxRate: e.target.value })}/>
+              <label htmlFor="item-cess-rate">Cess (%)</label>
+              <input id="item-cess-rate" inputMode="decimal" maxLength={8} required placeholder="0 = no cess" value={form.cessRate} onChange={e => setForm({ ...form, cessRate: e.target.value })}/>
+              <label htmlFor="item-cess-fixed">Fixed cess per unit (₹)</label>
+              <input id="item-cess-fixed" inputMode="decimal" maxLength={24} required placeholder="0.00" value={form.cessFixed} onChange={e => setForm({ ...form, cessFixed: e.target.value })}/>
+              <p className="muted">These values are saved atomically with the item and opening stock. Rates are never inferred from HSN/SAC.</p>
+            </> : null}
+          </div> : null}
+          <button type="submit">Save item on this PC</button>
+        </fieldset></form> : null}
+        {canCorrect && activeTab === 'receive' ? <form onSubmit={adjust} aria-label="Adjust local stock"><fieldset disabled={blocked || pending !== null || products.length === 0}>
+          <legend>Record a stock change</legend>
+          <label htmlFor="stock-item">Item to adjust</label><select id="stock-item" required value={selection} onChange={e => setSelection(e.target.value)}><option value="">Choose an item</option>{selectableProducts.map(item => <option key={item.id} value={item.id}>{item.name} ({quantity(item.stockMilli)} {item.unit})</option>)}</select>
+          <label htmlFor="stock-change">Quantity change</label><input id="stock-change" inputMode="text" maxLength={24} required aria-describedby="stock-change-help" value={delta} onChange={e => setDelta(e.target.value)}/>
+          <p id="stock-change-help" className="muted">Use a positive count for a delivery or a negative count for damage or a correction. Up to 3 decimals.</p>
+          <label htmlFor="stock-reason">Reason for stock change</label><input id="stock-reason" maxLength={200} required value={reason} onChange={e => setReason(e.target.value)}/>
+          <button type="submit">Save stock change</button>
+        </fieldset></form> : null}
+        {canManageGst && activeTab === 'gst' && taxRows && gstConfig ? <form onSubmit={saveTax} aria-label="Item GST settings"><fieldset disabled={blocked || pending !== null || products.length === 0}>
+          <legend>Item GST details</legend>
+          <p className="muted">Shop pricing is {gstConfig.pricingMode === 'inclusive' ? 'tax-inclusive' : 'tax-exclusive'}. Default rate {gstConfig.defaultRateBps / 100}%{gstConfig.enabled ? '' : ' · GST components are switched off, so saved details are not posted to sales'}. An item with no saved details uses the shop default.</p>
+          <label htmlFor="tax-item">Item to configure</label>
+          <select id="tax-item" value={taxSelection} onChange={e => setTaxSelection(e.target.value)}><option value="">Choose an item</option>{selectableProducts.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select>
+          {taxForm ? <>
+            <p className="muted" aria-live="polite">{taxByProduct[taxForm.productId]
+              ? `Saved revision ${taxForm.revision} · ${taxClassifications.find(([id]) => id === taxByProduct[taxForm.productId].classification)?.[1] ?? taxByProduct[taxForm.productId].classification}`
+              : 'No saved tax details for this item yet — it currently uses the shop default.'}</p>
+            <label htmlFor="tax-hsn">HSN / SAC (4, 6 or 8 digits, optional)</label>
+            <input id="tax-hsn" inputMode="numeric" maxLength={8} placeholder="e.g. 1006" value={taxForm.hsnSac} onChange={e => setTaxForm({ ...taxForm, hsnSac: e.target.value })}/>
+            <label htmlFor="tax-classification">Tax treatment</label>
+            <select id="tax-classification" value={taxForm.classification} onChange={e => setTaxForm({ ...taxForm, classification: e.target.value as ProductTax['classification'] })}>{taxClassifications.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select>
+            <label htmlFor="tax-rate">GST rate (%)</label>
+            <input id="tax-rate" inputMode="decimal" maxLength={8} placeholder="0 = explicit zero" value={taxForm.ratePercent} onChange={e => setTaxForm({ ...taxForm, ratePercent: e.target.value })}/>
+            <label htmlFor="tax-cess">Cess (%)</label>
+            <input id="tax-cess" inputMode="decimal" maxLength={8} placeholder="0 = no cess" value={taxForm.cessPercent} onChange={e => setTaxForm({ ...taxForm, cessPercent: e.target.value })}/>
+            <label htmlFor="tax-cess-fixed">Fixed cess per unit (₹)</label>
+            <input id="tax-cess-fixed" inputMode="decimal" maxLength={24} placeholder="0.00" value={taxForm.cessFixedRupees} onChange={e => setTaxForm({ ...taxForm, cessFixedRupees: e.target.value })}/>
+            <button type="submit" disabled={busy || taxConflict}>Save GST details</button>
+            {taxConflict ? <button type="button" disabled={busy} onClick={() => void reloadConflictingTax()}>Retry loading GST details</button> : null}
+            <p role={taxFailed ? 'alert' : 'status'} aria-live="polite">{taxMessage}</p>
           </> : null}
-        </div> : null}
-        <button type="submit">Save item on this PC</button>
-      </fieldset></form> : null}
-      {canCorrect ? <form onSubmit={adjust} aria-label="Adjust local stock"><fieldset disabled={blocked || pending !== null || products.length === 0}>
-        <legend>Record a stock change</legend>
-        <label htmlFor="stock-item">Item to adjust</label><select id="stock-item" required value={selection} onChange={e => setSelection(e.target.value)}><option value="">Choose an item</option>{selectableProducts.map(item => <option key={item.id} value={item.id}>{item.name} ({quantity(item.stockMilli)} {item.unit})</option>)}</select>
-        <label htmlFor="stock-change">Quantity change</label><input id="stock-change" inputMode="text" maxLength={24} required aria-describedby="stock-change-help" value={delta} onChange={e => setDelta(e.target.value)}/>
-        <p id="stock-change-help" className="muted">Use a positive count for a delivery or a negative count for damage or a correction. Up to 3 decimals.</p>
-        <label htmlFor="stock-reason">Reason for stock change</label><input id="stock-reason" maxLength={200} required value={reason} onChange={e => setReason(e.target.value)}/>
-        <button type="submit">Save stock change</button>
-      </fieldset></form> : null}
-      {canManageGst && taxRows && gstConfig ? <form onSubmit={saveTax} aria-label="Item GST settings"><fieldset disabled={blocked || pending !== null || products.length === 0}>
-        <legend>Item GST details</legend>
-        <p className="muted">Shop pricing is {gstConfig.pricingMode === 'inclusive' ? 'tax-inclusive' : 'tax-exclusive'}. Default rate {gstConfig.defaultRateBps / 100}%{gstConfig.enabled ? '' : ' · GST components are switched off, so saved details are not posted to sales'}. An item with no saved details uses the shop default.</p>
-        <label htmlFor="tax-item">Item to configure</label>
-        <select id="tax-item" value={taxSelection} onChange={e => setTaxSelection(e.target.value)}><option value="">Choose an item</option>{selectableProducts.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select>
-        {taxForm ? <>
-          <p className="muted" aria-live="polite">{taxByProduct[taxForm.productId]
-            ? `Saved revision ${taxForm.revision} · ${taxClassifications.find(([id]) => id === taxByProduct[taxForm.productId].classification)?.[1] ?? taxByProduct[taxForm.productId].classification}`
-            : 'No saved tax details for this item yet — it currently uses the shop default.'}</p>
-          <label htmlFor="tax-hsn">HSN / SAC (4, 6 or 8 digits, optional)</label>
-          <input id="tax-hsn" inputMode="numeric" maxLength={8} placeholder="e.g. 1006" value={taxForm.hsnSac} onChange={e => setTaxForm({ ...taxForm, hsnSac: e.target.value })}/>
-          <label htmlFor="tax-classification">Tax treatment</label>
-          <select id="tax-classification" value={taxForm.classification} onChange={e => setTaxForm({ ...taxForm, classification: e.target.value as ProductTax['classification'] })}>{taxClassifications.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select>
-          <label htmlFor="tax-rate">GST rate (%)</label>
-          <input id="tax-rate" inputMode="decimal" maxLength={8} placeholder="0 = explicit zero" value={taxForm.ratePercent} onChange={e => setTaxForm({ ...taxForm, ratePercent: e.target.value })}/>
-          <label htmlFor="tax-cess">Cess (%)</label>
-          <input id="tax-cess" inputMode="decimal" maxLength={8} placeholder="0 = no cess" value={taxForm.cessPercent} onChange={e => setTaxForm({ ...taxForm, cessPercent: e.target.value })}/>
-          <label htmlFor="tax-cess-fixed">Fixed cess per unit (₹)</label>
-          <input id="tax-cess-fixed" inputMode="decimal" maxLength={24} placeholder="0.00" value={taxForm.cessFixedRupees} onChange={e => setTaxForm({ ...taxForm, cessFixedRupees: e.target.value })}/>
-          <button type="submit" disabled={busy || taxConflict}>Save GST details</button>
-          {taxConflict ? <button type="button" disabled={busy} onClick={() => void reloadConflictingTax()}>Retry loading GST details</button> : null}
-          <p role={taxFailed ? 'alert' : 'status'} aria-live="polite">{taxMessage}</p>
-        </> : null}
-      </fieldset></form> : null}
-    </div>
-    {canAdd ? <details className="csv-import-details">
-      <summary>Bulk CSV product import (for shop setup)</summary>
-      <p className="muted">Supports 5-column, 7-column, or tax-aware CSVs. Optional columns are <code>hsn_sac</code>, <code>tax_classification</code>, <code>gst_rate</code>, <code>cess_rate</code>, and <code>cess_fixed_rupees</code> (or a headerless 12-column row in that order). Blank tax cells inherit shop defaults; entering <code>0</code> is an explicit zero-rate override. Rates are never inferred from HSN/SAC. Units like <code>pack</code>, <code>box</code>, <code>gm</code>, and <code>ml</code> normalize automatically, and the entire batch commits atomically inside SQLCipher.</p>
-      <div className="csv-toolbar">
-        <label htmlFor="csv-file-picker" className="quiet-button csv-file-label">Load .csv file…</label>
-        <input id="csv-file-picker" type="file" accept=".csv,text/csv" disabled={blocked || pending !== null} onChange={onCsvFileSelected}/>
-        <button
-          type="button"
-          className="quiet-button"
-          disabled={blocked || pending !== null}
-          onClick={() => {
-            setCsvText(SAMPLE_INDIAN_RETAIL_CSV);
-            setCsvStatus('Loaded 4-row Indian kirana sample CSV. Blank tax cells inherit shop defaults; enter an explicit GST rate (0 included) to override an item.');
-          }}
-        >
-          Insert Indian retail sample CSV
-        </button>
+        </fieldset></form> : null}
       </div>
-      <label htmlFor="csv-catalog-input">Paste CSV rows</label>
-      <textarea id="csv-catalog-input" rows={5} value={csvText} disabled={blocked || pending !== null} placeholder={'name,sku,category,unit,purchase_price_rupees,price_rupees,opening_stock\nTata Salt 1kg,8904043901015,Staples,pcs,22.50,28.00,48'} onChange={e => setCsvText(e.target.value)}/>
-      {csvPreview ? (
-        <div className="csv-preview-box" aria-label="CSV validation summary">
-          <p>
-            <strong>Validation preview:</strong> {csvPreview.rows.length} valid row(s)
-            {csvPreview.errors.length > 0 ? ` · ${csvPreview.errors.length} error(s) blocking atomic import` : ' · Ready for atomic batch import'}
-          </p>
-          {csvPreview.errors.length > 0 ? (
-            <ul className="csv-error-list">
-              {csvPreview.errors.slice(0, 5).map(err => (
-                <li key={`${err.lineNumber}-${err.message}`}>Line {err.lineNumber}: {err.message}</li>
-              ))}
-            </ul>
-          ) : null}
-          {csvPreview.rows.length > 0 ? (
-            <ul className="csv-preview-rows" aria-label="CSV row tax preview">
-              {csvPreview.rows.slice(0, 5).map(row => (
-                <li key={`${row.lineNumber}-${row.name}`}>
-                  Line {row.lineNumber}: {row.name} · {row.tax
-                    ? `GST override ${row.tax.rateBps / 100}% (${row.tax.classification})${row.tax.hsnSac ? ` · HSN ${row.tax.hsnSac}` : ''}`
-                    : 'inherits shop GST defaults'}
-                </li>
-              ))}
-            </ul>
-          ) : null}
+      {canAdd && activeTab === 'import' ? <div className="csv-import-panel">
+        <h3>Bulk CSV product import</h3>
+        <p className="muted">Supports 5-column, 7-column, or tax-aware CSVs. Optional columns are <code>hsn_sac</code>, <code>tax_classification</code>, <code>gst_rate</code>, <code>cess_rate</code>, and <code>cess_fixed_rupees</code> (or a headerless 12-column row in that order). Blank tax cells inherit shop defaults; entering <code>0</code> is an explicit zero-rate override. Rates are never inferred from HSN/SAC. Units like <code>pack</code>, <code>box</code>, <code>gm</code>, and <code>ml</code> normalize automatically, and the entire batch commits atomically inside SQLCipher.</p>
+        <div className="csv-toolbar">
+          <label htmlFor="csv-file-picker" className="quiet-button csv-file-label">Load .csv file…</label>
+          <input id="csv-file-picker" type="file" accept=".csv,text/csv" disabled={blocked || pending !== null} onChange={onCsvFileSelected}/>
+          <button
+            type="button"
+            className="quiet-button"
+            disabled={blocked || pending !== null}
+            onClick={() => {
+              setCsvText(SAMPLE_INDIAN_RETAIL_CSV);
+              setCsvStatus('Loaded 4-row Indian kirana sample CSV. Blank tax cells inherit shop defaults; enter an explicit GST rate (0 included) to override an item.');
+            }}
+          >
+            Insert Indian retail sample CSV
+          </button>
         </div>
-      ) : null}
-      <div className="form-footer">
-        <p role="status" aria-live="polite">{csvStatus || 'Existing items are preserved; duplicate SKUs refuse the batch cleanly with zero partial rows.'}</p>
-        <button type="button" disabled={blocked || pending !== null || !csvText.trim()} onClick={() => void importCsv()}>Import CSV rows</button>
+        <label htmlFor="csv-catalog-input">Paste CSV rows</label>
+        <textarea id="csv-catalog-input" rows={5} value={csvText} disabled={blocked || pending !== null} placeholder={'name,sku,category,unit,purchase_price_rupees,price_rupees,opening_stock\nTata Salt 1kg,8904043901015,Staples,pcs,22.50,28.00,48'} onChange={e => setCsvText(e.target.value)}/>
+        {csvPreview ? (
+          <div className="csv-preview-box" aria-label="CSV validation summary">
+            <p>
+              <strong>Validation preview:</strong> {csvPreview.rows.length} valid row(s)
+              {csvPreview.errors.length > 0 ? ` · ${csvPreview.errors.length} error(s) blocking atomic import` : ' · Ready for atomic batch import'}
+            </p>
+            {csvPreview.errors.length > 0 ? (
+              <ul className="csv-error-list">
+                {csvPreview.errors.slice(0, 5).map(err => (
+                  <li key={`${err.lineNumber}-${err.message}`}>Line {err.lineNumber}: {err.message}</li>
+                ))}
+              </ul>
+            ) : null}
+            {csvPreview.rows.length > 0 ? (
+              <ul className="csv-preview-rows" aria-label="CSV row tax preview">
+                {csvPreview.rows.slice(0, 5).map(row => (
+                  <li key={`${row.lineNumber}-${row.name}`}>
+                    Line {row.lineNumber}: {row.name} · {row.tax
+                      ? `GST override ${row.tax.rateBps / 100}% (${row.tax.classification})${row.tax.hsnSac ? ` · HSN ${row.tax.hsnSac}` : ''}`
+                      : 'inherits shop GST defaults'}
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+          </div>
+        ) : null}
+        <div className="form-footer">
+          <p role="status" aria-live="polite">{csvStatus || 'Existing items are preserved; duplicate SKUs refuse the batch cleanly with zero partial rows.'}</p>
+          <button type="button" disabled={blocked || pending !== null || !csvText.trim()} onClick={() => void importCsv()}>Import CSV rows</button>
+        </div>
+      </div> : null}
+      <div className="inventory-list">
+        <div className="inventory-list-head">
+          <h3>{t('Items on this PC')}</h3>
+          <button className="quiet-button" type="button" disabled={busy || disabled} onClick={() => void reload()}>Reload item counts</button>
+        </div>
+        {matching.length > shown.length ? <p className="muted">Showing the first 100 matches. Refine your search to find a specific item.</p> : null}
+        {shown.length ? <ul aria-label="Saved local items">{shown.map(item => {
+          const meta = detailsByProduct[item.id];
+          return <li key={item.id}><div><strong>{item.name}</strong><span>{item.sku || 'No item code'}{meta?.category ? ` · ${meta.category}` : ''} · {money(item.unitPricePaise)} / {item.unit}{taxByProduct[item.id] ? ` · GST ${taxByProduct[item.id].rateBps / 100}%${taxByProduct[item.id].hsnSac ? ` (HSN ${taxByProduct[item.id].hsnSac})` : ''}` : ''}{meta?.purchasePricePaise !== null && meta?.purchasePricePaise !== undefined ? ` (Cost ${money(meta.purchasePricePaise)})` : ''}</span></div><div><strong>{quantity(item.stockMilli)} {item.unit}</strong><span>Item revision {item.revision}</span></div></li>;
+        })}</ul> : <p className="muted">{products.length ? 'No matching items.' : 'Your saved items will appear here.'}</p>}
       </div>
-    </details> : null}
-    <div className="inventory-list"><label htmlFor="item-search">Find an item</label><input id="item-search" type="search" value={search} onChange={e => setSearch(e.target.value)}/>
-      <button className="quiet-button" type="button" disabled={busy || disabled} onClick={() => void reload()}>Reload item counts</button>
-      {matching.length > shown.length ? <p className="muted">Showing the first 100 matches. Refine your search to find a specific item.</p> : null}
-      {shown.length ? <ul aria-label="Saved local items">{shown.map(item => {
-        const meta = detailsByProduct[item.id];
-        return <li key={item.id}><div><strong>{item.name}</strong><span>{item.sku || 'No item code'}{meta?.category ? ` · ${meta.category}` : ''} · {money(item.unitPricePaise)} / {item.unit}{taxByProduct[item.id] ? ` · GST ${taxByProduct[item.id].rateBps / 100}%${taxByProduct[item.id].hsnSac ? ` (HSN ${taxByProduct[item.id].hsnSac})` : ''}` : ''}{meta?.purchasePricePaise !== null && meta?.purchasePricePaise !== undefined ? ` (Cost ${money(meta.purchasePricePaise)})` : ''}</span></div><div><strong>{quantity(item.stockMilli)} {item.unit}</strong><span>Item revision {item.revision}</span></div></li>;
-      })}</ul> : <p className="muted">{products.length ? 'No matching items.' : 'Your saved items will appear here.'}</p>}
-    </div>
-  </section>;
+    </section>
+  </StockWorkspace>;
 }

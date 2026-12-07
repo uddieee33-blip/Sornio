@@ -114,6 +114,164 @@ class GstReconciliationAudit(unittest.TestCase):
             self.audit_module.verify_unsettled_upi_return(retail, ids, self.fixture)
 
 
+class WorkAreaNavigation(unittest.TestCase):
+    """Installed acceptance must navigate the Overview-first shell deliberately."""
+
+    def test_every_work_area_has_a_matching_stable_nav_and_panel_id(self):
+        source = (HERE / "src/main.tsx").read_text(encoding="utf-8")
+        match = re.search(r"type WorkArea = ([^;]+);", source)
+        self.assertIsNotNone(match, "the desktop WorkArea union is missing")
+        areas = re.findall(r"'([^']+)'", match.group(1))
+        self.assertEqual(areas[0], "overview", "Overview must remain the first work area")
+        self.assertIn("useState<WorkArea>('overview')", source)
+        for area in areas:
+            with self.subTest(area=area):
+                self.assertIn(f'id="area-{area}"', source)
+                self.assertIn('href={`#area-${id}`}', source)
+        self.assertIn('id={`nav-${id}`}', source, "rail links need stable native locators")
+
+    def test_unlock_verification_observes_the_visible_overview_landing_panel(self):
+        source = module_source(NATIVE)
+        body = source.split("def workspace_unlocked():", 1)[1].split("def submit_unlock_via_password():", 1)[0]
+        self.assertIn('auto_id="area-overview", visible_only=True', body)
+        self.assertLess(
+            body.index('auto_id="area-overview"'),
+            body.index('"Business name", "Search items for sale", "Saved invoice ID"'),
+            "the Overview-first landing proof must precede legacy baseline fallbacks",
+        )
+
+    def test_native_scenario_opens_overview_before_the_onboarding_editor(self):
+        source = (HERE / "native_gst_scenario.py").read_text(encoding="utf-8")
+        self.assertIn("ui.launch(setup=True)", source)
+        self.assertLess(source.index("ui.launch(setup=True)"), source.index("Edit shop & GST profile"))
+        self.assertIn("Registered / counter shop name", source)
+        self.assertIn('auto_id="area-overview"', module_source(NATIVE))
+
+    def test_native_transitions_do_not_assume_a_scroll_only_page(self):
+        source = module_source(NATIVE)
+        calls = re.findall(r'activate_work_area\("([^"]+)"\)', source)
+        self.assertTrue(calls)
+        self.assertEqual(set(calls), {
+            "counter", "stock", "customers", "suppliers", "operations", "settings",
+        }, "a native stage lost its explicit work-area navigation")
+        self.assertIn('auto_id=f"nav-{area}"', source)
+        self.assertIn('auto_id=f"area-{area}"', source)
+        self.assertIn('auto_id="area-overview"', source, "launch must verify the Overview-first landing panel")
+        navigation = source.split("def activate_work_area(area):", 1)[1].split("\ndef ", 1)[0]
+        self.assertIn("for attempt in range(2):", navigation)
+        self.assertIn('auto_id=f"area-{area}", visible_only=True', navigation)
+
+    def test_native_balance_assertions_read_visible_work_areas_and_restore(self):
+        source = module_source(NATIVE)
+        balance = source.split("def assert_balances(cash, credit, stock):", 1)[1].split("\ndef ", 1)[0]
+        self.assertLess(balance.index('activate_work_area("counter")'), balance.index('Cash recorded:'))
+        self.assertLess(balance.index('Credit receivable:'), balance.index('activate_work_area("stock")'))
+        self.assertIn('activate_work_area("stock")', balance)
+        self.assertIn('activate_work_area(original_area)', balance)
+        self.assertIn("finally:", balance)
+        self.assertIn("CURRENT_AREA = area", source)
+
+    def test_native_purchase_order_item_selection_is_verified(self):
+        source = module_source(NATIVE)
+        helper = source.split("def choose_item(label, name):", 1)[1].split("\ndef ", 1)[0]
+        self.assertIn("selected_text()", helper)
+        self.assertIn("for _ in range(3):", helper)
+        self.assertIn('choose_item("Item", "Sample native rice")\n    fill("Quantity", "2")', source)
+
+    def test_preserved_native_receipt_is_read_after_returning_to_counter(self):
+        source = module_source(NATIVE)
+        self.assertIn(
+            '# the product row instead of an unattributable rendered number.\n        activate_work_area("counter")\n        wait_until(30, 0.5, lambda: message_visible(\'Cash recorded: ₹701.64\'))',
+            source,
+            "the reinstall preservation stage must leave Settings before reading Counter balances",
+        )
+
+    def test_preserved_receipt_returns_to_settings_before_backup_controls(self):
+        source = module_source(NATIVE)
+        self.assertIn(
+            "assert_saved_total('1,000.00')\n        window.capture_as_image().save(OUTPUT / 'windows-installed-preserved.png')\n        activate_work_area(\"settings\")\n        window.child_window(title='Restore saved copy 3'",
+            source,
+            "preserved Counter receipt checks must finish before Settings backup controls are read",
+        )
+
+    def test_native_goods_receipt_selection_proves_the_return_fields(self):
+        source = module_source(NATIVE)
+        helper = source.split("def select_goods_receipt():", 1)[1].split("\ndef ", 1)[0]
+        self.assertIn("for _ in range(3):", helper)
+        self.assertIn("selected_text()", helper)
+        self.assertIn('title="Quantity to return"', helper)
+        self.assertIn("select_goods_receipt()\n    fill(\"Quantity to return\", \"0.25\")", source)
+
+    def test_assamese_receipt_checks_use_the_visible_counter_panel(self):
+        source = module_source(NATIVE)
+        receipt = source.split("def verify_assamese_receipt():", 1)[1].split("\ndef ", 1)[0]
+        self.assertIn(
+            'activate_work_area("counter")\n    # The business-name label belongs to Settings;',
+            receipt,
+        )
+        self.assertNotIn(
+            'activate_work_area("counter")\n    wait_until(30, 0.5, lambda: message_visible(AS_BUSINESS_NAME))',
+            receipt,
+        )
+        self.assertIn('wait_until(30, 0.5, lambda: message_visible(AS_RECEIPT_HEADING))', receipt)
+        self.assertIn('select_english()\n    activate_work_area("counter")', receipt)
+        self.assertIn(
+            'launch_assamese()\n    activate_work_area("settings")\n    wait_until(30, 0.5, lambda: message_visible(AS_BUSINESS_NAME))',
+            source,
+        )
+
+    def test_gst_scenario_navigates_every_hidden_work_area_in_order(self):
+        source = module_source(HERE / "native_gst_scenario.py")
+        calls = re.findall(r'activate_work_area\("([^"]+)"\)', source)
+        self.assertEqual(calls, [
+            "finance", "stock", "customers", "counter", "stock", "counter",
+            "operations", "suppliers", "suppliers", "suppliers",
+        ])
+
+    def test_late_native_stages_leave_the_previous_work_area_explicitly(self):
+        source = module_source(NATIVE)
+        self.assertIn(
+            'activate_work_area("counter")\n    assert saved_invoice_id() == credit_id, "Saved invoice changed after restart"',
+            source,
+            "the reopened receipt must be read in Counter, not the Settings panel left by the draft check",
+        )
+        self.assertIn(
+            'activate("Start next retail operation")\n    activate_work_area("counter")\n    activate("Refresh checkout")',
+            source,
+            "the mixed split sale must leave Payments & closing before using Checkout",
+        )
+        self.assertIn(
+            'activate_work_area("customers")\n    if window.child_window(title="Cancel customer edit"',
+            source,
+            "the Phase 5 customer must be created in the customer work area",
+        )
+        self.assertIn(
+            'activate_work_area("stock")\n    fill("Item name", "Phase 5 acceptance ghee")',
+            source,
+            "the Phase 5 item must be created in the stock work area",
+        )
+        self.assertIn(
+            'activate_work_area("counter")\n    activate("Start next sale")\n    activate("Refresh checkout")',
+            source,
+            "the Phase 5 sale must return to Checkout after item creation",
+        )
+        self.assertIn(
+            'activate_work_area("settings")\n    attach_backup_controls()\n    purchasing_backup',
+            source,
+            "purchasing backup controls live in Settings, not the supplier panel",
+        )
+        self.assertIn(
+            '"sha256": digest,\n    }) + "\\n", encoding="utf-8")\n    activate_work_area("suppliers")\n    activate("Open supplier native-supplier-1")\n    activate("Open order PO-1")\n    fill("Amount (₹)", "20")',
+            source,
+            "post-backup supplier payment must leave Settings and reopen the order",
+        )
+        self.assertIn(
+            'window.capture_as_image().save(OUTPUT / "windows-purchasing-settled.png")\n    activate_work_area("settings")\n    activate("Choose encrypted backup…")',
+            source,
+            "the purchasing restore picker must be opened from Settings",
+        )
+
+
 class StockArithmetic(unittest.TestCase):
     def test_audit_stock_baseline_matches_the_gui_assertions(self):
         # The GUI reads 1.5 pcs immediately before purchasing begins. That number
@@ -612,6 +770,30 @@ class BaselineUpgradeSeed(unittest.TestCase):
         self.assertIn("['--baseline']", source, "argv validation must accept --baseline")
         self.assertIn('BASELINE = "--baseline" in sys.argv', source)
 
+    def test_baseline_launch_proves_counter_instead_of_requiring_overview(self):
+        source = module_source(NATIVE)
+        launch = source[source.index("def launch(setup=False):"):]
+        launch = launch[: launch.index("\ndef ", 1)]
+        self.assertIn('landing_area = "counter" if BASELINE else "overview"', launch)
+        self.assertIn("CURRENT_AREA = landing_area", launch)
+        self.assertIn('auto_id=f"area-{landing_area}", visible_only=True', launch)
+        self.assertIn('landing_name = "baseline-counter" if BASELINE else "overview"', launch)
+
+    def test_baseline_navigation_uses_the_legacy_rail_labels(self):
+        source = module_source(NATIVE)
+        navigation = source[source.index("def activate_work_area(area):"):]
+        navigation = navigation[: navigation.index("\ndef ", 1)]
+        baseline = navigation.split("if BASELINE:", 1)[1].split(
+            "\n        return\n    for attempt", 1,
+        )[0]
+        self.assertIn("activate_link(LEGACY_AREA_LABELS[area])", baseline)
+        self.assertIn('auto_id=f"area-{area}", visible_only=True', baseline)
+        labels = source[source.index("LEGACY_AREA_LABELS = {"):]
+        labels = labels[:labels.index("}\n") + 1]
+        for label in ("Counter", "Items & stock", "Customers & credit",
+                      "Suppliers & purchases", "Payments & closing", "Business & settings"):
+            self.assertIn(f'"{label}"', labels)
+
     def test_only_the_assamese_stages_are_skipped_on_the_baseline(self):
         tree = ast.parse(module_source(NATIVE))
         guarded = set()
@@ -843,6 +1025,59 @@ class TenderSelection(unittest.TestCase):
         self.assertIn("{HOME}", body)
         self.assertIn("{DOWN}", body)
         self.assertIn("raise AssertionError", body)
+
+
+class InstalledAppearanceWiring(unittest.TestCase):
+    """R25 installed appearance stage must survive real radio and launch contracts."""
+
+    def test_launch_signature_is_stable_and_consumes_gate_tone_once(self):
+        tree = ast.parse(module_source(NATIVE))
+        launch = next(n for n in ast.walk(tree)
+                      if isinstance(n, ast.FunctionDef) and n.name == "launch")
+        args = [a.arg for a in launch.args.args]
+        self.assertEqual(args, ["setup"])
+        self.assertEqual(ast.unparse(launch.args.defaults[0]), "False")
+        body = ast.unparse(launch)
+        self.assertIn("global app, window, NEXT_GATE_TONE", body)
+        self.assertIn("gate_tone, NEXT_GATE_TONE = (NEXT_GATE_TONE, None)", body)
+        self.assertLess(body.index("capture_tone_matches(gate_png, gate_tone)"),
+                        body.index("refuse_wrong_password()"))
+
+    def test_assamese_quantity_reads_a_fresh_polled_handle(self):
+        tree = ast.parse(module_source(NATIVE))
+        stage = next(n for n in ast.walk(tree)
+                     if isinstance(n, ast.FunctionDef) and n.name == "verify_assamese_quantity")
+        body = ast.unparse(stage)
+        self.assertNotIn("qty.get_value()", body)
+        self.assertIn("quantity_value()", body)
+        self.assertIn("poll(5, 0.25,", body)
+        self.assertIn("observed", body)
+
+    def test_appearance_radios_scroll_into_view_and_verify_every_saved_selection(self):
+        tree = ast.parse(module_source(NATIVE))
+        funcs = {n.name: ast.unparse(n) for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)}
+        self.assertIn("ScrollIntoView()", funcs["radio_control"])
+        self.assertIn("require_selected_radio(mode)", funcs["select_appearance"])
+        self.assertIn("appearance_radio_details()", funcs["require_selected_radio"])
+
+    def test_corrupt_sidecar_recovery_never_reclicks_an_already_checked_radio(self):
+        source = module_source(NATIVE)
+        tree = ast.parse(source)
+        stage = next(n for n in ast.walk(tree)
+                     if isinstance(n, ast.FunctionDef)
+                     and n.name == "verify_appearance_restart_and_recovery")
+        body = ast.unparse(stage)
+        self.assertIn("NEXT_GATE_TONE = 'dark'", body)
+        self.assertIn("NEXT_GATE_TONE = 'light'", body)
+        corrupt = body.index("sidecar.write_bytes(")
+        # After corruption the picker falls back to System in-session, so System
+        # is already checked; clicking it fires no React onChange. Verify UIA
+        # selection, then transition System -> Dark -> System with real changes.
+        self.assertLess(corrupt, body.index("selected_radio('system')"))
+        self.assertLess(body.index("selected_radio('system')"),
+                        body.index("select_appearance('dark')", corrupt))
+        self.assertLess(body.index("select_appearance('dark')", corrupt),
+                        body.index("select_appearance('system')", corrupt))
 
 
 if __name__ == "__main__":
