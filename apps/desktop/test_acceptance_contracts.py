@@ -779,20 +779,18 @@ class BaselineUpgradeSeed(unittest.TestCase):
         self.assertIn('auto_id=f"area-{landing_area}", visible_only=True', launch)
         self.assertIn('landing_name = "baseline-counter" if BASELINE else "overview"', launch)
 
-    def test_baseline_navigation_uses_the_legacy_rail_labels(self):
+    def test_baseline_panels_are_visible_without_invented_navigation(self):
         source = module_source(NATIVE)
         navigation = source[source.index("def activate_work_area(area):"):]
         navigation = navigation[: navigation.index("\ndef ", 1)]
         baseline = navigation.split("if BASELINE:", 1)[1].split(
             "\n        return\n    for attempt", 1,
         )[0]
-        self.assertIn("activate_link(LEGACY_AREA_LABELS[area])", baseline)
         self.assertIn('auto_id=f"area-{area}", visible_only=True', baseline)
-        labels = source[source.index("LEGACY_AREA_LABELS = {"):]
-        labels = labels[:labels.index("}\n") + 1]
-        for label in ("Counter", "Items & stock", "Customers & credit",
-                      "Suppliers & purchases", "Payments & closing", "Business & settings"):
-            self.assertIn(f'"{label}"', labels)
+        self.assertIn("CURRENT_AREA = area", baseline)
+        self.assertIn("focus_control performs the real", baseline)
+        self.assertNotIn("nav-{area}", baseline)
+        self.assertNotIn("activate_link", source)
 
     def test_only_the_assamese_stages_are_skipped_on_the_baseline(self):
         tree = ast.parse(module_source(NATIVE))
