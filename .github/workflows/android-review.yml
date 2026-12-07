@@ -74,7 +74,7 @@ jobs:
             echo "$apk $(sha256sum "$apk")"
             echo "::notice::$apk $(sha256sum "$apk")"
           done
-      - uses: actions/upload-artifact@v7.0.2
+      - uses: actions/upload-artifact@v7
         with:
           name: Sornio-Android-review
           path: |
