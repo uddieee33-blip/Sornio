@@ -87,6 +87,7 @@ jobs:
             echo "::endgroup::"
           }
           run_check check-ui
+          run_check check-r28-workspace
           run_check check-focus
           run_check check-inventory-refresh
           run_check check-checkout http://127.0.0.1:1420 "" /tmp/sornio-screenshots/checkout
@@ -100,18 +101,26 @@ jobs:
           run_check check-inventory-recovery
           run_check check-suppliers
           run_check check-finance
-          echo "::group::R27 gallery capture"
-          set +e
-          timeout --signal=TERM --kill-after=5s 120s \
-            node apps/desktop/capture-previews.mjs http://127.0.0.1:1420 "" /tmp/sornio-screenshots/r27 r27- 2>&1 \
-            | tee -a "$log" /tmp/sornio-desktop-check-capture.log
-          capture_status=("${PIPESTATUS[@]}")
-          set -e
-          if [ "${capture_status[0]}" -ne 0 ]; then
-            failed_checks+=("capture-previews")
-            if [ "$failed_code" -eq 0 ]; then failed_code=${capture_status[0]}; fi
-          fi
-          echo "::endgroup::"
+          capture_gallery() {
+            local label="$1"; shift
+            echo "::group::$label gallery capture"
+            set +e
+            timeout --signal=TERM --kill-after=5s 180s \
+              node apps/desktop/capture-previews.mjs http://127.0.0.1:1420 "" "$@" 2>&1 \
+              | tee -a "$log" "/tmp/sornio-desktop-check-capture-$label.log"
+            local -a statuses=("${PIPESTATUS[@]}")
+            set -e
+            if [ "${statuses[0]}" -ne 0 ]; then
+              echo "::error::$label capture failed or timed out"
+              failed_checks+=("$label-capture")
+              if [ "$failed_code" -eq 0 ]; then failed_code=${statuses[0]}; fi
+            fi
+            echo "::endgroup::"
+          }
+          # Test data only, on both trades: a grocery counter and the cycle
+          # store the R28.1 acceptance uses.
+          capture_gallery r27-kirana /tmp/sornio-screenshots/r27 r27-
+          SORNIO_CAPTURE_SCENARIO=cycle capture_gallery r28-cycle /tmp/sornio-screenshots/r28 r28-
           if [ "${#failed_checks[@]}" -gt 0 ]; then
             echo "::error::${#failed_checks[@]} desktop check(s) failed: ${failed_checks[*]}"
             exit "$failed_code"

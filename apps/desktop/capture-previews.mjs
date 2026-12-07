@@ -34,6 +34,13 @@ const chromiumPath = process.argv[3] || process.env.SORNIO_CHROMIUM || undefined
 const outDir = resolve(process.argv[4] || 'docs/reviews/screens');
 const prefix = process.argv[5] || '';
 const binary = resolve(process.env.SORNIO_REVIEW_BRIDGE || 'apps/desktop/mock-review-bridge.cjs');
+/**
+ * Which catalogue the gallery seeds. `cycle` is the R28.1 acceptance scenario:
+ * a cycle and spare-parts shop, which is the trade the founder's own review
+ * used. It is test data either way — the review bridge is never the native
+ * store.
+ */
+const scenario = process.env.SORNIO_CAPTURE_SCENARIO === 'cycle' ? 'cycle' : 'kirana';
 const directory = mkdtempSync(join(tmpdir(), 'sornio-capture-'));
 const database = join(directory, 'preview.db');
 
@@ -120,8 +127,8 @@ function rpc(command, args = {}) {
     });
     if (!setup.ok) throw new Error(`setup: ${JSON.stringify(setup.error)}`);
     nativeScope = (await rpc('read_local_session', {})).value.scope;
-    await native('save_workspace', { expectedRevision: 0, draft: { businessName: 'Sornio Preview Store', businessType: 'kirana', note: 'Preview workspace for design evidence.' } });
-    const catalogue = [
+    await native('save_workspace', { expectedRevision: 0, draft: { businessName: scenario === 'cycle' ? 'Sornio Preview Cycles' : 'Sornio Preview Store', businessType: scenario === 'cycle' ? 'general' : 'kirana', note: 'Preview workspace for design evidence.' } });
+    const kiranaCatalogue = [
       ['preview-rice', 'Preview Basmati Rice', 'RICE500', 'kg', 7450, 250000],
       ['preview-atta', 'Preview Chakki Atta 5kg', 'ATTA5', 'pcs', 26500, 40000],
       ['preview-oil', 'Preview Sunflower Oil 1L', 'OIL1L', 'pcs', 14900, 36000],
@@ -129,11 +136,23 @@ function rpc(command, args = {}) {
       ['preview-soap', 'Preview Bath Soap', 'SOAP4', 'pcs', 4200, 96000],
       ['preview-masala', 'Preview Garam Masala 200g', 'MAS200', 'pcs', 8600, 24000],
     ];
+    // Cycle store and spare parts: the R28.1 acceptance trade. Prices are
+    // illustration-only test data and always labelled as such on screen.
+    const cycleCatalogue = [
+      ['preview-tyre', 'Preview Tyre 26 x 2.10', 'TYRE26210', 'pcs', 52000, 24000],
+      ['preview-tube', 'Preview Tube 26 x 2.10', 'TUBE26210', 'pcs', 21000, 46000],
+      ['preview-brake', 'Preview Brake Shoe Set', 'BRAKE-SET', 'pcs', 18500, 12000],
+      ['preview-chain', 'Preview Chain 116 Link', 'CHAIN116', 'pcs', 64000, 8000],
+      ['preview-service', 'Preview Full Service Labour', 'SVC-FULL', 'pcs', 45000, 0],
+      ['preview-bell', 'Preview Cycle Bell', 'BELL-STD', 'pcs', 9500, 60000],
+    ];
+    const catalogue = scenario === 'cycle' ? cycleCatalogue : kiranaCatalogue;
     for (const [id, name, sku, unit, unitPricePaise, openingStockMilli] of catalogue) {
       await native('add_local_product', { request: { operationId: id, name, sku, unit, unitPricePaise, openingStockMilli } });
       await native('acknowledge_local_inventory', { operationId: id });
     }
     await native('save_local_customer', { r: { operationId: 'preview-customer-1', id: 'customer-1', name: 'Asha Kaur', phone: null, creditLimitPaise: null, creditDays: 30, expectedRevision: null } });
+    await native('save_local_customer', { r: { operationId: 'preview-customer-2', id: 'customer-2', name: 'Rider Singh', phone: null, creditLimitPaise: null, creditDays: 15, expectedRevision: null } });
 
     // 1. Access screen (light + dark): the first surface a shop sees.
     await page.goto(baseUrl);
@@ -179,11 +198,11 @@ function rpc(command, args = {}) {
     await page.locator('#checkout').screenshot({ path: join(outDir, `${prefix}checkout-empty.png`) }).then(() => { captured.push(join(outDir, `${prefix}checkout-empty.png`)); console.log(`captured ${join(outDir, `${prefix}checkout-empty.png`)}`); });
 
     const search = page.getByLabel('Search items for sale', { exact: true });
-    for (const sku of ['RICE500', 'ATTA5', 'TEA500', 'SOAP4']) {
+    for (const sku of (scenario === 'cycle' ? ['TYRE26210', 'TUBE26210', 'CHAIN116', 'BELL-STD'] : ['RICE500', 'ATTA5', 'TEA500', 'SOAP4'])) {
       await search.fill(sku);
       await search.press('Enter');
     }
-    await page.getByLabel('Quantity for Preview Basmati Rice (kg)', { exact: true }).fill('2.5');
+    await page.getByLabel(scenario === 'cycle' ? 'Quantity for Preview Tyre 26 x 2.10 (pcs)' : 'Quantity for Preview Basmati Rice (kg)', { exact: true }).fill(scenario === 'cycle' ? '2' : '2.5');
     await shot('checkout-cart');
 
     // 4. Payment: split tender allocation.
@@ -228,7 +247,45 @@ function rpc(command, args = {}) {
     await shot('settings-dark');
     await page.emulateMedia({ colorScheme: 'light' });
 
-    // 8. Smaller Windows display (1024x768 class).
+    // 8. R28.1 composition: the counter's own jobs, the command palette, and
+    // the stock stages. Each capture waits for the panel it names, so a
+    // screenshot can never show an empty stage.
+    const openCounterTab = async (label, ready) => {
+      await openArea('counter');
+      await page.getByRole('tab', { name: label, exact: true }).click();
+      await page.getByRole('tab', { name: label, exact: true }).waitFor({ state: 'visible' });
+      if (ready) await ready();
+      await page.evaluate(() => window.scrollTo(0, 0));
+    };
+    await openCounterTab('Take payment', async () => {
+      await page.getByRole('heading', { name: 'Payments & closing', exact: true }).waitFor();
+    });
+    await shot('counter-payments');
+    await openCounterTab('Find a customer', async () => {
+      await page.getByRole('heading', { name: 'Customers & credit', exact: true }).waitFor();
+    });
+    await shot('counter-customers');
+    await openCounterTab('Saved copies');
+    await shot('counter-history');
+    await openCounterTab('Sell');
+    await page.getByRole('button', { name: 'Find a task', exact: true }).click();
+    await page.getByRole('dialog', { name: 'Find a task', exact: true }).waitFor();
+    await shot('command-palette');
+    await page.keyboard.press('Escape');
+    await page.getByRole('dialog', { name: 'Find a task', exact: true }).waitFor({ state: 'detached' });
+
+    await openArea('stock');
+    await shot('stock-items');
+    for (const label of ['Count or delivery', 'GST details', 'Bulk CSV import']) {
+      const tab = page.getByRole('tab', { name: label, exact: true });
+      if (!(await tab.count())) continue;
+      await tab.click();
+      await page.waitForTimeout(200);
+      await shot(`stock-${label.toLowerCase().replaceAll(' ', '-')}`);
+    }
+    await page.getByRole('tab', { name: 'Add an item', exact: true }).click();
+
+    // 9. Smaller Windows display (1024x768 class).
     await page.setViewportSize({ width: 1024, height: 768 });
     await openArea('overview');
     await shot('shell-1024');
