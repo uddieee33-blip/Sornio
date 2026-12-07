@@ -484,9 +484,17 @@ th { font-variant-numeric: tabular-nums; }
 .stock-counts > div[data-empty='true'] dd { color: var(--status-warning-text); }
 .stock-stage { min-width: 0; }
 
+.inventory-content { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 28px; align-items: start; }
+.inventory-content > .inventory-list { grid-column: 1; grid-row: 1; }
+.inventory-content-readonly > .inventory-list { grid-column: 1 / -1; }
+.inventory-content > .inventory-forms, .inventory-content > .csv-import-panel { grid-column: 2; grid-row: 1; min-width: 0; }
+@media (max-width: 1100px) {
+  .inventory-content { display: block; }
+}
+
 /* Item rows read as a table: name and code at the start, stock and revision
    aligned at the end, so two rows can be compared without moving the eyes. */
-.inventory-list { border-top: 1px solid var(--border); }
+.inventory-list { border-top: 1px solid var(--border); margin: 12px 0 24px; }
 .inventory-list-head {
   display: flex;
   align-items: center;
@@ -495,7 +503,7 @@ th { font-variant-numeric: tabular-nums; }
   margin: 12px 0 4px;
 }
 .inventory-list-head h3 { margin: 0; font-size: var(--text-sm); }
-.inventory-list ul { margin: 0; padding: 0; max-height: none; overflow: visible; }
+.inventory-list ul { margin: 0; padding: 0; max-height: 420px; overflow: auto; }
 .inventory-list li {
   padding: 10px 0;
   border-top: 1px solid var(--border);

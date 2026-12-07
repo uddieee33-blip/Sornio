@@ -80,6 +80,17 @@ function PaletteDialog({ commands, onClose }: { commands: readonly PaletteComman
 
   function onKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
     if (event.key === 'Escape') { event.preventDefault(); onClose(); return; }
+    if (event.key === 'Tab') {
+      const focusable = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('input:not(:disabled), button:not(:disabled)'));
+      if (!focusable.length) { event.preventDefault(); return; }
+      const first = focusable[0], last = focusable[focusable.length - 1];
+      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+      return;
+    }
+    // Native button activation must choose the focused button, not the last
+    // result highlighted while typing. Arrow navigation belongs to the search.
+    if (event.target !== input.current) return;
     const step = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0;
     if (step && matches.length) {
       event.preventDefault();
@@ -123,6 +134,7 @@ function PaletteDialog({ commands, onClose }: { commands: readonly PaletteComman
               className={active ? 'palette-item is-active' : 'palette-item'}
               aria-current={active ? 'true' : undefined}
               onMouseMove={() => setIndex(position)}
+              onFocus={() => setIndex(position)}
               onClick={() => choose(command)}
             >
               <span className="palette-item-label">{command.label}</span>

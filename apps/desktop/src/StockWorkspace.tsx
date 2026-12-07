@@ -11,7 +11,7 @@
  * their own operation IDs, revisions and acknowledgement, and still refuse
  * role boundaries natively. This component only chooses what is visible.
  */
-import { useCallback, useMemo, type ReactNode } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import { useI18n } from './i18n';
 import { WorkspaceTabs } from './workspaceTabs';
 
@@ -40,7 +40,6 @@ export function StockWorkspace({
 }) {
   const { t } = useI18n();
   const workspaceTabs = useMemo(() => tabs.map(tab => ({ id: tab.id, label: tab.label })), [tabs]);
-  const include = useCallback((id: string) => id === activeTab, [activeTab]);
 
   return <div className="stock-workspace">
     <div className="stock-filterbar">
@@ -59,12 +58,13 @@ export function StockWorkspace({
         <div data-empty={outOfStockCount ? 'true' : undefined}><dt>{t('Out of stock')}</dt><dd>{outOfStockCount === null ? '—' : outOfStockCount}</dd></div>
       </dl>
     </div>
-    <WorkspaceTabs
+    {workspaceTabs.length ? <WorkspaceTabs
+      idPrefix="stock"
       tabs={workspaceTabs}
       activeId={activeTab}
       label={t('Item actions')}
       onSelect={id => onSelectTab(id as StockTab)}
-    />
-    <div className="stock-stage">{include(activeTab) ? children : null}</div>
+    /> : null}
+    {workspaceTabs.length ? workspaceTabs.map(tab => <div key={tab.id} id={`stock-panel-${tab.id}`} role="tabpanel" aria-labelledby={`stock-tab-${tab.id}`} hidden={tab.id !== activeTab} className="stock-stage">{tab.id === activeTab ? children : null}</div>) : <div className="stock-stage">{children}</div>}
   </div>;
 }

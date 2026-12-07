@@ -48,7 +48,7 @@ const assert = require('node:assert/strict');
     // Stock shows one action stage at a time; open the stage a check needs.
     const stage = async name => {
       await page.getByRole('tab', { name, exact: true }).click();
-      await page.waitForFunction(tab => document.querySelector(`#workspace-tab-${tab}`)?.getAttribute('aria-selected') === 'true', { 'Count or delivery': 'receive', 'Add an item': 'items', 'GST details': 'gst', 'Bulk CSV import': 'import' }[name]);
+      await page.waitForFunction(tab => document.querySelector(`#stock-tab-${tab}`)?.getAttribute('aria-selected') === 'true', { 'Count or delivery': 'receive', 'Add an item': 'items', 'GST details': 'gst', 'Bulk CSV import': 'import' }[name]);
     };
     await stage('Count or delivery');
     await label('Item to adjust').selectOption('rice');

@@ -136,6 +136,13 @@ async function stopBridge() {
     assert.equal(await label('Quantity for Review widget (pcs)').inputValue(), '1');
     await search.fill('001234'); await search.press('Enter');
     assert.equal(await label('Quantity for Review widget (pcs)').inputValue(), '2');
+    // Changing counter jobs must not discard the unsaved cart. The shell and
+    // tabs must also agree on the selected job when a shortcut navigates back.
+    await page.getByRole('tab', { name: 'Take payment', exact: true }).click();
+    await page.getByRole('tab', { name: 'Take payment', exact: true }).waitFor();
+    assert.equal(await page.getByRole('tab', { name: 'Take payment', exact: true }).getAttribute('aria-selected'), 'true');
+    await page.getByRole('tab', { name: 'Sell', exact: true }).click();
+    assert.equal(await label('Quantity for Review widget (pcs)').inputValue(), '2', 'switching jobs lost the unsaved cart');
     await search.fill('1234'); await search.press('Enter');
     await alert('No exact item code found').waitFor();
     assert.equal(await label('Quantity for Review widget (pcs)').inputValue(), '2');

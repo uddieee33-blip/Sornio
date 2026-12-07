@@ -544,10 +544,21 @@ export function InventoryPanel({ canAdd, canCorrect, canManageGst, disabled, onL
   >
     <section className="panel inventory-panel" aria-labelledby="inventory-heading" aria-busy={busy}>
       <div className="panel-heading"><div><p className="eyebrow">LOCAL STOCK REVIEW</p><h2 id="inventory-heading">Items &amp; stock</h2></div><span className="small-chip">{products.length} items</span></div>
-      <p className="muted">Add sample items and record counted stock. These records belong to this PC’s review workspace. Use Checkout to record a cash or credit sale.</p>
       <p role={failed ? 'alert' : 'status'} aria-live="polite">{message}</p>
       {reloadFailed ? <div className="pending-stock" role="alert"><p>The item save is durable, but the latest items or counts are not loaded. Retry the read; do not repeat the save.</p><button type="button" disabled={busy || disabled} onClick={() => void reload()}>Retry loading saved items</button></div> : null}
       {pending ? <div className="pending-stock"><p>Item save ID: <span className="operation-id">{pending.request.operationId}</span></p>{savedInventory ? <><p>Item change saved. The receipt remains on this PC until acknowledged.</p><button type="button" disabled={busy || disabled} onClick={() => void acknowledge()}>Acknowledge item save</button></> : <><p>This save is waiting for confirmation. Retry uses the same save ID and values.</p><button type="button" disabled={busy || disabled} onClick={() => void submit(pending)}>Retry item save</button></>}</div> : null}
+      <div className={tabs.length ? "inventory-content" : "inventory-content inventory-content-readonly"}>
+      <div className="inventory-list">
+        <div className="inventory-list-head">
+          <h3>{t('Items on this PC')}</h3>
+          <button className="quiet-button" type="button" disabled={busy || disabled} onClick={() => void reload()}>Reload item counts</button>
+        </div>
+        {matching.length > shown.length ? <p className="muted">Showing the first 100 matches. Refine your search to find a specific item.</p> : null}
+        {shown.length ? <ul aria-label="Saved local items" tabIndex={0}>{shown.map(item => {
+          const meta = detailsByProduct[item.id];
+          return <li key={item.id}><div><strong>{item.name}</strong><span>{item.sku || 'No item code'}{meta?.category ? ` · ${meta.category}` : ''} · {money(item.unitPricePaise)} / {item.unit}{taxByProduct[item.id] ? ` · GST ${taxByProduct[item.id].rateBps / 100}%${taxByProduct[item.id].hsnSac ? ` (HSN ${taxByProduct[item.id].hsnSac})` : ''}` : ''}{meta?.purchasePricePaise !== null && meta?.purchasePricePaise !== undefined ? ` (Cost ${money(meta.purchasePricePaise)})` : ''}</span></div><div><strong>{quantity(item.stockMilli)} {item.unit}</strong><span>Item revision {item.revision}</span></div></li>;
+        })}</ul> : <p className="muted">{products.length ? 'No matching items.' : 'Your saved items will appear here.'}</p>}
+      </div>
       <div className="inventory-forms">
         {canAdd && activeTab === 'items' ? <form onSubmit={add} aria-label="Add local item"><fieldset disabled={blocked || pending !== null}>
           <legend>Add an item</legend>
@@ -660,16 +671,6 @@ export function InventoryPanel({ canAdd, canCorrect, canManageGst, disabled, onL
           <button type="button" disabled={blocked || pending !== null || !csvText.trim()} onClick={() => void importCsv()}>Import CSV rows</button>
         </div>
       </div> : null}
-      <div className="inventory-list">
-        <div className="inventory-list-head">
-          <h3>{t('Items on this PC')}</h3>
-          <button className="quiet-button" type="button" disabled={busy || disabled} onClick={() => void reload()}>Reload item counts</button>
-        </div>
-        {matching.length > shown.length ? <p className="muted">Showing the first 100 matches. Refine your search to find a specific item.</p> : null}
-        {shown.length ? <ul aria-label="Saved local items">{shown.map(item => {
-          const meta = detailsByProduct[item.id];
-          return <li key={item.id}><div><strong>{item.name}</strong><span>{item.sku || 'No item code'}{meta?.category ? ` · ${meta.category}` : ''} · {money(item.unitPricePaise)} / {item.unit}{taxByProduct[item.id] ? ` · GST ${taxByProduct[item.id].rateBps / 100}%${taxByProduct[item.id].hsnSac ? ` (HSN ${taxByProduct[item.id].hsnSac})` : ''}` : ''}{meta?.purchasePricePaise !== null && meta?.purchasePricePaise !== undefined ? ` (Cost ${money(meta.purchasePricePaise)})` : ''}</span></div><div><strong>{quantity(item.stockMilli)} {item.unit}</strong><span>Item revision {item.revision}</span></div></li>;
-        })}</ul> : <p className="muted">{products.length ? 'No matching items.' : 'Your saved items will appear here.'}</p>}
       </div>
     </section>
   </StockWorkspace>;

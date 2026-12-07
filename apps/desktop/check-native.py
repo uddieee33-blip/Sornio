@@ -1182,6 +1182,10 @@ try:
     wait_until(30, 0.5, lambda: message_visible("Saved item changes to this PC."))
     wait_until(30, 0.5, lambda: message_visible("1.25 pcs"))
     activate("Acknowledge item save")
+    # R28 exposes one stock action at a time; 0.3.0 has no action tabs.
+    if not BASELINE:
+        focus_control("Count or delivery", "TabItem")
+        send_keys("{SPACE}", pause=0.2)
     # Select the first saved item using native keyboard input on the actual combo.
     focus_control("Item to adjust", "ComboBox")
     send_keys("{HOME}{DOWN}{ENTER}", pause=0.2)
@@ -1550,6 +1554,9 @@ try:
     enter_password(account="native-cashier")
     activate_work_area("stock")
     wait_until(30, 0.5, lambda: any(text.rsplit(" · ", 1)[-1].strip() == "manager" for text in ui_texts()))
+    if not BASELINE:
+        focus_control("Count or delivery", "TabItem")
+        send_keys("{SPACE}", pause=0.2)
     focus_control("Quantity change", "Edit")
     assert_balances("95.64", "0.00", "1.75")
     activate("Lock workspace")

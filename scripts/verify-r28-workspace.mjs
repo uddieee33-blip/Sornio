@@ -83,7 +83,7 @@ ok('unimplemented counter jobs hand off to the owning work area instead of dead-
 assert.match(tabs, /role="tablist"/);
 assert.match(tabs, /role="tab"/);
 assert.match(tabs, /aria-selected=\{selected\}/);
-assert.match(tabs, /aria-controls=\{`workspace-panel-\$\{tab\.id\}`\}/);
+assert.match(tabs, /aria-controls=\{`\$\{idPrefix\}-panel-\$\{tab\.id\}`\}/);
 assert.match(tabs, /tabIndex=\{selected \? 0 : -1\}/, 'tabs need roving tabindex');
 for (const key of ['ArrowRight', 'ArrowLeft', 'Home', 'End']) {
   assert.ok(tabs.includes(key), `tab keyboard handling is missing ${key}`);

@@ -95,9 +95,10 @@ const executablePath = process.argv[3] || undefined;
           };
           if (command === 'pending_local_credit') return null;
 
-          if (command === 'read_finance_overview') return { period: { from: '2026-12-01', to: '2026-12-01' }, profit: { netSalesPaise: '0', status: 'actual' }, position: { receivablesPaise: '0' } };
+          if (command === 'read_finance_overview') throw { code: 'unavailable', message: 'Synthetic finance read unavailable.' };
 
-          if (command === 'list_local_invoices') return [];
+          if (command === 'list_local_invoices' || command === 'list_workspace_copies' || command === 'list_product_tax' || command === 'find_local_suppliers') return [];
+          if (command === 'read_cashier_state') return { products: state.products, balances: { cashPaise: 0, creditPaise: 0 }, checkout: null, activeHeldBill: null, reportsAllowed: true, canApproveDiscounts: true, gstEnabled: false, pricingMode: 'exclusive' };
           return null;
         },
       };
@@ -118,13 +119,26 @@ const executablePath = process.argv[3] || undefined;
     // --- 1. The counter is one job at a time ---------------------------------
     await busyFree();
     await nav('counter').click();
+    await page.locator('#area-counter').waitFor({ state: 'visible' });
     await revealed('sell');
+    await page.getByRole('tablist', { name: 'Counter sections', exact: true }).waitFor();
     assert.equal(await page.getByRole('tablist', { name: 'Counter sections', exact: true }).count(), 1, 'counter tablist missing');
     assert.equal(await page.locator('#workspace-panel-sell').isVisible(), true, 'sell panel is not visible');
     for (const hidden of ['payments', 'accounts', 'history', 'activity']) {
       assert.equal(await page.locator(`#workspace-panel-${hidden}`).count(), 1, `${hidden} panel missing`);
       assert.equal(await page.locator(`#workspace-panel-${hidden}`).isVisible(), false, `${hidden} panel is visible alongside sell`);
     }
+    // An unfinished cart survives job switches; the shell's F2 command must
+    // select the actual Sell tab, not just change the heading.
+    await page.getByRole('button', { name: 'Add Tyre 26 x 2.10 to sale', exact: true }).click();
+    assert.equal(await page.getByLabel('Quantity for Tyre 26 x 2.10 (pcs)', { exact: true }).inputValue(), '1');
+    await tab('Take payment').click();
+    await revealed('payments');
+    await page.keyboard.press('F2');
+    await revealed('sell');
+    assert.equal(await tab('Sell').getAttribute('aria-selected'), 'true');
+    assert.equal(await page.getByLabel('Quantity for Tyre 26 x 2.10 (pcs)', { exact: true }).inputValue(), '1', 'switching jobs lost the cart');
+    await page.getByRole('button', { name: 'Remove Tyre 26 x 2.10 from sale', exact: true }).click();
     // A hidden panel is not merely scrolled away: the document is short.
     const height = await page.evaluate(() => document.documentElement.scrollHeight);
     assert.ok(height < 6000, `the counter page is ${height}px tall; one job at a time should fit a desktop screen`);
@@ -152,8 +166,7 @@ const executablePath = process.argv[3] || undefined;
     await page.waitForFunction(() => document.querySelector('#area-stock')?.hidden === false);
 
     // --- 3. The tab strip is a real tablist ----------------------------------
-    // Re-entering the counter restores the last job from session storage, so
-    // pick Sell explicitly rather than assuming which panel is open.
+    // Re-entering the mounted counter retains its in-memory job.
     await nav('counter').click();
     await page.getByRole('tablist', { name: 'Counter sections', exact: true }).waitFor();
     await page.waitForFunction(() => document.querySelector('#main')?.getAttribute('aria-busy') === 'false');
@@ -172,7 +185,7 @@ const executablePath = process.argv[3] || undefined;
     await page.keyboard.press('ArrowLeft');
     await page.waitForFunction(() => document.activeElement?.getAttribute('role') === 'tab' && document.activeElement?.textContent?.includes('Cashier activity'));
     // Roving tabindex: only the selected tab is in the tab order.
-    const tabStops = await page.evaluate(() => [...document.querySelectorAll('[role="tab"]')].filter(node => node.tabIndex === 0).length);
+    const tabStops = await page.getByRole('tablist', { name: 'Counter sections', exact: true }).locator('[role=tab][tabindex="0"]').count();
     assert.equal(tabStops, 1, 'exactly one tab should be in the tab order');
     await tab('Sell').click();
     await revealed('sell');
@@ -183,6 +196,14 @@ const executablePath = process.argv[3] || undefined;
     const dialog = page.getByRole('dialog', { name: 'Find a task', exact: true });
     await dialog.waitFor();
     assert.equal(await dialog.getAttribute('aria-modal'), 'true', 'the palette must be modal');
+    // Focus must wrap inside a modal in both directions, including empty results.
+    const paletteInput = dialog.locator('input');
+    const paletteButtons = dialog.locator('button');
+    await paletteInput.focus();
+    await page.keyboard.press('Shift+Tab');
+    assert.equal(await paletteButtons.last().evaluate(el => document.activeElement === el), true, 'reverse Tab escaped the palette');
+    await page.keyboard.press('Tab');
+    assert.equal(await paletteInput.evaluate(el => document.activeElement === el), true, 'Tab escaped the palette');
     await page.keyboard.type('udhar');
     await page.waitForFunction(() => (document.querySelector('.palette-count')?.textContent ?? '').includes('results'));
     const firstMatch = page.locator('.palette-item').first();
@@ -203,6 +224,17 @@ const executablePath = process.argv[3] || undefined;
     await nav('stock').click();
     await page.waitForFunction(() => document.querySelector('#area-stock')?.hidden === false);
     await busyFree();
+    // Mounted Counter and Stock have distinct IDs; every visible tab controls a
+    // unique panel with the reciprocal accessible label.
+    const tabRelationships = await page.evaluate(() => [...document.querySelectorAll('.workspace-tabs [role=tab]')].map(tab => {
+      const id = tab.getAttribute('aria-controls');
+      const panels = [...document.querySelectorAll('[id]')].filter(node => node.id === id);
+      return { id, count: panels.length, labelledBy: panels[0]?.getAttribute('aria-labelledby'), tabId: tab.id };
+    }));
+    for (const relation of tabRelationships) {
+      assert.equal(relation.count, 1, `tab panel ${relation.id} is missing or duplicated`);
+      assert.equal(relation.labelledBy, relation.tabId, `tab panel ${relation.id} has the wrong label`);
+    }
     const search = page.getByLabel('Find an item', { exact: true });
     await search.waitFor();
     assert.equal(await page.getByLabel('Item name', { exact: true }).count(), 1, 'the add-item stage should be the open one');

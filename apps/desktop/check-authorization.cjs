@@ -80,7 +80,16 @@ function bridge() {
       await navigate('stock');
       assert.equal(await page.getByRole('heading', { name: 'Staff access', exact: true }).count(), 0);
       assert.equal(await label('Business name').count(), 0);
-      assert.equal(await label('Item name').count(), canAdd ? 1 : 0); assert.equal(await label('Quantity change').count(), canCorrect ? 1 : 0);
+      assert.equal(await label('Item name').count(), canAdd ? 1 : 0);
+      const adjustTab = page.getByRole('tab', { name: 'Count or delivery', exact: true });
+      assert.equal(await adjustTab.count(), canCorrect ? 1 : 0, 'stock adjustment tab must follow role permissions');
+      if (canCorrect) {
+        await adjustTab.click();
+        await label('Quantity change').waitFor();
+        assert.equal(await label('Item name').count(), 0, 'only one stock action stage is shown');
+      } else {
+        assert.equal(await label('Quantity change').count(), 0, 'unauthorized roles must not receive adjustment controls');
+      }
       const state = (await raw('read_cashier_state')).value; assert.equal(state.reportsAllowed, reports);
       assert.equal((await raw('list_local_invoices', { after: 0 })).ok, reports);
       assert.equal((await raw('list_local_staff')).code, 'forbidden');
@@ -100,6 +109,7 @@ function bridge() {
     assert.equal(await label('Saved invoice ID').count(), 0);
     await label('Account name').fill('cashier'); await label('Local password').fill(password); await button('Unlock workspace').click();
     await navigate('stock');
+    await page.getByRole('tab', { name: 'Count or delivery', exact: true }).click();
     await label('Quantity change').waitFor();
     await navigate('counter'); await page.getByText('Cash recorded: ₹100.00', { exact: true }).waitFor();
     await admin('change_local_staff', { change: { id: manager.id, expectedRevision: manager.revision, role: 'cashier', enabled: false } });

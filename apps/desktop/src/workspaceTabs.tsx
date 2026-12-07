@@ -55,6 +55,7 @@ export function WorkspaceTabs({
   label,
   onSelect,
   trailing,
+  idPrefix = 'workspace',
 }: {
   tabs: readonly WorkspaceTab[];
   activeId: string;
@@ -62,6 +63,7 @@ export function WorkspaceTabs({
   label: string;
   onSelect: (id: string) => void;
   trailing?: ReactNode;
+  idPrefix?: string;
 }) {
   const keys = useTabKeys(tabs, activeId, onSelect);
   return (
@@ -74,17 +76,19 @@ export function WorkspaceTabs({
               key={tab.id}
               ref={keys.register(tab.id)}
               type="button"
-              id={`workspace-tab-${tab.id}`}
+              id={`${idPrefix}-tab-${tab.id}`}
               role="tab"
+              aria-label={tab.label}
+              aria-describedby={tab.hint ? `${idPrefix}-hint-${tab.id}` : undefined}
               aria-selected={selected}
-              aria-controls={`workspace-panel-${tab.id}`}
+              aria-controls={`${idPrefix}-panel-${tab.id}`}
               tabIndex={selected ? 0 : -1}
               disabled={tab.disabled}
               className={selected ? 'workspace-tab is-selected' : 'workspace-tab'}
               onClick={() => onSelect(tab.id)}
             >
               <span className="workspace-tab-label">{tab.label}</span>
-              {tab.hint ? <span className="workspace-tab-hint">{tab.hint}</span> : null}
+              {tab.hint ? <span id={`${idPrefix}-hint-${tab.id}`} className="workspace-tab-hint">{tab.hint}</span> : null}
             </button>
           );
         })}
@@ -99,11 +103,12 @@ export function WorkspaceTabs({
  * screen-reader user who jumps by heading still finds the section they asked
  * for. The server-rendered markup is unchanged underneath.
  */
-export function WorkspacePanel({ id, activeId, labelledBy, children }: {
+export function WorkspacePanel({ id, activeId, labelledBy, children, keepMounted = false }: {
   id: string;
   activeId: string;
   labelledBy: string;
   children: ReactNode;
+  keepMounted?: boolean;
 }) {
   const active = id === activeId;
   return (
@@ -114,7 +119,7 @@ export function WorkspacePanel({ id, activeId, labelledBy, children }: {
       hidden={!active}
       className="workspace-tab-panel"
     >
-      {active ? children : null}
+      {active || keepMounted ? children : null}
     </div>
   );
 }

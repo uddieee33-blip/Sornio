@@ -14,7 +14,7 @@
  * A count beside a tab is a *renderer-side display of a native count* the
  * panels already fetch, or a plain element count. No money is calculated here.
  */
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import type { LocalPrinterInfo, WorkstationSettings } from './workstation-types';
 import type { ShopProfile } from './shop-types';
 import type { LocalSession } from './native';
@@ -28,6 +28,7 @@ export type CounterTab = 'sell' | 'payments' | 'accounts' | 'items' | 'history' 
 
 export function CounterWorkspace({
   active = true,
+  tab,
   session,
   busy,
   workstationSettings,
@@ -57,6 +58,7 @@ export function CounterWorkspace({
 }: {
   /** False while another work area is open: the till may not read again. */
   active?: boolean;
+  tab: CounterTab;
   session: LocalSession;
   busy: boolean;
   workstationSettings: WorkstationSettings;
@@ -92,12 +94,6 @@ export function CounterWorkspace({
   onCounterTab?: (tab: CounterTab) => void;
 }) {
   const { t } = useI18n();
-  const [tab, setTab] = useState<CounterTab>('sell');
-
-  useEffect(() => {
-    onCounterTab?.(tab);
-  }, [tab, onCounterTab]);
-
   const tabs = useMemo(() => [
     { id: 'sell', label: t('Sell') },
     { id: 'payments', label: t('Take payment') },
@@ -105,13 +101,13 @@ export function CounterWorkspace({
     { id: 'items', label: t('Correct an item') },
     { id: 'history', label: t('Saved copies'), hint: heldCount === null ? undefined : String(heldCount) },
     { id: 'activity', label: t('Cashier activity') },
-  ], [t, heldCount]);
+  ].map(item => ({ ...item, disabled: busy })), [t, heldCount, busy]);
 
-  const select = useCallback((id: string) => setTab(id as CounterTab), []);
+  const select = (id: string) => { if (!busy) onCounterTab?.(id as CounterTab); };
 
   return <div className="counter-workspace">
     <WorkspaceTabs tabs={tabs} activeId={tab} label={t('Counter sections')} onSelect={select}/>
-    <WorkspacePanel id="sell" activeId={tab} labelledBy="workspace-tab-sell">
+    <WorkspacePanel id="sell" activeId={tab} labelledBy="workspace-tab-sell" keepMounted>
       <CheckoutPanel active={active && tab === 'sell'} openReceipts={openReceipts} username={session.principal.username} customerRefreshToken={customerRefresh} disabled={busy} refreshToken={checkoutRefresh} workstationSettings={workstationSettings} printers={printers} shopProfile={shopProfile} onLocked={onLocked} onDirtyChange={onCheckoutDirty} onBusyChange={onCheckoutBusy} onPosted={onPosted}/>
     </WorkspacePanel>
     <WorkspacePanel id="payments" activeId={tab} labelledBy="workspace-tab-payments">

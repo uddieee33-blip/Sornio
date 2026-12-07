@@ -364,9 +364,10 @@ function App({ onLocked, session }: { onLocked: (detail?: string) => void; sessi
   }, [busy, dirty, native, onLocked]);
 
   const openCounterJob = useCallback((job: CounterTab, focusId?: string) => {
+    if (busy) return;
     setCounterTab(job);
     navigateTo('counter', focusId ?? (job === 'sell' ? 'checkout-search' : `workspace-tab-${job}`));
-  }, [navigateTo]);
+  }, [busy, navigateTo]);
 
   /**
    * The palette lists exactly the destinations this role's rail already
@@ -378,12 +379,12 @@ function App({ onLocked, session }: { onLocked: (detail?: string) => void; sessi
       { id: 'nav-overview', label: t('Overview'), group: t('Go to'), keywords: 'home day dashboard start', run: () => navigateTo('overview') },
       { id: 'job-sell', label: t('Start a sale'), group: t('Counter'), keywords: 'bill checkout new sale scan f2 invoice', shortcut: 'F2', run: () => openCounterJob('sell', 'checkout-search') },
       { id: 'job-payments', label: t('Take payment'), group: t('Counter'), keywords: 'upi card split cash collect money tend', run: () => openCounterJob('payments') },
-      { id: 'job-accounts', label: t('Find a customer'), group: t('Counter'), keywords: 'customer udhaar khata credit balance statement', run: () => openCounterJob('accounts') },
+      { id: 'job-accounts', label: t('Find a customer'), group: t('Counter'), keywords: 'customer udhar udhaar khata credit balance statement', run: () => openCounterJob('accounts') },
       { id: 'job-items', label: t('Correct an item'), group: t('Counter'), keywords: 'price stock count product sku fix', run: () => openCounterJob('items') },
       { id: 'job-history', label: t('Find a saved receipt'), group: t('Counter'), keywords: 'reprint receipt held bill resume', run: () => { setReceiptRequest(value => value + 1); openCounterJob('history'); } },
       { id: 'job-activity', label: t('Cashier activity'), group: t('Counter'), keywords: 'closing drawer audit z report cash', run: () => openCounterJob('activity') },
       { id: 'nav-stock', label: translate(businessProfile(draft.businessType).stockLabel), group: t('Go to'), keywords: 'items products stock inventory price gst barcode', run: () => navigateTo('stock') },
-      { id: 'nav-customers', label: translate(businessProfile(draft.businessType).customerLabel), group: t('Go to'), keywords: 'customer khata udhaar credit ledger', run: () => navigateTo('customers') },
+      { id: 'nav-customers', label: translate(businessProfile(draft.businessType).customerLabel), group: t('Go to'), keywords: 'customer khata udhar udhaar credit ledger', run: () => navigateTo('customers') },
       { id: 'nav-suppliers', label: t('Suppliers & purchases'), group: t('Go to'), keywords: 'supplier purchase order receive vendor', run: () => navigateTo('suppliers') },
       { id: 'nav-operations', label: t('Payments & closing'), group: t('Go to'), keywords: 'day close drawer cash float z report', run: () => navigateTo('operations') },
     ];
@@ -509,7 +510,7 @@ function App({ onLocked, session }: { onLocked: (detail?: string) => void; sessi
             finance={overviewFinance}
             financeState={overviewFinanceState}
             disabled={busy || !native || !snapshot}
-            onOpenCounter={() => navigateTo('counter', 'checkout-search')}
+            onOpenCounter={() => openCounterJob('sell', 'checkout-search')}
             onOpenStock={() => navigateTo('stock')}
             onOpenCustomers={() => navigateTo('customers')}
             onOpenSuppliers={() => navigateTo('suppliers')}
@@ -538,6 +539,7 @@ function App({ onLocked, session }: { onLocked: (detail?: string) => void; sessi
         <section id="area-counter" tabIndex={-1} aria-label="Counter" aria-labelledby="page-heading" hidden={workArea !== 'counter'}>{native && snapshot ?
           <CounterWorkspace
             active={workArea === 'counter'}
+            tab={counterTab}
             session={session}
             busy={busy}
             workstationSettings={workstationSettings}
@@ -565,7 +567,7 @@ function App({ onLocked, session }: { onLocked: (detail?: string) => void; sessi
             onOpenFinance={() => openFinanceTab('overview')}
             onCounterTab={setCounterTab}
           /> : null}</section>
-        <section id="area-stock" tabIndex={-1} aria-label="Items and stock" aria-labelledby="page-heading" hidden={workArea !== 'stock'}>{native && snapshot && hasCapability(draft.businessType, 'stockReview') ? <GroceryStockPanel refreshToken={inventoryRefresh} onLocked={onLocked}/> : null}{native && snapshot ? <InventoryPanel canAdd={canAdd} canCorrect={canCorrect} canManageGst={owner} refreshToken={inventoryRefresh} onSaved={refreshCheckout} disabled={busy} onLocked={onLocked} onDirtyChange={setCatalogDirty} onBusyChange={setCatalogBusy} onCountChange={reportCounts}/> : null}</section>
+        <section id="area-stock" tabIndex={-1} aria-label="Items and stock" aria-labelledby="page-heading" hidden={workArea !== 'stock'}>{native && snapshot ? <InventoryPanel canAdd={canAdd} canCorrect={canCorrect} canManageGst={owner} refreshToken={inventoryRefresh} onSaved={refreshCheckout} disabled={busy} onLocked={onLocked} onDirtyChange={setCatalogDirty} onBusyChange={setCatalogBusy} onCountChange={reportCounts}/> : null}{native && snapshot && hasCapability(draft.businessType, 'stockReview') ? <GroceryStockPanel refreshToken={inventoryRefresh} onLocked={onLocked}/> : null}</section>
         <section id="area-customers" tabIndex={-1} aria-label="Customers and udhaar" aria-labelledby="page-heading" hidden={workArea !== 'customers'}>{native && snapshot ? <CustomerPanel role={session.principal.role} disabled={busy} refreshToken={customerRefresh} onChanged={refreshCheckout} onBusyChange={setCustomerBusy} onDirtyChange={setCustomerDirty}/> : null}</section>
         <section id="area-suppliers" tabIndex={-1} aria-label="Suppliers and purchases" aria-labelledby="page-heading" hidden={workArea !== 'suppliers'}>{native && snapshot ? <SupplierPanel role={session.principal.role} disabled={busy} refreshToken={supplierRefresh} onChanged={refreshInventory} onBusyChange={setSupplierBusy} onDirtyChange={setSupplierDirty}/> : null}</section>
         <section id="area-operations" tabIndex={-1} aria-label="Payments and closing" aria-labelledby="page-heading" hidden={workArea !== 'operations'}>{native && snapshot ? <RetailPanel session={session} disabled={busy} refreshToken={retailRefresh} workstationSettings={workstationSettings} shopProfile={shopProfile} onChanged={retailChanged} onBusyChange={setRetailBusy} onDirtyChange={setRetailDirty}/> : null}</section>
