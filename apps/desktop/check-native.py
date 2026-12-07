@@ -173,6 +173,31 @@ def select_tender(option, expected_field):
     )
 
 
+def select_goods_receipt():
+    """Choose the first real receipt and prove its return lines rendered."""
+    def chosen():
+        try:
+            wrapper = window.child_window(
+                title="Goods receipt", control_type="ComboBox", visible_only=False,
+            ).wrapper_object()
+            text = wrapper.selected_text()
+            return bool(text) and text != "Choose a receipt"
+        except Exception:
+            return False
+
+    for _ in range(3):
+        focus_control("Goods receipt", "ComboBox")
+        send_keys("{HOME}{DOWN}{ENTER}", pause=0.15)
+        if poll(8, 0.2, chosen) and poll(8, 0.4, lambda: window.child_window(
+                title="Quantity to return", control_type="Edit", visible_only=False,
+            ).exists(timeout=0.5)):
+            return
+    raise AssertionError(
+        "No goods receipt was selected: 'Quantity to return' never rendered. "
+        f"Visible copy: {' | '.join(visible_product_labels()[:60])[:1500]}"
+    )
+
+
 def open_disclosure(title, revealed_title, revealed_type="Edit"):
     """Open a <details> summary via UIA ExpandCollapse (or verified SPACE) and
     confirm the revealed control is genuinely visible before continuing."""
@@ -1802,8 +1827,7 @@ try:
     fill("Payment reference", "NATIVE-BANK-PARTIAL")
     activate("Record payment")
     wait_until(30, 0.5, lambda: message_visible("Supplier statement · closing balance ₹50.00"))
-    focus_control("Goods receipt", "ComboBox")
-    send_keys("{HOME}{DOWN}{ENTER}", pause=0.2)
+    select_goods_receipt()
     fill("Quantity to return", "0.25")
     fill("Reason for the return", "Native accepted-stock return")
     activate("Record return")

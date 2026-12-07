@@ -171,6 +171,14 @@ class WorkAreaNavigation(unittest.TestCase):
         self.assertIn("finally:", balance)
         self.assertIn("CURRENT_AREA = area", source)
 
+    def test_native_goods_receipt_selection_proves_the_return_fields(self):
+        source = module_source(NATIVE)
+        helper = source.split("def select_goods_receipt():", 1)[1].split("\ndef ", 1)[0]
+        self.assertIn("for _ in range(3):", helper)
+        self.assertIn("selected_text()", helper)
+        self.assertIn('title="Quantity to return"', helper)
+        self.assertIn("select_goods_receipt()\n    fill(\"Quantity to return\", \"0.25\")", source)
+
     def test_assamese_receipt_checks_use_the_visible_counter_panel(self):
         source = module_source(NATIVE)
         receipt = source.split("def verify_assamese_receipt():", 1)[1].split("\ndef ", 1)[0]
