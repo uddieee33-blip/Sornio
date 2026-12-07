@@ -52,6 +52,9 @@ reports the `uddieee33-blip` account, and `git fetch origin` succeeds.
 no object), page heights 5866 / 6251 / 8800 px.
 `docs/reviews/w12-2/after/` is this branch, page heights 6095 / 6452 / 8873 px.
 All captures at 1440×900, 834×1112, 390×844, zero console or page errors.
+The two mobile full-page images (8800 and 8873 px) exceed Chromium's ~8192 px
+single-shot capture surface, so both are stitched from tiles at real scroll
+positions — see 7b. Desktop and tablet are single-shot.
 
 The tall page heights are real: the site is a long editorial page, not a
 six-section SaaS brochure. That is the founder's chosen composition and it is
@@ -333,6 +336,24 @@ duplicated 57 KB of gradients into each of five lockups for no reason. It is
 reverted; the diff against the previous commit on `public/brand/*.svg` is empty.
 Kept here because it is exactly the kind of change that looks correct in
 isolation and shows up later as a 5× larger asset.
+
+**A capture artifact that looked like a page bug.** The mobile full-page image
+ended with a second header and a second hero below the footer. The page is not
+duplicated: the DOM has one `<header>`, one `<h1>`, and a viewport-sized capture
+at the bottom of the page shows FAQ → CTA → footer, correct. The mobile document
+is 8873 px tall and Chromium's single-shot full-page capture surface is ~8192 px
+on this platform, so the top of the page is composited a second time at the
+bottom of the oversized canvas. The desktop page (6095 px) is under the limit and
+never showed it.
+
+That makes the previous `after/mobile-full.png` — and the `before/` one, 8800 px
+— wrong evidence, so both are replaced with a stitched capture: tiles are taken
+at real scroll positions, composed at their offsets, and the fixed header is
+hidden after the first tile so it is not repeated down the seam. The stitched
+mobile image is 390×8873 with a single header and a single footer. `land.mjs`
+still takes one-shot full-page shots, which is fine for desktop and tablet and
+is not fine for this mobile page; that limitation is now in the tooling notes
+rather than being silently baked into the deliverable.
 
 ## 8. CI on the pull request
 
