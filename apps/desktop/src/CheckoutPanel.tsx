@@ -153,13 +153,13 @@ export function CheckoutPanel({ active = true, openReceipts = 0, username, disab
   const [failed, setFailed] = useState(false);
   const [message, setMessage] = useState('Opening checkout…');
 
-  useEffect(() => { if (review) confirmButton.current?.focus(); }, [review]);
+  useEffect(() => { if (active && review) confirmButton.current?.focus(); }, [active, review]);
   useEffect(() => {
-    if (pending && !invoice && !busy) {
-      const active = document.activeElement;
-      if (!active || active === document.body || active === document.documentElement) retryButton.current?.focus();
+    if (active && pending && !invoice && !busy) {
+      const focused = document.activeElement;
+      if (!focused || focused === document.body || focused === document.documentElement) retryButton.current?.focus();
     }
-  }, [pending, invoice, busy]);
+  }, [active, pending, invoice, busy]);
   useEffect(() => {
     const target = pendingFocus.current;
     if (!active || !target || busy) return;
@@ -180,7 +180,7 @@ export function CheckoutPanel({ active = true, openReceipts = 0, username, disab
     }
   });
   useEffect(() => {
-    if (!active || !ready || busy || invoice || pending || historyOpen) return;
+    if (!active || !ready || busy || invoice || pending || historyOpen || review) return;
     const searchEl = searchInput.current, focusedElement = document.activeElement;
     if (!searchEl) return;
     // A delayed read must not redirect typing from another form or an active
@@ -190,7 +190,7 @@ export function CheckoutPanel({ active = true, openReceipts = 0, username, disab
       if (focusedElement !== searchEl && (focusedElement.matches('input, textarea, select') || focusedElement instanceof HTMLElement && focusedElement.isContentEditable)) return;
     }
     searchEl.focus();
-  }, [active, ready, busy, invoice, pending, historyOpen]);
+  }, [active, ready, busy, invoice, pending, historyOpen, review]);
 
   const submitting = useRef(false);
   const readGeneration = useRef(0);
@@ -1103,8 +1103,9 @@ export function CheckoutPanel({ active = true, openReceipts = 0, username, disab
         <button ref={retryButton} aria-keyshortcuts="Alt+Enter Meta+Enter" type="button" disabled={busy || disabled} onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); if (deliberateCheckoutConfirm({key:event.key,altKey:event.altKey,metaKey:event.metaKey,ctrlKey:event.ctrlKey,shiftKey:event.shiftKey,repeat:event.repeat,isComposing:event.nativeEvent.isComposing})) void confirm(pending); } }} onClick={() => void confirm(pending)}>Retry same sale</button>
         {refused ? <button type="button" className="quiet-button" disabled={busy || disabled} onClick={() => void release(false)}>Edit refused sale</button> : null}
       </div> : null}
-      <fieldset disabled={blocked || review}>
-        <div className="checkout-stage"><p className="checkout-stage-label">{translate('1 · Items')}</p>
+      <div className="checkout-workbench">
+      <fieldset className="checkout-compose" disabled={blocked || review}>
+        <div className="checkout-discovery"><div className="checkout-stage"><p className="checkout-stage-label">{translate('1 · Items')}</p>
         <label htmlFor="checkout-search">Search items for sale</label><input ref={searchInput} id="checkout-search" onKeyDown={event => {
           const suffixMode = workstationSettings?.barcodeSuffix ?? 'enter_or_tab';
           if (event.repeat || event.nativeEvent.isComposing || blocked || review) return;
@@ -1129,12 +1130,13 @@ export function CheckoutPanel({ active = true, openReceipts = 0, username, disab
         }} type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder="Item name or code"/>
         <ul className="checkout-results" aria-label="Items available for sale">{matching.slice(0, 50).map(product => <li key={product.id}>
           <div><strong>{product.name}</strong><span>{product.sku} · {quantity(product.stockMilli)} {product.unit} available · {money(product.unitPricePaise)} / {product.unit}</span></div>
-          <button type="button" disabled={product.stockMilli === 0} aria-label={`Add ${product.name} to sale`} onClick={() => add(product)}>{cart.some(line => line.productId === product.id) ? 'In sale' : 'Add'}</button>
+          <button type="button" disabled={product.stockMilli === 0} aria-label={`Add ${product.name} to sale`} onClick={() => add(product)}>{product.stockMilli === 0 ? 'Out of stock' : cart.some(line => line.productId === product.id) ? 'In sale' : 'Add'}</button>
         </li>)}</ul>
         {matching.length > 50 ? <p className="muted">Showing the first 50 matches. Refine the search.</p> : null}
         {matching.length === 0 ? <p className="muted">No matching sale items.</p> : null}
         </div>
-        <div className="checkout-stage"><p className="checkout-stage-label">{translate('2 · Current sale')}</p>
+        </div>
+        <div className="checkout-composition"><div className="checkout-stage"><p className="checkout-stage-label">{translate('2 · Current sale')}</p>
         {cart.length > 0 && !heldActive ? (
           <div className="checkout-cart-actions">
             {clearCartPrompt ? <>
@@ -1147,6 +1149,7 @@ export function CheckoutPanel({ active = true, openReceipts = 0, username, disab
             </> : <button type="button" className="quiet-button" onClick={() => setClearCartPrompt(true)}>{translate('Clear cart')}</button>}
           </div>
         ) : null}
+        {cart.length === 0 ? <p className="muted">No items yet. Search or scan an item to start.</p> : null}
         <ul className="checkout-cart" aria-label="Current sale items">{cart.map((line, index) => {
           const product = productMap.get(line.productId);
           const currentQuantity = parseFixedDecimal(line.typedQuantity, 3);
@@ -1313,8 +1316,10 @@ export function CheckoutPanel({ active = true, openReceipts = 0, username, disab
           {!canApproveDiscounts ? <p className="field-hint">Only a signed-in owner or manager can complete a discounted sale. Remove the discount or ask them to sign in.</p> : <p className="field-hint">You can authorise this discount. It is recorded with the sale.</p>}
         </fieldset>
         </div>
+        </div>
       </fieldset>
-      {!pending && cart.length ? <>
+      {!pending ? <aside className={`checkout-summary${reviewedSale ? " is-reviewing" : ""}`} aria-label="Sale summary">
+      {!cart.length ? <><h3>Sale summary</h3><p className="muted">Add an item to see the total and review the sale.</p></> : <>
         {currentQuoteError && !review ? <div className="checkout-quote-error" role="alert">
           <p>{currentQuoteError.message}</p>
           <button type="button" className="quiet-button" disabled={busy || disabled} onClick={() => void refresh()}>{translate('Refresh prices, stock and tax')}</button>
@@ -1349,7 +1354,9 @@ export function CheckoutPanel({ active = true, openReceipts = 0, username, disab
           <button type="button" className="quiet-button" disabled={disabled || busy} onClick={cancelReview}>Edit sale</button>
         </div>
           : <button type="button" aria-busy={Boolean(activePendingReview)} disabled={blocked || !preview || Boolean(problem)} onClick={() => startConfirmation(false)}>Review sale</button>}
-      </> : null}
+      </>}
+      </aside> : null}
+      </div>
     </>}
   </section>;
 }

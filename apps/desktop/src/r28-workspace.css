@@ -519,3 +519,30 @@ th { font-variant-numeric: tabular-nums; }
 .csv-import-panel { max-width: 900px; padding: 4px 0 10px; }
 .csv-import-panel h3 { margin: 6px 0; font-size: var(--text-sm); }
 .csv-import-panel textarea { min-height: 120px; }
+
+/* Counter workbench: native quotation and posting remain the sole authority. */
+.checkout-workbench { display: grid; grid-template-columns: minmax(0, 1fr) minmax(220px, 0.35fr); gap: 20px; align-items: start; }
+.checkout-compose { display: grid; grid-template-columns: minmax(240px, 0.85fr) minmax(300px, 1fr); gap: 20px; align-items: start; }
+.checkout-discovery, .checkout-composition, .checkout-summary { min-width: 0; }
+.checkout-summary { position: sticky; top: 76px; padding: 16px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface-subtle); }
+.checkout-summary.is-reviewing { position: static; }
+.checkout-summary h3 { margin: 0 0 12px; font-size: 15px; }
+.checkout-summary .checkout-totals { max-width: none; margin: 0 0 16px; }
+.checkout-summary > button { width: 100%; }
+.checkout-summary .muted { margin-bottom: 12px; }
+.checkout-discovery .checkout-results { max-height: 340px; overscroll-behavior: contain; }
+.checkout-results li { padding: 9px 0; }
+.checkout-results strong, .checkout-cart strong { font-size: 14px; }
+.checkout-results span, .checkout-panel small { font-size: 12px; }
+.checkout-composition .checkout-quantity { flex-wrap: wrap; gap: 8px; }
+.checkout-composition .checkout-quantity > div:first-child { flex: 1 1 150px; }
+.checkout-composition .checkout-line-total { flex: 1 1 auto; }
+.checkout-stage:first-child { margin-top: 0; }
+@media (max-width: 1250px) {
+  .checkout-workbench { grid-template-columns: minmax(0, 1fr) minmax(210px, 0.4fr); }
+  .checkout-compose { grid-template-columns: 1fr; }
+}
+@media (max-width: 760px) {
+  .checkout-workbench { grid-template-columns: 1fr; }
+  .checkout-summary { position: static; }
+}
