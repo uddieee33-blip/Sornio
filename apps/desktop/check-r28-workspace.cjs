@@ -152,7 +152,12 @@ const executablePath = process.argv[3] || undefined;
     await page.waitForFunction(() => document.querySelector('#area-stock')?.hidden === false);
 
     // --- 3. The tab strip is a real tablist ----------------------------------
+    // Re-entering the counter restores the last job from session storage, so
+    // pick Sell explicitly rather than assuming which panel is open.
     await nav('counter').click();
+    await page.getByRole('tablist', { name: 'Counter sections', exact: true }).waitFor();
+    await page.waitForFunction(() => document.querySelector('#main')?.getAttribute('aria-busy') === 'false');
+    await tab('Sell').click();
     await revealed('sell');
     await tab('Sell').focus();
     await page.keyboard.press('ArrowRight');

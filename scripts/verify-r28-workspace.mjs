@@ -53,6 +53,12 @@ for (const [component, label] of [
 }
 ok('every counter job renders an existing, verified panel rather than a new one');
 
+// An inactive work area must not mount the till: a hidden counter that still
+// reads the cashier state would load a checkout on the Overview.
+assert.match(main, /workArea === 'counter' \?\s*\n\s*<CounterWorkspace/,
+  'the counter must mount only while its own work area is open');
+ok('the counter mounts only in its own work area, so Overview reads no cashier state');
+
 // The shell must not mint native commands to support the redesign.
 const shellCommands = new Set([...main.matchAll(/invoke(?:<[^>]*>)?\(\s*'([a-z_0-9]+)'/g)].map(m => m[1]));
 for (const command of shellCommands) {

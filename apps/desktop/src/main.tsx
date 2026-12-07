@@ -531,7 +531,10 @@ function App({ onLocked, session }: { onLocked: (detail?: string) => void; sessi
           ) : null}
         </section>
         {native && snapshot?.draft?.businessType === 'cafe' ? <section id="area-restaurant" tabIndex={-1} aria-label="Restaurant" aria-labelledby="page-heading" hidden={workArea !== 'restaurant'}><RestaurantPanel username={session.principal.username} owner={owner} disabled={busy}/></section> : null}
-        <section id="area-counter" tabIndex={-1} aria-label="Counter" aria-labelledby="page-heading" hidden={workArea !== 'counter'}>{native && snapshot ?
+        {/* The counter's own jobs (sell, payments, customers, history) live
+            here, so the counter mounts only when its area is the open one —
+            an inactive till must not read the cashier state on the Overview. */}
+        <section id="area-counter" tabIndex={-1} aria-label="Counter" aria-labelledby="page-heading" hidden={workArea !== 'counter'}>{native && snapshot && workArea === 'counter' ?
           <CounterWorkspace
             session={session}
             busy={busy}
