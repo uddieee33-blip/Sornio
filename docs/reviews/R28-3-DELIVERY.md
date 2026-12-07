@@ -39,3 +39,7 @@ No end-to-end scenario was executed on this candidate: bicycle cash sale; severa
 - [ ] Refine cash received/change and payment/review/completion flows using native capabilities; verify translations and error states.
 - [ ] Inspect final browser and Windows run results, historical upgrade, encrypted backup/restore and installed captures. Do not distribute an unqualified or unsigned installer as release-ready.
 - [ ] Obtain founder approval before merging or commercial release.
+
+## R28.3.1 continuation
+
+The local rendering blocker described above was subsequently overcome. See the [R28.3.1 qualification supplement](R28-3-1-QUALIFICATION.md) and its [actual rendered comparison gallery](r28-3-1-gallery/index.html). R28.3.1 is still **not qualified or complete**; its remaining gates and candidate-specific CI status are recorded there.
