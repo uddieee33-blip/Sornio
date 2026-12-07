@@ -198,6 +198,28 @@ def select_goods_receipt():
     )
 
 
+def choose_item(label, name):
+    """Select a dynamic catalogue option and verify the native ComboBox value."""
+    def selected():
+        try:
+            wrapper = window.child_window(
+                title=label, control_type="ComboBox", visible_only=False,
+            ).wrapper_object()
+            text = wrapper.selected_text()
+            return text is not None and (text == name or text.startswith(name + " ("))
+        except Exception:
+            return False
+
+    for _ in range(3):
+        combo = focus_control(label, "ComboBox")
+        combo.set_focus()
+        send_keys("{HOME}", pause=0.05)
+        send_keys(name, with_spaces=True, vk_packet=False, pause=0.05)
+        if poll(8, 0.2, selected):
+            return
+    raise AssertionError(f"Could not select {name!r} in {label!r}")
+
+
 def open_disclosure(title, revealed_title, revealed_type="Edit"):
     """Open a <details> summary via UIA ExpandCollapse (or verified SPACE) and
     confirm the revealed control is genuinely visible before continuing."""
@@ -1765,9 +1787,8 @@ try:
     activate("Restore supplier")
     wait_until(30, 0.5, lambda: message_visible("Supplier restored."))
     window.capture_as_image().save(OUTPUT / "windows-suppliers.png")
-    focus_control("Item", "ComboBox")
     # Catalogue order changes when the mixed-tender fixture adds ghee.
-    send_keys("%{DOWN}Sample{ENTER}", pause=0.1, vk_packet=False)
+    choose_item("Item", "Sample native rice")
     fill("Quantity", "2")
     fill("Unit cost (₹)", "100")
     activate("Create draft order")

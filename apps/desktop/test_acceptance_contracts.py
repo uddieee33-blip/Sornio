@@ -171,6 +171,13 @@ class WorkAreaNavigation(unittest.TestCase):
         self.assertIn("finally:", balance)
         self.assertIn("CURRENT_AREA = area", source)
 
+    def test_native_purchase_order_item_selection_is_verified(self):
+        source = module_source(NATIVE)
+        helper = source.split("def choose_item(label, name):", 1)[1].split("\ndef ", 1)[0]
+        self.assertIn("selected_text()", helper)
+        self.assertIn("for _ in range(3):", helper)
+        self.assertIn('choose_item("Item", "Sample native rice")\n    fill("Quantity", "2")', source)
+
     def test_preserved_native_receipt_is_read_after_returning_to_counter(self):
         source = module_source(NATIVE)
         self.assertIn(
