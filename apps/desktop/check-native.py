@@ -53,17 +53,8 @@ app = None
 window = None
 CURRENT_AREA = "overview"
 # The immutable Phase 23 0.3.0 seed predates stable nav-{id} attributes and
-# opens on Counter, not Overview. Its rail links still have these product
-# labels; keep that compatibility path explicit instead of probing a new build.
-LEGACY_AREA_LABELS = {
-    "restaurant": "Tables & kitchen",
-    "counter": "Counter",
-    "stock": "Items & stock",
-    "customers": "Customers & credit",
-    "suppliers": "Suppliers & purchases",
-    "operations": "Payments & closing",
-    "settings": "Business & settings",
-}
+# opens on Counter, not Overview. Its work-area panels coexist in one scrolling
+# page, so focused input reaches them directly without a rail-link activation.
 
 
 def focus_control(title, control_type):
@@ -259,22 +250,6 @@ def open_disclosure(title, revealed_title, revealed_type="Edit"):
     )
 
 
-def activate_link(title):
-    """Click a rail navigation link by its accessible name.
-
-    WebView2 exposes a[href] as Hyperlink on some builds and as Button on
-    others, so try both; Enter/Space activates the real link.
-    """
-    for control_type in ("Hyperlink", "Button"):
-        target = window.child_window(title=title, control_type=control_type, visible_only=False)
-        if not target.exists(timeout=1.0):
-            continue
-        focus_control(title, control_type)
-        send_keys("{ENTER}" if control_type == "Hyperlink" else "{SPACE}", pause=0.1)
-        return
-    raise AssertionError(f"Navigation link not found as Hyperlink or Button: {title}")
-
-
 def activate_work_area(area):
     """Navigate by the rail link's stable DOM id, then prove its panel is visible.
 
@@ -286,17 +261,14 @@ def activate_work_area(area):
     """
     global CURRENT_AREA
     if BASELINE:
-        for attempt in range(2):
-            try:
-                activate_link(LEGACY_AREA_LABELS[area])
-                wait_until(15, 0.2, lambda: window.child_window(
-                    auto_id=f"area-{area}", visible_only=True,
-                ).exists(timeout=0.2))
-                CURRENT_AREA = area
-                return
-            except Exception:
-                if attempt == 1:
-                    raise
+        # 0.3.0 renders every work area in one scrolling page. The original
+        # fixture reached each field directly; focus_control performs the real
+        # ScrollItem action. Do not invent a navigation contract this version
+        # does not expose.
+        wait_until(15, 0.2, lambda: window.child_window(
+            auto_id=f"area-{area}", visible_only=True,
+        ).exists(timeout=0.2))
+        CURRENT_AREA = area
         return
     for attempt in range(2):
         for control_type in ("Hyperlink", "Button"):
