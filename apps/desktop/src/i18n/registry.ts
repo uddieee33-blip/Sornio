@@ -83,8 +83,9 @@ const LATIN_STACK = ['Inter', '"Segoe UI"', 'system-ui', 'sans-serif'];
 /**
  * English plus the 22 languages of the Eighth Schedule. Order follows the
  * mission's implementation sequence. Only `en` and `as` are `available` in this
- * build; the rest are registered infrastructure awaiting their own completion
- * pass. Registering a language here does NOT claim it is implemented.
+ * build; `hi` and `pa` have verified partial catalogues and bundled fonts but
+ * stay unselectable until full UI translation and linguistic review finish.
+ * Registering a language here does NOT claim it is implemented.
  */
 export const LANGUAGES: readonly LanguageEntry[] = [
   { code: 'en', englishName: 'English', nativeName: 'English', locale: 'en-IN', supportedScripts: ['Latn'], defaultScript: 'Latn', direction: 'ltr', fontStack: LATIN_STACK, pluralCategories: ['one', 'other'], status: 'complete', available: true },
@@ -93,7 +94,7 @@ export const LANGUAGES: readonly LanguageEntry[] = [
   { code: 'brx', englishName: 'Bodo', nativeName: 'बड़ो', locale: 'brx-IN', supportedScripts: ['Deva'], defaultScript: 'Deva', direction: 'ltr', fontStack: DEVANAGARI_STACK, pluralCategories: ['one', 'other'], status: 'not-started', available: false, note: 'Devanagari. Low-resource; web catalogue uses IndicTrans2.' },
   { code: 'doi', englishName: 'Dogri', nativeName: 'डोगरी', locale: 'doi-IN', supportedScripts: ['Deva'], defaultScript: 'Deva', direction: 'ltr', fontStack: DEVANAGARI_STACK, pluralCategories: ['one', 'other'], status: 'not-started', available: false, note: 'Devanagari; historically also Takri/Arabic.' },
   { code: 'gu', englishName: 'Gujarati', nativeName: 'ગુજરાતી', locale: 'gu-IN', supportedScripts: ['Gujr'], defaultScript: 'Gujr', direction: 'ltr', fontStack: ['"Noto Sans Gujarati"', '"Nirmala UI"', '"Segoe UI"', 'sans-serif'], pluralCategories: ['one', 'other'], status: 'not-started', available: false },
-  { code: 'hi', englishName: 'Hindi', nativeName: 'हिन्दी', locale: 'hi-IN', supportedScripts: ['Deva'], defaultScript: 'Deva', direction: 'ltr', fontStack: DEVANAGARI_STACK, pluralCategories: ['one', 'other'], status: 'not-started', available: false },
+  { code: 'hi', englishName: 'Hindi', nativeName: 'हिन्दी', locale: 'hi-IN', supportedScripts: ['Deva'], defaultScript: 'Deva', direction: 'ltr', fontStack: DEVANAGARI_STACK, pluralCategories: ['one', 'other'], status: 'in-progress', available: false, note: 'Devanagari; Sornio Devanagari 400/700 bundled offline. Partial catalogue covers R25 shell, settings, appearance, checkout totals and core receipt strings; full desktop catalogue and native linguistic review pending, so not selectable.' },
   { code: 'kn', englishName: 'Kannada', nativeName: 'ಕನ್ನಡ', locale: 'kn-IN', supportedScripts: ['Knda'], defaultScript: 'Knda', direction: 'ltr', fontStack: ['"Noto Sans Kannada"', '"Nirmala UI"', '"Segoe UI"', 'sans-serif'], pluralCategories: ['one', 'other'], status: 'not-started', available: false },
   { code: 'ks', englishName: 'Kashmiri', nativeName: 'کٲشُر', locale: 'ks-IN', supportedScripts: ['Arab', 'Deva'], defaultScript: 'Arab', direction: 'rtl', fontStack: ['"Noto Nastaliq Urdu"', '"Nirmala UI"', '"Segoe UI"', 'sans-serif'], pluralCategories: ['one', 'other'], status: 'not-started', available: false, note: 'RTL Perso-Arabic default; Devanagari variant exists. Requires bidi investigation.' },
   { code: 'kok', englishName: 'Konkani', nativeName: 'कोंकणी', locale: 'kok-IN', supportedScripts: ['Deva', 'Knda', 'Mlym', 'Latn'], defaultScript: 'Deva', direction: 'ltr', fontStack: DEVANAGARI_STACK, pluralCategories: ['one', 'other'], status: 'not-started', available: false, note: 'Official Devanagari; Kannada/Malayalam/Roman variants in regional use. Script decision required.' },
@@ -103,7 +104,7 @@ export const LANGUAGES: readonly LanguageEntry[] = [
   { code: 'mr', englishName: 'Marathi', nativeName: 'मराठी', locale: 'mr-IN', supportedScripts: ['Deva'], defaultScript: 'Deva', direction: 'ltr', fontStack: DEVANAGARI_STACK, pluralCategories: ['one', 'other'], status: 'not-started', available: false, note: 'Devanagari; historically Modi script.' },
   { code: 'ne', englishName: 'Nepali', nativeName: 'नेपाली', locale: 'ne-IN', supportedScripts: ['Deva'], defaultScript: 'Deva', direction: 'ltr', fontStack: DEVANAGARI_STACK, pluralCategories: ['one', 'other'], status: 'not-started', available: false },
   { code: 'or', englishName: 'Odia', nativeName: 'ଓଡ଼ିଆ', locale: 'or-IN', supportedScripts: ['Orya'], defaultScript: 'Orya', direction: 'ltr', fontStack: ['"Noto Sans Oriya"', '"Nirmala UI"', '"Segoe UI"', 'sans-serif'], pluralCategories: ['one', 'other'], status: 'not-started', available: false },
-  { code: 'pa', englishName: 'Punjabi', nativeName: 'ਪੰਜਾਬੀ', locale: 'pa-IN', supportedScripts: ['Guru', 'Arab'], defaultScript: 'Guru', direction: 'ltr', fontStack: ['"Sornio Gurmukhi"', '"Noto Sans Gurmukhi"', '"Nirmala UI"', '"Raavi"', '"Segoe UI"', 'sans-serif'], pluralCategories: ['one', 'other'], status: 'in-progress', available: false, note: 'Gurmukhi (India) default; Shahmukhi (Arab, Pakistan) variant. A 33-phrase receipt-only catalogue exists; full UI not yet done.' },
+  { code: 'pa', englishName: 'Punjabi', nativeName: 'ਪੰਜਾਬੀ', locale: 'pa-IN', supportedScripts: ['Guru', 'Arab'], defaultScript: 'Guru', direction: 'ltr', fontStack: ['"Sornio Gurmukhi"', '"Noto Sans Gurmukhi"', '"Nirmala UI"', '"Raavi"', '"Segoe UI"', 'sans-serif'], pluralCategories: ['one', 'other'], status: 'in-progress', available: false, note: 'Gurmukhi (India) default; Shahmukhi (Arab, Pakistan) variant. Sornio Gurmukhi 400/700 bundled offline. Partial catalogue covers receipts, returns, GST checkout and R25 shell/settings/appearance strings; full desktop UI catalogue and native linguistic review pending, so not selectable in the UI picker (selectable for receipts).' },
   { code: 'sa', englishName: 'Sanskrit', nativeName: 'संस्कृतम्', locale: 'sa-IN', supportedScripts: ['Deva'], defaultScript: 'Deva', direction: 'ltr', fontStack: DEVANAGARI_STACK, pluralCategories: ['one', 'two', 'other'], status: 'not-started', available: false, note: 'Sanskrit distinguishes dual in classical grammar; CLDR cardinal is one/other.' },
   { code: 'sat', englishName: 'Santali', nativeName: 'ᱥᱟᱱᱛᱟᱲᱤ', locale: 'sat-IN', supportedScripts: ['Olck', 'Deva', 'Beng', 'Orya', 'Latn'], defaultScript: 'Olck', direction: 'ltr', fontStack: ['"Noto Sans Ol Chiki"', '"Nirmala UI"', '"Segoe UI"', 'sans-serif'], pluralCategories: ['one', 'two', 'other'], status: 'not-started', available: false, note: 'Ol Chiki default; also written in Devanagari/Bengali/Odia/Roman. Ol Chiki shaping investigation required.' },
   { code: 'sd', englishName: 'Sindhi', nativeName: 'سنڌي', locale: 'sd-IN', supportedScripts: ['Arab', 'Deva'], defaultScript: 'Arab', direction: 'rtl', fontStack: ['"Noto Nastaliq Urdu"', '"Nirmala UI"', '"Segoe UI"', 'sans-serif'], pluralCategories: ['one', 'other'], status: 'not-started', available: false, note: 'RTL Perso-Arabic default in India; Devanagari variant also used. Script decision + bidi required.' },
@@ -131,7 +132,7 @@ export function availableLanguages(): LanguageEntry[] {
 
 /**
  * The native side validates against this exact list before persisting. Kept in
- * sync with `UI_LANGUAGE_CODES` in apps/desktop/src-tauri/src/main.rs by the
- * desktop i18n verification script.
+ * sync with `UI_LANGUAGE_CODES` in packages/local-store/src/ui_preferences.rs by
+ * the desktop i18n verification script.
  */
 export const LANGUAGE_CODES: readonly LanguageCode[] = LANGUAGES.map((entry) => entry.code);

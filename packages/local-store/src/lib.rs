@@ -74,6 +74,7 @@ mod schema_rollback;
 pub mod security_history;
 mod session_signout;
 pub mod staff_access;
+pub mod ui_preferences;
 pub mod workstation_settings;
 
 #[cfg(test)]
@@ -184,6 +185,12 @@ pub enum StoreError {
     RateLimited,
     #[error("Local access could not be checked. Keep the original database and Windows profile.")]
     AccessUnavailable,
+    #[error("That interface language is not available.")]
+    InvalidUiLanguage,
+    #[error("That interface appearance is not available.")]
+    InvalidUiAppearance,
+    #[error("The interface preference could not be saved on this PC.")]
+    UiPreferenceStorage,
     #[error("Choose a business type and keep the draft within its size limits.")]
     InvalidDraft,
     #[error("Check the item name, unit, price and stock quantity.")]

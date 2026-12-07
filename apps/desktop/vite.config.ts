@@ -6,5 +6,5 @@ export default defineConfig({
   resolve: { dedupe: ['react', 'react-dom'] },
   css: { postcss: { plugins: [] } },
   build: { target: 'es2022' },
-  server: { host: '127.0.0.1', port: 1420, strictPort: true },
+  server: { host: '0.0.0.0', port: 1420, strictPort: true, allowedHosts: ['.e2b.app'] },
 });

@@ -107,6 +107,44 @@ const state = {
 // the Rust bridge does, so the state has to be shared between the processes.
 const statePath = `${process.argv[2] || 'mock'}.state.json`;
 const fs = require('node:fs');
+const nodePath = require('node:path');
+const sidecarDir = nodePath.dirname(nodePath.resolve(statePath));
+// Mirrors packages/local-store/src/ui_preferences.rs for toolchain-free review.
+const UI_LANGUAGE_CODES = [
+  'en', 'as', 'bn', 'brx', 'doi', 'gu', 'hi', 'kn', 'ks', 'kok', 'mai', 'ml', 'mni', 'mr', 'ne',
+  'or', 'pa', 'sa', 'sat', 'sd', 'ta', 'te', 'ur',
+];
+const UI_APPEARANCE_CODES = ['system', 'light', 'dark'];
+function readSidecar(fileName, allowed) {
+  const file = nodePath.join(sidecarDir, fileName);
+  try {
+    const stat = fs.statSync(file);
+    if (!stat.isFile() || stat.size > 64) return undefined;
+    const code = fs.readFileSync(file, 'utf8').replace(/^\u{feff}/, '').trim();
+    return allowed.includes(code) ? code : undefined;
+  } catch { return undefined; }
+}
+function requireScope(args) {
+  const scope = args?.scope;
+  if (!scope || scope.businessId !== state.scope.businessId || scope.workspaceId !== state.scope.workspaceId) {
+    throw fail('workspace_mismatch');
+  }
+}
+function writeSidecar(fileName, allowed, value, invalidCode, args) {
+  requireScope(args);
+  if (typeof value !== 'string' || !allowed.includes(value)) throw fail(invalidCode);
+  const file = nodePath.join(sidecarDir, fileName);
+  const partial = file.replace(/\.txt$/, '.txt.partial');
+  fs.mkdirSync(sidecarDir, { recursive: true });
+  try {
+    fs.writeFileSync(partial, value, 'utf8');
+    fs.renameSync(partial, file);
+  } catch {
+    try { fs.unlinkSync(partial); } catch { /* already absent */ }
+    throw fail('unavailable');
+  }
+  return null;
+}
 function loadState() {
   let raw;
   try { raw = fs.readFileSync(statePath, 'utf8'); } catch { return; /* first process to touch the file */ }
@@ -538,6 +576,8 @@ function postRetail(request) {
 function cashierState() {
   return {
     activeHeldBill: null,
+    ...(state.gstEnabled !== undefined ? { gstEnabled: Boolean(state.gstEnabled) } : {}),
+    pricingMode: state.gstConfig?.pricingMode ?? 'exclusive',
     products: state.products.map(p => ({ ...p })),
     checkout: null,
     reportsAllowed: local.principal?.role !== 'cashier',
@@ -584,8 +624,19 @@ function retailView(day, username, invoiceId) {
   };
 }
 
+function accessStatus(configured, unlocked) {
+  const status = { configured, unlocked };
+  const language = readSidecar('ui-language.txt', UI_LANGUAGE_CODES);
+  const appearance = readSidecar('ui-appearance.txt', UI_APPEARANCE_CODES);
+  if (language !== undefined) status.language = language;
+  if (appearance !== undefined) status.appearance = appearance;
+  return status;
+}
+
 const handlers = {
-  workspace_access_status: () => ({ configured: state.configured, unlocked: state.unlocked }),
+  workspace_access_status: () => accessStatus(state.configured, state.unlocked),
+  set_ui_language: args => writeSidecar('ui-language.txt', UI_LANGUAGE_CODES, args.language, 'invalid_language', args),
+  set_ui_appearance: args => writeSidecar('ui-appearance.txt', UI_APPEARANCE_CODES, args.appearance, 'invalid_appearance', args),
   read_local_session: () => {
     if (!state.configured) throw fail('not_configured');
     if (!local.principal) throw fail('locked');
@@ -597,7 +648,7 @@ const handlers = {
     state.unlocked = true;
     state.businessName = args.setup.businessName ?? 'Mock shop';
     local.principal = { id: 'owner', username: args.setup.username ?? 'owner', displayName: args.setup.displayName ?? 'Owner', role: 'owner', enabled: true, revision: 1 };
-    return { configured: true, unlocked: true };
+    return accessStatus(true, true);
   },
   unlock_workspace: args => {
     if (!state.configured) throw fail('not_configured');
@@ -606,7 +657,7 @@ const handlers = {
     else if (staff) local.principal = { ...staff };
     else throw fail('incorrect_password');
     state.unlocked = true;
-    return { configured: true, unlocked: true };
+    return accessStatus(true, true);
   },
   lock_workspace: () => { state.unlocked = false; local.principal = null; return null; },
   list_local_staff: () => state.staff.map(s => ({ ...s })),
@@ -684,6 +735,35 @@ const handlers = {
     return { ...product };
   },
   read_cashier_state: () => cashierState(),
+  // Synthetic review-bridge report for the Overview card. This is deliberately
+  // simple display data, not the native financial engine; CI's real bridge and
+  // Windows acceptance remain authoritative for paise, permissions and reports.
+  read_finance_overview: args => {
+    if (!['owner', 'manager'].includes(local.principal?.role)) throw fail('forbidden');
+    const invoices = state.invoices.filter(invoice => {
+      const day = istDay(invoice.createdAt);
+      return day >= args.from && day <= args.to;
+    });
+    const subtotal = invoices.reduce((sum, invoice) => sum + BigInt(invoice.subtotalPaise), 0n);
+    const tax = invoices.reduce((sum, invoice) => sum + BigInt(invoice.taxPaise), 0n);
+    const zero = {
+      from: args.from, to: args.to, status: 'actual', grossSalesPaise: String(subtotal),
+      discountsPaise: '0', discountsRecorded: false, salesReturnsPaise: '0', netSalesPaise: String(subtotal),
+      cogsPaise: '0', grossProfitPaise: String(subtotal), operatingExpensesPaise: '0', operatingProfitPaise: String(subtotal),
+      otherIncomePaise: '0', otherExpensesPaise: '0', netProfitPaise: String(subtotal),
+      gstOnSalesPaise: String(tax), gstOnReturnsPaise: '0', gstNetPayablePaise: String(tax), capitalExpensesPaise: '0',
+      cashFromSalesPaise: '0', digitalSalesPaise: '0', creditSalesPaise: '0', creditCollectionsPaise: '0',
+      supplierPaymentsPaise: '0', inventoryPurchasesPaise: '0', unknownCostMilli: '0', notes: [],
+    };
+    return {
+      from: args.from, to: args.to, profit: zero,
+      position: {
+        asOf: args.to, cashPaise: state.balances.cashPaise, bankPaise: '0', upiClearingPaise: '0', cardClearingPaise: '0',
+        receivablesPaise: state.balances.creditPaise, payablesPaise: '0', inventoryPaise: '0', gstPayablePaise: String(tax),
+      },
+      cashOpening: {}, cashClosing: {}, reconciliationStatus: 'reconciled', alerts: [],
+    };
+  },
   quote_local_invoice: args => quoteInvoice(args.request),
   prepare_local_checkout: args => {
     if (!/^[0-9a-f]{64}$/.test(args.request.reviewDigest ?? '')) throw fail('stale_review');
@@ -758,7 +838,8 @@ const handlers = {
     const request = args.r;
     const existing = state.customers.find(c => c.id === request.id);
     const customer = {
-      id: request.id, name: request.name, phone: request.phone ?? null,
+      id: request.id, name: request.name,
+      phone: request.phone?.trim() ? request.phone.replace(/[ ()-]/g, '') : null,
       creditLimitPaise: request.creditLimitPaise ?? null, creditDays: request.creditDays ?? 0,
       balancePaise: existing?.balancePaise ?? '0', overduePaise: '0',
       availableCreditPaise: request.creditLimitPaise === null ? null : String(request.creditLimitPaise - Number(existing?.balancePaise ?? 0)),
@@ -774,7 +855,9 @@ const handlers = {
   },
   find_local_customers: args => {
     const search = (args.search ?? '').toLowerCase();
-    return state.customers.filter(c => !search || c.name.toLowerCase().includes(search) || c.id.toLowerCase().includes(search)).map(c => ({ ...c }));
+    const phoneSearch = search.replace(/\D/g, '');
+    return state.customers.filter(c => !search || c.name.toLowerCase().includes(search) || c.id.toLowerCase().includes(search)
+      || (phoneSearch && String(c.phone ?? '').replace(/\D/g, '').includes(phoneSearch))).map(c => ({ ...c }));
   },
   prepare_local_credit: () => null,
   post_local_credit: args => {
