@@ -171,6 +171,14 @@ class WorkAreaNavigation(unittest.TestCase):
         self.assertIn("finally:", balance)
         self.assertIn("CURRENT_AREA = area", source)
 
+    def test_preserved_native_receipt_is_read_after_returning_to_counter(self):
+        source = module_source(NATIVE)
+        self.assertIn(
+            '# the product row instead of an unattributable rendered number.\n        activate_work_area("counter")\n        wait_until(30, 0.5, lambda: message_visible(\'Cash recorded: ₹701.64\'))',
+            source,
+            "the reinstall preservation stage must leave Settings before reading Counter balances",
+        )
+
     def test_native_goods_receipt_selection_proves_the_return_fields(self):
         source = module_source(NATIVE)
         helper = source.split("def select_goods_receipt():", 1)[1].split("\ndef ", 1)[0]

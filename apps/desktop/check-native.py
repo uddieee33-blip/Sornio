@@ -1115,6 +1115,7 @@ try:
         # would fail on every preserved workspace the lifecycle produces. The
         # preserved stock is asserted by check-purchasing-store.py, which reads
         # the product row instead of an unattributable rendered number.
+        activate_work_area("counter")
         wait_until(30, 0.5, lambda: message_visible('Cash recorded: ₹701.64'))
         wait_until(30, 0.5, lambda: message_visible('Credit receivable: ₹404.63'))
         window.child_window(title='Restore saved copy 3', control_type='Button', visible_only=False).wait('exists', timeout=30)
