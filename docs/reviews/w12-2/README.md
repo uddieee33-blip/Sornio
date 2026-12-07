@@ -222,7 +222,7 @@ That distinction is the founder's call to accept or reject.
 | Focus, landmarks, `aria-*` | unchanged from the baseline; the sculpture canvas is `aria-hidden`, the fallback mark is `aria-hidden`, and the object is described in text by the caption |
 | Reduced motion | hero object transform stays `none`; ScrollTrigger never mounts; section push-ins never mount |
 | Motion Off (appearance) | same path as reduced motion (`motionScale <= 0` short-circuits) |
-| No WebGL | SVG mark fallback; the first attempt overflowed the stage and was fixed in this pass (see below) |
+| No WebGL | SVG mark fallback, contained on both axes; measured inside the stage at eight viewports (see 7b) |
 | 320 / 390 / 834 / 1440 | captured; no horizontal overflow, no clipped sculpture, caption always clear of the object |
 | JS weight added | `three` + `gsap`/`ScrollTrigger`, both lazily imported inside effects, so neither is in the first-paint bundle for the hero copy |
 
@@ -291,19 +291,27 @@ bugs rather than noise:
 
 ---
 
-## 7b. Two things the captures caught
+## 7b. Three things the captures caught
 
-Both were found by looking at the rendered page again after CI went green, not
-by a test — which is the reason the captures exist.
+All three were found by looking at the rendered page or the builder again after
+CI went green, not by a test — which is the reason the captures exist. Two of
+the three were mistakes of mine, and the first was a *misreading* that produced
+a change description I had to retract.
 
-**The no-WebGL fallback overflowed its stage.** The hero stage is wider than it
-is tall, and the fallback mark is much taller than it is wide, so the
-width-only constraint (`width: min(46%, 300px)`) produced a mark whose height
-exceeded the stage. It read as a cropped, oversized letterform next to live
-text — worse than the empty box it was meant to replace. Now constrained on
-both axes (`max-height: calc(100% - 44px)` with `object-fit: contain`), so the
-fallback sits inside the same optical frame as the sculpture:
-`states/no-webgl-hero.png`.
+**A fallback "fix" that measurement did not support.** Looking at
+`states/no-webgl-hero.png` I read the fallback mark as overflowing its stage and
+wrote a both-axes constraint (`max-height` plus `object-fit`) to stop it. Then I
+measured it at eight viewports instead of trusting the impression:
+1440×900, 1280×720, 1024×600, 834×1112, 844×390, 768×900, 390×844. **It never
+left the stage box at any of them** — the tightest case was 768×900, where the
+mark ended 32 px inside the stage's bottom edge. So there was no overflow to
+fix, and the first version of this paragraph said there was; that was wrong.
+
+The constraint is kept, for a narrower and honest reason: it is the only thing
+binding in the short-and-wide band around 768×900, where the capped height
+drops from 398 px to 386 px and guarantees clearance instead of incidentally
+having it. Below and above that band it changes nothing. It is a guard, not a
+repair — worth having, not worth the sentence I first wrote about it.
 
 **A translation refresh that would have been cosmetic only.** `locales/en.json`
 was two releases behind the landing copy, so `npm run i18n:extract` had 22
