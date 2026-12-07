@@ -291,7 +291,43 @@ bugs rather than noise:
 
 ---
 
-## 8. What this is not
+## 8. CI on the pull request
+
+`gh pr checks 227` at the final commit:
+
+```
+Dependency audit                pass
+Historical SQLCipher (4.6.1-4.20) pass
+Lint, types, build              pass
+Real PostgreSQL concurrency     pass
+browser                         pass
+historical-sqlcipher            pass
+macos                           pass
+native-review                   pass
+Supabase Preview                skipping (not configured for this repo)
+```
+
+The first run failed **Dependency audit** on `serde_json` 1.0.154
+(RUSTSEC-2026-0649 and -0650, no patched 1.0.x for that version). The two Rust
+lockfiles were bumped to 1.0.157 — the version already sitting on `origin` in
+another arena branch and already auditing clean — and nothing else changed:
+no Cargo manifest, no source, no features. `npm run verify` was re-run after the
+bump and stays green (493 assertion lines).
+
+### Vercel preview: not available, and why
+
+No preview deployment exists for this branch. `gh api .../deployments` shows the
+newest preview from **4 November** and the newest production from 5 December;
+PRs #224, #225 and #226 — created in the same session — also carry no Vercel
+comment or check. Vercel's git integration appears to be inactive on this
+repository, so pushing a branch does not create a deployment, and the Vercel
+connector in this session authenticates to an account with **no projects and no
+team access** (`list_projects` → `[]`, `list_teams` → access denied), so it
+cannot create one either. I am not going to fabricate a preview URL. A working
+preview needs the Vercel GitHub app reconnected to `uddieee33-blip/Sornio` — after
+that, a redeploy of this branch is all that is required.
+
+## 9. What this is not
 
 * Not a merge. Not a production deploy.
 * Not an acceptance. The founder has not seen it. Nothing here is approval.
