@@ -28,6 +28,7 @@ import native_dialog  # noqa: E402
 import native_activation  # noqa: E402
 import native_focus  # noqa: E402
 import native_auth  # noqa: E402
+import native_appearance  # noqa: E402
 
 EXE = Path(os.environ.get("SORNIO_REVIEW_EXE", "apps/desktop/src-tauri/target/release/sornio-desktop.exe")).resolve()
 OUTPUT = Path("dist/native-review")
@@ -50,6 +51,19 @@ sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace")
 sys.stderr.reconfigure(encoding="utf-8", errors="backslashreplace")
 app = None
 window = None
+CURRENT_AREA = "overview"
+# The immutable Phase 23 0.3.0 seed predates stable nav-{id} attributes and
+# opens on Counter, not Overview. Its rail links still have these product
+# labels; keep that compatibility path explicit instead of probing a new build.
+LEGACY_AREA_LABELS = {
+    "restaurant": "Tables & kitchen",
+    "counter": "Counter",
+    "stock": "Items & stock",
+    "customers": "Customers & credit",
+    "suppliers": "Suppliers & purchases",
+    "operations": "Payments & closing",
+    "settings": "Business & settings",
+}
 
 
 def focus_control(title, control_type):
@@ -171,9 +185,86 @@ def select_tender(option, expected_field):
     )
 
 
+def select_goods_receipt():
+    """Choose the first real receipt and prove its return lines rendered."""
+    def chosen():
+        try:
+            wrapper = window.child_window(
+                title="Goods receipt", control_type="ComboBox", visible_only=False,
+            ).wrapper_object()
+            text = wrapper.selected_text()
+            return bool(text) and text != "Choose a receipt"
+        except Exception:
+            return False
+
+    for _ in range(3):
+        focus_control("Goods receipt", "ComboBox")
+        send_keys("{HOME}{DOWN}{ENTER}", pause=0.15)
+        if poll(8, 0.2, chosen) and poll(8, 0.4, lambda: window.child_window(
+                title="Quantity to return", control_type="Edit", visible_only=False,
+            ).exists(timeout=0.5)):
+            return
+    raise AssertionError(
+        "No goods receipt was selected: 'Quantity to return' never rendered. "
+        f"Visible copy: {' | '.join(visible_product_labels()[:60])[:1500]}"
+    )
+
+
+def choose_item(label, name):
+    """Select a dynamic catalogue option and verify the native ComboBox value."""
+    def selected():
+        try:
+            wrapper = window.child_window(
+                title=label, control_type="ComboBox", visible_only=False,
+            ).wrapper_object()
+            text = wrapper.selected_text()
+            return text is not None and (text == name or text.startswith(name + " ("))
+        except Exception:
+            return False
+
+    for _ in range(3):
+        combo = focus_control(label, "ComboBox")
+        combo.set_focus()
+        send_keys("{HOME}", pause=0.05)
+        send_keys(name, with_spaces=True, vk_packet=False, pause=0.05)
+        if poll(8, 0.2, selected):
+            return
+    raise AssertionError(f"Could not select {name!r} in {label!r}")
+
+
+def open_disclosure(title, revealed_title, revealed_type="Edit"):
+    """Open a <details> summary via UIA ExpandCollapse (or verified SPACE) and
+    confirm the revealed control is genuinely visible before continuing."""
+    target = window.child_window(title=title, control_type="Button", visible_only=False)
+    target.wait("exists", timeout=45)
+
+    def resolve():
+        control = target.wrapper_object()
+        try:
+            control.iface_scroll_item.ScrollIntoView()
+            control = target.wrapper_object()
+        except Exception:
+            pass
+        return control
+
+    def revealed():
+        return window.child_window(
+            title=revealed_title, control_type=revealed_type, visible_only=True,
+        ).exists(timeout=0.3)
+
+    return native_activation.open_disclosure(
+        resolve,
+        lambda: poll(2, 0.25, revealed),
+        lambda: (focus_control(title, "Button"), send_keys("{SPACE}", pause=0.15)),
+    )
+
+
 def activate_link(title):
-    """Click a rail navigation link. WebView2 exposes a[href] as Hyperlink on
-    some builds and as Button on others, so try both; Enter activates it."""
+    """Click a rail navigation link by its accessible name.
+
+    WebView2 exposes a[href] as Hyperlink on some builds and as Button on
+    others, so try both; Enter/Space activates the real link.
+    """
     for control_type in ("Hyperlink", "Button"):
         target = window.child_window(title=title, control_type=control_type, visible_only=False)
         if not target.exists(timeout=1.0):
@@ -182,6 +273,55 @@ def activate_link(title):
         send_keys("{ENTER}" if control_type == "Hyperlink" else "{SPACE}", pause=0.1)
         return
     raise AssertionError(f"Navigation link not found as Hyperlink or Button: {title}")
+
+
+def activate_work_area(area):
+    """Navigate by the rail link's stable DOM id, then prove its panel is visible.
+
+    The accessible name remains the primary product contract. The id is used by
+    installed acceptance after a UI-language change, when translating the link
+    name in the harness would itself become a second localization to maintain.
+    A real keyboard activation can occasionally be dropped while WebView is
+    re-rendering; retry the input, never the visibility requirement.
+    """
+    global CURRENT_AREA
+    if BASELINE:
+        for attempt in range(2):
+            try:
+                activate_link(LEGACY_AREA_LABELS[area])
+                wait_until(15, 0.2, lambda: window.child_window(
+                    auto_id=f"area-{area}", visible_only=True,
+                ).exists(timeout=0.2))
+                CURRENT_AREA = area
+                return
+            except Exception:
+                if attempt == 1:
+                    raise
+        return
+    for attempt in range(2):
+        for control_type in ("Hyperlink", "Button"):
+            target = window.child_window(auto_id=f"nav-{area}", control_type=control_type,
+                                         visible_only=False)
+            if not target.exists(timeout=1.0):
+                continue
+            try:
+                control = target.wrapper_object()
+                try:
+                    control.iface_scroll_item.ScrollIntoView()
+                    control = target.wrapper_object()
+                except Exception:
+                    pass
+                control.set_focus()
+                send_keys("{ENTER}" if control_type == "Hyperlink" else "{SPACE}", pause=0.1)
+                wait_until(15, 0.2, lambda: window.child_window(
+                    auto_id=f"area-{area}", visible_only=True,
+                ).exists(timeout=0.2))
+                CURRENT_AREA = area
+                return
+            except Exception:
+                if attempt == 1 and control_type == "Button":
+                    raise
+    raise AssertionError(f"Navigation link not found for work area: {area}")
 
 
 def ui_descendants(control_type=None):
@@ -284,9 +424,20 @@ def assert_locked():
 
 
 def assert_balances(cash, credit, stock):
-    wait_until(30, 0.5, lambda: message_visible(f"Cash recorded: ₹{cash}"))
-    wait_until(30, 0.5, lambda: message_visible(f"Credit receivable: ₹{credit}"))
-    wait_until(30, 0.5, lambda: message_visible(f"{stock} pcs"))
+    global CURRENT_AREA
+    original_area = CURRENT_AREA
+    try:
+        # UIA does not reliably expose hidden WebView panels. Read each figure
+        # in the work area that actually renders it, then leave the caller on
+        # its original panel so the next installed-app action stays valid.
+        activate_work_area("counter")
+        wait_until(30, 0.5, lambda: message_visible(f"Cash recorded: ₹{cash}"))
+        wait_until(30, 0.5, lambda: message_visible(f"Credit receivable: ₹{credit}"))
+        activate_work_area("stock")
+        wait_until(30, 0.5, lambda: message_visible(f"{stock} pcs"))
+    finally:
+        if CURRENT_AREA != original_area:
+            activate_work_area(original_area)
 
 
 def assert_closing_balance(paise):
@@ -461,11 +612,13 @@ def select_ui_language(position, expected_texts):
 
 def select_assamese():
     """Drive the real LanguagePicker to Assamese (the last bundled option)."""
+    activate_work_area("settings")
     select_ui_language("last", (AS_SAVED_NOTICE, AS_BUSINESS_NAME))
 
 
 def select_english():
     """Restore English so the surrounding acceptance runs against English copy."""
+    activate_work_area("settings")
     select_ui_language("first", ("Business name",))
 
 
@@ -501,7 +654,9 @@ def launch_assamese():
             focus_control(AS_LOCAL_PASSWORD, "Edit")
             send_keys("{ENTER}", pause=0.1)
         poll(40, 0.25, workspace_unlocked)
-    return focus_control(AS_BUSINESS_NAME, "Edit")
+    if not workspace_unlocked():
+        raise AssertionError("The installed application did not open its localized workspace")
+    return None
 
 
 def verify_assamese_receipt():
@@ -523,8 +678,9 @@ def verify_assamese_receipt():
     # Persistence: the gate itself must already be Assamese before unlock (the
     # native sidecar is read back through workspace_access_status on launch).
     launch_assamese()
-    wait_until(30, 0.5, lambda: message_visible(AS_BUSINESS_NAME))
-    # The remounted receipt renders in Assamese with Bengali digits (₹৩১.৮৮).
+    activate_work_area("counter")
+    # The business-name label belongs to Settings; the localized receipt is the
+    # visible Counter evidence after this restart.
     wait_until(30, 0.5, lambda: message_visible(AS_RECEIPT_HEADING))
     # WebView exposes the label and the interpolated amount as separate UIA nodes
     # (see assert_saved_total), and Bengali digits with a Latin decimal point can
@@ -557,6 +713,7 @@ def verify_assamese_receipt():
         raise AssertionError("Assamese receipt total must use Bengali digits (₹৩১.৮৮), not Latin")
     window.capture_as_image().save(OUTPUT / "windows-assamese-restarted.png")
     select_english()
+    activate_work_area("counter")
     print("Installed-desktop Assamese passed: language selection, native restart persistence, "
           "and a saved receipt rendered in Assamese with Bengali digits.")
 
@@ -569,20 +726,227 @@ def verify_assamese_quantity():
     stage that follows. Display localization must never reach the quantity parser.
     """
     select_assamese()
+    activate_work_area("counter")
     # The search and quantity labels are stable English copy; only the surrounding
     # chrome and the receipt localize, so these locators work under Assamese.
     fill("Search items for sale", "NATIVE-RICE")
     send_keys("{ENTER}", pause=0.2)
-    qty = focus_control("Quantity for Sample native rice (pcs)", "Edit")
-    fill("Quantity for Sample native rice (pcs)", "1.250")
-    assert qty.get_value() == "1.250", "Editable quantity must stay Latin ASCII under Assamese UI"
+    def quantity_value():
+        # Re-resolve a fresh UIA handle: a wrapper captured before ScrollIntoView
+        # or a trailing keystroke still dispatching can read back stale text.
+        try:
+            control = window.child_window(
+                title="Quantity for Sample native rice (pcs)", control_type="Edit",
+                visible_only=False,
+            ).wrapper_object()
+            return control.get_value()
+        except Exception:
+            return None
+
+    # fill() retries only once without polling; under the full-script Assamese
+    # font/digit relayout WebView2 can lag a trailing keystroke behind get_value().
+    for _ in range(3):
+        fill("Quantity for Sample native rice (pcs)", "1.250")
+        if poll(5, 0.25, lambda: quantity_value() == "1.250"):
+            break
+    observed = quantity_value()
+    assert observed == "1.250", (
+        f"Editable quantity must stay Latin ASCII under Assamese UI (observed {observed!r})"
+    )
     window.capture_as_image().save(OUTPUT / "windows-assamese-quantity.png")
     stop()
     launch_assamese()
+    activate_work_area("settings")
     wait_until(30, 0.5, lambda: message_visible(AS_BUSINESS_NAME))
     select_english()
     print("Installed-desktop Assamese passed: an editable quantity accepted Latin input (1.250) "
           "under the Assamese UI and the choice persisted across a second restart.")
+
+
+def device_data_dir():
+    return Path(os.environ["LOCALAPPDATA"]) / "com.sornio.localreview"
+
+
+def business_file_digests():
+    digests = {}
+    for name in ("workspace.db", "workspace.db-wal"):
+        path = device_data_dir() / name
+        if path.exists():
+            digests[name] = (path.stat().st_size, hashlib.sha256(path.read_bytes()).hexdigest())
+    assert "workspace.db" in digests, "workspace.db missing from device data dir"
+    return digests
+
+
+def select_appearance(mode):
+    """Drive the real AppearancePicker radio input by AutomationId + SPACE and
+    verify the native sidecar landed on disk (never just a transient notice)."""
+    sidecar = device_data_dir() / "ui-appearance.txt"
+    target = window.child_window(
+        auto_id=f"appearance-{mode}", control_type="RadioButton", visible_only=False,
+    )
+    target.wait("exists", timeout=45)
+
+    def saved():
+        try:
+            return sidecar.read_bytes() == mode.encode("ascii")
+        except OSError:
+            return False
+
+    for _ in range(3):
+        if saved():
+            break
+        control = target.wrapper_object()
+        try:
+            control.iface_scroll_item.ScrollIntoView()
+            control = target.wrapper_object()
+        except Exception:
+            pass
+        try:
+            control.set_focus()
+            if control.has_keyboard_focus():
+                send_keys("{SPACE}", pause=0.15)
+            else:
+                control.click_input()
+        except Exception:
+            control.click_input()
+        if poll(10, 0.25, saved):
+            break
+    assert poll(5, 0.25, saved), f"Appearance {mode!r} was not written to ui-appearance.txt"
+    wait_until(15, 0.25, lambda: message_visible("Appearance saved on this PC."))
+    require_selected_radio(mode)
+
+
+def assert_capture_tone(image_path, expected):
+    from PIL import Image
+    with Image.open(image_path) as image:
+        rgb = image.convert("RGB")
+        box = native_appearance.rail_sample_box(*rgb.size)
+        luma = native_appearance.median_luminance(rgb.crop(box).getdata())
+        actual = native_appearance.classify_luminance(luma)
+    assert actual == expected, (
+        f"{image_path.name}: expected {expected} appearance after restart, "
+        f"got {actual} (median luma {luma})"
+    )
+
+
+def capture_tone_matches(image_path, expected):
+    window.capture_as_image().save(image_path)
+    try:
+        assert_capture_tone(image_path, expected)
+        return True
+    except AssertionError:
+        return False
+
+
+def radio_control(mode):
+    """Resolve an AppearancePicker radio and realize it on screen first:
+    WebView2 sits Settings far below Checkout, and offscreen UIA nodes do not
+    reliably populate TogglePattern/SelectionItem state until scrolled in."""
+    target = window.child_window(
+        auto_id=f"appearance-{mode}", control_type="RadioButton", visible_only=False,
+    )
+    control = target.wrapper_object()
+    try:
+        control.iface_scroll_item.ScrollIntoView()
+        control = target.wrapper_object()
+    except Exception:
+        pass
+    return control
+
+
+def appearance_radio_details():
+    details = {}
+    for mode in ("system", "light", "dark"):
+        try:
+            details[mode] = native_activation.radio_selection_details(radio_control(mode))
+        except Exception as error:
+            details[mode] = f"{type(error).__name__}: {error}"
+    return details
+
+
+def selected_radio(mode):
+    try:
+        return native_activation.radio_is_selected(radio_control(mode))
+    except Exception:
+        return False
+
+
+def require_selected_radio(mode):
+    if not poll(15, 0.25, lambda: selected_radio(mode)):
+        raise AssertionError(
+            f"Appearance radio {mode!r} did not report checked in UIA; "
+            f"all radio probes={appearance_radio_details()}"
+        )
+
+
+def verify_appearance_restart_and_recovery():
+    """Installed Windows appearance acceptance: Dark and Light survive process
+    restart and paint before unlock; saving preferences leaves workspace.db and
+    workspace.db-wal byte-identical; a corrupted sidecar recovers to System on
+    launch with original credentials and financial balances intact; a valid
+    save recovers from corruption. Leaves the workspace empty, English, System.
+    """
+    global NEXT_GATE_TONE
+    sidecar = device_data_dir() / "ui-appearance.txt"
+
+    # login()/refuse_wrong_password() legitimately append auth audit rows on each
+    # launch, so re-baseline after unlock: between unlock and stop(), only an
+    # appearance save happens, and it must leave both DB and WAL byte-identical.
+    before = business_file_digests()
+    select_appearance("dark")
+    assert business_file_digests() == before, "Saving Dark appearance modified the encrypted database/WAL"
+    window.capture_as_image().save(OUTPUT / "windows-appearance-dark.png")
+    assert_capture_tone(OUTPUT / "windows-appearance-dark.png", "dark")
+
+    stop()
+    assert business_file_digests() == before, "Termination after Dark save altered database/WAL"
+    NEXT_GATE_TONE = "dark"
+    launch()
+    activate_work_area("settings")
+    restart_dark = OUTPUT / "windows-appearance-restart-dark.png"
+    window.capture_as_image().save(restart_dark)
+    assert_capture_tone(restart_dark, "dark")
+    assert_balances("53.13", "31.88", "2")
+
+    after_unlock = business_file_digests()
+    select_appearance("light")
+    assert business_file_digests() == after_unlock, "Saving Light appearance modified the encrypted database/WAL"
+    window.capture_as_image().save(OUTPUT / "windows-appearance-light.png")
+    assert_capture_tone(OUTPUT / "windows-appearance-light.png", "light")
+    stop()
+    assert business_file_digests() == after_unlock, "Termination after Light save altered database/WAL"
+    NEXT_GATE_TONE = "light"
+    launch()
+    activate_work_area("settings")
+    restart_light = OUTPUT / "windows-appearance-restart-light.png"
+    window.capture_as_image().save(restart_light)
+    assert_capture_tone(restart_light, "light")
+    assert_balances("53.13", "31.88", "2")
+
+    # Corrupted sidecar while stopped: invalid UTF-8 + unknown code. The gate
+    # must fall back to System (never crash or lock the operator out), and a
+    # subsequent valid save must replace the corrupted file cleanly.
+    after_unlock = business_file_digests()
+    stop()
+    sidecar.write_bytes(b"\xff\xfe\x00midnight\n" * 16)
+    launch()
+    activate_work_area("settings")
+    assert_balances("53.13", "31.88", "2")
+    after_unlock = business_file_digests()
+    # Corrupt read falls back to System in-session without rewriting the file.
+    require_selected_radio("system")
+    assert sidecar.read_bytes() == b"\xff\xfe\x00midnight\n" * 16, "Corrupt sidecar was rewritten on read"
+    # Space/click on an already-checked radio fires no React onChange, so save
+    # Dark first (proving a valid write replaces the corrupt bytes), then System
+    # so the backup stage that follows starts from a clean System preference.
+    select_appearance("dark")
+    window.capture_as_image().save(OUTPUT / "windows-appearance-recovered-dark.png")
+    assert_capture_tone(OUTPUT / "windows-appearance-recovered-dark.png", "dark")
+    select_appearance("system")
+    assert sidecar.read_bytes() == b"system"
+    assert business_file_digests() == after_unlock, "Appearance recovery modified the encrypted database/WAL"
+    print("Installed-desktop appearance passed: Dark/Light painted at the pre-unlock gate and after restart, "
+          "corrupted sidecar recovered safely, workspace.db and WAL byte-identical throughout.")
 
 
 def enter_password(setup=False, account="owner"):
@@ -637,6 +1001,11 @@ def access_alert_text():
 
 
 def workspace_unlocked():
+    # R26+ unlocks on Overview, where none of the legacy editor/search/receipt
+    # controls is visible. Prove the actual landing panel first; retain the
+    # control fallback for the immutable 0.3.0 upgrade baseline.
+    if window.child_window(auto_id="area-overview", visible_only=True).exists(timeout=0.1):
+        return True
     for title in ("Business name", "Search items for sale", "Saved invoice ID"):
         if window.child_window(title=title, control_type="Edit", visible_only=False).exists(timeout=0.1):
             return True
@@ -683,13 +1052,26 @@ def refuse_wrong_password():
     )
 
 
+# Optional one-shot pre-unlock gate tone consumed by the next launch() call.
+# Keeps launch(setup=False)'s signature stable for acceptance-contract checks.
+NEXT_GATE_TONE = None
+
+
 def launch(setup=False):
-    global app, window
+    global app, window, NEXT_GATE_TONE, CURRENT_AREA
+    gate_tone, NEXT_GATE_TONE = NEXT_GATE_TONE, None
     app = Application(backend="uia").start(str(EXE), timeout=60)
     # WebView accessibility nodes have different PIDs from their native window.
     window = Desktop(backend="uia").window(title_re="Sornio.*Local workspace review")
     window.wait("visible", timeout=60)
     assert_locked()
+    if gate_tone is not None:
+        # applyAppearance runs before setAccess renders the gate, but WebView2
+        # may composite one initial frame behind the DOM: poll a real capture
+        # BEFORE any password is entered so pre-unlock paint is truly proven.
+        gate_png = OUTPUT / f"windows-gate-{gate_tone}.png"
+        if not poll(15, 0.5, lambda: capture_tone_matches(gate_png, gate_tone)):
+            assert_capture_tone(gate_png, gate_tone)
     window.capture_as_image().save(OUTPUT / ("windows-first-setup.png" if setup else "windows-unlock.png"))
     if not setup:
         # Deterministic, self-diagnosing wrong-password refusal. A dropped submit
@@ -708,12 +1090,26 @@ def launch(setup=False):
         # SQLCipher database after the purchasing/retail lifecycle — has no
         # "Local password" field; blindly focusing it timed out the installed
         # offline fixture (round 10). Guard on the field's presence and give the
-        # unlock a longer window before the final Business-name assertion.
+        # unlock a longer window before the final workspace assertion.
         if window.child_window(title="Local password", control_type="Edit",
                                visible_only=False).exists(timeout=2):
             submit_unlock_via_password()
-        poll(40, 0.25, workspace_unlocked)
-    return focus_control("Business name", "Edit")
+    if not poll(40, 0.25, workspace_unlocked):
+        raise AssertionError("The installed application did not open its local workspace after unlock")
+    # R26+ deliberately opens on Overview. The declared 0.3.0 upgrade seed
+    # predates that panel and opens on Counter instead. Prove the actual
+    # landing state for each build, and reset the tracked area on every launch
+    # so later balance checks restore the panel the user is really viewing.
+    landing_area = "counter" if BASELINE else "overview"
+    wait_until(20, 0.25, lambda: window.child_window(
+        auto_id=f"area-{landing_area}", visible_only=True,
+    ).exists(timeout=0.2))
+    CURRENT_AREA = landing_area
+    landing_name = "baseline-counter" if BASELINE else "overview"
+    window.capture_as_image().save(
+        OUTPUT / (f"windows-{landing_name}-setup.png" if setup else f"windows-{landing_name}.png")
+    )
+    return None
 
 
 def attach_backup_controls():
@@ -752,7 +1148,9 @@ try:
         sys.exit(0)
     if '--verify-preserved' in sys.argv:
         print('mode: --verify-preserved (the reinstalled workspace must unlock with the original credentials; a fresh-setup screen is forbidden)')
-        field = launch()
+        launch()
+        activate_work_area("settings")
+        field = focus_control('Business name', 'Edit')
         if window.child_window(title='Business name for setup', control_type='Edit', visible_only=False).exists(timeout=0.1):
             raise AssertionError('--verify-preserved reached a fresh-setup screen: the preserved workspace was '
                                  'not found (argument forwarding or data preservation is broken)')
@@ -768,16 +1166,18 @@ try:
         # would fail on every preserved workspace the lifecycle produces. The
         # preserved stock is asserted by check-purchasing-store.py, which reads
         # the product row instead of an unattributable rendered number.
+        activate_work_area("counter")
         wait_until(30, 0.5, lambda: message_visible('Cash recorded: ₹701.64'))
         wait_until(30, 0.5, lambda: message_visible('Credit receivable: ₹404.63'))
-        window.child_window(title='Restore saved copy 3', control_type='Button', visible_only=False).wait('exists', timeout=30)
         # The last posted sale (the Phase 5 ₹1,000.00 mixed cash+credit split)
         # must be the preserved receipt after reinstall; it is a checkout
         # receipt, not a retail-panel operation.
         assert saved_invoice_id(), 'Preserved sale receipt missing after reinstall'
         assert_saved_total('1,000.00')
         window.capture_as_image().save(OUTPUT / 'windows-installed-preserved.png')
-        activate_link('Suppliers & purchases')
+        activate_work_area("settings")
+        window.child_window(title='Restore saved copy 3', control_type='Button', visible_only=False).wait('exists', timeout=30)
+        activate_work_area("suppliers")
         activate('Open supplier native-supplier-1')
         wait_until(30, 0.5, lambda: message_visible('Supplier statement · closing balance ₹125.00'))
         activate('Open order PO-1')
@@ -786,6 +1186,7 @@ try:
         print('Installed-app reopen preserved original credentials, draft/history, stock, balances and the ₹1,000.00 saved closing receipt.')
         sys.exit(0)
     launch(setup=True)
+    activate_work_area("settings")
     fill("Business name", "Sample local store")
     fill("Workspace note", ORIGINAL_NOTE)
     activate("Save local draft")
@@ -799,6 +1200,7 @@ try:
     wait_until(30, 0.5, lambda: message_visible("Restored saved copy 1 as revision 3."))
     window.capture_as_image().save(OUTPUT / "windows-local-restored.png")
 
+    activate_work_area("stock")
     fill("Item name", "Sample native rice")
     fill("Item code (optional)", "NATIVE-RICE")
     fill("Unit price (₹)", "42.50")
@@ -819,6 +1221,7 @@ try:
     window.capture_as_image().save(OUTPUT / "windows-local-stock.png")
 
     # Actual bundled cashier -> authorized native posting -> encrypted SQLite.
+    activate_work_area("counter")
     fill("Search items for sale", "NATIVE-RICE")
     send_keys("{ENTER}", pause=0.2)
     fill("Quantity for Sample native rice (pcs)", "4.001")
@@ -854,12 +1257,14 @@ try:
     activate("Refresh checkout")
     assert_balances("53.13", "0.00", "2.75")
     assert_no_receipt()
+    activate_work_area("customers")
     fill("Customer ID", "native-customer-1")
     fill("Customer name", "Native credit customer")
     fill("Customer phone (optional)", "+91 98765 43210")
     fill("Credit limit (₹, blank for no limit)", "50.00")
     activate("Save customer")
     wait_until(30, 0.5, lambda: message_visible("Customer saved."))
+    activate_work_area("counter")
     fill("Find credit customer", "native-customer-1")
     activate("Use customer native-customer-1")
     # The store reads the customer back before the sale may be reviewed.
@@ -878,14 +1283,18 @@ try:
     assert_locked()
     window.capture_as_image().save(OUTPUT / "windows-local-locked.png")
     enter_password()
+    activate_work_area("settings")
     focus_control("Business name", "Edit")
     stop()
 
-    field = launch()
+    launch()
+    activate_work_area("settings")
+    field = focus_control("Business name", "Edit")
     assert field.get_value() == "Sample local store", "Business draft changed after termination"
     note = focus_control("Workspace note", "Edit")
     assert note.get_value() == ORIGINAL_NOTE, "Restored note changed after unlock/reopen"
     window.child_window(title="Restore saved copy 3", control_type="Button", visible_only=False).wait("exists", timeout=30)
+    activate_work_area("counter")
     assert saved_invoice_id() == credit_id, "Saved invoice changed after restart"
     assert_balances("53.13", "31.88", "2")
     window.capture_as_image().save(OUTPUT / "windows-local-reopened.png")
@@ -903,6 +1312,7 @@ try:
     assert_balances("53.13", "31.88", "2")
     stop()
     launch()
+    activate_work_area("counter")
     focus_control("Search items for sale", "Edit")
     assert_no_receipt()
     assert not window.child_window(
@@ -917,6 +1327,7 @@ try:
     # no picker, and the workspace is already empty and English.
     if not BASELINE:
         verify_assamese_quantity()
+        verify_appearance_restart_and_recovery()
 
     # Real OS file picker, actual encrypted file, wrong-passphrase refusal and full restore.
     recovery_secret = "IndependentBackupPassphrase2026"
@@ -1009,6 +1420,7 @@ try:
     regression.append("export-before-restart")
     stop()
     launch()
+    activate_work_area("settings")
     regression.append("restart")
     attach_backup_controls()
     after_restart_path = Path(os.environ["TEMP"]) / ("regression-" + str(uuid4()) + ".sorniobackup")
@@ -1084,16 +1496,19 @@ try:
     activate("Create safety backup and restore")
     assert_locked()
     enter_password()
+    activate_work_area("settings")
     wait_until(30, 0.5, lambda: focus_control("Workspace note", "Edit").get_value() == original_note)
     assert_balances("53.13", "31.88", "2")
     window.capture_as_image().save(OUTPUT / "windows-backup-restored.png")
     stop()
     launch()
+    activate_work_area("settings")
     assert focus_control("Workspace note", "Edit").get_value() == original_note
     assert_balances("53.13", "31.88", "2")
     print("Native Windows backup: OS-picked encrypted export, real ciphertext, wrong passphrase refusal, authenticated preview, cleared password controls, safety-backed restore, original note/financial balances and restart persistence passed.")
     # Native customer cash collections: partial repayment, forced restart,
     # exact saved receipt recovery, acknowledgement, full settlement and print.
+    activate_work_area("customers")
     activate("Open customer native-customer-1")
     fill("Credit entry amount (₹)", "10.00")
     activate("Review credit entry")
@@ -1107,6 +1522,7 @@ try:
     window.capture_as_image().save(OUTPUT / "windows-customer-partial-repayment.png")
     stop()
     launch()
+    activate_work_area("customers")
     assert focus_control("Saved credit entry ID", "Edit").get_value() == payment_id
     assert_balances("63.13", "21.88", "2")
     activate("Start next credit entry")
@@ -1123,6 +1539,7 @@ try:
     window.capture_as_image().save(OUTPUT / "windows-customer-ledger.png")
     # Owner provisions a real staff account, then native access is tested under
     # that account. This uses only keyboard/UIA on the packaged release binary.
+    activate_work_area("settings")
     fill("Staff name", "Native cashier")
     fill("Staff account name", "native-cashier")
     fill("Staff password", PASSWORD)
@@ -1132,6 +1549,7 @@ try:
     activate("Lock workspace")
     assert_locked()
     enter_password(account="native-cashier")
+    activate_work_area("counter")
     focus_control("Search items for sale", "Edit")
     for title in ("Business name", "Staff password", "Quantity change", "Item name", "Customer name", "Existing credit invoice ID"):
         assert not window.child_window(title=title, control_type="Edit", visible_only=False).exists(timeout=0.1), title
@@ -1148,6 +1566,7 @@ try:
     activate("Lock workspace")
     assert_locked()
     enter_password()
+    activate_work_area("settings")
     assert_balances("95.64", "0.00", "1.75")
     focus_control("Role for native-cashier", "ComboBox")
     # Select by the option label. Positional navigation saved Assistant Manager
@@ -1157,11 +1576,13 @@ try:
     wait_until(30, 0.5, lambda: message_visible("Staff updated."))
     activate("Lock workspace")
     enter_password(account="native-cashier")
+    activate_work_area("stock")
     wait_until(30, 0.5, lambda: any(text.rsplit(" · ", 1)[-1].strip() == "manager" for text in ui_texts()))
     focus_control("Quantity change", "Edit")
     assert_balances("95.64", "0.00", "1.75")
     activate("Lock workspace")
     enter_password()
+    activate_work_area("settings")
     activate("Disable native-cashier")
     window.child_window(title="Enable native-cashier", control_type="Button", visible_only=False).wait("exists", timeout=30)
     activate("Lock workspace")
@@ -1171,6 +1592,7 @@ try:
     window.capture_as_image().save(OUTPUT / "windows-staff-disabled.png")
     # Retail operations use the real bundled IPC and encrypted transaction engine.
     enter_password()
+    activate_work_area("counter")
     fill("Search items for sale", "NATIVE-RICE")
     activate("Add Sample native rice to sale")
     fill("Quantity for Sample native rice (pcs)", "0.250")
@@ -1185,6 +1607,7 @@ try:
     assert_saved_total("10.63")
     assert_balances("100.64", "0.00", "1.5")
     activate("Start next sale")
+    activate_work_area("operations")
     activate("Refresh payment records")
     fill("Invoice ID for payment records", retail_invoice)
 
@@ -1208,6 +1631,7 @@ try:
     assert str(UUID(match_id)) == match_id
     stop()
     launch()
+    activate_work_area("operations")
     assert focus_control("Saved retail operation ID", "Edit").get_value() == match_id
     activate("Start next retail operation")
     fill("Invoice ID for payment records", retail_invoice)
@@ -1247,6 +1671,7 @@ try:
     activate("Confirm retail operation")
     window.child_window(title="Start next retail operation", control_type="Button", visible_only=False).wait("exists", timeout=30)
     activate("Start next retail operation")
+    activate_work_area("counter")
     activate("Refresh checkout")
     assert_balances("95.64", "0.00", "1.75")
     fill("Search items for sale", "NATIVE-RICE")
@@ -1283,6 +1708,7 @@ try:
     # sale, its cash and its receivable must survive exactly once.
     stop()
     launch()
+    activate_work_area("counter")
     assert saved_invoice_id() == split_id, "Mixed split sale changed after restart"
     assert_balances("101.64", "4.63", "1.5")
     window.capture_as_image().save(OUTPUT / "windows-mixed-split-reopened.png")
@@ -1293,6 +1719,7 @@ try:
     # The ₹400.00 credit part needs headroom: native-customer-1 has a ₹50.00
     # limit, so create a fresh customer through the owner UI with NO credit
     # limit (blank means no limit) and use it for this sale.
+    activate_work_area("customers")
     if window.child_window(title="Cancel customer edit", control_type="Button", visible_only=False).exists(timeout=0.1):
         activate("Cancel customer edit")
     fill("Customer ID", "native-customer-2")
@@ -1304,6 +1731,7 @@ try:
     activate("Save customer")
     wait_until(30, 0.5, lambda: message_visible("Customer saved."))
     # A ₹1,000.00-priced item so the invoice total is exact at 0% tax.
+    activate_work_area("stock")
     fill("Item name", "Phase 5 acceptance ghee")
     fill("Item code (optional)", "P5-GHEE-1000")
     fill("Unit price (₹)", "1000.00")
@@ -1315,6 +1743,7 @@ try:
     # After the restart the checkout panel shows the last saved receipt, so the
     # fresh-sale button is "Start next sale" (the retail panel's own button only
     # exists while a retail-operation receipt is pending).
+    activate_work_area("counter")
     activate("Start next sale")
     activate("Refresh checkout")
     assert_balances("101.64", "4.63", "1.5")
@@ -1365,6 +1794,7 @@ try:
     # asserted separately by the --verify-preserved run after reinstallation).
     stop()
     launch()
+    activate_work_area("counter")
     assert saved_invoice_id() == thousand_id, "₹1,000.00 split sale changed after restart"
     assert_saved_total("1,000.00")
     assert_balances("701.64", "404.63", "1.5")
@@ -1373,7 +1803,7 @@ try:
     print("Native retail release: real cash/UPI split, pending/unverified separation, explicit manual statement match, forced match receipt recovery, authorized return, cash refund, pending digital refund, atomic stock restoration, saved CA CSV and exact cashier variance passed.")
     # Phase 22: operate the full lifecycle through the installed release app.
     purchasing_started = time.monotonic()
-    activate_link("Suppliers & purchases")
+    activate_work_area("suppliers")
     wait_until(30, 0.2, lambda: message_visible("Suppliers are up to date."))
     fill("Supplier ID", "native-supplier-1")
     fill("Supplier name", "Native supplier")
@@ -1387,9 +1817,8 @@ try:
     activate("Restore supplier")
     wait_until(30, 0.5, lambda: message_visible("Supplier restored."))
     window.capture_as_image().save(OUTPUT / "windows-suppliers.png")
-    focus_control("Item", "ComboBox")
     # Catalogue order changes when the mixed-tender fixture adds ghee.
-    send_keys("%{DOWN}Sample{ENTER}", pause=0.1, vk_packet=False)
+    choose_item("Item", "Sample native rice")
     fill("Quantity", "2")
     fill("Unit cost (₹)", "100")
     activate("Create draft order")
@@ -1434,7 +1863,7 @@ try:
     FIRST_RECEIPT_ACCRUAL = int(parsed.group(1).replace(",", "")) * 100 + int(parsed.group(2))
     stop()
     launch()
-    activate_link("Suppliers & purchases")
+    activate_work_area("suppliers")
     activate("Open supplier native-supplier-1")
     wait_until(30, 0.5, lambda: message_visible(opening_balance))
     assert_closing_balance(FIRST_RECEIPT_ACCRUAL)
@@ -1450,8 +1879,7 @@ try:
     fill("Payment reference", "NATIVE-BANK-PARTIAL")
     activate("Record payment")
     wait_until(30, 0.5, lambda: message_visible("Supplier statement · closing balance ₹50.00"))
-    focus_control("Goods receipt", "ComboBox")
-    send_keys("{HOME}{DOWN}{ENTER}", pause=0.2)
+    select_goods_receipt()
     fill("Quantity to return", "0.25")
     fill("Reason for the return", "Native accepted-stock return")
     activate("Record return")
@@ -1467,19 +1895,23 @@ try:
     window.capture_as_image().save(OUTPUT / "windows-purchasing-lifecycle.png")
     stop()
     launch()
-    activate_link("Suppliers & purchases")
+    activate_work_area("suppliers")
     activate("Open supplier native-supplier-1")
     wait_until(30, 0.5, lambda: message_visible("Supplier statement · closing balance ₹125.00"))
     activate("Open order PO-1")
     wait_until(30, 0.5, lambda: message_visible("PO-1 · Closed"))
     window.capture_as_image().save(OUTPUT / "windows-purchasing-reopened.png")
     # Export and restore the actual purchasing records through the OS pickers.
+    activate_work_area("settings")
     attach_backup_controls()
     purchasing_backup, backup_id, digest = export_backup(
         Path(os.environ["TEMP"]) / ("purchasing-" + str(uuid4()) + ".sorniobackup"))
     (OUTPUT / "purchasing-backup-receipt.json").write_text(json.dumps({
         "path": str(purchasing_backup), "backupId": backup_id, "sha256": digest,
     }) + "\n", encoding="utf-8")
+    activate_work_area("suppliers")
+    activate("Open supplier native-supplier-1")
+    activate("Open order PO-1")
     fill("Amount (₹)", "20")
     fill("Payment reference", "NATIVE-AFTER-BACKUP")
     activate("Record payment")
@@ -1493,6 +1925,7 @@ try:
     activate("Record payment")
     assert_closing_balance(0)
     window.capture_as_image().save(OUTPUT / "windows-purchasing-settled.png")
+    activate_work_area("settings")
     activate("Choose encrypted backup…")
     pick_native_file("Choose encrypted Sornio backup", purchasing_backup, mode="open")
     fill("Current Owner password", PASSWORD)
@@ -1512,7 +1945,7 @@ try:
     activate("Create safety backup and restore")
     assert_locked()
     enter_password()
-    activate_link("Suppliers & purchases")
+    activate_work_area("suppliers")
     activate("Open supplier native-supplier-1")
     wait_until(30, 0.5, lambda: message_visible("Supplier statement · closing balance ₹125.00"))
     activate("Open order PO-1")

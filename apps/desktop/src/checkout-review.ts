@@ -37,12 +37,15 @@ export type ReviewedRetailPayment = {
   reference: string;
 };
 
+export type PricingMode = 'inclusive' | 'exclusive';
+
 export type ReviewedSaleSnapshot = {
   quoteKey: string;
   quoteEpoch: number;
   transactionKey: string;
   taxBasisPoints: number;
   gstEnabled: boolean;
+  pricingMode?: PricingMode;
   preview: NativeQuotePreview;
   lines: ReviewedSaleLine[];
   discounts: NativeDiscount[];
@@ -186,4 +189,54 @@ export function resolvePendingReview(
     return 'waiting';
   }
   return quote.status === 'error' ? 'error' : 'ready';
+}
+
+export type CheckoutTotalsBreakdown = {
+  taxIncluded: boolean;
+  itemsTotalPaise: number;
+  discountPaise: number;
+  taxablePaise: number;
+  taxPaise: number;
+  totalPaise: number;
+  /** True only when every displayed row adds up to the native total exactly. */
+  reconciles: boolean;
+};
+
+/**
+ * Build an additive counter breakdown from authoritative native quote paise.
+ *
+ * Native `subtotalPaise` is ALWAYS the post-discount taxable value (net of
+ * included tax when GST pricing is inclusive), and native posting guarantees
+ * `subtotalPaise + taxPaise === totalPaise`. Subtracting the discount from
+ * `subtotalPaise` again — as the initial R25 layout did — double-counts it.
+ *
+ * - Exclusive GST / scalar tax: itemsTotal − discount = taxable; taxable + tax = total.
+ * - Inclusive GST:              itemsTotal (tax incl.) − discount = total;
+ *                               taxable + included tax = total (tax shown, not re-added).
+ */
+export function checkoutTotalsBreakdown(
+  preview: NativeQuotePreview,
+  discountTotalPaise: number,
+  gstEnabled: boolean,
+  pricingMode: PricingMode = 'exclusive',
+): CheckoutTotalsBreakdown {
+  const taxIncluded = gstEnabled && pricingMode === 'inclusive';
+  const discountPaise = Number.isSafeInteger(discountTotalPaise) && discountTotalPaise > 0 ? discountTotalPaise : 0;
+  const itemsTotalPaise = (taxIncluded ? preview.totalPaise : preview.subtotalPaise) + discountPaise;
+  const safe = [preview.subtotalPaise, preview.taxPaise, preview.totalPaise, discountPaise, itemsTotalPaise]
+    .every(value => Number.isSafeInteger(value) && value >= 0);
+  const reconciles = safe
+    && preview.subtotalPaise + preview.taxPaise === preview.totalPaise
+    && (taxIncluded
+      ? itemsTotalPaise - discountPaise === preview.totalPaise
+      : itemsTotalPaise - discountPaise === preview.subtotalPaise);
+  return {
+    taxIncluded,
+    itemsTotalPaise,
+    discountPaise,
+    taxablePaise: preview.subtotalPaise,
+    taxPaise: preview.taxPaise,
+    totalPaise: preview.totalPaise,
+    reconciles,
+  };
 }

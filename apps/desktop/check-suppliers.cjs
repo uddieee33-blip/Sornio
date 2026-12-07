@@ -38,12 +38,18 @@ function bridge() {
       } };
     });
     const label = name => page.getByLabel(name, { exact: true }), button = name => page.getByRole('button', { name, exact: true });
+    const nav = area => page.locator(`.rail nav a[data-work-area="${area}"]`);
+    const navigate = async area => {
+      await page.waitForFunction(()=>document.querySelector('#main')?.getAttribute('aria-busy')==='false');
+      await nav(area).click();
+      await page.waitForFunction(id=>document.querySelector(`#area-${id}`)?.hidden===false,area);
+    };
     const password = 'Synthetic staff password 2026';
     await page.goto(process.argv[2] || 'http://127.0.0.1:1420');
     await label('Business name for setup').fill('Purchasing review shop'); await label('Owner name').fill('Owner');
     await label('Local password').fill(password); await label('Confirm password').fill(password); await button('Set up local access').click();
-    await page.getByRole('link', { name: 'Suppliers & purchases', exact: true }).click();
-    await page.getByRole('heading', { name: 'Suppliers & purchases', exact: true }).waitFor();
+    await navigate('suppliers');
+    await page.locator('#suppliers-heading').waitFor();
 
     const identity = (await transport.rpc('read_local_session')).value;
     async function rawScoped(command, args = {}) { return transport.rpc(command, { ...args, scope: identity.scope }); }
@@ -66,8 +72,8 @@ function bridge() {
     // item just created through the IPC layer is present for the order form.
     await button('Lock workspace').click();
     await page.getByRole('heading', { name: 'Welcome back.', exact: true }).waitFor();
-    await label('Account name').fill('owner'); await label('Local password').fill(password); await button('Unlock workspace').click();
-    await page.getByRole('heading', { name: 'Suppliers & purchases', exact: true }).waitFor();
+    await label('Account name').fill('owner'); await label('Local password').fill(password); await button('Unlock workspace').click(); await navigate('suppliers');
+    await page.locator('#suppliers-heading').waitFor();
 
     // --- Supplier create (UI) ---
     await label('Supplier ID').fill('acme');
@@ -177,7 +183,7 @@ function bridge() {
     const gstInvoice = { ...dupInvoice, operationId: 'review-gst-invoice', reference: 'INV-GST', totalPaise: 11800, recordGst: true };
     assert.equal((await rawScoped('post_supplier_invoice', { r: gstInvoice })).ok, true);
     await button('Lock workspace').click();
-    await label('Account name').fill('owner'); await label('Local password').fill(password); await button('Unlock workspace').click();
+    await label('Account name').fill('owner'); await label('Local password').fill(password); await button('Unlock workspace').click(); await navigate('suppliers');
     await button('Open supplier acme').click();
     await page.getByText('INV-GST · ₹118.00 · GST details pending', { exact: true }).waitFor();
     await button('Record GST for INV-GST').click();
@@ -197,8 +203,8 @@ function bridge() {
 
     // --- RBAC: assistant_manager may manage orders but may not approve or pay ---
     await button('Lock workspace').click();
-    await label('Account name').fill('assistant'); await label('Local password').fill(password); await button('Unlock workspace').click();
-    await page.getByRole('heading', { name: 'Suppliers & purchases', exact: true }).waitFor();
+    await label('Account name').fill('assistant'); await label('Local password').fill(password); await button('Unlock workspace').click(); await navigate('suppliers');
+    await page.locator('#suppliers-heading').waitFor();
     assert.equal(await button('Approve order').count(), 0);
     assert.equal(await button('Record payment').count(), 0);
     assert.equal((await rawScoped('decide_purchase_order', { r: { operationId: 'assistant-decide-forbidden', id: 'PO', expectedRevision: 1, decision: 'approve', reason: null } })).error.code, 'forbidden');
@@ -218,7 +224,7 @@ function bridge() {
 
     // --- RBAC: cashier cannot read suppliers or orders at all ---
     await button('Lock workspace').click();
-    await label('Account name').fill('cashier'); await label('Local password').fill(password); await button('Unlock workspace').click();
+    await label('Account name').fill('cashier'); await label('Local password').fill(password); await button('Unlock workspace').click(); await navigate('suppliers');
     await page.getByText('Suppliers are managed on this PC by owners, managers and assistant managers.', { exact: true }).waitFor();
     assert.equal(await button('Create supplier').count(), 0);
     assert.equal((await rawScoped('find_local_suppliers', { search: '', includeArchived: false })).error.code, 'forbidden');
@@ -226,15 +232,15 @@ function bridge() {
 
     // --- RBAC: manager may approve and pay (UI surface, raw IPC) ---
     await button('Lock workspace').click();
-    await label('Account name').fill('manager'); await label('Local password').fill(password); await button('Unlock workspace').click();
-    await page.getByRole('heading', { name: 'Suppliers & purchases', exact: true }).waitFor();
+    await label('Account name').fill('manager'); await label('Local password').fill(password); await button('Unlock workspace').click(); await navigate('suppliers');
+    await page.locator('#suppliers-heading').waitFor();
     assert.equal((await rawScoped('find_local_suppliers', { search: '', includeArchived: false })).ok, true);
     assert.equal((await rawScoped('decide_purchase_order', { r: { operationId: 'manager-decide-allowed-but-order-closed', id: 'PO', expectedRevision: 1, decision: 'approve', reason: null } })).error?.code !== 'forbidden', true);
 
     // --- Back to owner; the workspace must still be coherent ---
     await button('Lock workspace').click();
-    await label('Account name').fill('owner'); await label('Local password').fill(password); await button('Unlock workspace').click();
-    await page.getByRole('heading', { name: 'Suppliers & purchases', exact: true }).waitFor();
+    await label('Account name').fill('owner'); await label('Local password').fill(password); await button('Unlock workspace').click(); await navigate('suppliers');
+    await page.locator('#suppliers-heading').waitFor();
     await button('Refresh suppliers').click();
     await page.getByText('Suppliers are up to date.', { exact: true }).waitFor();
 
