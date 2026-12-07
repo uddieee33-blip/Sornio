@@ -52,6 +52,18 @@ sys.stderr.reconfigure(encoding="utf-8", errors="backslashreplace")
 app = None
 window = None
 CURRENT_AREA = "overview"
+# The immutable Phase 23 0.3.0 seed predates stable nav-{id} attributes and
+# opens on Counter, not Overview. Its rail links still have these product
+# labels; keep that compatibility path explicit instead of probing a new build.
+LEGACY_AREA_LABELS = {
+    "restaurant": "Tables & kitchen",
+    "counter": "Counter",
+    "stock": "Items & stock",
+    "customers": "Customers & credit",
+    "suppliers": "Suppliers & purchases",
+    "operations": "Payments & closing",
+    "settings": "Business & settings",
+}
 
 
 def focus_control(title, control_type):
@@ -273,6 +285,19 @@ def activate_work_area(area):
     re-rendering; retry the input, never the visibility requirement.
     """
     global CURRENT_AREA
+    if BASELINE:
+        for attempt in range(2):
+            try:
+                activate_link(LEGACY_AREA_LABELS[area])
+                wait_until(15, 0.2, lambda: window.child_window(
+                    auto_id=f"area-{area}", visible_only=True,
+                ).exists(timeout=0.2))
+                CURRENT_AREA = area
+                return
+            except Exception:
+                if attempt == 1:
+                    raise
+        return
     for attempt in range(2):
         for control_type in ("Hyperlink", "Button"):
             target = window.child_window(auto_id=f"nav-{area}", control_type=control_type,
@@ -1033,7 +1058,7 @@ NEXT_GATE_TONE = None
 
 
 def launch(setup=False):
-    global app, window, NEXT_GATE_TONE
+    global app, window, NEXT_GATE_TONE, CURRENT_AREA
     gate_tone, NEXT_GATE_TONE = NEXT_GATE_TONE, None
     app = Application(backend="uia").start(str(EXE), timeout=60)
     # WebView accessibility nodes have different PIDs from their native window.
@@ -1071,14 +1096,18 @@ def launch(setup=False):
             submit_unlock_via_password()
     if not poll(40, 0.25, workspace_unlocked):
         raise AssertionError("The installed application did not open its local workspace after unlock")
-    # R26 deliberately opens on Overview. Prove that landing state instead of
-    # focusing a control in a hidden work area; each acceptance scenario then
-    # navigates through the real interface before touching its destination.
+    # R26+ deliberately opens on Overview. The declared 0.3.0 upgrade seed
+    # predates that panel and opens on Counter instead. Prove the actual
+    # landing state for each build, and reset the tracked area on every launch
+    # so later balance checks restore the panel the user is really viewing.
+    landing_area = "counter" if BASELINE else "overview"
     wait_until(20, 0.25, lambda: window.child_window(
-        auto_id="area-overview", visible_only=True,
+        auto_id=f"area-{landing_area}", visible_only=True,
     ).exists(timeout=0.2))
+    CURRENT_AREA = landing_area
+    landing_name = "baseline-counter" if BASELINE else "overview"
     window.capture_as_image().save(
-        OUTPUT / ("windows-overview-setup.png" if setup else "windows-overview.png")
+        OUTPUT / (f"windows-{landing_name}-setup.png" if setup else f"windows-{landing_name}.png")
     )
     return None
 

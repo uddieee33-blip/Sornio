@@ -770,6 +770,30 @@ class BaselineUpgradeSeed(unittest.TestCase):
         self.assertIn("['--baseline']", source, "argv validation must accept --baseline")
         self.assertIn('BASELINE = "--baseline" in sys.argv', source)
 
+    def test_baseline_launch_proves_counter_instead_of_requiring_overview(self):
+        source = module_source(NATIVE)
+        launch = source[source.index("def launch(setup=False):"):]
+        launch = launch[: launch.index("\ndef ", 1)]
+        self.assertIn('landing_area = "counter" if BASELINE else "overview"', launch)
+        self.assertIn("CURRENT_AREA = landing_area", launch)
+        self.assertIn('auto_id=f"area-{landing_area}", visible_only=True', launch)
+        self.assertIn('landing_name = "baseline-counter" if BASELINE else "overview"', launch)
+
+    def test_baseline_navigation_uses_the_legacy_rail_labels(self):
+        source = module_source(NATIVE)
+        navigation = source[source.index("def activate_work_area(area):"):]
+        navigation = navigation[: navigation.index("\ndef ", 1)]
+        baseline = navigation.split("if BASELINE:", 1)[1].split(
+            "\n        return\n    for attempt", 1,
+        )[0]
+        self.assertIn("activate_link(LEGACY_AREA_LABELS[area])", baseline)
+        self.assertIn('auto_id=f"area-{area}", visible_only=True', baseline)
+        labels = source[source.index("LEGACY_AREA_LABELS = {"):]
+        labels = labels[:labels.index("}\n") + 1]
+        for label in ("Counter", "Items & stock", "Customers & credit",
+                      "Suppliers & purchases", "Payments & closing", "Business & settings"):
+            self.assertIn(f'"{label}"', labels)
+
     def test_only_the_assamese_stages_are_skipped_on_the_baseline(self):
         tree = ast.parse(module_source(NATIVE))
         guarded = set()
