@@ -67,12 +67,14 @@
     "@fontsource-variable/space-grotesk": "^5.3.0",
     "@supabase/ssr": "^0.12.7",
     "@supabase/supabase-js": "^2.119.2",
+    "gsap": "^3.15.1",
     "lucide-react": "^1.82.0",
     "next": "16.4.6",
     "qrcode.react": "^4.2.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "recharts": "^3.11.1"
+    "recharts": "^3.11.1",
+    "three": "^0.171.0"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.6.0",
@@ -80,6 +82,7 @@
     "@types/node": "26.6.11",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
+    "@types/three": "^0.171.0",
     "eslint": "10.16.0",
     "eslint-config-next": "16.4.6",
     "google-translate-api-x": "^10.7.3",
