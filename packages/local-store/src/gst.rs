@@ -581,11 +581,7 @@ pub(crate) fn persist_product_tax(
     load_product_tax(tx, &input.product_id)?.ok_or(StoreError::GstStorage)
 }
 
-pub(crate) fn is_enabled(tx: &Transaction<'_>) -> Result<bool, StoreError> {
-    Ok(load_config(tx)?.enabled)
-}
-
-fn load_config(tx: &Transaction<'_>) -> Result<GstConfig, StoreError> {
+pub(crate) fn load_config(tx: &Transaction<'_>) -> Result<GstConfig, StoreError> {
     tx.query_row(
         "SELECT enabled,pricing_mode,default_rate_bps,default_cess_bps,default_cess_fixed_paise,revision,updated_at
          FROM local_gst_config WHERE singleton=1",

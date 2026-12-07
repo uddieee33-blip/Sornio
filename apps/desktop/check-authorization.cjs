@@ -35,10 +35,17 @@ function bridge() {
       } };
     });
     const label = name => page.getByLabel(name, { exact: true }), button = name => page.getByRole('button', { name, exact: true });
+    const nav = area => page.locator(`.rail nav a[data-work-area="${area}"]`);
+    const navigate = async area => {
+      await page.waitForFunction(()=>document.querySelector('#main')?.getAttribute('aria-busy')==='false');
+      await nav(area).click();
+      await page.waitForFunction(id=>document.querySelector(`#area-${id}`)?.hidden===false,area);
+    };
     const password = 'Synthetic staff password 2026';
     await page.goto(process.argv[2] || 'http://127.0.0.1:1420');
     await label('Business name for setup').fill('Identity review shop'); await label('Owner name').fill('Owner');
     await label('Local password').fill(password); await label('Confirm password').fill(password); await button('Set up local access').click();
+    await navigate('settings');
     await page.getByRole('heading', { name: 'Staff access', exact: true }).waitFor();
     const identity = (await transport.rpc('read_local_session')).value;
     async function expectRevocationLock() {
@@ -68,7 +75,9 @@ function bridge() {
     assert.equal((await raw('load_workspace', {}, { businessId: 'wrong', workspaceId: identity.scope.workspaceId })).code, 'workspace_mismatch');
     for (const [username, canAdd, canCorrect, reports] of [['manager', true, true, true], ['assistant', true, false, false], ['cashier', false, false, false]]) {
       await button('Lock workspace').click(); await label('Account name').fill(username); await label('Local password').fill(password); await button('Unlock workspace').click();
-      await button('Refresh checkout').waitFor();
+      await page.locator('#area-overview').waitFor({ state: 'visible' });
+      assert.equal(await page.getByRole('button',{name:/Record an expense/}).count(),reports?1:0,'Finance quick actions must follow the native role boundary.');
+      await navigate('stock');
       assert.equal(await page.getByRole('heading', { name: 'Staff access', exact: true }).count(), 0);
       assert.equal(await label('Business name').count(), 0);
       assert.equal(await label('Item name').count(), canAdd ? 1 : 0); assert.equal(await label('Quantity change').count(), canCorrect ? 1 : 0);
@@ -81,6 +90,7 @@ function bridge() {
       if (!canCorrect) assert.equal((await raw('adjust_local_stock', { request: { operationId: 'bad', productId: 'rice', expectedRevision: 1, deltaMilli: 1000, reason: 'Bypass' } })).code, 'forbidden');
     }
     assert.equal(await page.getByText('Cash recorded:', { exact: false }).count(), 0);
+    await navigate('counter');
     await button('Add Rice to sale').click(); await button('Review sale').click(); await button('Confirm sale').click();
     await page.getByRole('heading', { name: 'Sale saved on this PC', exact: true }).waitFor();
     assert.ok(await label('Saved invoice ID').inputValue()); await button('Start next sale').click();
@@ -89,11 +99,13 @@ function bridge() {
     await expectRevocationLock();
     assert.equal(await label('Saved invoice ID').count(), 0);
     await label('Account name').fill('cashier'); await label('Local password').fill(password); await button('Unlock workspace').click();
-    await label('Quantity change').waitFor(); await page.getByText('Cash recorded: ₹100.00', { exact: true }).waitFor();
+    await navigate('stock');
+    await label('Quantity change').waitFor();
+    await navigate('counter'); await page.getByText('Cash recorded: ₹100.00', { exact: true }).waitFor();
     await admin('change_local_staff', { change: { id: manager.id, expectedRevision: manager.revision, role: 'cashier', enabled: false } });
     await expectRevocationLock();
     await label('Local password').fill(password); await button('Unlock workspace').click(); await page.getByRole('alert').filter({ hasText: 'did not unlock' }).waitFor();
-    assert.equal(await button('Refresh checkout').count(), 0); assert.equal(await label('Local password').inputValue(), '');
+    assert.equal(await page.locator('.topbar').getByRole('button',{name:'Refresh checkout'}).count(), 0); assert.equal(await label('Local password').inputValue(), '');
     const audit = await admin('read_identity_audit', { after: 0 }); assert.ok(audit.some(e => e.action === 'authorization.denied')); assert.ok(audit.some(e => e.action === 'staff.changed'));
     assert.equal(JSON.stringify(audit).includes(password), false);
     assert.equal(await page.evaluate(() => localStorage.length + sessionStorage.length), 0); assert.deepEqual(errors, []);

@@ -71,7 +71,7 @@ export function ShopOnboardingPanel({
   canEdit: boolean;
   disabled: boolean;
   staffCount: number;
-  productCount: number;
+  productCount: number | null;
   workstationSettings: WorkstationSettings;
   backupConfig: BackupConfig | null;
   onSaved: (next: ShopProfile) => void;
@@ -107,7 +107,7 @@ export function ShopOnboardingPanel({
   const backupReady = Boolean(
     backupConfig?.destinationDir.trim() || backupConfig?.lastBackupAt,
   );
-  const catalogReady = productCount > 0;
+  const catalogReady = productCount !== null && productCount > 0;
 
   const readinessChecks = [
     {
@@ -158,7 +158,9 @@ export function ShopOnboardingPanel({
       ready: catalogReady,
       detail: catalogReady
         ? `${productCount} active items ready for counter billing`
-        : '0 items — import CSV or add starter items',
+        : productCount === null
+          ? 'Catalog count will appear when available.'
+          : '0 items — import CSV or add starter items',
       actionLabel: 'Import CSV / items',
       onAction: () => onJumpToSection('desktop-section-stock'),
     },

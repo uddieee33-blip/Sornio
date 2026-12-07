@@ -28,6 +28,7 @@ use sornio_local_store::retail_operations::{
     BackupConfig, ImportCatalogReceipt, ImportCatalogRequest, ProductDetails, SaveBackupConfig,
     SaveProductDetails, SaveShopProfile, ShopProfile,
 };
+use sornio_local_store::ui_preferences::{self, UI_APPEARANCE_FILE, UI_LANGUAGE_FILE};
 use sornio_local_store::workstation_settings::{SaveWorkstationSettings, WorkstationSettings};
 use sornio_local_store::{
     access::{AccessStatus, Workspace},
@@ -105,6 +106,9 @@ impl From<StoreError> for CommandError {
             StoreError::RateLimited => "rate_limited",
             StoreError::AccessConfigured => "already_configured",
             StoreError::AccessNotConfigured => "not_configured",
+            StoreError::InvalidUiLanguage => "invalid_language",
+            StoreError::InvalidUiAppearance => "invalid_appearance",
+            StoreError::UiPreferenceStorage => "unavailable",
             StoreError::StockConflict => "stock_conflict",
             StoreError::StaleReview => "stale_review",
             StoreError::InvalidInvoice => "invalid_invoice",
@@ -321,14 +325,6 @@ where
     })?
 }
 
-const UI_LANGUAGE_FILE: &str = "ui-language.txt";
-/// Must stay in sync with `LANGUAGE_CODES` in apps/desktop/src/i18n/registry.ts.
-/// The desktop i18n verification script asserts the two lists are identical.
-const UI_LANGUAGE_CODES: &[&str] = &[
-    "en", "as", "bn", "brx", "doi", "gu", "hi", "kn", "ks", "kok", "mai", "ml", "mni", "mr", "ne",
-    "or", "pa", "sa", "sat", "sd", "ta", "te", "ur",
-];
-
 fn ui_language_path(app: &tauri::AppHandle) -> Result<PathBuf, CommandError> {
     Ok(app
         .path()
@@ -338,28 +334,15 @@ fn ui_language_path(app: &tauri::AppHandle) -> Result<PathBuf, CommandError> {
 }
 
 fn validate_ui_language(language: &str) -> Result<(), CommandError> {
-    if UI_LANGUAGE_CODES.contains(&language) {
-        Ok(())
-    } else {
-        Err(CommandError {
-            code: "invalid_language",
-            message: "That interface language is not available.".into(),
-        })
-    }
+    ui_preferences::validate_language(language).map_err(CommandError::from)
 }
 
 fn normalize_ui_language(raw: &str) -> Option<String> {
-    let code = raw.trim();
-    if UI_LANGUAGE_CODES.contains(&code) {
-        Some(code.to_string())
-    } else {
-        None
-    }
+    ui_preferences::normalize_language(raw)
 }
 
 fn read_ui_language_at(path: &Path) -> Option<String> {
-    let raw = std::fs::read_to_string(path).ok()?;
-    normalize_ui_language(&raw)
+    ui_preferences::read_language_at(path)
 }
 
 fn read_ui_language(app: &tauri::AppHandle) -> Option<String> {
@@ -368,17 +351,40 @@ fn read_ui_language(app: &tauri::AppHandle) -> Option<String> {
 }
 
 fn write_ui_language(path: &Path, language: &str) -> Result<(), CommandError> {
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).map_err(|_| {
-            CommandError::unavailable("The language preference folder is unavailable.")
-        })?;
-    }
-    let temporary = path.with_extension("txt.partial");
-    std::fs::write(&temporary, language.as_bytes())
-        .map_err(|_| CommandError::unavailable("The language could not be saved on this PC."))?;
-    std::fs::rename(&temporary, path)
-        .map_err(|_| CommandError::unavailable("The language could not be saved on this PC."))?;
-    Ok(())
+    ui_preferences::write_language_at(path, language).map_err(CommandError::from)
+}
+
+fn ui_appearance_path(app: &tauri::AppHandle) -> Result<PathBuf, CommandError> {
+    Ok(app
+        .path()
+        .app_local_data_dir()
+        .map_err(|_| CommandError::unavailable("The appearance preference folder is unavailable."))?
+        .join(UI_APPEARANCE_FILE))
+}
+
+fn validate_ui_appearance(appearance: &str) -> Result<(), CommandError> {
+    ui_preferences::validate_appearance(appearance).map_err(CommandError::from)
+}
+
+fn normalize_ui_appearance(raw: &str) -> Option<String> {
+    ui_preferences::normalize_appearance(raw)
+}
+
+fn read_ui_appearance_at(path: &Path) -> Option<String> {
+    ui_preferences::read_appearance_at(path)
+}
+
+fn read_ui_appearance(app: &tauri::AppHandle) -> Option<String> {
+    let path = app
+        .path()
+        .app_local_data_dir()
+        .ok()?
+        .join(UI_APPEARANCE_FILE);
+    read_ui_appearance_at(&path)
+}
+
+fn write_ui_appearance(path: &Path, appearance: &str) -> Result<(), CommandError> {
+    ui_preferences::write_appearance_at(path, appearance).map_err(CommandError::from)
 }
 
 #[derive(serde::Serialize)]
@@ -387,6 +393,16 @@ struct AccessStatusResponse {
     status: AccessStatus,
     #[serde(skip_serializing_if = "Option::is_none")]
     language: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    appearance: Option<String>,
+}
+
+fn access_status_response(app: &tauri::AppHandle, status: AccessStatus) -> AccessStatusResponse {
+    AccessStatusResponse {
+        status,
+        language: read_ui_language(app),
+        appearance: read_ui_appearance(app),
+    }
 }
 
 #[tauri::command]
@@ -395,10 +411,7 @@ async fn workspace_access_status(
     state: tauri::State<'_, LocalState>,
 ) -> Result<AccessStatusResponse, CommandError> {
     let status = with_workspace(state, |w| w.status()).await?;
-    Ok(AccessStatusResponse {
-        status,
-        language: read_ui_language(&app),
-    })
+    Ok(access_status_response(&app, status))
 }
 
 #[tauri::command]
@@ -415,23 +428,40 @@ async fn set_ui_language(
 }
 
 #[tauri::command]
+async fn set_ui_appearance(
+    appearance: String,
+    scope: Scope,
+    app: tauri::AppHandle,
+    state: tauri::State<'_, LocalState>,
+) -> Result<(), CommandError> {
+    validate_ui_appearance(&appearance)?;
+    with_scoped_workspace(state, scope, |_w| Ok(())).await?;
+    let path = ui_appearance_path(&app)?;
+    write_ui_appearance(&path, &appearance)
+}
+
+#[tauri::command]
 async fn setup_local_access(
     setup: OwnerSetup,
     password: String,
+    app: tauri::AppHandle,
     state: tauri::State<'_, LocalState>,
-) -> Result<AccessStatus, CommandError> {
+) -> Result<AccessStatusResponse, CommandError> {
     let password = Zeroizing::new(password);
-    with_workspace(state, move |w| w.provision_owner(setup, &password)).await
+    let status = with_workspace(state, move |w| w.provision_owner(setup, &password)).await?;
+    Ok(access_status_response(&app, status))
 }
 
 #[tauri::command]
 async fn unlock_workspace(
     username: String,
     password: String,
+    app: tauri::AppHandle,
     state: tauri::State<'_, LocalState>,
-) -> Result<AccessStatus, CommandError> {
+) -> Result<AccessStatusResponse, CommandError> {
     let password = Zeroizing::new(password);
-    with_workspace(state, move |w| w.login(&username, &password)).await
+    let status = with_workspace(state, move |w| w.login(&username, &password)).await?;
+    Ok(access_status_response(&app, status))
 }
 
 #[tauri::command]
@@ -2124,6 +2154,7 @@ fn main() {
             render_customer_statement,
             workspace_access_status,
             set_ui_language,
+            set_ui_appearance,
             read_local_session,
             list_local_staff,
             create_local_staff,
@@ -2206,6 +2237,7 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sornio_local_store::ui_preferences::{UI_APPEARANCE_CODES, UI_LANGUAGE_CODES};
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     const TEST_KEY: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
@@ -2249,6 +2281,7 @@ mod tests {
                 unlocked,
             },
             language: language.map(String::from),
+            appearance: None,
         }
     }
 
@@ -2382,6 +2415,60 @@ mod tests {
             serde_json::to_value(&some).unwrap(),
             serde_json::json!({"configured": true, "unlocked": true, "language": "as"})
         );
+        let themed = AccessStatusResponse {
+            status: AccessStatus {
+                configured: true,
+                unlocked: true,
+            },
+            language: Some("en".into()),
+            appearance: Some("dark".into()),
+        };
+        assert_eq!(
+            serde_json::to_value(&themed).unwrap(),
+            serde_json::json!({"configured": true, "unlocked": true, "language": "en", "appearance": "dark"})
+        );
+    }
+
+    #[test]
+    fn appearance_codes_round_trip_and_unknown_is_rejected() {
+        let dir = TestDir::new();
+        let path = dir.path().join(UI_APPEARANCE_FILE);
+        for code in UI_APPEARANCE_CODES {
+            assert_eq!(normalize_ui_appearance(code).as_deref(), Some(*code));
+            assert!(validate_ui_appearance(code).is_ok());
+            write_ui_appearance(&path, code).unwrap();
+            assert_eq!(read_ui_appearance_at(&path).as_deref(), Some(*code));
+        }
+        assert_eq!(UI_APPEARANCE_CODES, &["system", "light", "dark"]);
+        for bad in ["xx", "", "DARK", "light-mode", "../evil", "dark\0"] {
+            assert_eq!(
+                validate_ui_appearance(bad).unwrap_err().code,
+                "invalid_appearance",
+                "accepted unsupported appearance {bad:?}"
+            );
+        }
+        assert_eq!(
+            normalize_ui_appearance("  light  ").as_deref(),
+            Some("light")
+        );
+        assert_eq!(normalize_ui_appearance("  xx  "), None);
+    }
+
+    #[test]
+    fn corrupted_appearance_recovers_to_default_and_persistence_is_atomic() {
+        let dir = TestDir::new();
+        let path = dir.path().join(UI_APPEARANCE_FILE);
+        let partial = path.with_extension("txt.partial");
+        for corrupt in ["not-a-mode", "", "  ", "dark\nlight"] {
+            std::fs::write(&path, corrupt).unwrap();
+            assert_eq!(read_ui_appearance_at(&path), None);
+        }
+        write_ui_appearance(&path, "dark").unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "dark");
+        assert!(!partial.exists());
+        write_ui_appearance(&path, "system").unwrap();
+        assert_eq!(read_ui_appearance_at(&path).as_deref(), Some("system"));
+        assert!(!partial.exists());
     }
 
     #[test]

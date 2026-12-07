@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<title>Sornio logo concepts — provisional (R25)</title>
+<style>
+  :root{
+    --obsidian:#0B0D10; --graphite:#1A1E25; --blue:#345DFF; --soft-blue:#B9C9FF;
+    --porcelain:#F5F6F8; --white:#FFFFFF; --ink:#253244;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font:15px/1.6 Inter,"Segoe UI",system-ui,sans-serif;background:var(--porcelain);color:var(--ink)}
+  h1{font-size:26px;margin:0}
+  h2{font-size:19px;margin:0 0 4px}
+  p{margin:0 0 10px}
+  header{padding:36px 44px 22px;max-width:1180px;margin:0 auto}
+  header p{color:#5f6874}
+  .banner{margin:0 auto 26px;max-width:1180px;padding:12px 18px;border-left:4px solid var(--blue);background:var(--white);border-radius:8px;color:var(--ink);font-size:13px}
+  main{max-width:1180px;margin:0 auto;padding:0 44px 56px;display:grid;gap:26px}
+  .concept{background:var(--white);border:1px solid #e4e8ee;border-radius:14px;overflow:hidden}
+  .concept > header{padding:22px 26px 8px;max-width:none}
+  .rows{display:grid;grid-template-columns:1fr 1fr;gap:18px;padding:12px 26px 22px}
+  .card{border-radius:12px;padding:22px;display:flex;flex-direction:column;gap:16px}
+  .card.light{background:var(--porcelain);border:1px solid #e4e8ee;color:var(--ink)}
+  .card.dark{background:var(--obsidian);color:#e8ecf2}
+  .card h3{margin:0;font-size:11px;letter-spacing:.12em;text-transform:uppercase;opacity:.72}
+  .pair{display:flex;align-items:center;gap:26px;flex-wrap:wrap}
+  .pair figure{margin:0;display:flex;flex-direction:column;gap:8px;align-items:center}
+  .pair figcaption{font-size:11px;opacity:.72}
+  .mark{width:104px;height:104px}
+  .word{width:224px;height:auto}
+  .inv{filter:invert(1)}
+  .sizes{display:flex;align-items:flex-end;gap:16px}
+  .sizes figure{margin:0;display:flex;flex-direction:column;gap:6px;align-items:center;font-size:10px;opacity:.85}
+  .win{display:flex;align-items:flex-end;gap:14px}
+  .tile{display:flex;align-items:center;justify-content:center;background:var(--graphite);border-radius:22%;overflow:hidden}
+  .tile img{width:76%;height:76%;display:block}
+  .taskbar{margin-top:8px;background:var(--graphite);border-radius:10px;padding:10px 14px;display:flex;gap:14px;align-items:center;width:max-content}
+  .taskbar .tile{border-radius:22%}
+  .note{font-size:12px;color:#5f6874;padding:0 26px 22px}
+  footer{max-width:1180px;margin:0 auto;padding:0 44px 48px;color:#5f6874;font-size:12px}
+</style>
+</head>
+<body>
+<header>
+  <h1>Sornio logo concepts</h1>
+  <p>Four provisional directions on the Obsidian Precision system — Signature Blue #345DFF, Obsidian #0B0D10, Porcelain #F5F6F8. Editable SVG sources sit next to this page.</p>
+</header>
+<p class="banner">PROVISIONAL — design direction for founder review. Do not use in production branding until the founder explicitly approves a concept.</p>
+<main>
+
+  <!-- 1 · Geometric monogram -->
+  <section class="concept">
+    <header><h2>1 · Geometric monogram — “Counter S”</h2><p>Five rounded bars build a blocky, engineering-grade S. Strong at icon size; reads as precision hardware.</p></header>
+    <div class="rows">
+      <div class="card light">
+        <h3>Light ground</h3>
+        <div class="pair">
+          <figure><img class="mark" src="sornio-geometric-monogram.svg" alt="Counter S, blue accent on light"/><figcaption>Electric-blue accent</figcaption></figure>
+          <figure><img class="mark" src="sornio-geometric-monogram-mono.svg" alt="Counter S, monochrome on light"/><figcaption>Monochrome</figcaption></figure>
+        </div>
+      </div>
+      <div class="card dark">
+        <h3>Dark ground</h3>
+        <div class="pair">
+          <figure><img class="mark" src="sornio-geometric-monogram.svg" alt="Counter S, blue accent on dark"/><figcaption>Electric-blue accent</figcaption></figure>
+          <figure><img class="mark inv" src="sornio-geometric-monogram-mono.svg" alt="Counter S, monochrome on dark"/><figcaption>Monochrome (inverse)</figcaption></figure>
+        </div>
+      </div>
+    </div>
+    <div class="rows">
+      <div class="card light">
+        <h3>Windows icon preview · small sizes</h3>
+        <div class="win">
+          <div class="tile" style="width:64px;height:64px"><img src="sornio-geometric-monogram.svg" alt=""/></div>
+          <div class="tile" style="width:48px;height:48px"><img src="sornio-geometric-monogram.svg" alt=""/></div>
+          <div class="tile" style="width:32px;height:32px"><img src="sornio-geometric-monogram.svg" alt=""/></div>
+          <div class="tile" style="width:24px;height:24px"><img src="sornio-geometric-monogram.svg" alt=""/></div>
+          <div class="tile" style="width:16px;height:16px"><img src="sornio-geometric-monogram.svg" alt=""/></div>
+        </div>
+        <div class="taskbar">
+          <div class="tile" style="width:32px;height:32px"><img src="sornio-geometric-monogram.svg" alt=""/></div>
+          <div class="tile" style="width:24px;height:24px"><img src="sornio-geometric-monogram.svg" alt=""/></div>
+          <div class="tile" style="width:16px;height:16px"><img src="sornio-geometric-monogram.svg" alt=""/></div>
+        </div>
+      </div>
+    </div>
+    <p class="note">Files: sornio-geometric-monogram.svg · sornio-geometric-monogram-mono.svg</p>
+  </section>
+
+  <!-- 2 · Continuous abstract symbol -->
+  <section class="concept">
+    <header><h2>2 · Continuous abstract symbol — “The till line”</h2><p>One unbroken stroke: trade flows in, loops through the counter, and rises out. Softer, human, modern.</p></header>
+    <div class="rows">
+      <div class="card light">
+        <h3>Light ground</h3>
+        <div class="pair">
+          <figure><img class="mark" src="sornio-continuous-symbol.svg" alt="Till line, blue accent on light"/><figcaption>Electric-blue accent</figcaption></figure>
+          <figure><img class="mark" src="sornio-continuous-symbol-mono.svg" alt="Till line, monochrome on light"/><figcaption>Monochrome</figcaption></figure>
+        </div>
+      </div>
+      <div class="card dark">
+        <h3>Dark ground</h3>
+        <div class="pair">
+          <figure><img class="mark" src="sornio-continuous-symbol.svg" alt="Till line, blue accent on dark"/><figcaption>Electric-blue accent</figcaption></figure>
+          <figure><img class="mark inv" src="sornio-continuous-symbol-mono.svg" alt="Till line, monochrome on dark"/><figcaption>Monochrome (inverse)</figcaption></figure>
+        </div>
+      </div>
+    </div>
+    <div class="rows">
+      <div class="card light">
+        <h3>Windows icon preview · small sizes</h3>
+        <div class="win">
+          <div class="tile" style="width:64px;height:64px"><img src="sornio-continuous-symbol.svg" alt=""/></div>
+          <div class="tile" style="width:48px;height:48px"><img src="sornio-continuous-symbol.svg" alt=""/></div>
+          <div class="tile" style="width:32px;height:32px"><img src="sornio-continuous-symbol.svg" alt=""/></div>
+          <div class="tile" style="width:24px;height:24px"><img src="sornio-continuous-symbol.svg" alt=""/></div>
+          <div class="tile" style="width:16px;height:16px"><img src="sornio-continuous-symbol.svg" alt=""/></div>
+        </div>
+        <div class="taskbar">
+          <div class="tile" style="width:32px;height:32px"><img src="sornio-continuous-symbol.svg" alt=""/></div>
+          <div class="tile" style="width:24px;height:24px"><img src="sornio-continuous-symbol.svg" alt=""/></div>
+          <div class="tile" style="width:16px;height:16px"><img src="sornio-continuous-symbol.svg" alt=""/></div>
+        </div>
+      </div>
+    </div>
+    <p class="note">Files: sornio-continuous-symbol.svg · sornio-continuous-symbol-mono.svg</p>
+  </section>
+
+  <!-- 3 · Negative-space precision mark -->
+  <section class="concept">
+    <header><h2>3 · Negative-space precision mark — “The gap”</h2><p>A solid precision tile with the S cut clean through; the ground itself becomes the letter. Confident, ownable, machine-true.</p></header>
+    <div class="rows">
+      <div class="card light">
+        <h3>Light ground</h3>
+        <div class="pair">
+          <figure><img class="mark" src="sornio-negative-space.svg" alt="Negative-space mark, blue accent on light"/><figcaption>Electric-blue accent</figcaption></figure>
+          <figure><img class="mark" src="sornio-negative-space-mono.svg" alt="Negative-space mark, monochrome on light"/><figcaption>Monochrome</figcaption></figure>
+        </div>
+      </div>
+      <div class="card dark">
+        <h3>Dark ground</h3>
+        <div class="pair">
+          <figure><img class="mark" src="sornio-negative-space.svg" alt="Negative-space mark, blue accent on dark"/><figcaption>Electric-blue accent</figcaption></figure>
+          <figure><img class="mark inv" src="sornio-negative-space-mono.svg" alt="Negative-space mark, monochrome on dark"/><figcaption>Monochrome (inverse)</figcaption></figure>
+        </div>
+      </div>
+    </div>
+    <div class="rows">
+      <div class="card light">
+        <h3>Windows icon preview · small sizes</h3>
+        <div class="win">
+          <div class="tile" style="width:64px;height:64px"><img src="sornio-negative-space.svg" alt=""/></div>
+          <div class="tile" style="width:48px;height:48px"><img src="sornio-negative-space.svg" alt=""/></div>
+          <div class="tile" style="width:32px;height:32px"><img src="sornio-negative-space.svg" alt=""/></div>
+          <div class="tile" style="width:24px;height:24px"><img src="sornio-negative-space.svg" alt=""/></div>
+          <div class="tile" style="width:16px;height:16px"><img src="sornio-negative-space.svg" alt=""/></div>
+        </div>
+        <div class="taskbar">
+          <div class="tile" style="width:32px;height:32px"><img src="sornio-negative-space.svg" alt=""/></div>
+          <div class="tile" style="width:24px;height:24px"><img src="sornio-negative-space.svg" alt=""/></div>
+          <div class="tile" style="width:16px;height:16px"><img src="sornio-negative-space.svg" alt=""/></div>
+        </div>
+      </div>
+    </div>
+    <p class="note">Files: sornio-negative-space.svg · sornio-negative-space-mono.svg</p>
+  </section>
+
+  <!-- 4 · Custom wordmark -->
+  <section class="concept">
+    <header><h2>4 · Custom wordmark — “sornio”</h2><p>Lowercase geometric letterforms from round-capped strokes; the square i-dot is the precision signature. Pair with any mark above.</p></header>
+    <div class="rows">
+      <div class="card light">
+        <h3>Light ground</h3>
+        <div class="pair">
+          <figure><img class="word" src="sornio-wordmark.svg" alt="sornio wordmark, blue accent on light"/><figcaption>Electric-blue accent</figcaption></figure>
+          <figure><img class="word" src="sornio-wordmark-mono.svg" alt="sornio wordmark, monochrome on light"/><figcaption>Monochrome</figcaption></figure>
+        </div>
+      </div>
+      <div class="card dark">
+        <h3>Dark ground</h3>
+        <div class="pair">
+          <figure><img class="word" src="sornio-wordmark.svg" alt="sornio wordmark, blue accent on dark"/><figcaption>Electric-blue accent</figcaption></figure>
+          <figure><img class="word inv" src="sornio-wordmark-mono.svg" alt="sornio wordmark, monochrome on dark"/><figcaption>Monochrome (inverse)</figcaption></figure>
+        </div>
+      </div>
+    </div>
+    <div class="rows">
+      <div class="card light">
+        <h3>Small-size comparison</h3>
+        <div class="sizes">
+          <figure><img class="word" style="width:224px" src="sornio-wordmark.svg" alt=""/><span>224 px</span></figure>
+          <figure><img class="word" style="width:132px" src="sornio-wordmark.svg" alt=""/><span>132 px</span></figure>
+          <figure><img class="word" style="width:84px" src="sornio-wordmark.svg" alt=""/><span>84 px</span></figure>
+          <figure><img class="word" style="width:56px" src="sornio-wordmark.svg" alt=""/><span>56 px</span></figure>
+        </div>
+      </div>
+    </div>
+    <p class="note">Files: sornio-wordmark.svg · sornio-wordmark-mono.svg — recommended lockup: mark 1 + wordmark 4.</p>
+  </section>
+
+</main>
+<footer>Provisional concepts generated during R25 (“Premium Design System &amp; Functional Experience”). Production branding is unchanged until founder approval.</footer>
+</body>
+</html>

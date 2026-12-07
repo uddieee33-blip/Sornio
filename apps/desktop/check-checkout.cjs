@@ -99,17 +99,29 @@ async function stopBridge() {
     await button('Set up local access').click();
     nativeScope = (await native('read_local_session')).scope;
     await native('save_local_customer', { r: { operationId: 'profile-customer-1', id: 'customer-1', name: 'Customer One', phone: null, creditLimitPaise: null, creditDays: 30, expectedRevision: null } });
+    const nav = area => page.locator(`.rail nav a[data-work-area="${area}"]`);
+    const navigate = async area => {
+      await page.waitForFunction(()=>document.querySelector('#main')?.getAttribute('aria-busy')==='false');
+      await nav(area).click();
+      await page.waitForFunction(id=>document.querySelector(`#area-${id}`)?.hidden===false,area);
+    };
+    await navigate('counter');
+    await page.getByText('Checkout is ready. Totals are previews until the sale is saved.', { exact: true }).waitFor();
+    await navigate('stock');
     await label('Item name').fill('Review rice'); await label('Item code (optional)').fill('RICE');
     await label('Stock unit').selectOption('kg'); await label('Unit price (₹)').fill('42.50'); await label('Opening stock').fill('10');
-    await page.getByText('Checkout is ready. Totals are previews until the sale is saved.', { exact: true }).waitFor();
-    holdNextRead = true;
     await button('Save item on this PC').click();
     await page.getByText('Saved item changes to this PC.', { exact: true }).waitFor();
     await button('Acknowledge item save').click();
-    await readReady;
     for (const [id, name, unit, price, stock] of [['oil','Review oil','litre',10000,5000],['cloth','Review cloth','metre',1999,3000],['widget','Review widget','pcs',199,2000],['burst','Review burst','pcs',199,10000]]) {
       await native('add_local_product', { request: { operationId: id, name, sku: id === 'widget' ? '001234' : id.toUpperCase(), unit, unitPricePaise: price, openingStockMilli: stock } });
     }
+    // Hold the first read caused by entering Counter, not a hidden-panel read:
+    // CheckoutPanel intentionally does not read while inactive. The explicit
+    // refresh below must win over this older in-flight response.
+    holdNextRead = true;
+    await navigate('counter');
+    await readReady;
     await button('Refresh checkout').click();
     await page.getByText('Cash recorded: ₹0.00', { exact: true }).waitFor();
     await button('Add Review oil to sale').waitFor();
@@ -198,7 +210,11 @@ async function stopBridge() {
     assert.match(firstId,/^[a-f0-9-]{36}$/);
     assert.equal(await label('Saved invoice ID').getAttribute('readonly'),'');
     await page.getByText('Cash recorded: ₹55.79',{exact:true}).waitFor();
+    // Inventory is hidden while Counter is selected; inspect the actual
+    // refreshed count in its visible work area rather than a hidden row.
+    await navigate('stock');
     await page.getByRole('list',{name:'Saved local items'}).getByText('8.75 kg',{exact:true}).waitFor();
+    await navigate('counter');
     const firstRequest = calls.find(call=>call.command==='post_local_invoice').args.request;
     assert.deepEqual(Object.keys(firstRequest.lines[0]).sort(),['expectedRevision','productId','quantityMilli']);
     assert.equal(firstRequest.operationId,firstId);
@@ -218,6 +234,7 @@ async function stopBridge() {
     const uncertain = calls.filter(call=>call.command==='post_local_invoice').at(-1).args.request;
     await stopBridge(); startBridge(); await page.reload();
     await label('Local password').fill(password); await button('Unlock workspace').click();
+    await navigate('counter');
     await saved().waitFor();
     assert.equal(await label('Saved invoice ID').inputValue(),uncertain.operationId);
     const attempts = calls.filter(call=>call.command==='post_local_invoice'&&call.args.request.operationId===uncertain.operationId);
@@ -240,6 +257,7 @@ async function stopBridge() {
     assert.equal(await label('Saved invoice ID').count(),0);
     assert.equal((await rpc('read_cashier_state', {scope: nativeScope})).error.code,'locked');
     await label('Local password').fill(password); await button('Unlock workspace').click();
+    await navigate('counter');
     await button('Retry same sale').waitFor();
     await button('Retry same sale').click(); await saved().waitFor();
     assert.equal(await label('Saved invoice ID').inputValue(),prepared.operationId);
@@ -347,15 +365,21 @@ async function stopBridge() {
     await add('Review widget','pcs','0.125'); failAfterPost = true;
     await button('Review sale').click(); await button('Confirm sale').click();
     await alert('Sale was saved.').waitFor(); await saved().waitFor();
+    const finalId = await label('Saved invoice ID').inputValue();
+    // Assert the fail-closed state before any navigation can perform a new
+    // successful checkout read and legitimately make the next sale available.
+    await page.getByText('Sale was saved. Stock or balances could not be refreshed. Refresh checkout before the next sale.',{exact:true}).waitFor();
+    assert.equal(await button('Start next sale').isDisabled(),true);
+    await navigate('stock');
     await alert('Injected inventory read interruption.').first().waitFor();
     // The counts could not be opened, so no stock change may be recorded
     // against them until the panel reads them again.
     assert.equal(await button('Save item on this PC').isDisabled(),true);
-    assert.equal(await button('Start next sale').isDisabled(),true);
+    await navigate('counter');
     assert.equal(await button('Retry same sale').count(),0);
-    const finalId = await label('Saved invoice ID').inputValue();
     await button('Refresh checkout').click();
     await page.getByText('Cash recorded: ₹211.03',{exact:true}).waitFor();
+    await navigate('stock');
     // The product read is still interrupted, so the stock review panel cannot
     // show a count it has never read: the item still carries the count the
     // panel last read, and the count it could not read is nowhere on screen.

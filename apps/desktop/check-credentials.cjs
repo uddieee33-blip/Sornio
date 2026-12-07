@@ -38,7 +38,13 @@ function bridge() {
     await page.addInitScript(() => { globalThis.isTauri = true; globalThis.__TAURI_INTERNALS__ = { invoke: async (command, args = {}) => { const r = await globalThis.credentialReviewInvoke(command, args); if (!r.ok) throw r.error; return r.value; } }; });
     const errors = []; page.on('pageerror', error => errors.push(error.message));
     const label = name => page.getByLabel(name, { exact: true }), button = name => page.getByRole('button', { name, exact: true });
-    async function login(username, password) { await label('Account name').fill(username); await label('Local password').fill(password); await button('Unlock workspace').click(); await page.getByRole('heading', { name: 'Passwords & access', exact: true }).waitFor(); }
+    const nav = area => page.locator(`.rail nav a[data-work-area="${area}"]`);
+    const navigate = async area => {
+      await page.waitForFunction(()=>document.querySelector('#main')?.getAttribute('aria-busy')==='false');
+      await nav(area).click();
+      await page.waitForFunction(id=>document.querySelector(`#area-${id}`)?.hidden===false,area);
+    };
+    async function login(username, password) { await label('Account name').fill(username); await label('Local password').fill(password); await button('Unlock workspace').click(); await navigate('settings'); await page.getByRole('heading', { name: 'Passwords & access', exact: true }).waitFor(); }
     async function change(current, next) { await label('Current account password').fill(current); await label('New account password').fill(next); await label('Confirm new account password').fill(next); await button('Change my password and lock').click(); }
     await page.goto(process.argv[2] || 'http://127.0.0.1:1420'); await login('owner', OLD);
     await label('Business name').fill('Unsaved draft'); assert.equal(await button('Change my password and lock').isDisabled(), true); await label('Business name').fill('');

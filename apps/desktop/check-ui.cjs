@@ -15,7 +15,7 @@ const baseUrl = process.argv[2] || 'http://127.0.0.1:1420';
   assert.equal(await page.evaluate(()=>localStorage.length+sessionStorage.length),0);
   await page.addInitScript(()=>{
    globalThis.isTauri=true;
-   globalThis.review={access:{configured:false,unlocked:false},password:'',snapshot:{revision:0,draft:null},copies:[],products:[],productDetails:{},shopProfile:{businessName:'Review store',retailCategory:'kirana_grocery',ownerPhone:'',ownerEmail:'',addressLine:'',city:'',stateName:'',stateCode:'',postalCode:'',gstRegistered:false,gstin:'',currencyCode:'INR',timezone:'Asia/Kolkata',defaultTaxBps:0,onboardingStep:'shop_profile',onboardingCompleted:false,revision:1,updatedAt:'2026-12-01T00:00:00.000Z'},backupConfig:{destinationDir:'',reminderFrequency:'daily',lastBackupAt:null,lastBackupPath:'',lastBackupId:'',lastBackupSha256:'',revision:1,updatedAt:'2026-12-01T00:00:00.000Z'},stockOps:{},stockRequests:[],calls:[],failLock:false,rateLimited:false};
+   globalThis.review={access:{configured:false,unlocked:false},password:'',snapshot:{revision:0,draft:null},copies:[],products:[],productDetails:{},shopProfile:{businessName:'Review store',retailCategory:'kirana_grocery',ownerPhone:'',ownerEmail:'',addressLine:'',city:'',stateName:'',stateCode:'',postalCode:'',gstRegistered:false,gstin:'',currencyCode:'INR',timezone:'Asia/Kolkata',defaultTaxBps:0,onboardingStep:'shop_profile',onboardingCompleted:false,revision:1,updatedAt:'2026-12-01T00:00:00.000Z'},backupConfig:{destinationDir:'',reminderFrequency:'daily',lastBackupAt:null,lastBackupPath:'',lastBackupId:'',lastBackupSha256:'',revision:1,updatedAt:'2026-12-01T00:00:00.000Z'},stockOps:{},stockRequests:[],calls:[],failLock:false,rateLimited:false,failFinanceOverview:false};
    globalThis.__TAURI_INTERNALS__={invoke:async(command,args={})=>{
     await new Promise(r=>setTimeout(r,20)); const s=globalThis.review; s.calls.push(command);
     if(command==='read_local_session')return {scope:{businessId:'review-business',workspaceId:'review-workspace'},businessName:'Review store',principal:{id:'owner',username:'owner',displayName:'Owner',role:'owner',enabled:true,revision:1}};
@@ -68,7 +68,12 @@ const baseUrl = process.argv[2] || 'http://127.0.0.1:1420';
      return {operationId:r.operationId,importedCount:products.length,products,details,createdAt:'2026-12-01T00:01:00.000Z'};
     }
     if(command==='read_local_retail')return {summary:{day:args.day,username:args.username,actorId:'owner',through:0,openingFloatPaise:0,netCashPaise:'0',expectedCashPaise:'0',countedCashPaise:null,variancePaise:null,cashRecordedPaise:'0',digitalRecordedPaise:'0',digitalPendingPaise:'0',manuallyMatchedPaise:'0',externallyVerifiedPaise:'0',refundPendingPaise:'0',unattributedCashPaise:'0',upiRecordedPaise:'0',cardRecordedPaise:'0',creditRecordedPaise:'0',cashExpensesPaise:'0',cashInflowsPaise:'0',invoiceCount:0,splitInvoiceCount:0,closingId:null,state:'open'},pending:null,invoice:null,payments:[],refunds:[],cashAdjustments:[],closings:[]};
-    if(command==='read_finance_overview')return {from:args.from,to:args.to,profit:{from:args.from,to:args.to,status:'reconciled',grossSalesPaise:'0',discountsPaise:'0',discountsRecorded:false,salesReturnsPaise:'0',netSalesPaise:'0',cogsPaise:'0',grossProfitPaise:'0',operatingExpensesPaise:'0',operatingProfitPaise:'0',otherIncomePaise:'0',otherExpensesPaise:'0',netProfitPaise:'0',gstOnSalesPaise:'0',gstOnReturnsPaise:'0',gstNetPayablePaise:'0',capitalExpensesPaise:'0',unknownCostMilli:'0',notes:[]},position:{asOf:args.to,cashPaise:'0',bankPaise:'0',upiClearingPaise:'0',cardClearingPaise:'0',receivablesPaise:'0',payablesPaise:'0',inventoryPaise:'0'},reconciliationStatus:'reconciled',alerts:[]};
+    if(command==='read_finance_overview'){
+     if(s.failFinanceOverview)throw {code:'unavailable',message:'Synthetic finance read failure.'};
+     return {from:args.from,to:args.to,profit:{from:args.from,to:args.to,status:'actual',grossSalesPaise:'0',discountsPaise:'0',discountsRecorded:false,salesReturnsPaise:'0',netSalesPaise:'0',cogsPaise:'0',grossProfitPaise:'0',operatingExpensesPaise:'0',operatingProfitPaise:'0',otherIncomePaise:'0',otherExpensesPaise:'0',netProfitPaise:'0',gstOnSalesPaise:'0',gstOnReturnsPaise:'0',gstNetPayablePaise:'0',capitalExpensesPaise:'0',cashFromSalesPaise:'0',digitalSalesPaise:'0',creditSalesPaise:'0',creditCollectionsPaise:'0',supplierPaymentsPaise:'0',inventoryPurchasesPaise:'0',unknownCostMilli:'0',notes:[]},position:{asOf:args.to,cashPaise:'0',bankPaise:'0',upiClearingPaise:'0',cardClearingPaise:'0',receivablesPaise:'0',payablesPaise:'0',inventoryPaise:'0'},reconciliationStatus:'reconciled',alerts:[]};
+    }
+    if(command==='read_finance_expense_breakdown')return {from:args.from,to:args.to,operatingTotalPaise:'0',capitalTotalPaise:'0',supplierCashReclassifiedPaise:'0',rows:[],status:'reconciled',notes:[]};
+    if(command==='list_finance_expenses'||command==='read_finance_expense_approvers')return [];
     if(command==='pending_local_inventory')return s.inventoryReceipt??null;
     if(command==='acknowledge_local_inventory'){s.inventoryReceipt=null;return null;}
     if(command==='read_cashier_state')return {products:structuredClone(s.products),checkout:null,reportsAllowed:true,balances:{cashPaise:'0',creditPaise:'0'}};
@@ -135,6 +140,70 @@ const baseUrl = process.argv[2] || 'http://127.0.0.1:1420';
   assert.equal(await page.evaluate(()=>globalThis.review.calls.includes('setup_local_access')),false);
   await page.getByLabel('Confirm password',{exact:true}).fill('Review password 2026');
   await button('Set up local access').click();
+  const nav = area => page.locator(`.rail nav a[data-work-area="${area}"]`);
+  const navigate = async area => {
+    await page.waitForFunction(()=>document.querySelector('#main')?.getAttribute('aria-busy')==='false');
+    await nav(area).click();
+    await page.waitForFunction(id=>document.querySelector(`#area-${id}`)?.hidden===false,area);
+  };
+  const screenshotDirectory = process.argv[4];
+  const captureArea = async name => {
+    if (!screenshotDirectory) return;
+    const path = require('node:path');
+    for (const colorScheme of ['light','dark']) {
+      await page.emulateMedia({colorScheme});
+      await page.evaluate(() => new Promise(resolve => {
+        window.scrollTo(0,0);
+        requestAnimationFrame(() => requestAnimationFrame(resolve));
+      }));
+      await page.evaluate(() => document.fonts.ready);
+      await page.screenshot({path:path.join(screenshotDirectory,`${name}-${colorScheme}.png`)});
+    }
+    await page.emulateMedia({colorScheme:'light'});
+  };
+  await page.getByText('Your day, at a glance.',{exact:true}).waitFor();
+  await page.waitForFunction(()=>document.querySelector('#main')?.getAttribute('aria-busy')==='false');
+  assert.equal(await page.locator('#area-overview').isVisible(),true);
+  assert.equal(await page.locator('#area-counter').isVisible(),false);
+  assert.equal(await page.locator('#area-stock').isVisible(),false);
+  assert.equal(await page.evaluate(()=>globalThis.review.calls.includes('read_cashier_state')),false,'Overview must not load an inactive checkout.');
+  assert.equal(await page.getByRole('link',{name:'Skip to workspace',exact:true}).count(),1);
+  await page.locator('[data-overview-value="catalog"]').getByText('0',{exact:true}).waitFor();
+  await page.locator('[data-overview-value="sales"]').getByText('₹0.00',{exact:true}).waitFor();
+  await page.locator('[data-overview-value="receivables"]').getByText('₹0.00',{exact:true}).waitFor();
+  await captureArea('overview');
+  await page.evaluate(()=>{globalThis.review.failFinanceOverview=true;});
+  await navigate('stock'); await navigate('overview');
+  await page.locator('[data-overview-value="sales"]').getByText('Unavailable',{exact:true}).waitFor();
+  assert.equal(await page.getByText('The financial summary could not be read. Open Finance to review the source reports.',{exact:true}).count(),1);
+  await page.evaluate(()=>{globalThis.review.failFinanceOverview=false;});
+  await navigate('stock'); await navigate('overview');
+  await page.locator('[data-overview-value="sales"]').getByText('₹0.00',{exact:true}).waitFor();
+  await page.getByRole('button',{name:/Record an expense/}).click();
+  await page.waitForFunction(()=>document.querySelector('#finance-tab-expenses')?.getAttribute('aria-selected')==='true');
+  await page.locator('#finance-tab-expenses').focus();
+  await page.keyboard.press('ArrowRight');
+  await page.waitForFunction(()=>document.activeElement?.id==='finance-tab-cashbook'&&document.activeElement.getAttribute('aria-selected')==='true');
+  assert.equal(await page.locator('#finance-tabpanel').getAttribute('aria-labelledby'),'finance-tab-cashbook');
+  await page.keyboard.press('End');
+  await page.waitForFunction(()=>document.activeElement?.id==='finance-tab-export'&&document.activeElement.getAttribute('aria-selected')==='true');
+  await page.keyboard.press('Home');
+  await page.waitForFunction(()=>document.activeElement?.id==='finance-tab-overview'&&document.activeElement.getAttribute('aria-selected')==='true');
+  await navigate('overview');
+  await page.getByRole('button',{name:/Financial reports/}).click();
+  await page.waitForFunction(()=>document.querySelector('#finance-tab-overview')?.getAttribute('aria-selected')==='true');
+  await page.waitForFunction(()=>document.querySelector('#main')?.getAttribute('aria-busy')==='false');
+  await captureArea('reports');
+  await navigate('overview');
+  await page.keyboard.press('F2');
+  await page.getByText('Checkout is ready. Totals are previews until the sale is saved.',{exact:true}).waitFor();
+  await page.waitForFunction(()=>document.activeElement?.id==='checkout-search');
+  await navigate('overview');
+  await page.keyboard.press('Meta+f');
+  await page.waitForFunction(()=>document.activeElement?.id==='checkout-search');
+  await navigate('settings');
+  await page.waitForFunction(()=>document.querySelector('#main')?.getAttribute('aria-busy')==='false');
+  await captureArea('settings');
   const name=page.getByLabel('Business name',{exact:true}),note=page.getByLabel('Workspace note',{exact:true});
   await page.getByLabel('Business type',{exact:true}).selectOption('gym');
   // The description paragraph carries the daily-workspace sentence *and* the
@@ -177,6 +246,7 @@ const baseUrl = process.argv[2] || 'http://127.0.0.1:1420';
   await page.emulateMedia({colorScheme:'light'});await page.setViewportSize({width:1365,height:1000});
   await password().fill('Review password 2026');await button('Unlock workspace').click();
   await page.getByText('Your saved draft is ready on this PC.',{exact:true}).waitFor();
+  await navigate('settings');
   assert.equal(await note.inputValue(),'Original committed note');
   await page.evaluate(()=>{globalThis.review.snapshot={revision:4,draft:{businessName:'Other window',businessType:'kirana',note:'New committed work'}};globalThis.review.copies.unshift(structuredClone(globalThis.review.snapshot));});
   await note.fill('Conflicting edits');await button('Save local draft').click();
@@ -185,6 +255,7 @@ const baseUrl = process.argv[2] || 'http://127.0.0.1:1420';
   await button('Reopen saved draft').click();await button('Discard edits and reopen').click();
   await page.getByText('Reopened the latest saved draft from this PC.',{exact:true}).waitFor();
   assert.equal(await name.inputValue(),'Other window');
+  await navigate('stock');
   await page.getByLabel('Item name',{exact:true}).fill('Sample rice');
   await page.getByLabel('Item code (optional)',{exact:true}).fill('rice-1');
   await page.getByLabel('Stock unit',{exact:true}).selectOption('kg');
@@ -203,6 +274,14 @@ const baseUrl = process.argv[2] || 'http://127.0.0.1:1420';
   const itemList=page.getByRole('list',{name:'Saved local items',exact:true});
   await itemList.getByText('1.25 kg',{exact:true}).waitFor();
   assert.equal(await page.evaluate(()=>globalThis.review.products.length),1);
+  await captureArea('products');
+  await navigate('counter');
+  await page.getByText('Checkout is ready. Totals are previews until the sale is saved.',{exact:true}).waitFor();
+  await captureArea('billing-counter');
+  await navigate('customers');
+  await page.getByText('Customer accounts are up to date.',{exact:true}).waitFor();
+  await captureArea('customers');
+  await navigate('stock');
   const requests=await page.evaluate(()=>globalThis.review.stockRequests);
   assert.deepEqual(requests[0],requests[1]);
   await button('Acknowledge item save').click();
@@ -235,6 +314,7 @@ const baseUrl = process.argv[2] || 'http://127.0.0.1:1420';
   await page.getByLabel('Find an item',{exact:true}).fill('rice-1');
   await itemList.getByText('Sample rice',{exact:true}).waitFor();
   // Verify guided shop onboarding profile & GSTIN validation on this PC.
+  await navigate('overview');
   await button('Edit shop & GST profile').click();
   await page.getByLabel('City / town',{exact:true}).fill('Panipat');
   await page.getByLabel('PIN code (6 digits)',{exact:true}).fill('132103');
