@@ -43,3 +43,7 @@ No end-to-end scenario was executed on this candidate: bicycle cash sale; severa
 ## R28.3.1 continuation
 
 The local rendering blocker described above was subsequently overcome. See the [R28.3.1 qualification supplement](R28-3-1-QUALIFICATION.md) and its [actual rendered comparison gallery](r28-3-1-gallery/index.html). R28.3.1 is still **not qualified or complete**; its remaining gates and candidate-specific CI status are recorded there.
+
+## R28.3.2 continuation
+
+Cash received/change and its local checks are now implemented; see [R28.3.2 qualification](R28-3-2-QUALIFICATION.md) for exact candidate, mock evidence, pending native/Windows gates and continuation. This supersedes earlier statements that cash/change is unimplemented, but does **not** change the incomplete, non-commercial status.
