@@ -449,7 +449,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: apps/mobile/node_modules
           key: ${{ runner.os }}-mobile-node-${{ hashFiles('apps/mobile/package-lock.json') }}
