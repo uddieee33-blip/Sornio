@@ -57,6 +57,7 @@ export type ReviewedSaleSnapshot = {
   customerName: string | null;
   creditSplitPaise: number;
   retailPayments: ReviewedRetailPayment[];
+  cashTender: { allocatedPaise: number; receivedPaise: number; changePaise: number; assumedExact: boolean } | null;
 };
 
 export type TransactionKeyInput = {
@@ -66,6 +67,7 @@ export type TransactionKeyInput = {
   customer: string;
   paymentAmounts: { cash: string; upi: string; card: string; credit: string };
   paymentReferences: { upi: string; card: string };
+  cashReceived?: string;
 };
 
 export function buildTransactionKey(input: TransactionKeyInput): string {
@@ -80,6 +82,7 @@ export function buildTransactionKey(input: TransactionKeyInput): string {
     input.paymentAmounts.credit,
     input.paymentReferences.upi,
     input.paymentReferences.card,
+    input.cashReceived ?? '',
   ]);
 }
 

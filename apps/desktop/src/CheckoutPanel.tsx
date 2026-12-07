@@ -11,7 +11,7 @@ import { formatPaiseInput, money, quantity } from './billing-types';
 import type { CashierState, Invoice, Product } from './billing-types';
 import { CustomerLookup } from './CustomerLookup';
 import type { ResolvedCreditCustomer } from './CustomerLookup';
-import { allocationPreview, paymentMethods, remainingForMethod } from './payment-allocation';
+import { allocationPreview, cashTenderPreview, paymentMethods, remainingForMethod } from './payment-allocation';
 import { SavedInvoice } from './SavedInvoice';
 import type { ReceiptPayment } from './SavedInvoice';
 import { buildSkuIndex, detectBarcodeInQuantityField, findCodeIndexed, matchesBarcodeSuffix, normalizeScannedBarcode, scanNeedsQuantity } from './scan';
@@ -126,6 +126,8 @@ export function CheckoutPanel({ active = true, openReceipts = 0, username, disab
   const creditCustomer = creditCustomerSnapshot?.refreshToken === creditRefreshKey && creditCustomerSnapshot.customer.id === customer
     ? creditCustomerSnapshot.customer : null;
   const [paymentAmounts, setPaymentAmounts] = useState({ cash: '', upi: '', card: '', credit: '' });
+  // Tender handling is deliberately ephemeral: it is never sent to the native ledger.
+  const [cashReceived, setCashReceived] = useState('');
   const [paymentReferences, setPaymentReferences] = useState({ upi: '', card: '' });
   const retailRef = useRef<RetailRequest | null>(null);
   const [pending, setPending] = useState<CheckoutRequest | null>(null);
@@ -216,7 +218,7 @@ export function CheckoutPanel({ active = true, openReceipts = 0, username, disab
     setHeldActive(null); setHeldNote(''); setHeldWarnings([]);
   }, []);
   const emptyBill = useCallback(() => {
-    setClearCartPrompt(false); setCart([]); setTax(defaultTaxStr); setTender('cash'); setCustomer(''); setSearch('');
+    setClearCartPrompt(false); setCart([]); setTax(defaultTaxStr); setTender('cash'); setCustomer(''); setSearch(''); setCashReceived('');
     setPaymentAmounts({ cash: '', upi: '', card: '', credit: '' }); setPaymentReferences({ upi: '', card: '' });
     setCreditCustomer(null); setDiscounts([]); setDiscountApprover(''); setDiscountValue(''); setDiscountReason('');
     setFrozenReview(null); updatePendingReview(null); clearHeldContext();
@@ -229,7 +231,7 @@ export function CheckoutPanel({ active = true, openReceipts = 0, username, disab
     setTax(formatBasisPointsInput(input.taxBasisPoints)); setTender(input.tender); setCustomer(input.customerId ?? ''); setDiscounts(input.discounts ?? []); setDiscountApprover(input.authorizedBy ?? '');
     setPaymentAmounts(Object.fromEntries(paymentMethods.map(method => [method, formatPaiseInput(input.payments.filter(p => p.method === method).reduce((sum,p) => sum + p.amountPaise, 0))])) as typeof paymentAmounts);
     setPaymentReferences({ upi: input.payments.find(p => p.method === 'upi')?.reference ?? '', card: input.payments.find(p => p.method === 'card')?.reference ?? '' });
-    setSearch(''); setFrozenReview(null); updatePendingReview(null); setHistoryOpen(false); setHeldOpen(false);
+    setSearch(''); setCashReceived(''); setFrozenReview(null); updatePendingReview(null); setHistoryOpen(false); setHeldOpen(false);
     pendingFocus.current = { kind: 'search', select: false };
   }, [setTax, setFrozenReview, updatePendingReview]);
 
@@ -244,6 +246,7 @@ export function CheckoutPanel({ active = true, openReceipts = 0, username, disab
       setFrozenReview(null);
       clearHeldContext();
       const { request, invoice: saved, retailRequest } = state.checkout;
+      if (pendingRef.current?.operationId !== request.operationId) setCashReceived('');
       retailRef.current = retailRequest ?? null;
       if (retailRequest?.action.kind === 'sale') {
         const parts = retailRequest.action.payments;
@@ -275,7 +278,7 @@ export function CheckoutPanel({ active = true, openReceipts = 0, username, disab
       if (heldActiveRef.current) emptyBill();
       // Another window may have completed/canceled this checkpoint. Never turn
       // its old uncertain cart into a fresh sale with a new operation ID.
-      if (pendingRef.current) { setCart([]); setTax(defaultTaxStr); setTender('cash'); setCustomer(''); setPaymentAmounts({ cash: '', upi: '', card: '', credit: '' }); setPaymentReferences({ upi: '', card: '' }); }
+      if (pendingRef.current) { setCashReceived(''); setCart([]); setTax(defaultTaxStr); setTender('cash'); setCustomer(''); setPaymentAmounts({ cash: '', upi: '', card: '', credit: '' }); setPaymentReferences({ upi: '', card: '' }); }
       remember(null); setInvoice(null); setInvoicePayments([]);
       const activeReview = reviewedSaleRef.current;
       if (activeReview) {
@@ -504,7 +507,7 @@ export function CheckoutPanel({ active = true, openReceipts = 0, username, disab
       if (!mounted.current) return;
       remember(null); setInvoice(null); setInvoicePayments([]); setFrozenReview(null); setRefused(false);
       pendingFocus.current = { kind: 'search', select: false };
-      if (saved) { clearHeldContext(); setPaymentAmounts({ cash: '', upi: '', card: '', credit: '' }); setPaymentReferences({ upi: '', card: '' }); setCart([]); setTax(defaultTaxStr); setTender('cash'); setCustomer(''); setSearch(''); setDiscounts([]); setDiscountApprover(''); }
+      if (saved) { clearHeldContext(); setCashReceived(''); setPaymentAmounts({ cash: '', upi: '', card: '', credit: '' }); setPaymentReferences({ upi: '', card: '' }); setCart([]); setTax(defaultTaxStr); setTender('cash'); setCustomer(''); setSearch(''); setDiscounts([]); setDiscountApprover(''); }
       const state = await invoke<CashierState>('read_cashier_state');
       if (mounted.current) {
         apply(state, { explicitRefresh: true }); setFailed(false);
@@ -549,8 +552,9 @@ export function CheckoutPanel({ active = true, openReceipts = 0, username, disab
       customer,
       paymentAmounts,
       paymentReferences,
+      cashReceived,
     }),
-    [nativeQuoteRequestKey, quoteEpoch, tender, customer, paymentAmounts, paymentReferences],
+    [nativeQuoteRequestKey, quoteEpoch, tender, customer, paymentAmounts, paymentReferences, cashReceived],
   );
   const [nativeQuote, setNativeQuote] = useState<NativeQuoteState | null>(null);
   const quoteTimerRef = useRef<number | null>(null);
@@ -619,6 +623,15 @@ export function CheckoutPanel({ active = true, openReceipts = 0, username, disab
         : `Allocated too much: ${money(-nextAllocation.remainingPaise)}. Reduce a payment amount.`;
       fieldId = `split-${nextAllocation.invalidMethod ?? 'cash'}`;
     }
+    const cashPart = tender === 'cash' ? computed.totalPaise : tender === 'retail' ? nextAllocation.parts.find(part => part.method === 'cash')?.amountPaise ?? 0 : 0;
+    const cashTender = cashTenderPreview(cashPart, cashReceived);
+    if (!nextProblem && cashTender.status === 'invalid') {
+      nextProblem = translate('Enter cash received with up to 2 decimal places.');
+      fieldId = 'cash-received';
+    } else if (!nextProblem && cashTender.status === 'insufficient') {
+      nextProblem = translate('Cash received is less than the cash allocation.');
+      fieldId = 'cash-received';
+    }
     if (!nextProblem && discounts.length && !canApproveDiscounts) {
       nextProblem = 'Only a signed-in owner or manager can complete a discounted sale. Remove the discount or ask them to sign in.';
       fieldId = 'sale-discount-value';
@@ -635,7 +648,7 @@ export function CheckoutPanel({ active = true, openReceipts = 0, username, disab
       }
     }
     return { problem: nextProblem, problemFieldId: fieldId };
-  }, [paymentAmounts, tender, discounts.length, canApproveDiscounts, customer, creditCustomer]);
+  }, [paymentAmounts, tender, discounts.length, canApproveDiscounts, customer, creditCustomer, cashReceived]);
 
   const { preview, problem, problemFieldId } = useMemo(() => {
     if (!cart.length) return { preview: null as InvoicePreview | null, problem: '', problemFieldId: '' };
@@ -682,6 +695,8 @@ export function CheckoutPanel({ active = true, openReceipts = 0, username, disab
     }
   }, [cart, productMap, taxBasisPoints, currentQuoteMatch, evaluateQuotePreconditions]);
   const allocation = allocationPreview(preview?.totalPaise ?? 0, paymentAmounts);
+  const cashPart = tender === 'cash' ? preview?.totalPaise ?? 0 : tender === 'retail' ? allocation.parts.find(part => part.method === 'cash')?.amountPaise ?? 0 : 0;
+  const cashTender = cashTenderPreview(cashPart, cashReceived);
   const needsCreditCustomer = tender === 'credit' || (tender === 'retail' && allocation.creditPaise > 0);
   // Another surface asked for the saved-receipt panel (the counter's own
   // "Saved copies" job). The panel is told, never reach around: it still checks
@@ -731,6 +746,9 @@ export function CheckoutPanel({ active = true, openReceipts = 0, username, disab
       })
       : [];
     const creditSplitPaise = parseFixedDecimal(paymentAmounts.credit || '0', 2) ?? 0;
+    const cashPart = tender === 'cash' ? computed.totalPaise : tender === 'retail' ? parseFixedDecimal(paymentAmounts.cash || '0', 2) ?? 0 : 0;
+    const cashTender = cashTenderPreview(cashPart, cashReceived);
+    if (cashTender.status === 'invalid' || cashTender.status === 'insufficient') return null;
     return {
       quoteKey: key,
       quoteEpoch: epoch,
@@ -749,8 +767,9 @@ export function CheckoutPanel({ active = true, openReceipts = 0, username, disab
       customerName: creditCustomer?.name ?? null,
       creditSplitPaise,
       retailPayments,
+      cashTender: cashTender.status === 'ready' ? cashTender : null,
     };
-  }, [cart, productMap, taxBasisPoints, transactionKey, gstEnabled, pricingMode, discounts, discountTotalPaise, canApproveDiscounts, discountApprover, tender, paymentAmounts, paymentReferences, customer, creditCustomer]);
+  }, [cart, productMap, taxBasisPoints, transactionKey, gstEnabled, pricingMode, discounts, discountTotalPaise, canApproveDiscounts, discountApprover, tender, paymentAmounts, paymentReferences, customer, creditCustomer, cashReceived]);
 
   const fulfillPendingReviewRef = useRef<((computed: InvoicePreview, key: string, epoch: number) => void) | null>(null);
   const blockedRef = useRef(blocked);
@@ -1102,7 +1121,7 @@ export function CheckoutPanel({ active = true, openReceipts = 0, username, disab
       <div><strong>Sale saved on this PC</strong><p>Reference: {invoice.invoiceNumber ?? invoice.id}</p><p>Recorded total: {money(invoice.totalPaise)}</p><p>{invoice.tender === 'retail' ? 'UPI and card amounts, if used, remain unverified until reconciled.' : invoice.tender === 'credit' ? 'Customer credit is outstanding on the account.' : 'Cash sale recorded.'}</p></div>
       <button type="button" disabled={busy || disabled || !ready} onClick={() => void release(true)}>Start next sale</button>
     </div><SavedInvoice key={invoice.id} invoice={invoice} payments={invoicePayments} username={username} workstationSettings={workstationSettings} printers={printers} shopProfile={shopProfile}/></> : <>
-      {pending ? <div className="pending-stock"><p>Confirmation ID: <span className="operation-id">{pending.operationId}</span></p><p>The exact request is kept on this PC. Locking or reopening the app preserves it (press F8 to retry).</p>
+      {pending ? <div className="pending-stock"><p>Confirmation ID: <span className="operation-id">{pending.operationId}</span></p><p>The exact request is kept on this PC. Locking or reopening the app preserves it (press F8 to retry).</p><p>{translate('Cash received and change are not saved. Check the cash given and returned before completing recovery.')}</p>
         <button ref={retryButton} aria-keyshortcuts="Alt+Enter Meta+Enter" type="button" disabled={busy || disabled} onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); if (deliberateCheckoutConfirm({key:event.key,altKey:event.altKey,metaKey:event.metaKey,ctrlKey:event.ctrlKey,shiftKey:event.shiftKey,repeat:event.repeat,isComposing:event.nativeEvent.isComposing})) void confirm(pending); } }} onClick={() => void confirm(pending)}>Retry same sale</button>
         {refused ? <button type="button" className="quiet-button" disabled={busy || disabled} onClick={() => void release(false)}>Edit refused sale</button> : null}
       </div> : null}
@@ -1291,6 +1310,14 @@ export function CheckoutPanel({ active = true, openReceipts = 0, username, disab
             </div>;
           })}</div>
         </fieldset></div> : null}
+        {cashPart > 0 ? <div className="checkout-stage cash-tender" aria-label={translate('Cash handling')}>
+          <h3>{translate('Cash handling')}</h3>
+          <p>{translate('Cash allocation')}: <strong>{money(cashPart)}</strong></p>
+          <label htmlFor="cash-received">{translate('Cash received from customer (₹)')}</label>
+          <input id="cash-received" inputMode="decimal" maxLength={24} value={cashReceived} aria-describedby="cash-tender-hint cash-tender-result" aria-invalid={cashTender.status === 'invalid' || cashTender.status === 'insufficient'} onChange={event => setCashReceived(event.target.value)} placeholder={formatPaiseInput(cashPart, '0')}/>
+          <small id="cash-tender-hint">{translate('Leave blank for exact cash. Received and change are not saved; only the cash allocation is recorded.')}</small>
+          <p id="cash-tender-result" aria-live="polite">{cashTender.status === 'ready' ? <>{translate('Cash received')}: {money(cashTender.receivedPaise)} · {translate('Change to return')}: <strong>{money(cashTender.changePaise)}</strong></> : cashTender.status === 'insufficient' ? <>{translate('Cash received is less than the cash allocation.')} {money(cashTender.shortPaise)}</> : cashTender.status === 'invalid' ? translate('Enter cash received with up to 2 decimal places.') : null}</p>
+        </div> : null}
         <div className="checkout-stage"><p className="checkout-stage-label">{translate(tender === 'retail' ? '5 · Discounts' : '4 · Discounts')}</p>
         <fieldset className="discount-entry"><legend>Discount (optional)</legend>
           {discounts.length > 0 ? <ul aria-label="Discounts on this sale">{discounts.map((discount, index) => (
@@ -1345,6 +1372,7 @@ export function CheckoutPanel({ active = true, openReceipts = 0, username, disab
               </li>
             ))}</ul>
             {reviewedSale.discounts.length > 0 ? <p>Discount total: −{money(reviewedSale.discountTotalPaise)}{reviewedSale.canApproveDiscounts ? ' · Authorised by you (recorded with the sale)' : ' · Owner or manager sign-in required'}</p> : null}
+            {reviewedSale.cashTender ? <p>{translate('Cash received')}: {money(reviewedSale.cashTender.receivedPaise)} · {translate('Change to return')}: {money(reviewedSale.cashTender.changePaise)}. {translate('Tender details are not saved.')}</p> : null}
             {reviewedSale.tender === 'cash' ? <p>Payment allocation: Cash · {money(reviewedSale.preview.totalPaise)}</p>
               : reviewedSale.tender === 'credit' ? <p>Payment allocation: Customer credit · Customer: {reviewedSale.customerName} ({reviewedSale.customerId}) · Credit amount: {money(reviewedSale.preview.totalPaise)}</p>
               : <>

@@ -21,6 +21,7 @@
  * Node stand-in.
  */
 import { createRequire } from 'node:module';
+import assert from 'node:assert/strict';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
 const { spawn } = require('node:child_process');
@@ -206,6 +207,16 @@ function rpc(command, args = {}) {
     if (scenario === 'cycle') await page.getByText('Total: ₹1,985.00', { exact: true }).waitFor();
     await shot('checkout-cart');
     if (scenario === 'cycle') {
+      const received = page.getByLabel('Cash received from customer (₹)', { exact: true });
+      await received.fill('1984.99');
+      assert.equal(await page.getByRole('button', { name: 'Review sale', exact: true }).isDisabled(), true);
+      await received.fill('bad');
+      assert.equal(await received.getAttribute('aria-invalid'), 'true');
+      await received.fill('2000');
+      assert.match(await page.locator('#cash-tender-result').innerText(), /Change to return: ₹15.00/);
+      await page.locator('.cash-tender').screenshot({ path: join(outDir, `${prefix}checkout-cash-change.png`) });
+      captured.push(join(outDir, `${prefix}checkout-cash-change.png`));
+      await page.getByLabel('Cash received from customer (₹)', { exact: true }).fill('');
       for (const size of [{width:1280,height:720}, {width:1366,height:768}, {width:1920,height:1080}]) {
         await page.setViewportSize(size);
         await page.locator('.checkout-workbench').scrollIntoViewIfNeeded();
@@ -232,16 +243,34 @@ function rpc(command, args = {}) {
     await page.getByLabel('Split cash amount (₹)', { exact: true }).fill('500');
     await page.getByRole('button', { name: 'Use remaining for UPI', exact: true }).click();
     await page.getByLabel('UPI reference (optional, unverified)', { exact: true }).fill('UPI-DEMO-4417');
+    if (scenario === 'cycle') {
+      await page.getByLabel('Cash received from customer (₹)', { exact: true }).fill('600');
+      assert.match(await page.locator('#cash-tender-result').innerText(), /Change to return: ₹100.00/);
+      await page.locator('.cash-tender').screenshot({ path: join(outDir, `${prefix}checkout-split-change.png`) });
+      captured.push(join(outDir, `${prefix}checkout-split-change.png`));
+    }
     await page.locator('.payment-allocation').screenshot({ path: join(outDir, `${prefix}checkout-payment.png`) }).then(() => { captured.push(join(outDir, `${prefix}checkout-payment.png`)); console.log(`captured ${join(outDir, `${prefix}checkout-payment.png`)}`); });
 
     // 5. Transaction review, then the saved receipt.
     await page.getByRole('button', { name: 'Review sale', exact: true }).click();
     await page.getByRole('button', { name: 'Confirm sale', exact: true }).waitFor();
+    if (scenario === 'cycle') {
+      assert.match(await page.getByRole('group', { name: 'Confirm sale', exact: true }).innerText(), /Cash received: ₹600.00 · Change to return: ₹100.00/);
+      await page.getByRole('button', { name: 'Edit sale', exact: true }).click();
+      assert.equal(await page.getByLabel('Cash received from customer (₹)', { exact: true }).inputValue(), '600');
+      await page.getByRole('button', { name: 'Review sale', exact: true }).click();
+      await page.getByRole('button', { name: 'Confirm sale', exact: true }).waitFor();
+    }
     await page.locator('#checkout').screenshot({ path: join(outDir, `${prefix}checkout-review.png`) }).then(() => { captured.push(join(outDir, `${prefix}checkout-review.png`)); console.log(`captured ${join(outDir, `${prefix}checkout-review.png`)}`); });
     await page.getByRole('button', { name: 'Confirm sale', exact: true }).click();
     await page.getByRole('heading', { name: 'Sale saved on this PC', exact: true }).waitFor();
     await page.locator('#checkout').screenshot({ path: join(outDir, `${prefix}checkout-receipt.png`) }).then(() => { captured.push(join(outDir, `${prefix}checkout-receipt.png`)); console.log(`captured ${join(outDir, `${prefix}checkout-receipt.png`)}`); });
     await page.getByRole('button', { name: 'Start next sale', exact: true }).click();
+    if (scenario === 'cycle') {
+      await search.fill('TYRE26210'); await search.press('Enter');
+      assert.equal(await page.getByLabel('Cash received from customer (₹)', { exact: true }).inputValue(), '', 'next sale must not inherit cash received');
+      await page.getByRole('button', { name: 'Remove Preview Tyre 26 x 2.10 from sale', exact: true }).click();
+    }
 
     // 6. Every real work area, light. Empty supplier/cart lists are genuine
     // rendered states; the figures come from the synthetic review bridge.

@@ -587,3 +587,7 @@ th { font-variant-numeric: tabular-nums; }
 .checkout-shortcuts p { max-width: 480px; margin: 8px 0 0 !important; }
 .checkout-status-strip { gap: 8px 18px; }
 .checkout-status-strip p[role] { font-size: 13px; }
+.cash-tender { border-top: 1px solid var(--line); padding-top: 14px; }
+.cash-tender h3 { margin: 0; font-size: 15px; }
+.cash-tender p { margin: 8px 0; font-size: 13px; }
+.cash-tender small { margin-top: 8px; }

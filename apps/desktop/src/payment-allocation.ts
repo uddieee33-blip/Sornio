@@ -20,6 +20,17 @@ export function remainingForMethod(totalPaise: number, amounts: PaymentAmounts, 
   return allocation.invalidMethod || allocation.remainingPaise < 0 ? null : allocation.remainingPaise;
 }
 
+/** Cash tender is operator assistance only. Native settlement remains the allocation. */
+export function cashTenderPreview(allocatedPaise: number, typedReceived: string) {
+  if (!Number.isSafeInteger(allocatedPaise) || allocatedPaise < 0) return { status: 'invalid' as const };
+  if (allocatedPaise === 0) return { status: 'none' as const };
+  const assumedExact = typedReceived.trim() === '';
+  const receivedPaise = assumedExact ? allocatedPaise : parseFixedDecimal(typedReceived, 2);
+  if (receivedPaise === null) return { status: 'invalid' as const };
+  if (receivedPaise < allocatedPaise) return { status: 'insufficient' as const, receivedPaise, shortPaise: allocatedPaise - receivedPaise };
+  return { status: 'ready' as const, allocatedPaise, receivedPaise, changePaise: receivedPaise - allocatedPaise, assumedExact };
+}
+
 /** This is original invoice debt, never the customer's current account balance. */
 export function originalCreditDue(tender: string, totalPaise: number, customerId: string | null,
   payments?: readonly { id: string; method: string; amountPaise: number }[]): number | null {
