@@ -816,5 +816,14 @@
   "Items on this PC": "এই PC ত বস্তু",
   "Name, code or category": "নাম, ক'ড বা শ্ৰেণী",
   "Items": "বস্তু",
-  "Item actions": "বস্তুৰ কাম"
+  "Item actions": "বস্তুৰ কাম",
+  "Cash handling": "নগদ পৰিচালনা",
+  "Cash allocation": "নগদৰ অংশ",
+  "Cash received from customer (₹)": "গ্ৰাহকৰ পৰা পোৱা নগদ (₹)",
+  "Leave blank for exact cash. Received and change are not saved; only the cash allocation is recorded.": "ঠিক পৰিমাণৰ নগদৰ বাবে খালী ৰাখক। পোৱা নগদ আৰু ঘূৰাই দিয়া ধন সংৰক্ষণ নহয়; কেৱল নগদৰ অংশ লিপিবদ্ধ হয়।",
+  "Change to return": "ঘূৰাই দিবলগীয়া ধন",
+  "Cash received is less than the cash allocation.": "পোৱা নগদ নগদৰ অংশতকৈ কম।",
+  "Enter cash received with up to 2 decimal places.": "পোৱা নগদ সৰ্বাধিক ২টা দশমিক স্থানসহ লিখক।",
+  "Tender details are not saved.": "পোৱা নগদ আৰু ঘূৰাই দিয়া ধনৰ তথ্য সংৰক্ষণ নহয়।",
+  "Cash received and change are not saved. Check the cash given and returned before completing recovery.": "পোৱা নগদ আৰু ঘূৰাই দিয়া ধন সংৰক্ষণ নহয়। পুনৰুদ্ধাৰ সম্পূৰ্ণ কৰাৰ আগতে এই ধনৰ পৰিমাণ পৰীক্ষা কৰক।"
 }

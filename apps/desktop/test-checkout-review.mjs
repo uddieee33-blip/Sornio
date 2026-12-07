@@ -220,3 +220,15 @@ test('checkout totals breakdown treats scalar tax as added even if pricingMode i
   const overflow = { subtotalPaise: Number.MAX_SAFE_INTEGER, taxPaise: 100, totalPaise: 100, lineTotalsPaise: [], reviewDigest: 'x' };
   assert.equal(checkoutTotalsBreakdown(overflow, 100, false, 'exclusive').reconciles, false);
 });
+
+
+test('received cash changes deferred review identity but never enters native checkout request', () => {
+  const fields = { quoteKey: 'q', quoteEpoch: 1, tender: 'cash', customer: '', paymentAmounts: {cash:'',upi:'',card:'',credit:''}, paymentReferences:{upi:'',card:''} };
+  const first = buildTransactionKey({...fields, cashReceived:'20'});
+  const changed = buildTransactionKey({...fields, cashReceived:'25'});
+  assert.notEqual(first, changed);
+  assert.equal(resolvePendingReview({quoteKey:'q', quoteEpoch:1, transactionKey:first}, changed, 'q', 1, null), 'cancel');
+  const req = buildCheckoutRequestFromReview({...baseSnapshot, cashTender:{allocatedPaise:1050,receivedPaise:2000,changePaise:950,assumedExact:false}}, 'op-1234');
+  assert.equal('cashTender' in req, false);
+  assert.equal(req.expectedTotalPaise, 1050);
+});

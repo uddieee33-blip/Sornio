@@ -816,5 +816,14 @@
   "Items on this PC": "Items on this PC",
   "Name, code or category": "Name, code or category",
   "Items": "Items",
-  "Item actions": "Item actions"
+  "Item actions": "Item actions",
+  "Cash handling": "Cash handling",
+  "Cash allocation": "Cash allocation",
+  "Cash received from customer (₹)": "Cash received from customer (₹)",
+  "Leave blank for exact cash. Received and change are not saved; only the cash allocation is recorded.": "Leave blank for exact cash. Received and change are not saved; only the cash allocation is recorded.",
+  "Change to return": "Change to return",
+  "Cash received is less than the cash allocation.": "Cash received is less than the cash allocation.",
+  "Enter cash received with up to 2 decimal places.": "Enter cash received with up to 2 decimal places.",
+  "Tender details are not saved.": "Tender details are not saved.",
+  "Cash received and change are not saved. Check the cash given and returned before completing recovery.": "Cash received and change are not saved. Check the cash given and returned before completing recovery."
 }

@@ -191,6 +191,10 @@ async function stopBridge() {
     }
     await add('Review rice','kg','1.250'); await label('Tax (%)').fill('5.00');
     await page.getByText('Total: ₹55.79', { exact: true }).waitFor();
+    await label('Cash received from customer (₹)').fill('55.78');
+    assert.equal(await button('Review sale').isDisabled(), true, 'insufficient received cash must block review');
+    await label('Cash received from customer (₹)').fill('56');
+    await page.locator('#cash-tender-result').getByText('₹0.21', { exact: true }).waitFor();
     await button('Lock workspace').click(); await button('Continue editing').click();
     assert.equal(await label('Quantity for Review rice (kg)').inputValue(),'1.250');
     await label('Quantity for Review rice (kg)').fill('1.2501');
@@ -228,7 +232,8 @@ async function stopBridge() {
     const cashAttempts = calls.filter(call=>call.command==='post_local_invoice'&&call.args.request.operationId===firstId);
     assert.equal(cashAttempts.length,2); assert.deepEqual(cashAttempts[0].args,cashAttempts[1].args);
     await button('Start next sale').click();
-    await add('Review rice','kg','0.750'); await label('Transaction type').selectOption('credit');
+    await add('Review rice','kg','0.750');
+    assert.equal(await label('Cash received from customer (₹)').inputValue(), '', 'next sale must not inherit tendered cash'); await label('Transaction type').selectOption('credit');
     assert.equal(await button('Review sale').isDisabled(),true);
     await label('Credit customer reference').fill('customer-1');
     assert.deepEqual(await label('Transaction type').locator('option').allTextContents(),['Cash','UPI / card / split','Credit']);
