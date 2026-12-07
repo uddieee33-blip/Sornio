@@ -157,6 +157,9 @@ class WorkAreaNavigation(unittest.TestCase):
         self.assertIn('auto_id=f"nav-{area}"', source)
         self.assertIn('auto_id=f"area-{area}"', source)
         self.assertIn('auto_id="area-overview"', source, "launch must verify the Overview-first landing panel")
+        navigation = source.split("def activate_work_area(area):", 1)[1].split("\ndef ", 1)[0]
+        self.assertIn("for attempt in range(2):", navigation)
+        self.assertIn('auto_id=f"area-{area}", visible_only=True', navigation)
 
     def test_native_balance_assertions_read_visible_work_areas_and_restore(self):
         source = module_source(NATIVE)

@@ -222,26 +222,33 @@ def activate_work_area(area):
     The accessible name remains the primary product contract. The id is used by
     installed acceptance after a UI-language change, when translating the link
     name in the harness would itself become a second localization to maintain.
+    A real keyboard activation can occasionally be dropped while WebView is
+    re-rendering; retry the input, never the visibility requirement.
     """
     global CURRENT_AREA
-    for control_type in ("Hyperlink", "Button"):
-        target = window.child_window(auto_id=f"nav-{area}", control_type=control_type,
-                                     visible_only=False)
-        if not target.exists(timeout=1.0):
-            continue
-        control = target.wrapper_object()
-        try:
-            control.iface_scroll_item.ScrollIntoView()
-            control = target.wrapper_object()
-        except Exception:
-            pass
-        control.set_focus()
-        send_keys("{ENTER}" if control_type == "Hyperlink" else "{SPACE}", pause=0.1)
-        wait_until(15, 0.2, lambda: window.child_window(
-            auto_id=f"area-{area}", visible_only=True,
-        ).exists(timeout=0.2))
-        CURRENT_AREA = area
-        return
+    for attempt in range(2):
+        for control_type in ("Hyperlink", "Button"):
+            target = window.child_window(auto_id=f"nav-{area}", control_type=control_type,
+                                         visible_only=False)
+            if not target.exists(timeout=1.0):
+                continue
+            try:
+                control = target.wrapper_object()
+                try:
+                    control.iface_scroll_item.ScrollIntoView()
+                    control = target.wrapper_object()
+                except Exception:
+                    pass
+                control.set_focus()
+                send_keys("{ENTER}" if control_type == "Hyperlink" else "{SPACE}", pause=0.1)
+                wait_until(15, 0.2, lambda: window.child_window(
+                    auto_id=f"area-{area}", visible_only=True,
+                ).exists(timeout=0.2))
+                CURRENT_AREA = area
+                return
+            except Exception:
+                if attempt == 1 and control_type == "Button":
+                    raise
     raise AssertionError(f"Navigation link not found for work area: {area}")
 
 
