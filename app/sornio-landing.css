@@ -108,7 +108,12 @@ html[data-motion='off'] .sornio-brand:hover .sornio-mark { transform:none; }
   position:absolute;
   left:50%;
   top:50%;
+  /* Both axes constrained: the mark is much taller than it is wide, so a
+     width-only rule overflows a short stage and the fallback ends up bigger
+     than the sculpture it is standing in for. */
   width:min(46%, 300px);
+  max-height:calc(100% - 44px);
+  object-fit:contain;
   transform:translate(-50%, -50%);
   transition:opacity calc(520ms * var(--motion-scale)) var(--ease-settle);
   pointer-events:none;

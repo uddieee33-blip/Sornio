@@ -222,7 +222,7 @@ That distinction is the founder's call to accept or reject.
 | Focus, landmarks, `aria-*` | unchanged from the baseline; the sculpture canvas is `aria-hidden`, the fallback mark is `aria-hidden`, and the object is described in text by the caption |
 | Reduced motion | hero object transform stays `none`; ScrollTrigger never mounts; section push-ins never mount |
 | Motion Off (appearance) | same path as reduced motion (`motionScale <= 0` short-circuits) |
-| No WebGL | SVG mark fallback, verified |
+| No WebGL | SVG mark fallback; the first attempt overflowed the stage and was fixed in this pass (see below) |
 | 320 / 390 / 834 / 1440 | captured; no horizontal overflow, no clipped sculpture, caption always clear of the object |
 | JS weight added | `three` + `gsap`/`ScrollTrigger`, both lazily imported inside effects, so neither is in the first-paint bundle for the hero copy |
 
@@ -290,6 +290,41 @@ bugs rather than noise:
    a green tick.
 
 ---
+
+## 7b. Two things the captures caught
+
+Both were found by looking at the rendered page again after CI went green, not
+by a test — which is the reason the captures exist.
+
+**The no-WebGL fallback overflowed its stage.** The hero stage is wider than it
+is tall, and the fallback mark is much taller than it is wide, so the
+width-only constraint (`width: min(46%, 300px)`) produced a mark whose height
+exceeded the stage. It read as a cropped, oversized letterform next to live
+text — worse than the empty box it was meant to replace. Now constrained on
+both axes (`max-height: calc(100% - 44px)` with `object-fit: contain`), so the
+fallback sits inside the same optical frame as the sculpture:
+`states/no-webgl-hero.png`.
+
+**A translation refresh that would have been cosmetic only.** `locales/en.json`
+was two releases behind the landing copy, so `npm run i18n:extract` had 22
+phrases to add. Running it fixes nothing on its own: the 22 generated catalogues
+are built from that file, and the generator needs a translation provider that
+this environment cannot reach — so extracting alone turns `verify:i18n` red
+(22 missing, 31 stale in all 22 locales) while every screen still renders the
+same English fallback it renders now. Reverted. The correct repair is the
+`refresh-catalogues` workflow, which extracts, translates, and commits the result;
+until it runs, the verifier's own drift warning is the honest state and the
+landing page is unaffected.
+
+**A refactor that looked like a bug fix, and was not.** Reading the builder I
+concluded that `placeMark()` had dropped the mark's `<defs>`, leaving the
+lockups with unresolved `url(#…)` gradients. It had not: the lockups embed the
+mark's defs once at the top of the file, and `placeMark` deliberately emits
+only the body. The "fix" verified clean by every automated check and would have
+duplicated 57 KB of gradients into each of five lockups for no reason. It is
+reverted; the diff against the previous commit on `public/brand/*.svg` is empty.
+Kept here because it is exactly the kind of change that looks correct in
+isolation and shows up later as a 5× larger asset.
 
 ## 8. CI on the pull request
 
