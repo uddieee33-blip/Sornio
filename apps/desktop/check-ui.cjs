@@ -285,6 +285,9 @@ const baseUrl = process.argv[2] || 'http://127.0.0.1:1420';
   const requests=await page.evaluate(()=>globalThis.review.stockRequests);
   assert.deepEqual(requests[0],requests[1]);
   await button('Acknowledge item save').click();
+  // The stock screen shows one action stage at a time, so open the count stage
+  // the way an operator would before touching its fields.
+  await page.getByRole('tab',{name:'Count or delivery',exact:true}).click();
   await page.getByLabel('Item to adjust',{exact:true}).selectOption(await page.evaluate(()=>globalThis.review.products[0].id));
   await page.getByLabel('Quantity change',{exact:true}).fill('2.750');
   await page.getByLabel('Reason for stock change',{exact:true}).fill('Counted delivery');

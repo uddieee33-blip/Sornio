@@ -1,18 +1,3 @@
-          // The retail (payments & closing) panel needs a whole day's read. Its
-          // own acceptance lives in check-retail.cjs; here it only has to
-          // render so the counter job can prove it swapped in.
-          if (command === 'read_local_retail') return {
-            summary: {
-              day: '2026-12-07', username: 'owner', actorId: 'owner', through: 0, openingFloatPaise: 0,
-              openingFloatId: null, netCashPaise: '0', expectedCashPaise: '0', countedCashPaise: null,
-              variancePaise: null, cashRecordedPaise: '0', upiRecordedPaise: '0', cardRecordedPaise: '0',
-              creditSalesPaise: '0', splitInvoiceCount: 0, cashRefundsPaise: '0', creditCollectionsPaise: '0',
-              cashExpensesPaise: '0', cashInflowsPaise: '0', digitalRecordedPaise: '0', digitalPendingPaise: '0',
-              manuallyMatchedPaise: '0', externallyVerifiedPaise: '0', refundPendingPaise: '0',
-              unattributedCashPaise: '0', closingId: null, state: 'open',
-            },
-            pending: null, invoice: null, payments: [], refunds: [],
-          };
 /* Mocked-IPC composition checks for the R28.1 shell. Native acceptance is check-native.py. */
 /* eslint-disable @typescript-eslint/no-require-imports -- CommonJS loads isolated Playwright through NODE_PATH. */
 /*
@@ -83,6 +68,21 @@ const executablePath = process.argv[3] || undefined;
           if (command === 'list_local_held_bills') return [];
           if (command === 'list_local_staff') return [{ id: 'owner', username: 'owner', displayName: 'Owner', role: 'owner', enabled: true, revision: 1 }];
           if (command === 'read_backup_config') return { destinationDir: '', reminderFrequency: 'daily', lastBackupAt: null, lastBackupPath: '', lastBackupId: '', lastBackupSha256: '', revision: 1, updatedAt: '2026-12-01T00:00:00.000Z' };
+          // The retail (payments & closing) panel needs a whole day's read. Its
+          // own acceptance lives in check-retail.cjs; here it only has to
+          // render so the counter job can prove it swapped in.
+          if (command === 'read_local_retail') return {
+            summary: {
+              day: '2026-12-07', username: 'owner', actorId: 'owner', through: 0, openingFloatPaise: 0,
+              openingFloatId: null, netCashPaise: '0', expectedCashPaise: '0', countedCashPaise: null,
+              variancePaise: null, cashRecordedPaise: '0', upiRecordedPaise: '0', cardRecordedPaise: '0',
+              creditSalesPaise: '0', splitInvoiceCount: 0, cashRefundsPaise: '0', creditCollectionsPaise: '0',
+              cashExpensesPaise: '0', cashInflowsPaise: '0', digitalRecordedPaise: '0', digitalPendingPaise: '0',
+              manuallyMatchedPaise: '0', externallyVerifiedPaise: '0', refundPendingPaise: '0',
+              unattributedCashPaise: '0', closingId: null, state: 'open',
+            },
+            pending: null, invoice: null, payments: [], refunds: [],
+          };
           if (command === 'find_local_customers') return state.customers.map(row => ({ ...row }));
           // The retail (payments & closing) panel needs a whole day's read. Its
           // own acceptance lives in check-retail.cjs; here it only has to

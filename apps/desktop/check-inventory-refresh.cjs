@@ -45,6 +45,12 @@ const assert = require('node:assert/strict');
     await page.goto(`${process.argv[2] || 'http://127.0.0.1:1420'}/__inventory-review`);
     const button = name => page.getByRole('button', { name, exact: true });
     const label = name => page.getByLabel(name, { exact: true });
+    // Stock shows one action stage at a time; open the stage a check needs.
+    const stage = async name => {
+      await page.getByRole('tab', { name, exact: true }).click();
+      await page.waitForFunction(tab => document.querySelector(`#workspace-tab-${tab}`)?.getAttribute('aria-selected') === 'true', { 'Count or delivery': 'receive', 'Add an item': 'items', 'GST details': 'gst', 'Bulk CSV import': 'import' }[name]);
+    };
+    await stage('Count or delivery');
     await label('Item to adjust').selectOption('rice');
     await label('Quantity change').fill('2'); await label('Reason for stock change').fill('One delivery');
     await button('Save stock change').click(); await button('Retry item save').waitFor();
@@ -57,6 +63,7 @@ const assert = require('node:assert/strict');
     await button('Save stock change').click();
     assert.equal(await page.evaluate(() => globalThis.review.writes), 1);
     await page.reload();
+    await stage('Add an item');
     await label('Item name').fill('Beans'); await label('Item code (optional)').fill('BEANS');
     await label('Unit price (₹)').fill('12.50'); await label('Opening stock').fill('5');
     await button('Save item on this PC').click(); await button('Retry item save').waitFor();
@@ -75,6 +82,7 @@ const assert = require('node:assert/strict');
         product: structuredClone(s.product),
       };
     });
+    await stage('Count or delivery');
     await label('Item to adjust').selectOption(await page.evaluate(() => globalThis.review.product.id));
     await label('Quantity change').fill('2'); await label('Reason for stock change').fill('Stale window delivery');
     await button('Save stock change').click();

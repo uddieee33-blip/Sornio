@@ -39,12 +39,14 @@ function storedTab(): CounterTab {
 }
 
 export function CounterWorkspace({
+  active = true,
   session,
   busy,
   workstationSettings,
   printers,
   shopProfile,
   checkoutRefresh,
+  openReceipts,
   customerRefresh,
   retailRefresh,
   heldCount,
@@ -65,12 +67,16 @@ export function CounterWorkspace({
   onOpenFinance,
   onCounterTab,
 }: {
+  /** False while another work area is open: the till may not read again. */
+  active?: boolean;
   session: LocalSession;
   busy: boolean;
   workstationSettings: WorkstationSettings;
   printers: LocalPrinterInfo[];
   shopProfile: ShopProfile | null;
   checkoutRefresh: number;
+  /** Increments when the saved-receipt panel is asked for from outside. */
+  openReceipts: number;
   customerRefresh: number;
   retailRefresh: number;
   heldCount: number | null;
@@ -119,7 +125,7 @@ export function CounterWorkspace({
   return <div className="counter-workspace">
     <WorkspaceTabs tabs={tabs} activeId={tab} label={t('Counter sections')} onSelect={select}/>
     <WorkspacePanel id="sell" activeId={tab} labelledBy="workspace-tab-sell">
-      <CheckoutPanel active={tab === 'sell'} username={session.principal.username} customerRefreshToken={customerRefresh} disabled={busy} refreshToken={checkoutRefresh} workstationSettings={workstationSettings} printers={printers} shopProfile={shopProfile} onLocked={onLocked} onDirtyChange={onCheckoutDirty} onBusyChange={onCheckoutBusy} onPosted={onPosted}/>
+      <CheckoutPanel active={active && tab === 'sell'} openReceipts={openReceipts} username={session.principal.username} customerRefreshToken={customerRefresh} disabled={busy} refreshToken={checkoutRefresh} workstationSettings={workstationSettings} printers={printers} shopProfile={shopProfile} onLocked={onLocked} onDirtyChange={onCheckoutDirty} onBusyChange={onCheckoutBusy} onPosted={onPosted}/>
     </WorkspacePanel>
     <WorkspacePanel id="payments" activeId={tab} labelledBy="workspace-tab-payments">
       <RetailPanel session={session} disabled={busy} refreshToken={retailRefresh} workstationSettings={workstationSettings} shopProfile={shopProfile} onChanged={onRetailChanged} onBusyChange={onRetailBusy} onDirtyChange={onRetailDirty}/>
@@ -141,6 +147,8 @@ export function CounterWorkspace({
           ? t('Bills held at this counter and receipts saved on this PC appear here.')
           : t('{{0}} bill(s) are held at this counter. Reopen a saved receipt by its exact ID, or restore an earlier saved copy of this workspace.', [heldCount])}</p>
         <div className="handoff-actions">
+          {/* Reopening a receipt is checkout work, so this opens the till's own
+              saved-receipt panel instead of a second, thinner copy of it. */}
           <button type="button" className="quiet-button" onClick={onFindReceipt} data-open-receipt>{t('Find saved receipt')}</button>
           <button type="button" className="quiet-button" onClick={onOpenSavedCopies} data-open-copies>{t('Open earlier saved copies')}</button>
         </div>

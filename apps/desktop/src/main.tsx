@@ -424,8 +424,9 @@ function App({ onLocked, session }: { onLocked: (detail?: string) => void; sessi
       const plainF2 = event.key === 'F2' && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey;
       const commandFind = event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'f';
       if (!plainF2 && !(commandFind && !editable)) return;
-      // A cashier on the counter is already where F2 goes; keep their focus
-      // exactly where it is instead of yanking it back to item search.
+      // A cashier already looking at the sell stage is where F2 goes; keep
+      // their focus exactly where it is instead of yanking it back to item
+      // search. From any other work area F2 always returns to the till.
       if (workArea === 'counter' && counterTab === 'sell') return;
       event.preventDefault();
       openCounterJob('sell', 'checkout-search');
@@ -531,17 +532,19 @@ function App({ onLocked, session }: { onLocked: (detail?: string) => void; sessi
           ) : null}
         </section>
         {native && snapshot?.draft?.businessType === 'cafe' ? <section id="area-restaurant" tabIndex={-1} aria-label="Restaurant" aria-labelledby="page-heading" hidden={workArea !== 'restaurant'}><RestaurantPanel username={session.principal.username} owner={owner} disabled={busy}/></section> : null}
-        {/* The counter's own jobs (sell, payments, customers, history) live
-            here, so the counter mounts only when its area is the open one —
-            an inactive till must not read the cashier state on the Overview. */}
-        <section id="area-counter" tabIndex={-1} aria-label="Counter" aria-labelledby="page-heading" hidden={workArea !== 'counter'}>{native && snapshot && workArea === 'counter' ?
+        {/* The counter stays mounted so a saved sale, a held bill and an
+            in-progress cart survive a trip to another work area. `active` only
+            decides whether the till may read the cashier state again. */}
+        <section id="area-counter" tabIndex={-1} aria-label="Counter" aria-labelledby="page-heading" hidden={workArea !== 'counter'}>{native && snapshot ?
           <CounterWorkspace
+            active={workArea === 'counter'}
             session={session}
             busy={busy}
             workstationSettings={workstationSettings}
             printers={printers}
             shopProfile={shopProfile}
-            checkoutRefresh={checkoutRefresh + receiptRequest}
+            checkoutRefresh={checkoutRefresh}
+            openReceipts={receiptRequest}
             customerRefresh={customerRefresh}
             retailRefresh={retailRefresh}
             heldCount={heldCount}
@@ -555,7 +558,7 @@ function App({ onLocked, session }: { onLocked: (detail?: string) => void; sessi
             onRetailBusy={setRetailBusy}
             onRetailDirty={setRetailDirty}
             onRetailChanged={retailChanged}
-            onFindReceipt={() => { setReceiptRequest(value => value + 1); openCounterJob('sell', 'checkout-search'); }}
+            onFindReceipt={() => { setReceiptRequest(value => value + 1); openCounterJob('sell', 'receipt-lookup'); }}
             onOpenActivity={() => openCounterJob('payments')}
             onOpenSavedCopies={() => { setSettingsCategory('advanced'); navigateTo('settings'); }}
             onOpenStock={() => navigateTo('stock')}

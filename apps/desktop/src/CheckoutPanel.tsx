@@ -64,8 +64,11 @@ function describeDiscount(discount: NativeDiscount, lineName: (index: number) =>
     : `${amount} the bill`;
 }
 
-export function CheckoutPanel({ active = true, username, disabled, refreshToken, customerRefreshToken, workstationSettings, printers, shopProfile, onLocked, onDirtyChange, onBusyChange, onPosted }: {
-  active?: boolean; username: string; disabled: boolean; refreshToken: number; customerRefreshToken: number;
+export function CheckoutPanel({ active = true, openReceipts = 0, username, disabled, refreshToken, customerRefreshToken, workstationSettings, printers, shopProfile, onLocked, onDirtyChange, onBusyChange, onPosted }: {
+  active?: boolean;
+  /** Increments when another surface asks for the saved-receipt panel. */
+  openReceipts?: number;
+  username: string; disabled: boolean; refreshToken: number; customerRefreshToken: number;
   workstationSettings?: WorkstationSettings; printers?: readonly LocalPrinterInfo[];
   shopProfile?: ShopProfile | null;
   onLocked: () => void; onDirtyChange: (dirty: boolean) => void; onBusyChange: (busy: boolean) => void; onPosted: () => void;
@@ -680,6 +683,21 @@ export function CheckoutPanel({ active = true, username, disabled, refreshToken,
   }, [cart, productMap, taxBasisPoints, currentQuoteMatch, evaluateQuotePreconditions]);
   const allocation = allocationPreview(preview?.totalPaise ?? 0, paymentAmounts);
   const needsCreditCustomer = tender === 'credit' || (tender === 'retail' && allocation.creditPaise > 0);
+  // Another surface asked for the saved-receipt panel (the counter's own
+  // "Saved copies" job). The panel is told, never reach around: it still checks
+  // its own permission and readiness before showing anything.
+  const receiptRequest = useRef(openReceipts);
+  useEffect(() => {
+    if (openReceipts === receiptRequest.current) return;
+    receiptRequest.current = openReceipts;
+    if (!active || historyOpen) return;
+    // `receipts` is a plain closure over the newest props; the request guard
+    // above means this effect acts exactly once per request, so it must not be
+    // re-run for a new identity of that closure.
+    void receipts();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- guarded by receiptRequest.current
+  }, [openReceipts, active, historyOpen]);
+
   const blocked = disabled || busy || !ready || pending !== null || historyOpen || heldPending !== null;
 
   const buildReviewedSnapshot = useCallback((computed: InvoicePreview, key: string, epoch: number): ReviewedSaleSnapshot | null => {

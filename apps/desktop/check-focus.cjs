@@ -57,6 +57,8 @@ function rpc(command, args = {}) { return new Promise((resolve, reject) => { que
     await label('Local password').fill(password); await button('Unlock workspace').click();
     await page.getByText('Your saved draft is ready on this PC.', { exact: true }).waitFor();
     await navigate('counter');
+    // Opening the work area must start the till's first read; that is what the
+    // delayed readiness below stalls.
     await page.waitForFunction(() => globalThis.focusReviewReads > 0);
     await navigate('settings');
     await note.focus(); await note.press('End');
@@ -80,7 +82,14 @@ function rpc(command, args = {}) { return new Promise((resolve, reject) => { que
     // An explicit checkout refresh still returns the cashier to item search.
     await button('Refresh checkout').click();
     await page.waitForFunction(() => document.activeElement?.id === 'checkout-search');
-    // F2 remains explicit even when a different form currently owns focus.
+    // Leaving the counter keeps the till mounted but stops its reads; coming
+    // back must read it again.
+    await navigate('settings');
+    assert.equal(await page.evaluate(() => document.querySelector('#area-counter')?.hidden), true, 'the counter stayed visible outside its work area');
+    await navigate('counter');
+    await page.getByText('Checkout is ready. Totals are previews until the sale is saved.', { exact: true }).waitFor();
+    await page.waitForFunction(() => document.activeElement?.id === 'checkout-search');
+    // F2 remains explicit: from the settings form it returns to item search.
     await navigate('settings');
     await note.focus(); await page.keyboard.press('F2');
     await page.waitForFunction(() => document.activeElement?.id === 'checkout-search');
