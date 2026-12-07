@@ -62,6 +62,9 @@ assert.match(counter, /<CheckoutPanel active=\{active && tab === 'sell'\}/,
   'the sell stage must combine the work area and the counter job');
 ok('the counter stays mounted, and only reads the cashier state in its own work area');
 
+assert.doesNotMatch(counter, /(?:localStorage|sessionStorage)/, 'counter navigation must not persist in browser storage');
+ok('counter navigation stays in memory and does not leave browser storage behind');
+
 // The shell must not mint native commands to support the redesign.
 const shellCommands = new Set([...main.matchAll(/invoke(?:<[^>]*>)?\(\s*'([a-z_0-9]+)'/g)].map(m => m[1]));
 for (const command of shellCommands) {

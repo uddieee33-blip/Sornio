@@ -108,7 +108,7 @@ const executablePath = process.argv[3] || undefined;
     await page.getByRole('button', { name: 'Unlock workspace', exact: true }).click();
     await page.getByText('Your saved draft is ready on this PC.', { exact: true }).waitFor();
     const busyFree = () => page.waitForFunction(() => document.querySelector('#main')?.getAttribute('aria-busy') === 'false');
-    const nav = area => page.locator(`.rail nav a[data-work-area="${area}"]`);
+    const nav = area => page.locator(`.rail a[data-work-area="${area}"]`);
     const tab = name => page.getByRole('tab', { name, exact: true });
     const revealed = id => page.waitForFunction(panel => {
       const node = document.querySelector(`#workspace-panel-${panel}`);

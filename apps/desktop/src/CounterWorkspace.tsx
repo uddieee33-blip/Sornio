@@ -26,18 +26,6 @@ import { WorkspaceTabs, WorkspacePanel } from './workspaceTabs';
 
 export type CounterTab = 'sell' | 'payments' | 'accounts' | 'items' | 'history' | 'activity';
 
-/** The session's own memory of which counter job is open. */
-const COUNTER_TAB_KEY = 'sornio.desktop.counter-tab';
-
-function storedTab(): CounterTab {
-  try {
-    const raw = window.sessionStorage.getItem(COUNTER_TAB_KEY);
-    return raw === 'payments' || raw === 'accounts' || raw === 'items' || raw === 'history' || raw === 'activity' ? raw : 'sell';
-  } catch {
-    return 'sell';
-  }
-}
-
 export function CounterWorkspace({
   active = true,
   session,
@@ -104,10 +92,9 @@ export function CounterWorkspace({
   onCounterTab?: (tab: CounterTab) => void;
 }) {
   const { t } = useI18n();
-  const [tab, setTab] = useState<CounterTab>(storedTab);
+  const [tab, setTab] = useState<CounterTab>('sell');
 
   useEffect(() => {
-    try { window.sessionStorage.setItem(COUNTER_TAB_KEY, tab); } catch { /* session memory only */ }
     onCounterTab?.(tab);
   }, [tab, onCounterTab]);
 
