@@ -88,7 +88,7 @@ function bridge() {
     // --- Supplier open + edit (UI) ---
     await page.getByRole('button', { name: 'Open supplier Acme Traders', exact: true }).click();
     await page.getByRole('heading', { name: 'Acme Traders', exact: true }).waitFor();
-    await button('Edit supplier profile').click();
+    await button('Edit profile').click();
     await label('Phone').fill('9123456780');
     await button('Save supplier').click();
     await page.getByText('Supplier saved.', { exact: true }).waitFor();
