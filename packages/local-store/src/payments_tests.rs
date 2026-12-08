@@ -2433,10 +2433,22 @@ fn committed_split_sale_with_lost_response_recovers_original_durable_operation()
     drop(store.post_retail(request.clone()).unwrap());
     assert_eq!(count(&store, "SELECT COUNT(*) FROM local_invoices"), 1);
     assert_eq!(count(&store, "SELECT COUNT(*) FROM local_invoice_stock"), 1);
-    assert_eq!(count(&store, "SELECT COUNT(*) FROM local_billing_ledger"), 2);
-    assert_eq!(count(&store, "SELECT COUNT(*) FROM local_retail_payments"), 3);
-    assert_eq!(count(&store, "SELECT COUNT(*) FROM local_retail_journal"), 2);
-    assert_eq!(count(&store, "SELECT COUNT(*) FROM local_credit_entries"), 1);
+    assert_eq!(
+        count(&store, "SELECT COUNT(*) FROM local_billing_ledger"),
+        2
+    );
+    assert_eq!(
+        count(&store, "SELECT COUNT(*) FROM local_retail_payments"),
+        3
+    );
+    assert_eq!(
+        count(&store, "SELECT COUNT(*) FROM local_retail_journal"),
+        2
+    );
+    assert_eq!(
+        count(&store, "SELECT COUNT(*) FROM local_credit_entries"),
+        1
+    );
     assert_eq!(audit_count(&store, "sale.posted", "lost-response-sale"), 1);
     assert_eq!(store.list_products().unwrap()[0].stock_milli, 90000);
     assert_eq!(
@@ -2516,10 +2528,22 @@ fn committed_split_sale_with_lost_response_recovers_original_durable_operation()
             .balance_paise,
         "25000"
     );
-    assert_eq!(count(&recovered, "SELECT COUNT(*) FROM local_retail_payments"), 3);
-    assert_eq!(count(&recovered, "SELECT COUNT(*) FROM local_billing_ledger"), 2);
-    assert_eq!(count(&recovered, "SELECT COUNT(*) FROM local_retail_journal"), 2);
-    assert_eq!(count(&recovered, "SELECT COUNT(*) FROM local_credit_entries"), 1);
+    assert_eq!(
+        count(&recovered, "SELECT COUNT(*) FROM local_retail_payments"),
+        3
+    );
+    assert_eq!(
+        count(&recovered, "SELECT COUNT(*) FROM local_billing_ledger"),
+        2
+    );
+    assert_eq!(
+        count(&recovered, "SELECT COUNT(*) FROM local_retail_journal"),
+        2
+    );
+    assert_eq!(
+        count(&recovered, "SELECT COUNT(*) FROM local_credit_entries"),
+        1
+    );
     assert_eq!(
         audit_count(&recovered, "sale.posted", "lost-response-sale"),
         1
