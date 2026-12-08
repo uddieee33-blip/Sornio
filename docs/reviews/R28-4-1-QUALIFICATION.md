@@ -1,0 +1,29 @@
+# R28.4.1 closure qualification
+
+**Candidate under test:** `970d383e6c68036c534ab8b192183f7c0120cdcc` on `arena/5e7bcffe-sornio`
+**PR:** [#228](https://github.com/uddieee33-blip/Sornio/pull/228), draft, stacked on the R28.4 source lineage
+**Qualification posture:** incomplete. This report deliberately separates evidence at the candidate SHA from earlier runs and mock-IPC captures. No merge or commercial-release authorization is implied.
+
+## Gates
+
+| Gate | State at candidate `970d383` | Evidence and limitations |
+|---|---|---|
+| R28.4 recovery and ancestry | **Passed** | Recovered source implementation `02665a892383d21fec9168d2321b2f5105b9f32d`, recovered qualification/evidence `a151bf3d6258f5248a8fb99952ceb208b99481c8`, based on PR #226 source/head `18c41cd4538fdbb02f1061a0e6be938715525b2f`. Regenerated `artifacts/r28-4-1-recovery/Sornio-R28.4.1.bundle` for `970d383`, verified complete history with `git bundle verify`, and cloned its named branch to confirm the exact tip. Bundle SHA-256 `ed0024d7e48d182d16b752c33eb92614689b30957d60eb23ebc0657fdee5d5e1`; ZIP SHA-256 `859a9ad6d71d9a87a046e6265b28f4fefc5323041bfcf777a85d2b5e3832b236`. Bundle size 35,401,469 bytes; ZIP size 35,324,625 bytes. |
+| Lost-response exact-once recovery and conflicting-payload refusal | **Pending at `970d383`** | The focused Actions step passed on `f7e29845`, after the SQL count-query and formatting fixes; that is not a result for `970d383`. Current browser run: [48038607915](https://github.com/uddieee33-blip/Sornio/actions/runs/48038607915). Tests must remain individually attributable and use isolated synthetic SQLCipher fixtures. |
+| Rust native all-target debug and release | **Pending at `970d383`; passed on `f7e29845`** | [48032530043](https://github.com/uddieee33-blip/Sornio/actions/runs/48032530043): formatting passed; debug and release each reported 429 passed, 0 failed, 9 ignored in the 438-test target, with all listed companion test binaries passing. `970d383` changes only desktop acceptance scripts, not Rust source; nevertheless this is explicitly prior-SHA evidence, not a pass for the current candidate. |
+| Full browser acceptance / desktop UI acceptance | **Pending at `970d383`** | The previous full browser review on `f7e29845` failed four desktop UI checks due to stale acceptance selectors (closed create disclosures, labels using IDs rather than names, and obsolete button names). The selectors were corrected in `970d383`; the current run is [48038607915](https://github.com/uddieee33-blip/Sornio/actions/runs/48038607915). No result is inferred until that run completes. |
+| General CI and PostgreSQL concurrency | **Pending at `970d383`** | Latest previous-SHA runs [CI 48032530044](https://github.com/uddieee33-blip/Sornio/actions/runs/48032530044) and [PostgreSQL 48032530020](https://github.com/uddieee33-blip/Sornio/actions/runs/48032530020) passed on `f7e29845`. Current-SHA CI is [48038607865](https://github.com/uddieee33-blip/Sornio/actions/runs/48038607865); the `970d383` native run is [48038621063](https://github.com/uddieee33-blip/Sornio/actions/runs/48038621063). Recheck all applicable required checks at the exact candidate before closure. |
+| macOS desktop workflow | **Pending** | The latest observed macOS run was still in progress on `f7e29845`; no macOS pass is claimed for `970d383`. |
+| Windows installer build and installed acceptance | **Pending; previous attempt failed** | The Windows run for `ed7b602` built an unsigned installer but failed the installed offline fixture when the acceptance harness tried to focus a customer-ID field inside a collapsed “Add customer” form; downstream supplier audit then found zero suppliers. The harness now opens customer/supplier disclosures. This did not produce a verified installer artifact. Current exact-candidate Windows run: [48038607907](https://github.com/uddieee33-blip/Sornio/actions/runs/48038607907). |
+| Genuine installed Windows evidence and installer identity | **Pending** | No checksum-verified installer or current-candidate native screenshots are confirmed. The Windows workflow must pass installed offline/recovery/lifecycle checks, run the evidence checker, and upload the engineering installer and genuine native captures. The pre-existing 45 mock-IPC Chromium captures are not native Windows evidence; no display-scaling claim is made. |
+| Authenticode / commercial release | **Blocked** | A prior Windows run reported no signing-certificate secrets, `NotSigned`, and `releaseReady: false`; its fail-closed signing tests passed 11/11. An unsigned engineering installer may be distributed only with its exact run, artifact, checksum, size and expiry after verification. It is not a commercial release. No founder release approval is present. |
+
+## Recovery lineage and scope
+
+The recovered R28.4 implementation and its qualification material remain in the branch ancestry. The full preserved lineage includes R27 Quiet Precision, R28 Stock/Counter reconstruction, unsaved-cart protection, split payment and cash tender, customer/supplier/payment improvements, localization, Rust recovery tests, and the existing mock-browser evidence. The acceptance updates in this closure only align automated selectors with the current UI and open the already-existing disclosure forms; they add no product feature or fault-injection surface.
+
+The earlier bundle at `artifacts/r28-4-1-recovery/` was built for `d6d50ac2bf95b96d25e1b52a749cce5fe1bbad9a` and must not be presented as the current candidate bundle. Current-candidate artifact identities and gate conclusions will be filled only from actual verification outputs.
+
+## Non-authorization
+
+Do not merge PR #228 or PR #226 to `main`; do not start R28.5; do not describe this branch as commercially ready. If any required gate remains pending, failed, or blocked, preserve the exact candidate bundle and publish the limitation rather than substituting mock evidence or an older run.
