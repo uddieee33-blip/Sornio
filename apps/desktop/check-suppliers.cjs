@@ -86,7 +86,7 @@ function bridge() {
     await page.getByRole('list', { name: 'Suppliers', exact: true }).getByText('Acme Traders', { exact: false }).waitFor();
 
     // --- Supplier open + edit (UI) ---
-    await page.getByRole('button', { name: 'Open supplier acme', exact: true }).click();
+    await page.getByRole('button', { name: 'Open supplier Acme Traders', exact: true }).click();
     await page.getByRole('heading', { name: 'Acme Traders · acme', exact: true }).waitFor();
     await button('Edit supplier profile').click();
     await label('Phone').fill('9123456780');
@@ -102,7 +102,7 @@ function bridge() {
     await page.getByLabel('Show archived suppliers').check();
     await page.getByRole('list', { name: 'Suppliers', exact: true }).getByText('Acme Traders', { exact: false }).waitFor();
     assert.equal((await rawScoped('find_local_suppliers', { search: 'acme', includeArchived: false })).value.length, 0);
-    await page.getByRole('button', { name: 'Open supplier acme', exact: true }).click();
+    await page.getByRole('button', { name: 'Open supplier Acme Traders', exact: true }).click();
     await page.getByRole('heading', { name: 'Acme Traders · acme', exact: true }).waitFor();
     await button('Restore supplier').click();
     await page.getByText('Supplier restored.', { exact: true }).waitFor();
@@ -185,7 +185,7 @@ function bridge() {
     assert.equal((await rawScoped('post_supplier_invoice', { r: gstInvoice })).ok, true);
     await button('Lock workspace').click();
     await label('Account name').fill('owner'); await label('Local password').fill(password); await button('Unlock workspace').click(); await navigate('suppliers');
-    await button('Open supplier acme').click();
+    await button('Open supplier Acme Traders').click();
     await page.getByText('INV-GST · ₹118.00 · GST details pending', { exact: true }).waitFor();
     await button('Record GST for INV-GST').click();
     await label('Invoice supplier GSTIN').fill('22AAACL6442L1ZK');

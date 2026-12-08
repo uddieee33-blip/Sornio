@@ -60,7 +60,7 @@ function bridge() {
     }
     async function open() {
       await button('Refresh accounts').click(); await panel.getByText('Customer accounts are up to date.', { exact: true }).waitFor();
-      await button('Open customer statement-account').click(); await button('Prepare full customer statement').waitFor();
+      await button('Open customer Asha <shop> ਪੰਜਾਬੀ').click(); await button('Prepare full customer statement').waitFor();
     }
     async function prepare() { await button('Prepare full customer statement').click(); await button('Print customer statement').waitFor(); }
     // The notice stays on screen after a print, so waiting for the text alone

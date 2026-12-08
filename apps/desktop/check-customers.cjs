@@ -115,7 +115,7 @@ async function stopBridge() {
     await button('Review sale').click(); await button('Confirm sale').click(); await label('Saved invoice ID').waitFor();
     const invoice = await label('Saved invoice ID').inputValue(); await button('Start next sale').click();
     await navigate('customers');
-    await ready(); await button('Open customer customer-1').click();
+    await ready(); await button('Open customer Asha <shop>').click();
     await assertCustomerSummary('100.00', '100.00', '0.00');
     // No financial writes when leaving review. A delayed/lost response never creates a fresh ID.
     await entry('repayment', '25.01'); await button('Lock workspace').click(); await button('Continue editing').click();
@@ -145,7 +145,7 @@ async function stopBridge() {
     assert.equal((await native('read_cashier_state')).balances.cashPaise, '10000');
     // Owner corrections retain originals and use a separate reversing journal.
     await entry('opening_due', '50.00', 'Opening book verified', '2020-01-01'); await button('Confirm credit entry').click(); const opening = await receipt(); await acknowledge();
-    await label('Show overdue accounts').check(); await button('Open customer customer-1').waitFor();
+    await label('Show overdue accounts').check(); await button('Open customer Asha <shop>').waitFor();
     await assertCustomerSummary('50.00', '150.00', '50.00');
     await label('Show overdue accounts').uncheck();
     await entry('reversal', '', 'Duplicate opening corrected', opening); await button('Confirm credit entry').click(); await receipt(); await acknowledge();
@@ -207,7 +207,7 @@ async function stopBridge() {
     await native('create_local_staff', { details: { username: 'cashier', displayName: 'Cashier', role: 'cashier' }, password });
     await button('Lock workspace').click(); if (await button('Discard edits and lock').count()) await button('Discard edits and lock').click(); await label('Account name').fill('cashier'); await label('Local password').fill(password); await button('Unlock workspace').click();
     await navigate('customers');
-    await button('Refresh accounts').waitFor(); await ready(); await button('Open customer customer-1').click();
+    await button('Refresh accounts').waitFor(); await ready(); await button('Open customer Asha <shop>').click();
     assert.equal(await label('Customer name').count(), 0); assert.equal(await label('Show overdue accounts').count(), 0);
     await label('Credit entry type').waitFor();
     assert.deepEqual(await label('Credit entry type').locator('option').allTextContents(), ['Cash repayment']);
