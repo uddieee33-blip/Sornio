@@ -79,7 +79,19 @@ async function stopBridge() {
       if (kind === 'opening_due') await label('Opening due date').fill(extra);
       await label('Credit entry reason').fill(reason); await button('Review credit entry').click();
     }
-    async function receipt() { await label('Saved credit entry ID').waitFor(); return label('Saved credit entry ID').inputValue(); }
+    async function receipt() {
+      await panel.getByRole('heading', { name: 'Customer collection saved', exact: true }).waitFor();
+      const statement = await native('read_customer_statement', { customerId: 'customer-1', after: 0, through: null });
+      const entry = statement.entries.at(-1);
+      assert.ok(entry?.operationId, 'The native statement must expose the committed repayment identity to the integration test');
+      return entry.operationId;
+    }
+    async function assertCustomerSummary(outstanding, available, overdue) {
+      const summary = await panel.locator('.financial-summary').innerText();
+      assert.match(summary, new RegExp(`Outstanding balance\\s+₹${outstanding}\\s+Amount still owed`));
+      assert.match(summary, new RegExp(`Available credit\\s+₹${available}`));
+      assert.match(summary, new RegExp(`Overdue\\s+₹${overdue}`));
+    }
     await page.goto(baseUrl);
     await label('Business name for setup').fill('Customer ledger review'); await label('Owner name').fill('Owner');
     await label('Local password').fill(password); await label('Confirm password').fill(password); await button('Set up local access').click();
@@ -103,14 +115,14 @@ async function stopBridge() {
     const invoice = await label('Saved invoice ID').inputValue(); await button('Start next sale').click();
     await navigate('customers');
     await ready(); await button('Open customer customer-1').click();
-    await panel.getByText('Outstanding: ₹100.00 · Overdue: ₹0.00 · Limit: ₹200.00', { exact: true }).waitFor();
+    await assertCustomerSummary('100.00', '100.00', '0.00');
     // No financial writes when leaving review. A delayed/lost response never creates a fresh ID.
     await entry('repayment', '25.01'); await button('Lock workspace').click(); await button('Continue editing').click();
     assert.equal(await label('Credit entry amount (₹)').inputValue(), '25.01');
     await button('Cancel credit review').click();
     assert.equal((await native('read_customer_statement', { customerId: 'customer-1', after: 0, through: null })).entries.length, 1);
     await entry('repayment', '25.01'); losePrepare = true; await button('Confirm credit entry').click();
-    await alert('Lost prepare reply').waitFor(); assert.equal(await label('Saved credit entry ID').count(), 0);
+    await alert('Lost prepare reply').waitFor(); assert.equal(await panel.getByRole('heading', { name: 'Customer collection saved', exact: true }).count(), 0);
     hold = new Promise(resolve => { release = resolve; }); losePost = true; await button('Retry same credit entry').click();
     await page.waitForFunction(() => document.querySelector('.customer-panel')?.getAttribute('aria-busy') === 'true');
     assert.equal(await button('Lock workspace').isDisabled(), true);
@@ -125,7 +137,7 @@ async function stopBridge() {
     await navigate('customers');
     assert.equal(await receipt(), payment); await acknowledge();
     await entry('repayment', '100.00'); await button('Confirm credit entry').click();
-    await button('Edit refused credit entry').waitFor(); assert.equal(await label('Saved credit entry ID').count(), 0);
+    await button('Edit refused credit entry').waitFor(); assert.equal(await panel.getByRole('heading', { name: 'Customer collection saved', exact: true }).count(), 0);
     await button('Edit refused credit entry').click(); await panel.getByText('Customer accounts are up to date.', { exact: true }).waitFor();
     await entry('repayment', '74.99'); await button('Confirm credit entry').click(); await receipt(); await acknowledge();
     assert.equal((await native('read_cashier_state')).balances.creditPaise, '0');
@@ -133,7 +145,7 @@ async function stopBridge() {
     // Owner corrections retain originals and use a separate reversing journal.
     await entry('opening_due', '50.00', 'Opening book verified', '2020-01-01'); await button('Confirm credit entry').click(); const opening = await receipt(); await acknowledge();
     await label('Show overdue accounts').check(); await button('Open customer customer-1').waitFor();
-    await panel.getByText('Outstanding: ₹50.00 · Overdue: ₹50.00 · Limit: ₹200.00', { exact: true }).waitFor();
+    await assertCustomerSummary('50.00', '150.00', '50.00');
     await label('Show overdue accounts').uncheck();
     await entry('reversal', '', 'Duplicate opening corrected', opening); await button('Confirm credit entry').click(); await receipt(); await acknowledge();
     await button('Prepare full customer statement').click(); await button('Print customer statement').waitFor();
