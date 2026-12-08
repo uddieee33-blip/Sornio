@@ -71,6 +71,51 @@ that lost data. The installed stage runner records how far purchasing reached
 `BLOCKED` result naming the interrupted stage. A supplier that was saved and then
 went missing still fails exactly as before.
 
+### 4. Directory rows were opened by a field the other build does not use
+
+The genuine 0.3.0 → 0.4.0 upgrade seeds the immutable 0.3.0 baseline, and its
+acceptance opened `Open customer Native credit customer`. The two directory
+panels announce their rows by different fields, and the field changed between the
+two builds:
+
+| | 0.3.0 | this candidate |
+|---|---|---|
+| Suppliers | `Open supplier {id}` | `Open supplier {name}` |
+| Customers | `Open customer {id}` | `Open customer {name}` |
+
+Each hardcoded literal therefore passed on one build and waited 45 seconds for a
+button the other never renders. Both registers now go through one helper that
+tries the visible name *and* the saved id, and only accepts a row whose UIA
+automation id carries that identifier — so a neighbouring record with a similar
+name can never be the row that opens. A register that offers neither reports
+which titles it tried. The search lookups are a third scheme (`Use customer
+{id}`) and are correctly left alone: they announce a search result, not a
+register row.
+
+### 5. Two more controls renamed since 0.3.0
+
+Auditing every literal in the harness against the 0.3.0 source — the same method
+that found the three reported failures — turned up two more, both on stages the
+baseline seed runs:
+
+- **The payment register's refresh button** is `Refresh payment records` in 0.3.0
+  and `Refresh records` here. It is now resolved by probing both labels rather
+  than branching on the mode, so the harness reports what it actually found.
+- **A disabled account's refusal.** 0.3.0 renders no refusal sentence on that
+  path at all, so requiring `That password did not unlock this workspace.`
+  asserted behaviour the baseline never had. Both builds must refuse — the
+  workspace stays locked, with the gate idle rather than mid-submission — and this
+  candidate must additionally say why. The check is now exactly that, and the
+  sentence remains mandatory everywhere else.
+- **The saved-collection receipt** is titled `Credit entry saved` in 0.3.0 and
+  `Customer collection saved` here; three stages now wait for either.
+
+The tolerant names are verified to be the ones 0.3.0 really renders: the contract
+reads them back out of the baseline source at `0a9ec374` rather than trusting a
+comment. After this sweep, every literal in the harness that does not appear
+verbatim in the sources is a dynamic template (a name, an amount, a quantity, a
+purchase-order state) or copy the Rust layer renders.
+
 ### Related defects found while auditing the same paths
 
 These were not the reported failures; they were found by auditing the remaining
