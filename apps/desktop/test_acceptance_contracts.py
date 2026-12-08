@@ -20,6 +20,8 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 NATIVE = HERE / "check-native.py"
 AUDIT = HERE / "check-purchasing-store.py"
+GST_SCENARIO = HERE / "native_gst_scenario.py"
+ROOT = HERE.parent.parent
 
 
 def module_assignments(path):
@@ -190,6 +192,37 @@ class WorkAreaNavigation(unittest.TestCase):
         self.assertIn("activate(label)", helper)
         # A pending unresolved request is never silently discarded here.
         self.assertNotIn("acknowledge(false)", helper)
+
+    def test_supplier_and_customer_rows_are_chosen_by_the_name_the_product_shows(self):
+        # Both registers announce each row by the person's NAME
+        # ("Open supplier {name}", "Open customer {name}") — never the internal
+        # id. Acceptance that passes an id waits 45 seconds for a button the
+        # product never renders, and the failure names a selector rather than
+        # the real state.
+        sources = "\n".join(module_source(path) for path in (NATIVE, GST_SCENARIO))
+        for match in re.finditer(r'activate\(\s*[\'"]Open (supplier|customer) ([^\'"]+)[\'"]', sources):
+            opened = match.group(2)
+            self.assertRegex(
+                opened, r"[A-Z][a-z]|[A-Z]{2,}",
+                f"{opened!r} looks like an internal id, but the row is announced by name",
+            )
+        # The supplier register's accessible name is the name, and the supplier
+        # this scenario creates is called exactly what the harness opens.
+        panel = (ROOT / "apps/desktop/src/SupplierPanel.tsx").read_text(encoding="utf-8")
+        self.assertIn("aria-label={`Open supplier ${s.name}`}", panel)
+        self.assertIn('fill("Supplier name", "GST review vendor")', sources)
+        self.assertIn('activate("Open supplier GST review vendor")', sources)
+        # The credit-customer lookup is the opposite case and stays id-keyed:
+        # it announces a search RESULT, not a register row, so its id is the
+        # only stable handle for two customers with the same name.
+        lookup = (ROOT / "apps/desktop/src/CustomerLookup.tsx").read_text(encoding="utf-8")
+        self.assertIn("Use customer ${c.id", lookup)
+        self.assertIn('activate("Use customer gst-review-customer")', sources)
+        # And the register is proven to list the row before the row is chosen.
+        scenario = module_source(GST_SCENARIO)
+        for block in scenario.split('activate("Open supplier GST review vendor")')[:-1]:
+            tail = block[-400:]
+            self.assertIn('wait("GST review vendor")', tail)
 
     def test_a_receipt_is_identified_before_its_checkpoint_is_acknowledged(self):
         # "Start next sale" exists whenever a checkpoint exists, saved or not,

@@ -540,7 +540,13 @@ def run(ui):
     ui.stop()
     ui.launch()
     ui.activate_work_area("suppliers")
-    activate("Open supplier gst-review-vendor")
+    # The register is keyed and announced by the supplier's NAME, not its id
+    # (`Open supplier {name}`, which is also the visible copy). Nothing proves
+    # the row is listed before it is chosen, so name the row first: a register
+    # that has not re-read yet then says so, instead of timing out on a button
+    # that was never rendered.
+    wait("GST review vendor")
+    activate("Open supplier GST review vendor")
     activate("Record GST for GST-INVOICE-1")
     fill("Taxable amount (₹)", "100")
     fill("IGST (₹)", "18")
@@ -560,7 +566,10 @@ def run(ui):
     ui.stop()
     ui.launch()
     ui.activate_work_area("suppliers")
-    activate("Open supplier gst-review-vendor")
+    # Same name-keyed register as above: this is the restart that must prove the
+    # recorded GST survived, so name the row before choosing it.
+    wait("GST review vendor")
+    activate("Open supplier GST review vendor")
     ui.assert_closing_balance(4850)
     ui.stop()
     (Path(ui.OUTPUT) / "gst-ui-ids.json").write_text(json.dumps({
