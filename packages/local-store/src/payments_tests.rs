@@ -2486,7 +2486,13 @@ fn committed_split_sale_with_lost_response_recovers_original_durable_operation()
     );
     assert_eq!(recovered.list_invoices(0).unwrap().len(), 1);
     assert_eq!(recovered.list_products().unwrap()[0].stock_milli, 90000);
-    assert_eq!(recovered.customer_statement("recovery-customer", 0, None).unwrap().closing_balance_paise, "25000");
+    assert_eq!(
+        recovered
+            .customer_statement("recovery-customer", 0, None)
+            .unwrap()
+            .closing_balance_paise,
+        "25000"
+    );
     let before_retry = snapshots(&recovered);
     assert_eq!(recovered.post_retail(request.clone()).unwrap(), receipt);
     assert_eq!(snapshots(&recovered), before_retry);
@@ -2498,14 +2504,26 @@ fn committed_split_sale_with_lost_response_recovers_original_durable_operation()
     let recovered = authenticated(&path);
     assert!(recovered.pending_retail().unwrap().is_none());
     assert_eq!(recovered.list_invoices(0).unwrap().len(), 1);
-    assert_eq!(recovered.read_invoice("lost-response-sale").unwrap().id, "lost-response-sale");
+    assert_eq!(
+        recovered.read_invoice("lost-response-sale").unwrap().id,
+        "lost-response-sale"
+    );
     assert_eq!(recovered.list_products().unwrap()[0].stock_milli, 90000);
-    assert_eq!(recovered.read_customer("recovery-customer").unwrap().balance_paise, "25000");
+    assert_eq!(
+        recovered
+            .read_customer("recovery-customer")
+            .unwrap()
+            .balance_paise,
+        "25000"
+    );
     assert_eq!(count(&recovered, "local_retail_payments"), 3);
     assert_eq!(count(&recovered, "local_billing_ledger"), 2);
     assert_eq!(count(&recovered, "local_retail_journal"), 2);
     assert_eq!(count(&recovered, "local_credit_entries"), 1);
-    assert_eq!(audit_count(&recovered, "sale.posted", "lost-response-sale"), 1);
+    assert_eq!(
+        audit_count(&recovered, "sale.posted", "lost-response-sale"),
+        1
+    );
     journals_balance(&recovered);
 }
 
