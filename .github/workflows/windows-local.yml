@@ -345,6 +345,7 @@ jobs:
             '--bridge', 'apps/desktop/src-tauri/target/release/examples/cashier_review_bridge.exe',
             '--device-dir', "$env:LOCALAPPDATA\com.sornio.localreview",
             '--backup-receipt', 'dist/native-review/purchasing-backup-receipt.json',
+            '--stage-marker', 'dist/native-review/purchasing-stage.json',
             '--output', 'dist/native-review/purchasing-store-audit.json'
           )
           python @auditArgs

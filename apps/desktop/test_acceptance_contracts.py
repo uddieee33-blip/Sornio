@@ -1078,5 +1078,267 @@ class InstalledAppearanceWiring(unittest.TestCase):
                         body.index("select_appearance('system')", corrupt))
 
 
+
+class StockActionStages(unittest.TestCase):
+    """R28's stock stages must be driven as stages, not as an old disclosure.
+
+    R28.1 replaced the stock area's stacked forms — including the
+    "Bulk CSV product import (for shop setup)" <details> — with four ARIA
+    stages (add, count, GST details, bulk CSV). The installed GST fixture kept
+    addressing the removed summary and waited 45 s for a control the product had
+    deliberately replaced. These checks keep the harness and the product's stage
+    ids/names in step, and keep the last run's stale selector out.
+    """
+
+    def setUp(self):
+        self.source = module_source(NATIVE)
+        self.scenario = module_source(HERE / "native_gst_scenario.py")
+        self.inventory = (HERE / "src/InventoryPanel.tsx").read_text(encoding="utf-8")
+        self.workspace = (HERE / "src/StockWorkspace.tsx").read_text(encoding="utf-8")
+
+    def test_the_helper_reaches_a_stage_by_stable_automation_id(self):
+        tree = ast.parse(self.source)
+        helper = next(n for n in ast.walk(tree)
+                      if isinstance(n, ast.FunctionDef) and n.name == "open_stock_stage")
+        body = ast.unparse(helper)
+        self.assertIn("stock-tab-{stage}", body)
+        self.assertIn("auto_id=", body)
+        self.assertIn("TabItem", body)
+        self.assertIn("revealed_visible()", body)
+        self.assertIn("raise AssertionError", body)
+        self.assertIn("BASELINE", body, "the 0.3.0 baseline has no stock stages")
+
+    def test_every_declared_stage_exists_in_the_product_tab_list(self):
+        # The harness's stage table is the single place stage ids and names live.
+        tree = ast.parse(self.source)
+        stages = next(n.value for n in ast.walk(tree)
+                      if isinstance(n, ast.Assign)
+                      and any(isinstance(t, ast.Name) and t.id == "STOCK_STAGES" for t in n.targets))
+        pairs = [(e.elts[0].value, e.elts[1].value) for e in stages.elts]
+        # The product derives the tab id from the same label list, so each pair
+        # must appear with that exact label in the panel and that id prefix.
+        self.assertIn("idPrefix=\"stock\"", self.workspace)
+        tabbar = (HERE / "src/workspaceTabs.tsx").read_text(encoding="utf-8")
+        self.assertIn("id={`${idPrefix}-tab-${tab.id}`}", tabbar)
+        self.assertIn('role="tab"', tabbar)
+        for stage_id, label in pairs:
+            with self.subTest(stage=stage_id):
+                self.assertIn(f"id: '{stage_id}' as const, label: '{label}'", self.inventory)
+        self.assertEqual([sid for sid, _ in pairs], ["items", "receive", "gst", "import"],
+                         "the stage order must match the product's tab order")
+
+    def test_the_obsolete_csv_disclosure_is_not_addressed_any_more(self):
+        self.assertNotIn("Bulk CSV product import (for shop setup)", self.scenario,
+                         "the removed <summary> must not be addressed by installed acceptance")
+        self.assertNotIn("open_disclosure(\"Bulk CSV", self.scenario)
+        self.assertIn('open_stock_stage("import", "Paste CSV rows")', self.scenario)
+        call = self.scenario.index('open_stock_stage("import", "Paste CSV rows")')
+        self.assertLess(call, self.scenario.index('fill("Paste CSV rows"'),
+                        "the import stage must open before its field is filled")
+        self.assertLess(call, self.scenario.index('activate("Import CSV rows")'),
+                        "the rows must be imported through the stage the product exposes")
+
+    def test_the_gst_details_stage_is_opened_before_its_item_select(self):
+        calls = re.findall(r'open_stock_stage\("([^"]+)", "([^"]+)"', self.source + self.scenario)
+        self.assertIn(("receive", "Quantity change"), calls)
+        self.assertIn(("import", "Paste CSV rows"), calls)
+        self.assertIn(("gst", "Item to configure"), calls)
+        # A stage that is opened must name a control only that stage renders.
+        for stage, revealed in calls:
+            with self.subTest(stage=stage):
+                self.assertTrue(revealed)
+
+
+class PaymentRecordScope(unittest.TestCase):
+    """"Review manual match" repeats once per pending payment.
+
+    The installed retail stage reconciled a split bill. A title lookup for the
+    action alone finds whichever record rendered first and asserts nothing about
+    which payment was matched; the register now names each record (tender and
+    amount) and acceptance scopes the action to the intended one.
+    """
+
+    def setUp(self):
+        self.source = module_source(NATIVE)
+        self.retail = (HERE / "src/RetailPanel.tsx").read_text(encoding="utf-8")
+
+    def test_the_register_names_each_payment_and_refund_record(self):
+        self.assertIn(
+            'role="group" aria-label={`${p.method.toUpperCase()} payment ${money(p.amountPaise)}`}',
+            self.retail,
+        )
+        self.assertIn('role="group" aria-label={`Refund ${money(f.amountPaise)}`}', self.retail)
+
+    def test_the_match_is_driven_by_the_named_record_not_a_label_prefix(self):
+        self.assertNotIn('activate_prefix("Review manual match ")', self.source,
+                         "a title-prefix lookup cannot say which payment was matched")
+        tree = ast.parse(self.source)
+        helper = next(n for n in ast.walk(tree)
+                      if isinstance(n, ast.FunctionDef)
+                      and n.name == "activate_payment_action")
+        body = ast.unparse(helper)
+        self.assertIn('control_type=\'Group\'', body)
+        self.assertIn("descendants(control_type=\'Button\')", body)
+        self.assertIn("poll(", body)
+        self.assertIn("raise AssertionError", body)
+        # The intended record is the UPI half of the ₹5.00 + ₹5.63 split.
+        self.assertIn('activate_payment_action("UPI payment ₹5.63", "Review manual match")',
+                      self.source)
+        self.assertIn('fill("Bank statement amount (₹)", "5.63")', self.source)
+        # The reconciliation assertions that follow are preserved unchanged.
+        self.assertIn('retail_text("Manually matched — not externally verified")', self.source)
+        self.assertIn('retail_text("Externally verified: ₹0.00")', self.source)
+
+
+class PurchasingCompletion(unittest.TestCase):
+    """The supplier row the audit reads must be written before the audit runs.
+
+    A failed installed lifecycle was followed by an audit that reported
+    "supplier count: expected 1, store holds 0". The audit is correct and stays
+    correct: purchasing has to finish. Nothing here relaxes an expectation.
+    """
+
+    def setUp(self):
+        self.source = module_source(NATIVE)
+        self.audit = module_source(AUDIT)
+
+    def test_the_audit_still_requires_exactly_one_supplier(self):
+        self.assertIn('expect("supplier count", len(suppliers), 1)', self.audit)
+
+    def test_an_empty_store_is_only_excused_when_the_gui_stopped_early(self):
+        # The audit keeps its own exit status and its own demand for one
+        # supplier. It distinguishes an interrupted lifecycle from a store that
+        # lost a row; it never turns a lost row into a pass.
+        self.assertIn("read_purchasing_stage(", self.audit)
+        guard = self.audit.split("if not suppliers:", 1)[1].split('expect("supplier count"', 1)[0]
+        self.assertIn('stage.get("stage") not in ("supplier-saved", "complete")', guard)
+        self.assertIn('return finish(\n                    "BLOCKED"', guard)
+        self.assertNotIn('"PASS"', guard)
+
+    def test_the_installed_stage_runner_records_its_progress(self):
+        self.assertIn('mark_purchasing_stage("supplier-form")', self.source)
+        self.assertIn('mark_purchasing_stage("supplier-saved")', self.source)
+        self.assertIn('mark_purchasing_stage("complete")', self.source)
+        # Ordered markers: the saved marker must follow the form marker, and the
+        # completed marker must follow the final restored snapshot.
+        self.assertLess(self.source.index('mark_purchasing_stage("supplier-form")'),
+                        self.source.index('mark_purchasing_stage("supplier-saved")'))
+        self.assertLess(self.source.index('mark_purchasing_stage("supplier-saved")'),
+                        self.source.index('mark_purchasing_stage("complete")'))
+        # The marker records provenance and a stage name only.
+        helper = self.source.split("def mark_purchasing_stage(", 1)[1].split("\ndef ", 1)[0]
+        self.assertIn('"stage": stage', helper)
+        self.assertIn("SOURCE_SHA", helper)
+        self.assertNotIn("PASSWORD", helper)
+
+    def test_purchasing_is_created_and_completed_inside_the_lifecycle(self):
+        create = self.source.index('fill("Supplier ID", "native-supplier-1")')
+        save = self.source.index('activate("Save supplier")')
+        audit_tail = self.source.index('"dataset": {"suppliers": 1')
+        for marker in (
+            'activate("Create draft order")',
+            'activate("Approve order")',
+            'activate("Record invoice")',
+            'activate("Record payment")',
+            'activate("Record return")',
+            'activate("Close order")',
+        ):
+            with self.subTest(marker=marker):
+                self.assertLess(create, self.source.index(marker),
+                                f"{marker} must follow supplier creation")
+                self.assertLess(self.source.index(marker), audit_tail,
+                                f"{marker} must complete before the result is written")
+        self.assertLess(save, self.source.index('activate("Create draft order")'))
+        # The payable reaches exactly zero through the app, then the encrypted
+        # backup restores the 125.00 snapshot the audit expects.
+        self.assertIn('assert_closing_balance(0)', self.source)
+        self.assertIn('assert_closing_balance(12500)', self.source)
+        self.assertIn('assert_closing_balance(FIRST_RECEIPT_ACCRUAL)', self.source)
+
+    def test_a_failed_gui_stage_cannot_report_a_passing_purchasing_result(self):
+        # The purchasing result file is written after the last supplier
+        # assertion, so a stage that stops early leaves no PASS record behind.
+        tail = self.source.index('"purchasing-installed-result.json"')
+        last_assertion = self.source.index(
+            'wait_until(30, 0.5, lambda: message_visible("PO-1 · Closed"))')
+        self.assertLess(last_assertion, tail)
+        self.assertIn('"result": "PASS"', self.source[tail:])
+
+
+
+class CounterStageNavigation(unittest.TestCase):
+    """The till has its own stages; installed acceptance must respect them.
+
+    CounterWorkspace renders six named counter jobs, and the RetailPanel it
+    mounts for "Take payment" is a DIFFERENT instance from the one the shell
+    mounts in the Payments & closing work area. Both read and write the same
+    encrypted store, but they do not share mounted React state, so acceptance
+    must reconcile a counter sale in one window rather than half in each.
+    """
+
+    def setUp(self):
+        self.source = module_source(NATIVE)
+        self.counter = (HERE / "src/CounterWorkspace.tsx").read_text(encoding="utf-8")
+        self.shell = (HERE / "src/main.tsx").read_text(encoding="utf-8")
+
+    def test_the_counter_stage_table_matches_the_product_tablist(self):
+        tree = ast.parse(self.source)
+        stages = next(n.value for n in ast.walk(tree)
+                      if isinstance(n, ast.Assign)
+                      and any(isinstance(t, ast.Name) and t.id == "COUNTER_STAGES" for t in n.targets))
+        pairs = [(e.elts[0].value, e.elts[1].value) for e in stages.elts]
+        for stage_id, label in pairs:
+            with self.subTest(stage=stage_id):
+                self.assertIn(f"t('{label}')", self.counter)
+        self.assertEqual([sid for sid, _ in pairs],
+                         ["sell", "payments", "accounts", "items", "history", "activity"])
+        tabbar = (HERE / "src/workspaceTabs.tsx").read_text(encoding="utf-8")
+        self.assertIn("id={`${idPrefix}-tab-${tab.id}`}", tabbar)
+
+    def test_the_counter_helper_is_still_available_and_proven(self):
+        tree = ast.parse(self.source)
+        helper = next(n for n in ast.walk(tree)
+                      if isinstance(n, ast.FunctionDef) and n.name == "open_counter_stage")
+        body = ast.unparse(helper)
+        self.assertIn("workspace-tab-{stage}", body)
+        self.assertIn("TabItem", body)
+        self.assertIn("raise AssertionError", body)
+        self.assertIn("BASELINE", body)
+
+    def test_the_counter_and_the_shell_mount_separate_retail_panels(self):
+        # The two mount points are what make window discipline matter.
+        self.assertIn('<WorkspacePanel id="payments" activeId={tab}', self.counter)
+        self.assertIn("<RetailPanel session={session}", self.counter)
+        self.assertIn('<section id="area-operations"', self.shell)
+        self.assertIn("onChanged={retailChanged}", self.shell)
+
+    def test_reconciliation_is_driven_in_one_retail_window(self):
+        # Every reconciliation step belongs to the shell's Payments & closing
+        # instance: open it, refresh it, look up the invoice, act on the record.
+        # Nothing in the reconciliation stage activates the counter's stage,
+        # which would hand the following steps to a second panel instance.
+        reconcile_start = self.source.index('retail_invoice = saved_invoice_id()')
+        reconcile_end = self.source.index('fill("Return quantity for line 1: Sample native rice (pcs)", "0.250")')
+        stage = self.source[reconcile_start:reconcile_end]
+        self.assertNotIn("open_counter_stage(", stage)
+        self.assertIn('activate_work_area("operations")\n    activate("Refresh records")', stage)
+        self.assertIn('fill("Invoice ID for payment records", retail_invoice)', stage)
+        self.assertIn('activate_payment_action("UPI payment ₹5.63", "Review manual match")', stage)
+        # The lookup that follows an acknowledgement is made against a register
+        # that has been re-read first, never typed into mid-reload.
+        refresh = stage.rindex('activate("Refresh records")')
+        second_lookup = stage.rindex('fill("Invoice ID for payment records", retail_invoice)')
+        self.assertLess(refresh, second_lookup)
+        acknowledge = stage.index('activate("Start next retail operation")')
+        self.assertLess(acknowledge, refresh,
+                        "the register must be re-read after the acknowledgement")
+
+    def test_the_register_row_is_proven_before_its_action_is_chased(self):
+        row = self.source.index('retail_row_ready("UPI payment ₹5.63")')
+        action = self.source.index('activate_payment_action("UPI payment ₹5.63", "Review manual match")')
+        self.assertLess(row, action, "the row must be listed before its action is looked for")
+        self.assertIn('if not poll(30, 0.5, lambda: retail_row_ready("UPI payment ₹5.63"))', self.source)
+
+
 if __name__ == "__main__":
     unittest.main()

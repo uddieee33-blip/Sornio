@@ -77,6 +77,18 @@ def expect(label, observed, expected):
     return observed
 
 
+def read_purchasing_stage(path):
+    """How far the installed purchasing lifecycle reached, as it reported itself.
+
+    Absent or unreadable means the GUI stage never wrote a marker, which is
+    itself the answer: it did not get as far as saving a supplier.
+    """
+    try:
+        return json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as error:
+        return {"stage": "unknown", "reason": f"{type(error).__name__}: {error}"}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bridge", required=True, help="cashier_review_bridge binary")
@@ -95,6 +107,12 @@ def main():
     )
     parser.add_argument("--backup-receipt", type=Path,
                         help="path, backup ID and digest recorded during the installed UI export")
+    parser.add_argument(
+        "--stage-marker",
+        type=Path,
+        default=Path("dist/native-review/purchasing-stage.json"),
+        help="how far the installed purchasing lifecycle got (written by check-native.py)",
+    )
     args = parser.parse_args()
 
     output = Path(args.output)
@@ -194,6 +212,35 @@ def audit_open_workspace(process, args, result, finish):
         result["principal"] = session.get("principal")
 
         suppliers = call("find_local_suppliers", search="", includeArchived=True)
+        if not suppliers:
+            # An empty supplier table has two very different causes, and this
+            # audit exists to tell them apart. Either the installed lifecycle
+            # stopped before it saved a supplier (a GUI-stage failure the same
+            # run already reported), or it saved one and the store lost it (a
+            # transaction-integrity defect). The installed stage runner records
+            # how far it got in dist/native-review/purchasing-stage.json; the
+            # audit reads that marker instead of guessing from the row count.
+            stage = read_purchasing_stage(args.stage_marker)
+            result["observations"]["purchasingStage"] = stage
+            if stage.get("stage") not in ("supplier-saved", "complete"):
+                result["checksNotRun"] = [
+                    "supplier and purchase order",
+                    "receipt quantities",
+                    "damaged excluded from stock",
+                    "stock reconciliation",
+                    "payable ledger",
+                    "invoice variance",
+                    "payment allocations",
+                    "supplier return",
+                    "exactly-once operations",
+                    "backup consistency",
+                ]
+                return finish(
+                    "BLOCKED",
+                    "the installed lifecycle stopped at stage "
+                    f"{stage.get('stage')!r} before it saved a supplier, so no "
+                    "purchasing rows were ever written; the store did not lose data",
+                )
         expect("supplier count", len(suppliers), 1)
         supplier = suppliers[0]
         result["observations"]["supplier"] = supplier

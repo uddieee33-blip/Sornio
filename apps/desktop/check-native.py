@@ -305,6 +305,146 @@ def activate_work_area(area):
     raise AssertionError(f"Navigation link not found for work area: {area}")
 
 
+# The stock workspace's four action stages, in the order WorkspaceTabs renders
+# them. The tab's accessible name and its DOM id are both derived from this
+# list; see apps/desktop/src/StockWorkspace.tsx and InventoryPanel.tsx.
+STOCK_STAGES = (
+    ("items", "Add an item"),
+    ("receive", "Count or delivery"),
+    ("gst", "GST details"),
+    ("import", "Bulk CSV import"),
+)
+
+
+def open_stock_stage(stage, revealed, revealed_type="Edit"):
+    """Open one stock action stage and prove its panel is the one on screen.
+
+    R28.1 turned the stock area into four stages (add, count, GST details, bulk
+    CSV) behind a real ARIA tablist: only the selected stage is mounted, so every
+    field belonging to the other three is gone from the accessibility tree. The
+    previous harness addressed a <summary> disclosure that no longer exists —
+    "Bulk CSV product import (for shop setup)" — and waited 45 s for a control
+    that the product had deliberately replaced. That is a stale test assumption,
+    not a discoverability defect: the import stage is a visible, named tab.
+
+    The tab is addressed by its stable DOM id (`stock-tab-<stage>`, exposed by
+    WebView2 as the UIA AutomationId), because the visible label is product copy
+    that may be translated. Success is never assumed: the caller names a control
+    only that stage renders, and this helper waits for it.
+    """
+    if BASELINE:
+        raise AssertionError("The 0.3.0 baseline has no stock action stages")
+    known = dict(STOCK_STAGES)
+    if stage not in known:
+        raise AssertionError(f"Unknown stock stage: {stage}")
+    label = known[stage]
+    tab = window.child_window(auto_id=f"stock-tab-{stage}", control_type="TabItem",
+                              visible_only=False)
+    tab.wait("exists", timeout=45)
+
+    def revealed_visible():
+        return window.child_window(title=revealed, control_type=revealed_type,
+                                   visible_only=True).exists(timeout=0.3)
+
+    for _ in range(3):
+        if revealed_visible():
+            return "already open"
+        control = tab.wrapper_object()
+        try:
+            control.iface_scroll_item.ScrollIntoView()
+            control = tab.wrapper_object()
+        except Exception:
+            pass
+        try:
+            if control.is_enabled():
+                control.select()
+        except Exception:
+            pass
+        if revealed_visible():
+            return "UIA SelectionItem"
+        # A real keyboard activation can be dropped while the WebView is
+        # re-rendering; retry the input, never the visibility requirement.
+        try:
+            focus_control(label, "TabItem")
+            send_keys("{SPACE}", pause=0.2)
+        except Exception:
+            pass
+        if revealed_visible():
+            return "keyboard Space"
+    raise AssertionError(
+        f"The {label!r} stock stage did not open: {revealed!r} never rendered. "
+        f"Visible copy: {' | '.join(visible_product_labels()[:60])[:1500]}"
+    )
+
+
+# The counter's six named jobs, in the order CounterWorkspace renders them. The
+# shell has its own work areas; this is the till's internal staging.
+COUNTER_STAGES = (
+    ("sell", "Sell"),
+    ("payments", "Take payment"),
+    ("accounts", "Find a customer"),
+    ("items", "Correct an item"),
+    ("history", "Saved copies"),
+    ("activity", "Cashier activity"),
+)
+
+
+def open_counter_stage(stage, revealed, revealed_type="Edit"):
+    """Open the counter's own stage and prove it is the one on screen.
+
+    R28.1 split the till into six named jobs behind an ARIA tablist. The
+    Payments & closing panel is reachable two ways — its own work area, and the
+    counter's "Take payment" stage — and they are DIFFERENT panel instances on
+    the same encrypted store. Opening the counter's own stage before reconciling
+    a counter sale is therefore not cosmetic: it is what keeps the reconciliation
+    in the window the cashier actually used.
+
+    Addressed by the stable tab id (`workspace-tab-<stage>`), because the visible
+    label is product copy. Success is proven by a control only that stage renders.
+    """
+    if BASELINE:
+        raise AssertionError("The 0.3.0 baseline has no counter stages")
+    known = dict(COUNTER_STAGES)
+    if stage not in known:
+        raise AssertionError(f"Unknown counter stage: {stage}")
+    label = known[stage]
+    tab = window.child_window(auto_id=f"workspace-tab-{stage}", control_type="TabItem",
+                              visible_only=False)
+    tab.wait("exists", timeout=45)
+
+    def revealed_visible():
+        return window.child_window(title=revealed, control_type=revealed_type,
+                                   visible_only=True).exists(timeout=0.3)
+
+    for _ in range(3):
+        if revealed_visible():
+            return "already open"
+        control = tab.wrapper_object()
+        try:
+            control.iface_scroll_item.ScrollIntoView()
+            control = tab.wrapper_object()
+        except Exception:
+            pass
+        try:
+            if control.is_enabled():
+                control.select()
+        except Exception:
+            pass
+        if revealed_visible():
+            return "UIA SelectionItem"
+        try:
+            focus_control(label, "TabItem")
+            send_keys("{SPACE}", pause=0.2)
+        except Exception:
+            pass
+        if revealed_visible():
+            return "keyboard Space"
+    raise AssertionError(
+        f"The {label!r} counter stage did not open: {revealed!r} never rendered. "
+        f"Visible copy: {' | '.join(visible_product_labels()[:60])[:1500]}"
+    )
+
+
 def ui_descendants(control_type=None):
     """Descendants tolerating transient UIA enumeration failures (see ui_texts)."""
     try:
@@ -419,6 +559,28 @@ def assert_balances(cash, credit, stock):
     finally:
         if CURRENT_AREA != original_area:
             activate_work_area(original_area)
+
+
+# Where the installed purchasing lifecycle had reached when the process last
+# wrote a stage marker. The persisted-state audit reads this file, so a failure
+# that stopped the GUI early is reported as an interrupted lifecycle rather than
+# as a store that lost rows. Only a stage NAME is written — never a credential,
+# key or typed input value.
+PURCHASING_STAGE = OUTPUT / "purchasing-stage.json"
+
+
+def mark_purchasing_stage(stage):
+    """Record the installed purchasing step the UI has reached."""
+    record = {
+        "stage": stage,
+        "recordedAtUtc": datetime.now(timezone.utc).isoformat(),
+        "sourceCommit": os.environ.get("SORNIO_ACCEPTANCE_SOURCE_SHA") or os.environ.get("GITHUB_SHA"),
+        "runId": os.environ.get("GITHUB_RUN_ID"),
+    }
+    try:
+        PURCHASING_STAGE.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
+    except OSError as error:
+        print(f"::warning::could not record purchasing stage {stage!r}: {error}")
 
 
 def assert_closing_balance(paise):
@@ -1191,10 +1353,11 @@ try:
     wait_until(30, 0.5, lambda: message_visible("Saved item changes to this PC."))
     wait_until(30, 0.5, lambda: message_visible("1.25 pcs"))
     activate("Acknowledge item save")
-    # R28 exposes one stock action at a time; 0.3.0 has no action tabs.
+    # R28 exposes one stock action at a time; 0.3.0 renders every form on one
+    # scrolling page and has no action stages. The stage is opened by its stable
+    # AutomationId and proven by the field only it renders.
     if not BASELINE:
-        focus_control("Count or delivery", "TabItem")
-        send_keys("{SPACE}", pause=0.2)
+        open_stock_stage("receive", "Quantity change")
     # Select the first saved item using native keyboard input on the actual combo.
     focus_control("Item to adjust", "ComboBox")
     send_keys("{HOME}{DOWN}{ENTER}", pause=0.2)
@@ -1563,8 +1726,7 @@ try:
     activate_work_area("stock")
     wait_until(30, 0.5, lambda: any(text.rsplit(" · ", 1)[-1].strip() == "manager" for text in ui_texts()))
     if not BASELINE:
-        focus_control("Count or delivery", "TabItem")
-        send_keys("{SPACE}", pause=0.2)
+        open_stock_stage("receive", "Quantity change")
     focus_control("Quantity change", "Edit")
     assert_balances("95.64", "0.00", "1.75")
     activate("Lock workspace")
@@ -1594,6 +1756,12 @@ try:
     assert_saved_total("10.63")
     assert_balances("100.64", "0.00", "1.5")
     activate("Start next sale")
+    # The shell's Payments & closing work area mounts its OWN RetailPanel, a
+    # second instance on the same encrypted store. Reconciling here rather than
+    # in the counter's "Take payment" stage keeps every registered view and write
+    # in one window, so a confirmation cannot be lost to the instance that is not
+    # on screen. (See test_acceptance_contracts: the two instances share durable
+    # state but not mounted React state.)
     activate_work_area("operations")
     activate("Refresh records")
     fill("Invoice ID for payment records", retail_invoice)
@@ -1601,18 +1769,74 @@ try:
     def retail_text(text):
         return text in "".join(c.window_text() for c in window.descendants(control_type="Text"))
 
-    def activate_prefix(prefix):
-        wait_until(30, 0.5, lambda: any(c.window_text().startswith(prefix) for c in window.descendants(control_type="Button")))
-        names = [c.window_text() for c in window.descendants(control_type="Button") if c.window_text().startswith(prefix)]
-        assert len(names) == 1, f"Ambiguous native action {prefix}: {names}"
-        activate(names[0])
+    def retail_row_ready(label):
+        """The register has rendered a row for this payment and it is readable.
 
+        A record's status and its action appear from the same native read, but a
+        dropped keystroke in the invoice field leaves the register empty and the
+        harness waiting on an action that no record offered. Naming the row
+        first makes that distinction visible in the failure.
+        """
+        return window.child_window(title=label, control_type="Group",
+                                   visible_only=False).exists(timeout=0.5)
+
+    def activate_payment_action(record_label, action):
+        """Activate one action inside one named payment record.
+
+        The split sale above posted a ₹5.00 cash allocation and a ₹5.63 UPI
+        allocation. Only the UPI allocation is pending, so only it renders a
+        "Review manual match" action — but a bare title lookup would find
+        whichever record rendered first and says nothing about which payment it
+        reconciled. The register names each record itself
+        (`aria-label` = tender + amount, exposed by WebView2 as the group's
+        accessible name), so the action is resolved inside that record and the
+        caller can keep asserting the exact payment the match belongs to.
+        """
+        def pending_record():
+            try:
+                group = window.child_window(
+                    title=record_label, control_type="Group", visible_only=False,
+                ).wrapper_object()
+            except Exception:
+                return None
+            for child in group.descendants(control_type="Button"):
+                try:
+                    if child.window_text().strip() == action:
+                        return child
+                except Exception:
+                    continue
+            return None
+
+        if not poll(45, 0.5, lambda: pending_record() is not None):
+            visible = " | ".join(visible_product_labels()[:60])
+            raise AssertionError(
+                f"The payment record {record_label!r} did not offer {action!r}. "
+                f"Visible copy: {visible[:1500]}"
+            )
+        control = pending_record()
+        try:
+            native_activation.invoke_button(control)
+        except native_activation.InvocationUnavailable:
+            focus_control(action, "Button")
+            send_keys("{SPACE}", pause=0.1)
+        wait_until(30, 0.5, lambda: message_visible(
+            "Record this action with its reason and reference. Manual matches do not verify"
+            " a payment externally."))
+
+    if not poll(45, 0.5, lambda: retail_row_ready("UPI payment ₹5.63")):
+        raise AssertionError(
+            "The payment register did not list the UPI allocation of the split "
+            "sale. Visible copy: "
+            + " | ".join(visible_product_labels()[:60])[:1500]
+        )
     wait_until(30, 0.5, lambda: retail_text("Pending — unverified"))
     window.capture_as_image().save(OUTPUT / "windows-retail-pending-payment.png")
     fill("Bank or terminal reference (never card number)", "WINUPI123456")
     fill("Bank statement amount (₹)", "5.63")
     fill("Manual statement check note", "Manually compared synthetic bank statement")
-    activate_prefix("Review manual match ")
+    # The UPI half of the split is the pending, unverified allocation; the cash
+    # half was recorded at the counter and is never a match candidate.
+    activate_payment_action("UPI payment ₹5.63", "Review manual match")
     activate("Confirm retail operation")
     match_id = focus_control("Saved retail operation ID", "Edit").get_value()
     assert str(UUID(match_id)) == match_id
@@ -1621,7 +1845,14 @@ try:
     activate_work_area("operations")
     assert focus_control("Saved retail operation ID", "Edit").get_value() == match_id
     activate("Start next retail operation")
+    # Acknowledgement above re-reads the register. Opening the search field's
+    # panel again before typing is what makes the lookup land on a settled
+    # panel instead of racing the reload the acknowledgement started.
+    activate_work_area("operations")
+    activate("Refresh records")
     fill("Invoice ID for payment records", retail_invoice)
+    if not poll(30, 0.5, lambda: retail_row_ready("UPI payment ₹5.63")):
+        raise AssertionError("The reconciled payment row did not come back after acknowledgement")
     wait_until(30, 0.5, lambda: retail_text("Manually matched — not externally verified"))
     wait_until(30, 0.5, lambda: retail_text("Externally verified: ₹0.00"))
     window.capture_as_image().save(OUTPUT / "windows-retail-reconciliation.png")
@@ -1792,6 +2023,13 @@ try:
     # Phase 22: operate the full lifecycle through the installed release app.
     purchasing_started = time.monotonic()
     activate_work_area("suppliers")
+    # Stage marker read by apps/desktop/check-purchasing-store.py. That audit is
+    # scheduled with `if: always()` so a GUI failure cannot conceal a persisted
+    # store defect — the inverse must also hold: a missing supplier row caused by
+    # the GUI stopping short must not be reported as a store that lost data.
+    # Safe to (re)write during the stage: no credential, key or input value is
+    # recorded, only which step the installed UI had reached.
+    mark_purchasing_stage("supplier-form")
     wait_until(30, 0.2, lambda: message_visible("Suppliers are up to date."))
     ensure_disclosure_open("Add supplier", "Supplier ID")
     fill("Supplier ID", "native-supplier-1")
@@ -1799,6 +2037,7 @@ try:
     window.capture_as_image().save(OUTPUT / "windows-supplier-created.png")
     activate("Save supplier")
     wait_until(30, 0.5, lambda: message_visible("Supplier saved."))
+    mark_purchasing_stage("supplier-saved")
     # Saving selects the new supplier, so the account section renders with the
     # archive toggle. Archive and restore it, both directions against the native store.
     activate("Archive supplier")
@@ -1940,6 +2179,7 @@ try:
     activate("Open order PO-1")
     wait_until(30, 0.5, lambda: message_visible("PO-1 · Closed"))
     window.capture_as_image().save(OUTPUT / "windows-purchasing-restored.png")
+    mark_purchasing_stage("complete")
     (OUTPUT / "purchasing-installed-result.json").write_text(json.dumps({
         # GITHUB_SHA on a pull_request event is the synthetic merge commit, which
         # names no tree that can be checked out. The workflow passes the real head

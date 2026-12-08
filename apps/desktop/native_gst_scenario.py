@@ -361,9 +361,13 @@ def run(ui):
     add_item("GST P1 sample", "GST-P1", "100", "2", "30", override=True)
     add_item("GST P2 sample", "GST-P2", "200", "2", "60")
     add_item("GST vendor sample", "GST-VENDOR", "80", "0", None)
-    # The native details summary is a real expandable WebView UIA button; Invoke
-    # alone can return without toggling <details>, so verify Paste CSV rows appears.
-    ui.open_disclosure("Bulk CSV product import (for shop setup)", "Paste CSV rows")
+    # Bulk import is a named stage of the stock workspace, not a <details>
+    # disclosure. R28.1 replaced the old summary ("Bulk CSV product import (for
+    # shop setup)") with an ARIA tablist so only one stock action is on screen at
+    # a time; addressing the removed summary timed out for 45 s on the installed
+    # GST fixture. This drives the same user-facing workflow through the tab the
+    # product actually exposes and proves "Paste CSV rows" rendered in it.
+    ui.open_stock_stage("import", "Paste CSV rows")
     # Headerless 12-column tax-aware layout (csv-import.ts): name,sku,category,
     # purchase_price,selling_price,opening_stock,unit,hsn_sac,tax_classification,
     # gst_rate,cess_rate,cess_fixed_rupees. The unit belongs in column 7, not 4;
@@ -374,6 +378,10 @@ def run(ui):
     wait("GST CSV sample")
 
     ui.activate_work_area("customers")
+    # The customer profile form is a real <details> disclosure ("Add customer").
+    # Only its summary is on screen until it is expanded, so the ID field is not
+    # in the accessibility tree and wait_enabled() used to sit here for 30 s.
+    ui.ensure_disclosure_open("Add customer", "Customer ID")
     ui.wait_enabled("Save customer")
     fill("Customer ID", "gst-review-customer")
     fill("Customer name", "GST review customer")
@@ -429,6 +437,7 @@ def run(ui):
 
     # Change the current rate through the item settings before opening its return.
     ui.activate_work_area("stock")
+    ui.open_stock_stage("gst", "Item to configure", "ComboBox")
     choose_item("Item to configure", "GST P1 sample")
     # HSN and rate assertions in the post-run audit ensure the selected item was P1.
     fill("GST rate (%)", "18")
@@ -501,6 +510,9 @@ def run(ui):
     select_receipt_language("English", "Total return value:")
 
     ui.activate_work_area("suppliers")
+    # Same disclosure contract as the customer form: the supplier profile form
+    # is collapsed until "Add supplier" is expanded.
+    ui.ensure_disclosure_open("Add supplier", "Supplier ID")
     fill("Supplier ID", "gst-review-vendor")
     fill("Supplier name", "GST review vendor")
     fill("GSTIN", "22AAACL6442L1ZK")
