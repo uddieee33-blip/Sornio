@@ -223,6 +223,15 @@ def choose_item(label, name):
     raise AssertionError(f"Could not select {name!r} in {label!r}")
 
 
+def ensure_disclosure_open(title, revealed_title, revealed_type="Edit"):
+    """Open a collapsed <details> form only when its target field is not visible."""
+    if window.child_window(
+        title=revealed_title, control_type=revealed_type, visible_only=True,
+    ).exists(timeout=0.3):
+        return "already open"
+    return open_disclosure(title, revealed_title, revealed_type)
+
+
 def open_disclosure(title, revealed_title, revealed_type="Edit"):
     """Open a <details> summary via UIA ExpandCollapse (or verified SPACE) and
     confirm the revealed control is genuinely visible before continuing."""
@@ -1234,6 +1243,7 @@ try:
     assert_balances("53.13", "0.00", "2.75")
     assert_no_receipt()
     activate_work_area("customers")
+    ensure_disclosure_open("Add customer", "Customer ID")
     fill("Customer ID", "native-customer-1")
     fill("Customer name", "Native credit customer")
     fill("Customer phone (optional)", "+91 98765 43210")
@@ -1699,6 +1709,7 @@ try:
     activate_work_area("customers")
     if window.child_window(title="Cancel customer edit", control_type="Button", visible_only=False).exists(timeout=0.1):
         activate("Cancel customer edit")
+    ensure_disclosure_open("Add customer", "Customer ID")
     fill("Customer ID", "native-customer-2")
     fill("Customer name", "Phase 5 credit customer")
     fill("Customer phone (optional)", "+91 98765 43211")
@@ -1782,6 +1793,7 @@ try:
     purchasing_started = time.monotonic()
     activate_work_area("suppliers")
     wait_until(30, 0.2, lambda: message_visible("Suppliers are up to date."))
+    ensure_disclosure_open("Add supplier", "Supplier ID")
     fill("Supplier ID", "native-supplier-1")
     fill("Supplier name", "Native supplier")
     window.capture_as_image().save(OUTPUT / "windows-supplier-created.png")
