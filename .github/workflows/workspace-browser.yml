@@ -96,6 +96,17 @@ jobs:
           path: /tmp/rustfmt-result
           if-no-files-found: ignore
           retention-days: 7
+      - name: Run R28.4 exact-once recovery and conflict regressions
+        # Keep the two newly added SQLite/SQLCipher regressions individually
+        # attributable before the broad native suite. These are real Rust tests,
+        # not the browser review bridge, and failures stop qualification.
+        shell: bash
+        env:
+          CARGO_TERM_COLOR: never
+        run: |
+          set -o pipefail
+          cargo test --locked --manifest-path packages/local-store/Cargo.toml --lib committed_split_sale_with_lost_response_recovers_original_durable_operation -- --nocapture
+          cargo test --locked --manifest-path packages/local-store/Cargo.toml --lib reused_operation_id_with_conflicting_payload_is_refused -- --nocapture
       - name: Test native billing and inventory in debug and release
         # Emit failing tests / compiler errors as full-text ::error::
         # annotations (newlines as %0A) so failures stay visible in the check
