@@ -47,7 +47,7 @@ function bridge() {
     await label('Business name for setup').fill('Synthetic statement shop'); await label('Owner name').fill('Synthetic owner');
     await label('Local password').fill(password); await label('Confirm password').fill(password); await button('Set up local access').click();
     await navigate('customers');
-    await button('Refresh customer accounts').waitFor();
+    await button('Refresh accounts').waitFor();
     const scope = (await transport.rpc('read_local_session')).value.scope;
     async function native(command, args = {}) { const r = await admin.rpc(command, { ...args, scope }); assert.equal(r.ok, true, JSON.stringify(r.error)); return r.value; }
     await native('unlock_workspace', { username: 'owner', password });
@@ -59,7 +59,7 @@ function bridge() {
       await native('clear_local_credit', { operationId: r.operationId, saved: true }); customer = { ...customer, revision: receipt.revision };
     }
     async function open() {
-      await button('Refresh customer accounts').click(); await panel.getByText('Customer accounts are up to date.', { exact: true }).waitFor();
+      await button('Refresh accounts').click(); await panel.getByText('Customer accounts are up to date.', { exact: true }).waitFor();
       await button('Open customer statement-account').click(); await button('Prepare full customer statement').waitFor();
     }
     async function prepare() { await button('Prepare full customer statement').click(); await button('Print customer statement').waitFor(); }
@@ -151,7 +151,7 @@ function bridge() {
     // Cashier preparation requires a still-enabled human at the final native read.
     await button('Lock workspace').click(); await label('Account name').fill('cashier'); await label('Local password').fill(password); await button('Unlock workspace').click();
     await navigate('customers');
-    await button('Refresh customer accounts').waitFor(); await open(); await prepare();
+    await button('Refresh accounts').waitFor(); await open(); await prepare();
     await page.evaluate(() => { Object.defineProperty(document.fonts, 'ready', { configurable: true, value: new Promise(r => { window.__releaseFonts = r; }) }); });
     const countBeforeRevocation = await page.evaluate(() => window.__printCalls);
     await button('Print customer statement').click(); await page.waitForFunction(() => document.querySelector('[data-sornio-print-root]'));

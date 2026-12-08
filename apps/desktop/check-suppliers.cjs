@@ -76,6 +76,7 @@ function bridge() {
     await page.locator('#suppliers-heading').waitFor();
 
     // --- Supplier create (UI) ---
+    await page.getByText('Add supplier', { exact: true }).click();
     await label('Supplier ID').fill('acme');
     await label('Supplier name').fill('Acme Traders');
     await label('Phone').fill('9876543210');

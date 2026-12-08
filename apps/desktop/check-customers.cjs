@@ -70,7 +70,7 @@ async function stopBridge() {
       await page.waitForFunction(id=>document.querySelector(`#area-${id}`)?.hidden===false,area);
     };
     const alert = text => page.getByRole('alert').filter({ hasText: text });
-    async function ready() { await button('Refresh customer accounts').click(); await panel.getByText('Customer accounts are up to date.', { exact: true }).waitFor(); }
+    async function ready() { await button('Refresh accounts').click(); await panel.getByText('Customer accounts are up to date.', { exact: true }).waitFor(); }
     async function acknowledge() { await button('Start next credit entry').click(); await panel.getByText('Customer accounts are up to date.', { exact: true }).waitFor(); }
     async function entry(kind, amount, reason = '', extra = '') {
       await label('Credit entry type').selectOption(kind);
@@ -98,6 +98,7 @@ async function stopBridge() {
     nativeScope = (await native('read_local_session')).scope;
     await navigate('customers');
     await panel.getByText('Customer accounts are up to date.', { exact: true }).waitFor();
+    await page.getByText('Add customer', { exact: true }).click();
     await label('Customer ID').fill('customer-1'); await label('Customer name').fill('Asha <shop>');
     await label('Customer phone (optional)').fill('+91 98765 43210'); await label('Credit limit (₹, blank for no limit)').fill('200.00');
     await button('Save customer').click(); await panel.getByText('Customer saved.', { exact: true }).waitFor();
@@ -206,7 +207,7 @@ async function stopBridge() {
     await native('create_local_staff', { details: { username: 'cashier', displayName: 'Cashier', role: 'cashier' }, password });
     await button('Lock workspace').click(); if (await button('Discard edits and lock').count()) await button('Discard edits and lock').click(); await label('Account name').fill('cashier'); await label('Local password').fill(password); await button('Unlock workspace').click();
     await navigate('customers');
-    await button('Refresh customer accounts').waitFor(); await ready(); await button('Open customer customer-1').click();
+    await button('Refresh accounts').waitFor(); await ready(); await button('Open customer customer-1').click();
     assert.equal(await label('Customer name').count(), 0); assert.equal(await label('Show overdue accounts').count(), 0);
     await label('Credit entry type').waitFor();
     assert.deepEqual(await label('Credit entry type').locator('option').allTextContents(), ['Cash repayment']);
