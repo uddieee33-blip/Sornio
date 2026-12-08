@@ -2328,14 +2328,14 @@ fn reused_operation_id_with_conflicting_payload_is_refused() {
     perform(&mut s, r.clone());
     let audits = audit_count(&s, "sale.posted", "conflict-1");
     let after = snapshots(&s);
-    // Same operation id, different amount.
+    // Same operation ID and a still-valid, balanced request, but a different
+    // tender reference. The operation identity must reject this specifically
+    // as a conflicting payload, not merely because its arithmetic is invalid.
     let mut other = r;
     if let Action::Sale { payments, .. } = &mut other.action {
-        payments[0].amount_paise = 9000;
+        payments[0].reference = "different but valid receipt note".into();
     }
-    // Refused either as an unbalanced allocation or as a conflicting operation id;
-    // what matters is that it is refused and nothing moves.
-    assert!(s.post_retail(other).is_err());
+    assert!(matches!(s.post_retail(other), Err(StoreError::OperationConflict)));
     assert_eq!(snapshots(&s), after);
     assert_eq!(audit_count(&s, "sale.posted", "conflict-1"), audits);
     assert_eq!(payment_rows(&s).len(), 1);
@@ -2394,6 +2394,95 @@ fn restart_after_uncertain_response_posts_once() {
     assert_eq!(audit_count(&s, "sale.posted", "restart-1"), 1);
     assert_eq!(s.list_products().unwrap()[0].stock_milli, 99000);
     journals_balance(&s);
+}
+
+#[test]
+fn committed_split_sale_with_lost_response_recovers_original_durable_operation() {
+    let d = tempfile::tempdir().unwrap();
+    let path = d.path().join("lost-response.db");
+    let mut store = seed(&path);
+    store
+        .save_customer(customer_profile("recovery-customer", None))
+        .unwrap();
+    let request = split_sale_req(
+        &store,
+        "lost-response-sale",
+        Some("recovery-customer"),
+        &[("cash", 60000), ("upi", 15000), ("credit", 25000)],
+    );
+    store.prepare_retail(request.clone()).unwrap();
+
+    // A write failure before COMMIT must leave the prepared intent intact and
+    // every invoice, inventory, customer and financial table unchanged.
+    let prepared = snapshots(&store);
+    store.0.execute_batch(
+        "CREATE TRIGGER fail_lost_response_test BEFORE INSERT ON local_retail_outbox BEGIN SELECT RAISE(ABORT,'synthetic pre-commit failure'); END;",
+    ).unwrap();
+    assert!(store.post_retail(request.clone()).is_err());
+    assert_eq!(snapshots(&store), prepared);
+    store.0.execute_batch("DROP TRIGGER fail_lost_response_test;").unwrap();
+
+    // The native transaction commits; deliberately discard its successful
+    // return value to model a response lost between Rust and the frontend.
+    drop(store.post_retail(request.clone()).unwrap());
+    assert_eq!(count(&store, "local_invoices"), 1);
+    assert_eq!(count(&store, "local_invoice_stock"), 1);
+    assert_eq!(count(&store, "local_billing_ledger"), 2);
+    assert_eq!(count(&store, "local_retail_payments"), 3);
+    assert_eq!(count(&store, "local_retail_journal"), 2);
+    assert_eq!(count(&store, "local_credit_entries"), 1);
+    assert_eq!(audit_count(&store, "sale.posted", "lost-response-sale"), 1);
+    assert_eq!(store.list_products().unwrap()[0].stock_milli, 90000);
+    assert_eq!(store.read_customer("recovery-customer").unwrap().balance_paise, "25000");
+    assert_eq!(store.cashier_state().unwrap().balances.cash_paise, "60000");
+    assert_eq!(payment_rows(&store), vec![
+        ("lost-response-sale".into(), "cash".into(), 60000),
+        ("lost-response-sale".into(), "credit".into(), 25000),
+        ("lost-response-sale".into(), "upi".into(), 15000),
+    ]);
+    journals_balance(&store);
+
+    // A valid but incompatible payload with the same operation ID is refused;
+    // it cannot silently become another transaction or alter any posting.
+    let committed = snapshots(&store);
+    let mut incompatible = request.clone();
+    if let Action::Sale { payments, .. } = &mut incompatible.action {
+        payments[0].reference = "different receipt reference".into();
+    }
+    assert!(matches!(store.post_retail(incompatible), Err(StoreError::OperationConflict)));
+    assert_eq!(snapshots(&store), committed);
+
+    drop(store);
+    let mut recovered = authenticated(&path);
+    let pending = recovered.pending_retail().unwrap().expect("durable operation remains pending acknowledgement");
+    assert_eq!(pending.request, request);
+    let receipt = pending.receipt.expect("committed receipt is recoverable");
+    assert_eq!(receipt.operation_id, "lost-response-sale");
+    assert_eq!(receipt.data["invoice"]["id"], "lost-response-sale");
+    assert_eq!(recovered.read_invoice("lost-response-sale").unwrap(), serde_json::from_value(receipt.data["invoice"].clone()).unwrap());
+    assert_eq!(recovered.list_invoices(0).unwrap().len(), 1);
+    assert_eq!(recovered.list_products().unwrap()[0].stock_milli, 90000);
+    assert_eq!(recovered.customer_statement("recovery-customer", 0, None).unwrap().closing_balance_paise, "25000");
+    let before_retry = snapshots(&recovered);
+    assert_eq!(recovered.post_retail(request.clone()).unwrap(), receipt);
+    assert_eq!(snapshots(&recovered), before_retry);
+    recovered.clear_retail(&request.operation_id, true).unwrap();
+    assert!(recovered.pending_retail().unwrap().is_none());
+
+    // Restart after acknowledgement and reconcile durable tables independently.
+    drop(recovered);
+    let recovered = authenticated(&path);
+    assert!(recovered.pending_retail().unwrap().is_none());
+    assert_eq!(recovered.list_invoices(0).unwrap().len(), 1);
+    assert_eq!(recovered.read_invoice("lost-response-sale").unwrap().id, "lost-response-sale");
+    assert_eq!(recovered.list_products().unwrap()[0].stock_milli, 90000);
+    assert_eq!(recovered.read_customer("recovery-customer").unwrap().balance_paise, "25000");
+    assert_eq!(count(&recovered, "local_retail_payments"), 3);
+    assert_eq!(count(&recovered, "local_billing_ledger"), 2);
+    assert_eq!(count(&recovered, "local_retail_journal"), 2);
+    assert_eq!(count(&recovered, "local_credit_entries"), 1);
+    assert_eq!(audit_count(&recovered, "sale.posted", "lost-response-sale"), 1);
+    journals_balance(&recovered);
 }
 
 #[test]
