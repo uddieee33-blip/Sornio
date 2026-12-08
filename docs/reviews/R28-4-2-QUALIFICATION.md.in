@@ -1,0 +1,128 @@
+# R28.4.2 Windows qualification
+
+**Candidate workflow run:** [{{RUN_ID}}]({{RUN_URL}})
+**Source head under test:** `{{WORKFLOW_HEAD_SHA}}` on `arena/6b011155-sornio`
+**Run conclusion as of {{COLLECTED_AT}}:** {{RUN_CONCLUSION}}
+
+This report is generated from `scripts/collect-windows-qualification.py`, which
+reads one workflow run and its artifacts from the GitHub API. No run id,
+checksum, byte count or conclusion below is typed by hand, and nothing here is
+carried over from an earlier commit. Three earlier reports in this directory
+still refer to `970d383`; those are historical and are not evidence for this
+candidate.
+
+## What changed in R28.4.2
+
+Five of the six pull-request workflows passed at `db0b0b3`. Windows failed, and
+it failed three separate ways. Each was reproduced from the run's own annotations
+and logs, corrected at its cause, and pinned by a static contract so the same
+mistake cannot come back silently.
+
+### 1. Payment reconciliation selected an action by label prefix
+
+`apps/desktop/check-native.py` waited for a button whose text *started with*
+`Review manual match `. After the R28.4 commercial rebuild the register renders
+exactly `Review manual match`, with no payment id appended, so the prefix never
+matched and the wait expired — the visible copy at failure already contained the
+button.
+
+A plain title lookup would have been worse than the timeout. The action renders
+once per pending payment, so a title lookup finds whichever record rendered
+first and the stage would have asserted nothing about *which* payment was
+reconciled. The register now names each record itself — `role="group"` with
+`aria-label` = tender + amount, which WebView2 exposes as the group's accessible
+name — and acceptance resolves the action inside the intended record.
+
+The reconciliation assertions are unchanged: the UPI half of the ₹5.00 + ₹5.63
+split is still matched against ₹5.63, the saved operation id is still required to
+be a UUID and to survive a forced restart, and the register is still required to
+read `Manually matched — not externally verified` with `Externally verified:
+₹0.00`.
+
+### 2. Bulk CSV import was addressed through a disclosure that no longer exists
+
+`apps/desktop/native_gst_scenario.py` opened the `<details>` summary `Bulk CSV
+product import (for shop setup)`. R28.1 replaced that disclosure with four stock
+action stages — add, count, GST details, bulk CSV import — behind a real ARIA
+tablist. Only the selected stage is mounted, so the summary the harness waited
+for was gone from the accessibility tree.
+
+This was an obsolete test assumption, not a discoverability defect: the import
+workflow is a visible, named stage, and the user-facing import is untouched. The
+harness now opens the stage by its stable DOM automation id
+(`stock-tab-import`, exposed as the UIA AutomationId) and proves it by waiting
+for `Paste CSV rows`, a control only that stage renders. The same deliberate
+stage navigation replaces the GST-details form's old assumption, and the customer
+and supplier profile forms are opened through the disclosures that really exist.
+
+### 3. Purchasing never ran, so the audit correctly found no supplier
+
+The persisted-state audit reported `supplier count: expected 1, store holds 0`.
+That message was true and is now more precise: the GUI lifecycle had already
+failed at the reconciliation stage above and never reached supplier creation, so
+no supplier had ever been written. **The expectation is not relaxed** — the audit
+still requires exactly one supplier, still reads it by id and name, and still
+reconciles the full 12,500-paise payable ledger, both receipts, the damaged
+quantity, the return and the stock figure.
+
+What changed is that an empty supplier table is no longer reported as a store
+that lost data. The installed stage runner records how far purchasing reached
+(stage names only, no credential and no input value) and the audit reports a
+`BLOCKED` result naming the interrupted stage. A supplier that was saved and then
+went missing still fails exactly as before.
+
+### Related defects found while auditing the same paths
+
+These were not the reported failures; they were found by auditing the remaining
+acceptance stages against the current workspaces, as the closure required, and
+they would have cost another Windows run each.
+
+- **Two RetailPanel windows.** The shell's Payments & closing work area and the
+  counter's "Take payment" stage mount *separate* RetailPanel instances over the
+  same encrypted store. Reconciliation now runs entirely in one window.
+- **Lookups typed into a reloading register.** The invoice lookup that follows an
+  acknowledgement is now made after the register has been told to re-read, and
+  the record is proven *listed* before its action is looked for.
+- **Balances read from an unsettled confirmation.** Each window acknowledges its
+  own operations, and the till re-adopts an unacknowledged one and refuses to
+  re-read; a read in flight also keeps the previous figures on screen under
+  "Balances need refresh." `assert_balances` now acknowledges a *saved*
+  confirmation through its real button and waits for the read to settle. Pending
+  unresolved requests are deliberately left alone so the caller's own assertion
+  reports them.
+- **A receipt acknowledged before it was identified.** "Start next sale" exists
+  whenever a checkpoint exists, saved or not. The saved receipt is now identified
+  by its own fields, which only appear after the native write returned.
+
+## Gates
+
+{{GATE_TABLE}}
+
+## Installer
+
+{{INSTALLER}}
+
+## Immutable 0.3.0 baseline
+
+The Phase 23 seed still builds `0a9ec374b3a8d877c6332f33d5ba1d23e5f8c0f9` and
+still asserts `0.3.0` from its own `tauri.conf.json` before any upgrade. The
+baseline has no UI-language picker and no stock or counter action stages; the
+harness states those facts explicitly rather than probing and silently skipping,
+so a current build that lost a stage still fails. `--baseline` never takes the
+new stage paths.
+
+## Release posture
+
+Unchanged and not ours to change:
+
+- **Commercial signing:** blocked. No Authenticode certificate is configured, so
+  the build records `signingState: BLOCKED`, `authenticodeStatus: NotSigned` and
+  `releaseReady: false`. The fail-closed signing contract still passes.
+- **Founder approval:** not obtained. PR #228 stays a draft.
+- **Scope:** no interface redesign and no R28.5 work is included. The product
+  changes in this candidate are the payment register's per-record accessible name
+  and the acceptance harness; no financial, security or transaction-integrity
+  assertion was removed or weakened.
+
+An unsigned engineering installer may be handed to the founder for review with
+its exact run, artifact, checksum and size. It is not a commercial release.
