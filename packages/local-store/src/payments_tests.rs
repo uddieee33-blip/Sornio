@@ -2335,7 +2335,10 @@ fn reused_operation_id_with_conflicting_payload_is_refused() {
     if let Action::Sale { payments, .. } = &mut other.action {
         payments[0].reference = "different but valid receipt note".into();
     }
-    assert!(matches!(s.post_retail(other), Err(StoreError::OperationConflict)));
+    assert!(matches!(
+        s.post_retail(other),
+        Err(StoreError::OperationConflict)
+    ));
     assert_eq!(snapshots(&s), after);
     assert_eq!(audit_count(&s, "sale.posted", "conflict-1"), audits);
     assert_eq!(payment_rows(&s).len(), 1);
@@ -2420,7 +2423,10 @@ fn committed_split_sale_with_lost_response_recovers_original_durable_operation()
     ).unwrap();
     assert!(store.post_retail(request.clone()).is_err());
     assert_eq!(snapshots(&store), prepared);
-    store.0.execute_batch("DROP TRIGGER fail_lost_response_test;").unwrap();
+    store
+        .0
+        .execute_batch("DROP TRIGGER fail_lost_response_test;")
+        .unwrap();
 
     // The native transaction commits; deliberately discard its successful
     // return value to model a response lost between Rust and the frontend.
@@ -2433,13 +2439,22 @@ fn committed_split_sale_with_lost_response_recovers_original_durable_operation()
     assert_eq!(count(&store, "local_credit_entries"), 1);
     assert_eq!(audit_count(&store, "sale.posted", "lost-response-sale"), 1);
     assert_eq!(store.list_products().unwrap()[0].stock_milli, 90000);
-    assert_eq!(store.read_customer("recovery-customer").unwrap().balance_paise, "25000");
+    assert_eq!(
+        store
+            .read_customer("recovery-customer")
+            .unwrap()
+            .balance_paise,
+        "25000"
+    );
     assert_eq!(store.cashier_state().unwrap().balances.cash_paise, "60000");
-    assert_eq!(payment_rows(&store), vec![
-        ("lost-response-sale".into(), "cash".into(), 60000),
-        ("lost-response-sale".into(), "credit".into(), 25000),
-        ("lost-response-sale".into(), "upi".into(), 15000),
-    ]);
+    assert_eq!(
+        payment_rows(&store),
+        vec![
+            ("lost-response-sale".into(), "cash".into(), 60000),
+            ("lost-response-sale".into(), "credit".into(), 25000),
+            ("lost-response-sale".into(), "upi".into(), 15000),
+        ]
+    );
     journals_balance(&store);
 
     // A valid but incompatible payload with the same operation ID is refused;
@@ -2449,17 +2464,26 @@ fn committed_split_sale_with_lost_response_recovers_original_durable_operation()
     if let Action::Sale { payments, .. } = &mut incompatible.action {
         payments[0].reference = "different receipt reference".into();
     }
-    assert!(matches!(store.post_retail(incompatible), Err(StoreError::OperationConflict)));
+    assert!(matches!(
+        store.post_retail(incompatible),
+        Err(StoreError::OperationConflict)
+    ));
     assert_eq!(snapshots(&store), committed);
 
     drop(store);
     let mut recovered = authenticated(&path);
-    let pending = recovered.pending_retail().unwrap().expect("durable operation remains pending acknowledgement");
+    let pending = recovered
+        .pending_retail()
+        .unwrap()
+        .expect("durable operation remains pending acknowledgement");
     assert_eq!(pending.request, request);
     let receipt = pending.receipt.expect("committed receipt is recoverable");
     assert_eq!(receipt.operation_id, "lost-response-sale");
     assert_eq!(receipt.data["invoice"]["id"], "lost-response-sale");
-    assert_eq!(recovered.read_invoice("lost-response-sale").unwrap(), serde_json::from_value(receipt.data["invoice"].clone()).unwrap());
+    assert_eq!(
+        recovered.read_invoice("lost-response-sale").unwrap(),
+        serde_json::from_value(receipt.data["invoice"].clone()).unwrap()
+    );
     assert_eq!(recovered.list_invoices(0).unwrap().len(), 1);
     assert_eq!(recovered.list_products().unwrap()[0].stock_milli, 90000);
     assert_eq!(recovered.customer_statement("recovery-customer", 0, None).unwrap().closing_balance_paise, "25000");
