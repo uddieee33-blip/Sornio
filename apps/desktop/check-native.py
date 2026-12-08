@@ -514,6 +514,50 @@ def assert_balances(cash, credit, stock):
             activate_work_area(original_area)
 
 
+def open_register_row(prefix, label, identifier):
+    """Open the directory row for one saved record, whichever field names it.
+
+    The two directory panels announce their rows by DIFFERENT fields, and the
+    field is not the same in the 0.3.0 baseline as in this candidate:
+
+        0.3.0   Open supplier {id}      Open customer {id}
+        0.4.0   Open supplier {name}    Open customer {name}
+
+    0.3.0 is an immutable historical baseline, so the harness has to speak both.
+    It does not guess, and it does not accept a row on the strength of its name:
+    the row is only used when its automation id carries the saved `identifier`,
+    which the panel renders under either scheme (a name that merely starts with
+    the same word therefore cannot satisfy it). A register that offers neither
+    says so, including what was tried.
+    """
+    tried = []
+    for title in (f"{prefix} {label}", f"{prefix} {identifier}"):
+        try:
+            row = window.child_window(title=title, control_type="Button",
+                                      visible_only=False).wrapper_object()
+        except Exception:
+            tried.append(f"{title!r} (no row)")
+            continue
+        try:
+            automation_id = row.element_info.automation_id or ""
+        except Exception:
+            automation_id = ""
+        if identifier not in automation_id:
+            tried.append(f"{title!r} (not {identifier!r})")
+            continue
+        try:
+            native_activation.invoke_button(row)
+            return
+        except native_activation.InvocationUnavailable:
+            focus_control(title, "Button")
+            send_keys("{SPACE}", pause=0.1)
+            return
+    raise AssertionError(
+        f"The register did not offer a row for {label!r} ({identifier}). "
+        "Tried: " + "; ".join(tried)
+    )
+
+
 def acknowledge_settled_operation():
     """Clear a confirmed operation the till is still holding, if there is one.
 
@@ -1295,7 +1339,7 @@ try:
         activate_work_area("settings")
         window.child_window(title='Restore saved copy 3', control_type='Button', visible_only=False).wait('exists', timeout=30)
         activate_work_area("suppliers")
-        activate('Open supplier Native supplier')
+        open_register_row("Open supplier", "Native supplier", "native-supplier-1")
         wait_until(30, 0.5, lambda: message_visible('Supplier statement · closing balance ₹125.00'))
         activate('Open order PO-1')
         wait_until(30, 0.5, lambda: message_visible('PO-1 · Closed'))
@@ -1643,7 +1687,11 @@ try:
     # Native customer cash collections: partial repayment, forced restart,
     # exact saved receipt recovery, acknowledgement, full settlement and print.
     activate_work_area("customers")
-    activate("Open customer Native credit customer")
+    # The customer and supplier registers name their rows by different fields,
+    # and the field changed between the 0.3.0 baseline (id) and this candidate
+    # (name). This opened by display name and waited 45 s for a button that
+    # neither build renders.
+    open_register_row("Open customer", "Native credit customer", "native-customer-1")
     fill("Credit entry amount (₹)", "10.00")
     activate("Review credit entry")
     activate("Cancel credit review")
@@ -2077,7 +2125,7 @@ try:
     stop()
     launch()
     activate_work_area("suppliers")
-    activate("Open supplier Native supplier")
+    open_register_row("Open supplier", "Native supplier", "native-supplier-1")
     wait_until(30, 0.5, lambda: message_visible(opening_balance))
     assert_closing_balance(FIRST_RECEIPT_ACCRUAL)
     activate("Open order PO-1")
@@ -2109,7 +2157,7 @@ try:
     stop()
     launch()
     activate_work_area("suppliers")
-    activate("Open supplier Native supplier")
+    open_register_row("Open supplier", "Native supplier", "native-supplier-1")
     wait_until(30, 0.5, lambda: message_visible("Supplier statement · closing balance ₹125.00"))
     activate("Open order PO-1")
     wait_until(30, 0.5, lambda: message_visible("PO-1 · Closed"))
@@ -2123,7 +2171,7 @@ try:
         "path": str(purchasing_backup), "backupId": backup_id, "sha256": digest,
     }) + "\n", encoding="utf-8")
     activate_work_area("suppliers")
-    activate("Open supplier Native supplier")
+    open_register_row("Open supplier", "Native supplier", "native-supplier-1")
     activate("Open order PO-1")
     fill("Amount (₹)", "20")
     fill("Payment reference", "NATIVE-AFTER-BACKUP")
@@ -2159,7 +2207,7 @@ try:
     assert_locked()
     enter_password()
     activate_work_area("suppliers")
-    activate("Open supplier Native supplier")
+    open_register_row("Open supplier", "Native supplier", "native-supplier-1")
     wait_until(30, 0.5, lambda: message_visible("Supplier statement · closing balance ₹125.00"))
     activate("Open order PO-1")
     wait_until(30, 0.5, lambda: message_visible("PO-1 · Closed"))

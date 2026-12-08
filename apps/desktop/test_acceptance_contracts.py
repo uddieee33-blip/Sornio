@@ -193,36 +193,48 @@ class WorkAreaNavigation(unittest.TestCase):
         # A pending unresolved request is never silently discarded here.
         self.assertNotIn("acknowledge(false)", helper)
 
-    def test_supplier_and_customer_rows_are_chosen_by_the_name_the_product_shows(self):
-        # Both registers announce each row by the person's NAME
-        # ("Open supplier {name}", "Open customer {name}") — never the internal
-        # id. Acceptance that passes an id waits 45 seconds for a button the
-        # product never renders, and the failure names a selector rather than
-        # the real state.
-        sources = "\n".join(module_source(path) for path in (NATIVE, GST_SCENARIO))
-        for match in re.finditer(r'activate\(\s*[\'"]Open (supplier|customer) ([^\'"]+)[\'"]', sources):
-            opened = match.group(2)
-            self.assertRegex(
-                opened, r"[A-Z][a-z]|[A-Z]{2,}",
-                f"{opened!r} looks like an internal id, but the row is announced by name",
-            )
-        # The supplier register's accessible name is the name, and the supplier
-        # this scenario creates is called exactly what the harness opens.
-        panel = (ROOT / "apps/desktop/src/SupplierPanel.tsx").read_text(encoding="utf-8")
-        self.assertIn("aria-label={`Open supplier ${s.name}`}", panel)
-        self.assertIn('fill("Supplier name", "GST review vendor")', sources)
-        self.assertIn('activate("Open supplier GST review vendor")', sources)
-        # The credit-customer lookup is the opposite case and stays id-keyed:
-        # it announces a search RESULT, not a register row, so its id is the
-        # only stable handle for two customers with the same name.
+    def test_directory_rows_are_opened_through_the_one_helper_that_speaks_both_builds(self):
+        # The two directory panels announce rows by different fields, and the
+        # field CHANGED between the immutable 0.3.0 baseline and this candidate:
+        #   0.3.0  Open supplier {id}     Open customer {id}
+        #   0.4.0  Open supplier {name}   Open customer {name}
+        # Acceptance that hardcodes one scheme passes on one build and waits 45 s
+        # for a button the other never renders — which is exactly what happened
+        # in three separate stages of the Windows run. Both rows are opened
+        # through one helper that tries both, and that only accepts a row whose
+        # automation id carries the saved identifier, so it can never match a
+        # neighbouring record with a similar name.
+        source = module_source(NATIVE)
+        hardcoded = re.findall(r'activate\(\s*[\'"]Open (?:supplier|customer) [^\'"]+[\'"]', source)
+        self.assertEqual(
+            hardcoded, [],
+            "a directory row is opened by a hardcoded title instead of open_register_row()",
+        )
+        helper = source.split("def open_register_row(prefix, label, identifier):", 1)[1].split("\ndef ", 1)[0]
+        self.assertIn('f"{prefix} {label}"', helper)
+        self.assertIn('f"{prefix} {identifier}"', helper)
+        self.assertIn("if identifier not in automation_id:", helper)
+        self.assertIn("native_activation.invoke_button(row)", helper)
+        # Every call states both the visible label and the saved identifier.
+        calls = re.findall(r"(?<!def )open_register_row\(([^)]*)\)", source)
+        self.assertTrue(calls)
+        for call in calls:
+            self.assertEqual(len(re.findall(r'"[^"]+"', call)), 3, call)
+        for identifier in ("native-supplier-1", "native-customer-1"):
+            self.assertIn(f'"{identifier}")', source)
+        # Each value is the one the harness itself saved into that panel.
+        self.assertIn('fill("Supplier ID", "native-supplier-1")', source)
+        self.assertIn('fill("Customer ID", "native-customer-1")', source)
+
+        # The search lookups are a third scheme and stay as they are: they
+        # announce a result by id and are not directory rows.
         lookup = (ROOT / "apps/desktop/src/CustomerLookup.tsx").read_text(encoding="utf-8")
         self.assertIn("Use customer ${c.id", lookup)
-        self.assertIn('activate("Use customer gst-review-customer")', sources)
-        # And the register is proven to list the row before the row is chosen.
+
+        # And the supplier register is proven to list the row before it is chosen.
         scenario = module_source(GST_SCENARIO)
         for block in scenario.split('activate("Open supplier GST review vendor")')[:-1]:
-            tail = block[-400:]
-            self.assertIn('wait("GST review vendor")', tail)
+            self.assertIn('wait("GST review vendor")', block[-400:])
 
     def test_a_receipt_is_identified_before_its_checkpoint_is_acknowledged(self):
         # "Start next sale" exists whenever a checkpoint exists, saved or not,
@@ -325,7 +337,9 @@ class WorkAreaNavigation(unittest.TestCase):
             "purchasing backup controls live in Settings, not the supplier panel",
         )
         self.assertIn(
-            '"sha256": digest,\n    }) + "\\n", encoding="utf-8")\n    activate_work_area("suppliers")\n    activate("Open supplier Native supplier")\n    activate("Open order PO-1")\n    fill("Amount (₹)", "20")',
+            '"sha256": digest,\n    }) + "\\n", encoding="utf-8")\n    activate_work_area("suppliers")\n'
+            '    open_register_row("Open supplier", "Native supplier", "native-supplier-1")\n'
+            '    activate("Open order PO-1")\n    fill("Amount (₹)", "20")',
             source,
             "post-backup supplier payment must leave Settings and reopen the order",
         )
