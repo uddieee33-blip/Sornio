@@ -1595,7 +1595,7 @@ try:
     assert_balances("100.64", "0.00", "1.5")
     activate("Start next sale")
     activate_work_area("operations")
-    activate("Refresh payment records")
+    activate("Refresh records")
     fill("Invoice ID for payment records", retail_invoice)
 
     def retail_text(text):
