@@ -57,3 +57,8 @@ apps/mobile/ios/build/
 # Python bytecode from verification scripts and helpers
 __pycache__/
 *.pyc
+
+# Generated qualification artifacts (recovery bundles exceed the repository's
+# per-artifact budget; they are published with their checksums in the report)
+artifacts/r28-4-2-recovery/
+dist/
