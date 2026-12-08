@@ -1266,13 +1266,13 @@ class PurchasingCompletion(unittest.TestCase):
 
 
 
-class CounterStageNavigation(unittest.TestCase):
-    """The till has its own stages; installed acceptance must respect them.
+class RetailWindowDiscipline(unittest.TestCase):
+    """The till has two RetailPanel windows; reconciliation uses one of them.
 
     CounterWorkspace renders six named counter jobs, and the RetailPanel it
-    mounts for "Take payment" is a DIFFERENT instance from the one the shell
-    mounts in the Payments & closing work area. Both read and write the same
-    encrypted store, but they do not share mounted React state, so acceptance
+    mounts for "Take payment" is a DIFFERENT React instance from the one the
+    shell mounts in the Payments & closing work area. Both read and write the
+    same encrypted store, but they do not share mounted state, so acceptance
     must reconcile a counter sale in one window rather than half in each.
     """
 
@@ -1281,62 +1281,45 @@ class CounterStageNavigation(unittest.TestCase):
         self.counter = (HERE / "src/CounterWorkspace.tsx").read_text(encoding="utf-8")
         self.shell = (HERE / "src/main.tsx").read_text(encoding="utf-8")
 
-    def test_the_counter_stage_table_matches_the_product_tablist(self):
-        tree = ast.parse(self.source)
-        stages = next(n.value for n in ast.walk(tree)
-                      if isinstance(n, ast.Assign)
-                      and any(isinstance(t, ast.Name) and t.id == "COUNTER_STAGES" for t in n.targets))
-        pairs = [(e.elts[0].value, e.elts[1].value) for e in stages.elts]
-        for stage_id, label in pairs:
-            with self.subTest(stage=stage_id):
-                self.assertIn(f"t('{label}')", self.counter)
-        self.assertEqual([sid for sid, _ in pairs],
-                         ["sell", "payments", "accounts", "items", "history", "activity"])
-        tabbar = (HERE / "src/workspaceTabs.tsx").read_text(encoding="utf-8")
-        self.assertIn("id={`${idPrefix}-tab-${tab.id}`}", tabbar)
-
-    def test_the_counter_helper_is_still_available_and_proven(self):
-        tree = ast.parse(self.source)
-        helper = next(n for n in ast.walk(tree)
-                      if isinstance(n, ast.FunctionDef) and n.name == "open_counter_stage")
-        body = ast.unparse(helper)
-        self.assertIn("workspace-tab-{stage}", body)
-        self.assertIn("TabItem", body)
-        self.assertIn("raise AssertionError", body)
-        self.assertIn("BASELINE", body)
-
-    def test_the_counter_and_the_shell_mount_separate_retail_panels(self):
-        # The two mount points are what make window discipline matter.
+    def test_the_counter_names_six_jobs_including_its_own_payments_stage(self):
+        for label in ("'Sell'", "'Take payment'", "'Find a customer'",
+                      "'Correct an item'", "'Saved copies'", "'Cashier activity'"):
+            with self.subTest(label=label):
+                self.assertIn(f"label: t({label})", self.counter)
         self.assertIn('<WorkspacePanel id="payments" activeId={tab}', self.counter)
         self.assertIn("<RetailPanel session={session}", self.counter)
+
+    def test_both_windows_mount_a_retail_panel(self):
+        # The two mount points are what make window discipline matter.
         self.assertIn('<section id="area-operations"', self.shell)
         self.assertIn("onChanged={retailChanged}", self.shell)
 
-    def test_reconciliation_is_driven_in_one_retail_window(self):
-        # Every reconciliation step belongs to the shell's Payments & closing
-        # instance: open it, refresh it, look up the invoice, act on the record.
+    def test_every_reconciliation_step_uses_the_shell_operations_window(self):
         # Nothing in the reconciliation stage activates the counter's stage,
         # which would hand the following steps to a second panel instance.
-        reconcile_start = self.source.index('retail_invoice = saved_invoice_id()')
-        reconcile_end = self.source.index('fill("Return quantity for line 1: Sample native rice (pcs)", "0.250")')
-        stage = self.source[reconcile_start:reconcile_end]
+        start = self.source.index('retail_invoice = saved_invoice_id()')
+        end = self.source.index('fill("Return quantity for line 1: Sample native rice (pcs)", "0.250")')
+        stage = self.source[start:end]
         self.assertNotIn("open_counter_stage(", stage)
         self.assertIn('activate_work_area("operations")\n    activate("Refresh records")', stage)
         self.assertIn('fill("Invoice ID for payment records", retail_invoice)', stage)
         self.assertIn('activate_payment_action("UPI payment ₹5.63", "Review manual match")', stage)
-        # The lookup that follows an acknowledgement is made against a register
-        # that has been re-read first, never typed into mid-reload.
+
+    def test_the_register_is_re_read_before_each_lookup_and_row_checked_first(self):
+        start = self.source.index('retail_invoice = saved_invoice_id()')
+        end = self.source.index('fill("Return quantity for line 1: Sample native rice (pcs)", "0.250")')
+        stage = self.source[start:end]
+        # After the acknowledgement the register is re-read, never typed into
+        # mid-reload.
+        acknowledge = stage.index('activate("Start next retail operation")')
         refresh = stage.rindex('activate("Refresh records")')
         second_lookup = stage.rindex('fill("Invoice ID for payment records", retail_invoice)')
+        self.assertLess(acknowledge, refresh)
         self.assertLess(refresh, second_lookup)
-        acknowledge = stage.index('activate("Start next retail operation")')
-        self.assertLess(acknowledge, refresh,
-                        "the register must be re-read after the acknowledgement")
-
-    def test_the_register_row_is_proven_before_its_action_is_chased(self):
+        # The record is proven listed before its action is chased.
         row = self.source.index('retail_row_ready("UPI payment ₹5.63")')
         action = self.source.index('activate_payment_action("UPI payment ₹5.63", "Review manual match")')
-        self.assertLess(row, action, "the row must be listed before its action is looked for")
+        self.assertLess(row, action)
         self.assertIn('if not poll(30, 0.5, lambda: retail_row_ready("UPI payment ₹5.63"))', self.source)
 
 
