@@ -13,6 +13,7 @@ turned into checks that run in seconds. Each one is here because it cost a run:
 """
 import ast
 import importlib.util
+import os
 import re
 import subprocess
 import unittest
@@ -23,6 +24,32 @@ NATIVE = HERE / "check-native.py"
 AUDIT = HERE / "check-purchasing-store.py"
 GST_SCENARIO = HERE / "native_gst_scenario.py"
 ROOT = HERE.parent.parent
+
+
+BASELINE_COMMIT = "0a9ec374b3a8d877c6332f33d5ba1d23e5f8c0f9"
+BASELINE_SOURCE_DIRS = (ROOT / "baseline-src", ROOT.parent / "baseline-src",
+                        Path(os.environ.get("SORNIO_BASELINE_SRC", "/nonexistent")))
+
+
+def baseline_source(name):
+    """Source of one 0.3.0 file, or None when this checkout cannot show it.
+
+    CI defaults to a depth-1 checkout, so the immutable 0.3.0 commit is often
+    absent; asking git for it then fails with a bare CalledProcessError, which is
+    exactly the kind of failure that hides a real one. A contract that compares
+    against the baseline must therefore be able to say "not available here".
+    """
+    for directory in BASELINE_SOURCE_DIRS:
+        candidate = Path(directory) / "apps/desktop/src" / name
+        if candidate.exists():
+            return candidate.read_text(encoding="utf-8")
+    try:
+        return subprocess.run(
+            ["git", "show", f"{BASELINE_COMMIT}:apps/desktop/src/{name}"],
+            cwd=ROOT, capture_output=True, text=True, check=True,
+        ).stdout
+    except (OSError, subprocess.CalledProcessError):
+        return None
 
 
 def module_assignments(path):
@@ -262,12 +289,14 @@ class WorkAreaNavigation(unittest.TestCase):
         self.assertEqual(
             len(re.findall(r"^    wait_customer_collection_saved\(\)$", source, re.M)), 3)
         # And the baseline headings these tolerate are really in the baseline.
-        baseline_customer = subprocess.run(
-            ["git", "show", "0a9ec374b3a8d877c6332f33d5ba1d23e5f8c0f9:apps/desktop/src/CustomerPanel.tsx"],
-            cwd=ROOT, capture_output=True, text=True, check=True).stdout
-        baseline_retail = subprocess.run(
-            ["git", "show", "0a9ec374b3a8d877c6332f33d5ba1d23e5f8c0f9:apps/desktop/src/RetailPanel.tsx"],
-            cwd=ROOT, capture_output=True, text=True, check=True).stdout
+        # Read from a checkout of that commit when one is present (the Phase 23
+        # upgrade job checks it out for this purpose), otherwise from git — and
+        # skip, never fail, when neither is available: a shallow CI checkout has
+        # no 0.3.0 object, and "cannot check" is not "the baseline disagrees".
+        baseline_customer = baseline_source("CustomerPanel.tsx")
+        baseline_retail = baseline_source("RetailPanel.tsx")
+        if baseline_customer is None or baseline_retail is None:
+            self.skipTest("no 0.3.0 source available in this checkout to compare against")
         self.assertIn("Credit entry saved", baseline_customer)
         self.assertIn("Refresh payment records", baseline_retail)
 
