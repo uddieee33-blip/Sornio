@@ -235,12 +235,25 @@ def audit_open_workspace(process, args, result, finish):
                     "exactly-once operations",
                     "backup consistency",
                 ]
-                return finish(
-                    "BLOCKED",
-                    "the installed lifecycle stopped at stage "
-                    f"{stage.get('stage')!r} before it saved a supplier, so no "
-                    "purchasing rows were ever written; the store did not lose data",
-                )
+                reached = stage.get("stage")
+                if reached in (None, "unknown"):
+                    # No marker at all: the GUI never entered the purchasing
+                    # lifecycle, so naming a purchasing stage would invent one.
+                    # The earlier stage that failed is the GUI job's to report.
+                    detail = (
+                        "the installed GUI never reached supplier creation "
+                        f"(no stage marker: {stage.get('reason', 'not written')}), so "
+                        "no purchasing rows were ever written; the store did not "
+                        "lose data. Look at the installed-acceptance stage that "
+                        "failed before this audit."
+                    )
+                else:
+                    detail = (
+                        "the installed lifecycle stopped at stage "
+                        f"{reached!r} before it saved a supplier, so no purchasing "
+                        "rows were ever written; the store did not lose data"
+                    )
+                return finish("BLOCKED", detail)
         expect("supplier count", len(suppliers), 1)
         supplier = suppliers[0]
         result["observations"]["supplier"] = supplier

@@ -201,25 +201,21 @@ class WorkAreaNavigation(unittest.TestCase):
         self.assertIn("finally:", balance)
         self.assertIn("CURRENT_AREA = area", source)
 
-    def test_balance_reads_never_accept_a_previous_operations_figures(self):
+    def test_balance_reads_wait_for_a_settled_read_but_never_consume_the_receipt(self):
         # The till renders the previous figures (with its own warning) while a
-        # read is in flight, and re-adopts an unacknowledged confirmation
-        # instead of re-reading. Either would let the previous operation satisfy
-        # this operation's assertion.
+        # read is in flight, so the assertion gates on that having cleared.
         source = module_source(NATIVE)
         balance = source.split("def assert_balances(cash, credit, stock):", 1)[1].split("\ndef ", 1)[0]
-        self.assertIn("acknowledge_settled_operation()", balance)
-        self.assertLess(balance.index("acknowledge_settled_operation()"),
-                        balance.index('Cash recorded:'))
         self.assertIn('not message_visible("Balances need refresh.")', balance)
-        self.assertLess(balance.index("Balances need refresh"), balance.index('Cash recorded:'))
-        helper = source.split("def acknowledge_settled_operation():", 1)[1].split("\ndef ", 1)[0]
-        # Both windows' confirmations are handled, through their real buttons.
-        self.assertIn('"Start next retail operation"', helper)
-        self.assertIn('"Start next sale"', helper)
-        self.assertIn("activate(label)", helper)
-        # A pending unresolved request is never silently discarded here.
-        self.assertNotIn("acknowledge(false)", helper)
+        self.assertLess(balance.index("Balances need refresh"), balance.index("Cash recorded:"))
+        # It must not acknowledge a pending confirmation, though. That is the
+        # caller's own receipt: an earlier version acknowledged it here and
+        # silently consumed the sale receipt the next line was verifying, which
+        # is how the installed fixture failed at assert saved_invoice_id().
+        self.assertNotIn("acknowledge(", balance)
+        self.assertNotIn("Start next sale", balance)
+        self.assertNotIn("Start next retail operation", balance)
+        self.assertNotIn("def acknowledge_settled_operation", source)
 
     def test_directory_rows_are_opened_through_the_one_helper_that_speaks_both_builds(self):
         # The two directory panels announce rows by different fields, and the
@@ -1373,7 +1369,12 @@ class PurchasingCompletion(unittest.TestCase):
         self.assertIn("read_purchasing_stage(", self.audit)
         guard = self.audit.split("if not suppliers:", 1)[1].split('expect("supplier count"', 1)[0]
         self.assertIn('stage.get("stage") not in ("supplier-saved", "complete")', guard)
-        self.assertIn('return finish(\n                    "BLOCKED"', guard)
+        self.assertIn('return finish("BLOCKED", detail)', guard)
+        # A store that never received a supplier must not be blamed on a
+        # purchasing stage that never ran, nor on a stage name that was invented.
+        self.assertIn('if reached in (None, "unknown")', guard)
+        self.assertIn("never reached supplier creation", guard)
+        self.assertIn('if reached in (None, "unknown")', guard)
         self.assertNotIn('"PASS"', guard)
 
     def test_the_installed_stage_runner_records_its_progress(self):

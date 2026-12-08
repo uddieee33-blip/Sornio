@@ -532,24 +532,18 @@ def assert_locked():
 
 
 def assert_balances(cash, credit, stock):
-    """Assert the ledger figures the till is displaying RIGHT NOW.
+    """Assert the ledger figures the till is displaying RIGHT NOW, once settled.
 
-    Two determinism problems are closed here, both of which would otherwise
-    let a figure from the previous operation satisfy an assertion about the
-    current one:
+    While a read is in flight the till keeps the previous figures on screen with
+    "Balances need refresh." underneath, so reading without this gate could
+    attribute the old number to the new operation. The gate relaxes nothing: the
+    expected figures are still required exactly.
 
-    * The counter and the Payments & closing panel each acknowledge an
-      operation on their own, so a checked acknowledgement in one window may
-      leave the other holding a confirmed figure. Until it is acknowledged the
-      till keeps re-adopting that pending operation and refuses to re-read, so
-      the balance it renders is stale by design rather than by defect. Driving
-      an acknowledgement here — through the real button, not an RPC — restores
-      the "no operation is waiting" precondition both panels need.
-    * While a read is in flight the till renders the previous figures with
-      "Balances need refresh." underneath. Reading before it settles would
-      attribute the old number to the new operation.
-
-    Both are gates, not relaxation: the expected figures are still required.
+    A pending confirmation is deliberately NOT acknowledged here. It is the
+    operation's own receipt, and the caller may still need it — reading its id,
+    capturing it, or acknowledging it on purpose. An earlier version of this
+    helper acknowledged it to force a fresh read, and silently consumed the
+    receipt the very next line was about to verify.
     """
     global CURRENT_AREA
     original_area = CURRENT_AREA
@@ -558,7 +552,6 @@ def assert_balances(cash, credit, stock):
         # in the work area that actually renders it, then leave the caller on
         # its original panel so the next installed-app action stays valid.
         activate_work_area("counter")
-        acknowledge_settled_operation()
         wait_until(30, 0.5, lambda: not message_visible("Balances need refresh."))
         wait_until(30, 0.5, lambda: message_visible(f"Cash recorded: ₹{cash}"))
         wait_until(30, 0.5, lambda: message_visible(f"Credit receivable: ₹{credit}"))
@@ -611,35 +604,6 @@ def open_register_row(prefix, label, identifier):
         f"The register did not offer a row for {label!r} ({identifier}). "
         "Tried: " + "; ".join(tried)
     )
-
-
-def acknowledge_settled_operation():
-    """Clear a confirmed operation the till is still holding, if there is one.
-
-    `assert_balances` asks a question about committed state, so any pending
-    confirmation must be acknowledged first. Both retail confirmations ("Start
-    next retail operation") and checkout confirmations ("Start next sale") block
-    a fresh read until they are acknowledged, and neither is acknowledged by the
-    other window. Only a SAVED receipt is acknowledged here: a pending
-    unresolved request is a real failure the caller wants to see, so it is left
-    alone and the caller's own assertion reports it.
-    """
-    for label in ("Start next retail operation", "Start next sale"):
-        button = window.child_window(title=label, control_type="Button", visible_only=False)
-        if button.exists(timeout=0.2):
-            activate(label)
-            # Acknowledging re-reads the workspace; let that land before the
-            # caller reads a figure.
-            wait_until(30, 0.5, lambda: not window.child_window(
-                title=label, control_type="Button", visible_only=False).exists(timeout=0.2))
-
-
-# Where the installed purchasing lifecycle had reached when the process last
-# wrote a stage marker. The persisted-state audit reads this file, so a failure
-# that stopped the GUI early is reported as an interrupted lifecycle rather than
-# as a store that lost rows. Only a stage NAME is written — never a credential,
-# key or typed input value.
-PURCHASING_STAGE = OUTPUT / "purchasing-stage.json"
 
 
 def mark_purchasing_stage(stage):
