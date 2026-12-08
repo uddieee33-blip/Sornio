@@ -259,6 +259,52 @@ def open_disclosure(title, revealed_title, revealed_type="Edit"):
     )
 
 
+def workspace_locked():
+    """The access gate is up and no workspace panel has mounted.
+
+    The single predicate both the locked assertion and the refusal wait use, so
+    "refused" and "locked" can never disagree.
+    """
+    if not window.child_window(title="Local password", control_type="Edit",
+                              visible_only=False).exists(timeout=0.2):
+        return False
+    return not any(
+        window.child_window(title=title, control_type="Edit",
+                            visible_only=False).exists(timeout=0.1)
+        for title in ("Business name", "Search items for sale", "Saved invoice ID")
+    )
+
+
+def locked_refusal_visible():
+    """The workspace is locked AND the gate has answered the submission.
+
+    "Locked" alone is also what a dropped keystroke looks like, so the gate's
+    submit button has to be back in its idle state (not mid-submission) before
+    the refusal is called observed. This holds for both builds.
+    """
+    return workspace_locked() and window.child_window(
+        title=native_auth.IDLE_BUTTON, control_type="Button", visible_only=False
+    ).exists(timeout=0.2)
+
+
+def refresh_payment_register():
+    """Ask the payment register to re-read, by the name that build gives it.
+
+    The control is the same button in both builds; only its accessible name
+    changed. 0.3.0 calls it "Refresh payment records", this candidate "Refresh
+    records", and 0.3.0 is immutable. Probing for the label rather than
+    branching on BASELINE keeps the harness honest about what it found.
+    """
+    for label in ("Refresh records", "Refresh payment records"):
+        if window.child_window(title=label, control_type="Button",
+                              visible_only=False).exists(timeout=0.5):
+            return activate(label)
+    raise AssertionError(
+        "The payment register offered no refresh control; visible copy: "
+        + " | ".join(visible_product_labels()[:60])[:1500]
+    )
+
+
 def activate_work_area(area):
     """Navigate by the rail link's stable DOM id, then prove its panel is visible.
 
@@ -470,10 +516,7 @@ def list_sorniobackups():
 def assert_locked():
     window.set_focus()
     window.child_window(title="Local password", control_type="Edit").wait("visible enabled", timeout=60)
-    for title in ("Business name", "Search items for sale", "Saved invoice ID"):
-        wait_until(15, 0.2, lambda title=title: not window.child_window(
-            title=title, control_type="Edit", visible_only=False
-        ).exists(timeout=0.1))
+    wait_until(15, 0.2, workspace_locked)
 
 
 def assert_balances(cash, credit, stock):
@@ -1769,8 +1812,15 @@ try:
     window.child_window(title="Enable native-cashier", control_type="Button", visible_only=False).wait("exists", timeout=30)
     activate("Lock workspace")
     enter_password(account="native-cashier")
-    wait_until(30, 0.5, lambda: message_visible("That password did not unlock this workspace."))
+    # A disabled account must be refused. The 0.3.0 baseline renders no refusal
+    # sentence at all — its gate clears any message on this path — so requiring
+    # a specific string asserted a behaviour that build never had. What both
+    # builds must do is refuse: the workspace stays locked and no session opens,
+    # and on this candidate the refusal sentence must also be shown.
+    wait_until(30, 0.5, lambda: locked_refusal_visible())
     assert_locked()
+    if not BASELINE:
+        assert message_visible(native_auth.REFUSAL), "The disabled account was refused without saying why"
     window.capture_as_image().save(OUTPUT / "windows-staff-disabled.png")
     # Retail operations use the real bundled IPC and encrypted transaction engine.
     enter_password()
@@ -1796,7 +1846,7 @@ try:
     # on screen. (See test_acceptance_contracts: the two instances share durable
     # state but not mounted React state.)
     activate_work_area("operations")
-    activate("Refresh records")
+    refresh_payment_register()
     fill("Invoice ID for payment records", retail_invoice)
 
     def retail_text(text):
@@ -1882,7 +1932,7 @@ try:
     # panel again before typing is what makes the lookup land on a settled
     # panel instead of racing the reload the acknowledgement started.
     activate_work_area("operations")
-    activate("Refresh records")
+    refresh_payment_register()
     fill("Invoice ID for payment records", retail_invoice)
     if not poll(30, 0.5, lambda: retail_row_ready("UPI payment ₹5.63")):
         raise AssertionError("The reconciled payment row did not come back after acknowledgement")

@@ -236,6 +236,38 @@ class WorkAreaNavigation(unittest.TestCase):
         for block in scenario.split('activate("Open supplier GST review vendor")')[:-1]:
             self.assertIn('wait("GST review vendor")', block[-400:])
 
+    def test_controls_renamed_since_the_03_baseline_are_resolved_not_hardcoded(self):
+        # 0.3.0 is immutable, and two of its controls are named differently from
+        # this candidate's. Hardcoding either name passes on one build and waits
+        # 45 s for a control the other never renders.
+        source = module_source(NATIVE)
+        refresh = source.split("def refresh_payment_register():", 1)[1].split("\ndef ", 1)[0]
+        self.assertIn('"Refresh records"', refresh)
+        self.assertIn('"Refresh payment records"', refresh)
+        self.assertIn("activate(label)", refresh)
+        self.assertEqual(re.findall(r'activate\("Refresh (?:payment )?records"\)', source), [],
+                         "the refresh control must be resolved, not hardcoded")
+        self.assertEqual(len(re.findall(r"^    refresh_payment_register\(\)$", source, re.M)), 2)
+
+    def test_a_disabled_account_must_be_refused_by_both_builds(self):
+        # The baseline renders no refusal sentence on the disabled-account path,
+        # so requiring one asserted behaviour 0.3.0 never had. What both builds
+        # must do is refuse: stay locked, with the gate idle rather than
+        # mid-submission. This candidate must also say why.
+        source = module_source(NATIVE)
+        stage = source[source.index('activate("Disable native-cashier")'):]
+        stage = stage[: stage.index("Retail operations use the real bundled IPC")]
+        self.assertIn("wait_until(30, 0.5, lambda: locked_refusal_visible())", stage)
+        self.assertIn("assert_locked()", stage)
+        self.assertIn("if not BASELINE:", stage)
+        self.assertIn("native_auth.REFUSAL", stage)
+        helper = source.split("def locked_refusal_visible():", 1)[1].split("\ndef ", 1)[0]
+        self.assertIn("workspace_locked()", helper)
+        self.assertIn("native_auth.IDLE_BUTTON", helper)
+        # One predicate decides "locked" for both the wait and the assertion.
+        locked = source.split("def assert_locked():", 1)[1].split("\ndef ", 1)[0]
+        self.assertIn("wait_until(15, 0.2, workspace_locked)", locked)
+
     def test_a_receipt_is_identified_before_its_checkpoint_is_acknowledged(self):
         # "Start next sale" exists whenever a checkpoint exists, saved or not,
         # so acknowledging it is only sound once the saved receipt has been
@@ -1379,7 +1411,10 @@ class RetailWindowDiscipline(unittest.TestCase):
         end = self.source.index('fill("Return quantity for line 1: Sample native rice (pcs)", "0.250")')
         stage = self.source[start:end]
         self.assertNotIn("open_counter_stage(", stage)
-        self.assertIn('activate_work_area("operations")\n    activate("Refresh records")', stage)
+        # The refresh control is named differently by 0.3.0 ("Refresh payment
+        # records") and this candidate ("Refresh records"), so it is reached
+        # through the helper that resolves whichever name the build renders.
+        self.assertIn('activate_work_area("operations")\n    refresh_payment_register()', stage)
         self.assertIn('fill("Invoice ID for payment records", retail_invoice)', stage)
         self.assertIn('activate_payment_action("UPI payment ₹5.63", "Review manual match")', stage)
 
@@ -1390,7 +1425,7 @@ class RetailWindowDiscipline(unittest.TestCase):
         # After the acknowledgement the register is re-read, never typed into
         # mid-reload.
         acknowledge = stage.index('activate("Start next retail operation")')
-        refresh = stage.rindex('activate("Refresh records")')
+        refresh = stage.rindex("refresh_payment_register()")
         second_lookup = stage.rindex('fill("Invoice ID for payment records", retail_invoice)')
         self.assertLess(acknowledge, refresh)
         self.assertLess(refresh, second_lookup)
