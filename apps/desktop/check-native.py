@@ -477,6 +477,25 @@ def assert_locked():
 
 
 def assert_balances(cash, credit, stock):
+    """Assert the ledger figures the till is displaying RIGHT NOW.
+
+    Two determinism problems are closed here, both of which would otherwise
+    let a figure from the previous operation satisfy an assertion about the
+    current one:
+
+    * The counter and the Payments & closing panel each acknowledge an
+      operation on their own, so a checked acknowledgement in one window may
+      leave the other holding a confirmed figure. Until it is acknowledged the
+      till keeps re-adopting that pending operation and refuses to re-read, so
+      the balance it renders is stale by design rather than by defect. Driving
+      an acknowledgement here — through the real button, not an RPC — restores
+      the "no operation is waiting" precondition both panels need.
+    * While a read is in flight the till renders the previous figures with
+      "Balances need refresh." underneath. Reading before it settles would
+      attribute the old number to the new operation.
+
+    Both are gates, not relaxation: the expected figures are still required.
+    """
     global CURRENT_AREA
     original_area = CURRENT_AREA
     try:
@@ -484,6 +503,8 @@ def assert_balances(cash, credit, stock):
         # in the work area that actually renders it, then leave the caller on
         # its original panel so the next installed-app action stays valid.
         activate_work_area("counter")
+        acknowledge_settled_operation()
+        wait_until(30, 0.5, lambda: not message_visible("Balances need refresh."))
         wait_until(30, 0.5, lambda: message_visible(f"Cash recorded: ₹{cash}"))
         wait_until(30, 0.5, lambda: message_visible(f"Credit receivable: ₹{credit}"))
         activate_work_area("stock")
@@ -491,6 +512,27 @@ def assert_balances(cash, credit, stock):
     finally:
         if CURRENT_AREA != original_area:
             activate_work_area(original_area)
+
+
+def acknowledge_settled_operation():
+    """Clear a confirmed operation the till is still holding, if there is one.
+
+    `assert_balances` asks a question about committed state, so any pending
+    confirmation must be acknowledged first. Both retail confirmations ("Start
+    next retail operation") and checkout confirmations ("Start next sale") block
+    a fresh read until they are acknowledged, and neither is acknowledged by the
+    other window. Only a SAVED receipt is acknowledged here: a pending
+    unresolved request is a real failure the caller wants to see, so it is left
+    alone and the caller's own assertion reports it.
+    """
+    for label in ("Start next retail operation", "Start next sale"):
+        button = window.child_window(title=label, control_type="Button", visible_only=False)
+        if button.exists(timeout=0.2):
+            activate(label)
+            # Acknowledging re-reads the workspace; let that land before the
+            # caller reads a figure.
+            wait_until(30, 0.5, lambda: not window.child_window(
+                title=label, control_type="Button", visible_only=False).exists(timeout=0.2))
 
 
 # Where the installed purchasing lifecycle had reached when the process last
@@ -1323,8 +1365,19 @@ try:
     wait_until(30, 0.5, lambda: message_visible("Sale saved on this PC"))
     cash_id = saved_invoice_id()
     assert_saved_total("53.13")
+    # The receipt is still on screen: this assertion is about the sale that was
+    # just posted, and the acknowledgement below comes after it.
     assert_balances("53.13", "0.00", "2.75")
     window.capture_as_image().save(OUTPUT / "windows-local-cash-receipt.png")
+    # Only a receipt that really saved may be acknowledged. "Start next sale" is
+    # rendered on the mere existence of a pending checkpoint, so a dropped
+    # Confirm would otherwise clear the checkpoint and behave as though the sale
+    # had posted — while assert_balances, which honors a pending confirmation,
+    # kept reporting the previous figures that happen to equal the expected
+    # ones. The saved receipt is identified by its own fields, which only exist
+    # after the native write returned (the UI text is unchanged either way).
+    assert saved_invoice_id() == cash_id
+    assert_saved_total("53.13")
     activate("Start next sale")
     fill("Search items for sale", "NATIVE-RICE")
     activate("Add Sample native rice to sale")

@@ -171,6 +171,37 @@ class WorkAreaNavigation(unittest.TestCase):
         self.assertIn("finally:", balance)
         self.assertIn("CURRENT_AREA = area", source)
 
+    def test_balance_reads_never_accept_a_previous_operations_figures(self):
+        # The till renders the previous figures (with its own warning) while a
+        # read is in flight, and re-adopts an unacknowledged confirmation
+        # instead of re-reading. Either would let the previous operation satisfy
+        # this operation's assertion.
+        source = module_source(NATIVE)
+        balance = source.split("def assert_balances(cash, credit, stock):", 1)[1].split("\ndef ", 1)[0]
+        self.assertIn("acknowledge_settled_operation()", balance)
+        self.assertLess(balance.index("acknowledge_settled_operation()"),
+                        balance.index('Cash recorded:'))
+        self.assertIn('not message_visible("Balances need refresh.")', balance)
+        self.assertLess(balance.index("Balances need refresh"), balance.index('Cash recorded:'))
+        helper = source.split("def acknowledge_settled_operation():", 1)[1].split("\ndef ", 1)[0]
+        # Both windows' confirmations are handled, through their real buttons.
+        self.assertIn('"Start next retail operation"', helper)
+        self.assertIn('"Start next sale"', helper)
+        self.assertIn("activate(label)", helper)
+        # A pending unresolved request is never silently discarded here.
+        self.assertNotIn("acknowledge(false)", helper)
+
+    def test_a_receipt_is_identified_before_its_checkpoint_is_acknowledged(self):
+        # "Start next sale" exists whenever a checkpoint exists, saved or not,
+        # so acknowledging it is only sound once the saved receipt has been
+        # identified by fields that appear after the native write returned.
+        source = module_source(NATIVE)
+        stage = source[source.index('assert_saved_total("53.13")'):]
+        stage = stage[: stage.index('fill("Search items for sale", "NATIVE-RICE")')]
+        self.assertIn("assert saved_invoice_id() == cash_id", stage)
+        self.assertLess(stage.index("assert saved_invoice_id() == cash_id"),
+                        stage.index('activate("Start next sale")'))
+
     def test_native_purchase_order_item_selection_is_verified(self):
         source = module_source(NATIVE)
         helper = source.split("def choose_item(label, name):", 1)[1].split("\ndef ", 1)[0]
