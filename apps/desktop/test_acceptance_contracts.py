@@ -14,6 +14,7 @@ turned into checks that run in seconds. Each one is here because it cost a run:
 import ast
 import importlib.util
 import re
+import subprocess
 import unittest
 from pathlib import Path
 
@@ -248,6 +249,27 @@ class WorkAreaNavigation(unittest.TestCase):
         self.assertEqual(re.findall(r'activate\("Refresh (?:payment )?records"\)', source), [],
                          "the refresh control must be resolved, not hardcoded")
         self.assertEqual(len(re.findall(r"^    refresh_payment_register\(\)$", source, re.M)), 2)
+
+    def test_every_copied_since_03_control_name_tolerates_the_baselines_name(self):
+        # The same audit found the saved-collection receipt: identical
+        # confirmation, different heading. One helper waits for either, so a
+        # future rename is a one-line change and no stage can be left waiting on
+        # a title that only one build renders.
+        source = module_source(NATIVE)
+        helper = source.split("def wait_customer_collection_saved():", 1)[1].split("\ndef ", 1)[0]
+        self.assertIn('message_visible("Customer collection saved")', helper)
+        self.assertIn('message_visible("Credit entry saved")', helper)
+        self.assertEqual(
+            len(re.findall(r"^    wait_customer_collection_saved\(\)$", source, re.M)), 3)
+        # And the baseline headings these tolerate are really in the baseline.
+        baseline_customer = subprocess.run(
+            ["git", "show", "0a9ec374b3a8d877c6332f33d5ba1d23e5f8c0f9:apps/desktop/src/CustomerPanel.tsx"],
+            cwd=ROOT, capture_output=True, text=True, check=True).stdout
+        baseline_retail = subprocess.run(
+            ["git", "show", "0a9ec374b3a8d877c6332f33d5ba1d23e5f8c0f9:apps/desktop/src/RetailPanel.tsx"],
+            cwd=ROOT, capture_output=True, text=True, check=True).stdout
+        self.assertIn("Credit entry saved", baseline_customer)
+        self.assertIn("Refresh payment records", baseline_retail)
 
     def test_a_disabled_account_must_be_refused_by_both_builds(self):
         # The baseline renders no refusal sentence on the disabled-account path,

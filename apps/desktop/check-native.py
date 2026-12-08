@@ -287,6 +287,18 @@ def locked_refusal_visible():
     ).exists(timeout=0.2)
 
 
+def wait_customer_collection_saved():
+    """Wait for the saved-collection receipt, by the heading that build renders.
+
+    The receipt is the same confirmation in both builds, but 0.3.0 titles it
+    "Credit entry saved" and this candidate "Customer collection saved". Both
+    carry the saved operation, so the receipt — not a message that a dropped
+    submit also produces — is what this waits for.
+    """
+    wait_until(30, 0.5, lambda: message_visible("Customer collection saved") or
+               message_visible("Credit entry saved"))
+
+
 def refresh_payment_register():
     """Ask the payment register to re-read, by the name that build gives it.
 
@@ -1741,19 +1753,19 @@ try:
     assert_balances("53.13", "31.88", "2")
     activate("Review credit entry")
     activate("Confirm credit entry")
-    wait_until(30, 0.5, lambda: message_visible("Customer collection saved"))
+    wait_customer_collection_saved()
     assert_balances("63.13", "21.88", "2")
     window.capture_as_image().save(OUTPUT / "windows-customer-partial-repayment.png")
     stop()
     launch()
     activate_work_area("customers")
-    wait_until(30, 0.5, lambda: message_visible("Customer collection saved"))
+    wait_customer_collection_saved()
     assert_balances("63.13", "21.88", "2")
     activate("Start next credit entry")
     fill("Credit entry amount (₹)", "21.88")
     activate("Review credit entry")
     activate("Confirm credit entry")
-    wait_until(30, 0.5, lambda: message_visible("Customer collection saved"))
+    wait_customer_collection_saved()
     assert_balances("85.01", "0.00", "2")
     activate("Start next credit entry")
     activate("Prepare full customer statement")
