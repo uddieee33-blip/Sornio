@@ -6,8 +6,10 @@ import { errorMessage } from './access';
 import { formatPaiseInput, money, quantity } from './billing-types';
 import { indianDay } from './retail-types';
 import { parseFixedDecimal } from '../../../packages/business-domain/src/fixed-decimal';
+import { useI18n } from './i18n';
 import type { Product } from './billing-types';
 import type { GoodsReceipt, PurchaseOrder, PurchaseOrderSummary, PurchaseReturn, Supplier, SupplierStatement, SupplierPayment, SupplierReceipt, SupplierInvoice, SupplierInvoiceTaxStatus } from './supplier-types';
+import './commercial-workspaces.css';
 
 const taxComponents = [
   ['taxablePaise', 'Taxable amount (₹)'],
@@ -30,6 +32,7 @@ const orderStates = ['', 'draft', 'submitted', 'approved', 'rejected', 'cancelle
 const statusLabel: Record<string, string> = { draft: 'Draft', submitted: 'Awaiting approval', approved: 'Approved', rejected: 'Rejected', cancelled: 'Cancelled', partial: 'Partially received', received: 'Received', closed: 'Closed' };
 
 export function SupplierPanel({ role, disabled, refreshToken, onChanged, onBusyChange, onDirtyChange }: { role: Role; disabled: boolean; refreshToken: number; onChanged: () => void; onBusyChange: (busy: boolean) => void; onDirtyChange: (dirty: boolean) => void }) {
+  const { translate } = useI18n();
   const canRead = role !== 'cashier';
   const manageSupplier = role === 'owner' || role === 'manager';
   const manageOrder = manageSupplier || role === 'assistant_manager';
@@ -59,6 +62,7 @@ export function SupplierPanel({ role, disabled, refreshToken, onChanged, onBusyC
   const [busy, setBusy] = useState(false), [failed, setFailed] = useState(false), [message, setMessage] = useState(canRead ? 'Opening suppliers…' : 'Suppliers are managed on this PC by owners, managers and assistant managers.');
   const [ready, setReady] = useState(false);
   const mounted = useRef(false), submitting = useRef(false), readVersion = useRef(0), announced = useRef(false);
+  const profileDisclosure = useRef<HTMLDetailsElement>(null);
   const operation = useRef<{ fingerprint: string; id: string } | null>(null);
   const operationId = (fingerprint: string) => {
     if (operation.current?.fingerprint !== fingerprint) operation.current = { fingerprint, id: crypto.randomUUID() };
@@ -146,7 +150,7 @@ export function SupplierPanel({ role, disabled, refreshToken, onChanged, onBusyC
       const saved = await invoke<Supplier>('save_local_supplier', { r: { operationId: operationId(fingerprint), id: form.id, name: form.name, phone: form.phone || null, gstin: form.gstin || null, address: form.address || null, paymentTermsDays: days, notes: form.notes, archived: false, expectedRevision: editing } });
       clearOperation();
       if (!mounted.current) return;
-      setForm(emptyProfile); setEditing(null); setSelectedId(saved.id); onChanged(); setMessage('Supplier saved.');
+      setForm(emptyProfile); setEditing(null); if (profileDisclosure.current) profileDisclosure.current.open = false; setSelectedId(saved.id); onChanged(); setMessage('Supplier saved.');
     });
   }
   function addLine() { setLines(value => [...value, { ...emptyLine }]); }
@@ -358,15 +362,18 @@ export function SupplierPanel({ role, disabled, refreshToken, onChanged, onBusyC
     });
   }
   const blocked = disabled || busy || !ready;
-  if (!canRead) return <section className="panel supplier-panel" aria-labelledby="suppliers-heading"><h2 id="suppliers-heading">Suppliers & purchases</h2><p role="status">{message}</p></section>;
+  if (!canRead) return <section className="panel supplier-panel" aria-labelledby="suppliers-heading"><h2 id="suppliers-heading">{translate('Suppliers & purchases')}</h2><p role="status">{message}</p></section>;
   const selectedSupplier = statement?.supplier ?? suppliers.find(s => s.id === selectedId) ?? null;
   return <section className="panel supplier-panel" aria-labelledby="suppliers-heading" aria-busy={busy}>
-    <h2 id="suppliers-heading">Suppliers & purchases</h2><p role={failed ? 'alert' : 'status'} aria-live="polite">{message}</p>
-    <button type="button" disabled={busy || disabled} onClick={() => void run(() => load())}>Refresh suppliers</button>
-    <fieldset disabled={blocked}><label htmlFor="supplier-search">Search suppliers</label><input id="supplier-search" type="search" value={search} onChange={e => setSearch(e.target.value)}/><label><input type="checkbox" checked={showArchived} onChange={e => setShowArchived(e.target.checked)}/>Show archived suppliers</label>
-      <ul aria-label="Suppliers">{suppliers.slice(0, 100).map(s => <li key={s.id}><span>{s.name} · {s.id} · {s.phone ?? 'No phone'} · Outstanding {money(s.balancePaise)} · Overdue {money(s.overduePaise)}{s.archived ? ' · Archived' : ''}</span><button type="button" aria-label={`Open supplier ${s.id}`} onClick={() => void choose(s.id)}>Open</button></li>)}</ul>{suppliers.length > 100 ? <p>More than 100 matches. Refine your search.</p> : null}
+    <header className="commercial-heading"><div><p className="eyebrow">{translate('Purchasing')}</p><h2 id="suppliers-heading">{translate('Suppliers & purchases')}</h2><p>{translate('Follow each order from approval and delivery through invoices, payments and returns.')}</p></div><button type="button" className="quiet-button" disabled={busy || disabled} onClick={() => void run(() => load())}>{translate('Refresh suppliers')}</button></header>
+    <p className="commercial-status" role={failed ? 'alert' : 'status'} aria-live="polite">{message}</p>
+    <div className="commercial-layout supplier-layout">
+      <aside className="commercial-directory" aria-label="Supplier directory">
+    <fieldset className="directory-search" disabled={blocked}><label htmlFor="supplier-search">Search suppliers</label><input id="supplier-search" type="search" placeholder={translate('Supplier name or phone')} value={search} onChange={e => setSearch(e.target.value)}/><label className="inline-check"><input type="checkbox" checked={showArchived} onChange={e => setShowArchived(e.target.checked)}/>Show archived suppliers</label>
+      {suppliers.length ? <ul aria-label="Suppliers" className="record-list">{suppliers.slice(0, 100).map(s => <li key={s.id} className={selectedId === s.id ? 'is-selected' : ''}><button type="button" className="record-open" aria-label={`Open supplier ${s.name}`} aria-current={selectedId === s.id ? 'true' : undefined} onClick={() => void choose(s.id)}><span className="record-title">{s.name}{s.archived ? ' · Archived' : ''}</span><span className="record-meta">{s.phone ?? translate('No phone listed')}</span><span className="record-balance">Payable <strong>{money(s.balancePaise)}</strong></span></button></li>)}</ul> : <div className="commercial-empty"><strong>{translate(search ? 'No suppliers found' : 'No suppliers yet')}</strong><p>{translate(search ? 'Try a shorter name or phone number.' : 'Add a supplier to start a purchase order.')}</p></div>}
+      {suppliers.length > 100 ? <p>More than 100 matches. Refine your search.</p> : null}
     </fieldset>
-    {manageSupplier ? <form onSubmit={saveSupplier}><fieldset disabled={blocked}><legend>{editing === null ? 'Create supplier' : 'Edit supplier'}</legend>
+    {manageSupplier ? <details ref={profileDisclosure} className="directory-create"><summary>{translate(editing === null ? 'Add supplier' : 'Edit supplier')}</summary><form onSubmit={saveSupplier}><fieldset disabled={blocked}><legend>{translate('Supplier profile details')}</legend>
       <label htmlFor="supplier-id">Supplier ID</label><input id="supplier-id" required maxLength={80} pattern={'[A-Za-z0-9_\\-]+'} readOnly={editing !== null} value={form.id} onChange={e => setForm({ ...form, id: e.target.value })}/>
       <label htmlFor="supplier-name">Supplier name</label><input id="supplier-name" required maxLength={160} value={form.name} onChange={e => setForm({ ...form, name: e.target.value })}/>
       <label htmlFor="supplier-phone">Phone</label><input id="supplier-phone" type="tel" maxLength={40} value={form.phone} onChange={e => setForm({ ...form, phone: e.target.value })}/>
@@ -374,13 +381,15 @@ export function SupplierPanel({ role, disabled, refreshToken, onChanged, onBusyC
       <label htmlFor="supplier-address">Address</label><input id="supplier-address" maxLength={500} value={form.address} onChange={e => setForm({ ...form, address: e.target.value })}/>
       <label htmlFor="supplier-days">Payment terms (days)</label><input id="supplier-days" inputMode="numeric" maxLength={4} value={form.days} onChange={e => setForm({ ...form, days: e.target.value })}/>
       <label htmlFor="supplier-notes">Notes</label><input id="supplier-notes" maxLength={800} value={form.notes} onChange={e => setForm({ ...form, notes: e.target.value })}/>
-      <button type="submit">Save supplier</button>{editing !== null ? <button type="button" onClick={() => { setForm(emptyProfile); setEditing(null); }}>Cancel supplier edit</button> : null}
-    </fieldset></form> : null}
-    {selectedSupplier ? <section aria-labelledby="selected-supplier-heading"><h3 id="selected-supplier-heading">{selectedSupplier.name} · {selectedSupplier.id}</h3><p>Outstanding: {money(selectedSupplier.balancePaise)} · Overdue: {money(selectedSupplier.overduePaise)} · Terms: {selectedSupplier.paymentTermsDays} days</p>
-      {manageSupplier ? <button type="button" disabled={blocked} onClick={() => void toggleArchive()}>{selectedSupplier.archived ? 'Restore supplier' : 'Archive supplier'}</button> : null}
-      {manageSupplier ? <button type="button" disabled={blocked} onClick={() => { setForm({ id: selectedSupplier.id, name: selectedSupplier.name, phone: selectedSupplier.phone ?? '', gstin: selectedSupplier.gstin ?? '', address: selectedSupplier.address ?? '', days: String(selectedSupplier.paymentTermsDays), notes: selectedSupplier.notes }); setEditing(selectedSupplier.revision); }}>Edit supplier profile</button> : null}
+      <button type="submit">Save supplier</button>{editing !== null ? <button type="button" onClick={() => { setForm(emptyProfile); setEditing(null); if (profileDisclosure.current) profileDisclosure.current.open = false; }}>Cancel supplier edit</button> : null}
+    </fieldset></form></details> : null}
+      </aside>
+      <div className="commercial-detail">
+    {selectedSupplier ? <section className="record-detail" aria-labelledby="selected-supplier-heading"><header className="record-detail-heading"><div><p className="eyebrow">{translate('Supplier profile')}</p><h3 id="selected-supplier-heading">{selectedSupplier.name}</h3><p>{selectedSupplier.phone ?? translate('No phone number added')} · Payment terms {selectedSupplier.paymentTermsDays} days</p></div><div className="record-actions">{manageSupplier ? <button type="button" className="quiet-button" disabled={blocked} onClick={() => { setForm({ id: selectedSupplier.id, name: selectedSupplier.name, phone: selectedSupplier.phone ?? '', gstin: selectedSupplier.gstin ?? '', address: selectedSupplier.address ?? '', days: String(selectedSupplier.paymentTermsDays), notes: selectedSupplier.notes }); setEditing(selectedSupplier.revision); if (profileDisclosure.current) { profileDisclosure.current.open = true; queueMicrotask(() => profileDisclosure.current?.querySelector<HTMLInputElement>('input:not([readonly])')?.focus()); } }}>{translate('Edit profile')}</button> : null}{manageSupplier ? <button type="button" className="quiet-button" disabled={blocked} onClick={() => void toggleArchive()}>{selectedSupplier.archived ? 'Restore supplier' : 'Archive supplier'}</button> : null}</div></header>
+      <div className="financial-summary supplier-summary" aria-label="Supplier payable summary"><div><span>{translate('Outstanding payable')}</span><strong>{money(selectedSupplier.balancePaise)}</strong><small>{translate('Current balance due')}</small></div><div><span>{translate('Overdue')}</span><strong>{money(selectedSupplier.overduePaise)}</strong><small>{translate('Past the agreed due date')}</small></div><div><span>{translate('Payment terms')}</span><strong>{selectedSupplier.paymentTermsDays} days</strong><small>{translate('Agreed supplier terms')}</small></div></div>
+      <div className="purchase-lifecycle" aria-label="Purchasing workflow"><span>{translate('Order')}</span><i aria-hidden="true">→</i><span>{translate('Receive')}</span><i aria-hidden="true">→</i><span>{translate('Invoice')}</span><i aria-hidden="true">→</i><span>{translate('Pay / return')}</span></div>
       {statement ? <><h4>Aging</h4><ul><li>Not yet due: {money(statement.aging.currentPaise)}</li><li>1–30 days: {money(statement.aging.days1To30Paise)}</li><li>31–60 days: {money(statement.aging.days31To60Paise)}</li><li>61–90 days: {money(statement.aging.days61To90Paise)}</li><li>Over 90 days: {money(statement.aging.days90PlusPaise)}</li></ul>
-        <h4>Supplier statement · closing balance {money(statement.closingBalancePaise)}</h4><table><thead><tr><th>Date</th><th>Entry</th><th>Change</th><th>Balance</th></tr></thead><tbody>{statement.entries.map(e => <tr key={e.sequence}><td>{new Date(e.createdAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}</td><td>{e.kind} · {e.operationId}<br/>{e.reference ? `Ref ${e.reference}` : null}<br/>{e.reason}</td><td>{money(e.amountPaise)}</td><td>{money(e.runningBalancePaise)}</td></tr>)}</tbody></table>{statement.hasMore ? <p>Showing the latest 100 entries.</p> : null}</> : null}
+        <h4>Supplier statement · closing balance {money(statement.closingBalancePaise)}</h4><table><thead><tr><th>Date</th><th>Entry</th><th>Change</th><th>Balance</th></tr></thead><tbody>{statement.entries.map(e => <tr key={e.sequence}><td>{new Date(e.createdAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}</td><td>{e.kind}{e.reference ? <><br/>Ref {e.reference}</> : null}{e.reason ? <><br/>{e.reason}</> : null}</td><td>{money(e.amountPaise)}</td><td>{money(e.runningBalancePaise)}</td></tr>)}</tbody></table>{statement.hasMore ? <p>Showing the latest 100 entries.</p> : null}</> : null}
       {manageSupplier ? <>
         <h4>Supplier invoice GST</h4>
         <ul aria-label="Supplier invoices and GST status">{invoiceTaxes.filter(invoice => invoice.supplierId === selectedId).map(invoice =>
@@ -480,6 +489,8 @@ export function SupplierPanel({ role, disabled, refreshToken, onChanged, onBusyC
         <label htmlFor="reversal-reason">Reason</label><input id="reversal-reason" maxLength={500} required value={reversalReason} onChange={e => setReversalReason(e.target.value)}/>
         <button type="submit">Reverse entry</button>
       </fieldset></form></> : null}
-    </section> : null}
+    </section> : <div className="commercial-empty detail-empty"><strong>{translate('Select a supplier')}</strong><p>{translate('Open a supplier to review balances and continue a purchase order, receipt or payment.')}</p></div>}
+      </div>
+    </div>
   </section>;
 }

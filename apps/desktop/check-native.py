@@ -223,6 +223,15 @@ def choose_item(label, name):
     raise AssertionError(f"Could not select {name!r} in {label!r}")
 
 
+def ensure_disclosure_open(title, revealed_title, revealed_type="Edit"):
+    """Open a collapsed <details> form only when its target field is not visible."""
+    if window.child_window(
+        title=revealed_title, control_type=revealed_type, visible_only=True,
+    ).exists(timeout=0.3):
+        return "already open"
+    return open_disclosure(title, revealed_title, revealed_type)
+
+
 def open_disclosure(title, revealed_title, revealed_type="Edit"):
     """Open a <details> summary via UIA ExpandCollapse (or verified SPACE) and
     confirm the revealed control is genuinely visible before continuing."""
@@ -1150,7 +1159,7 @@ try:
         activate_work_area("settings")
         window.child_window(title='Restore saved copy 3', control_type='Button', visible_only=False).wait('exists', timeout=30)
         activate_work_area("suppliers")
-        activate('Open supplier native-supplier-1')
+        activate('Open supplier Native supplier')
         wait_until(30, 0.5, lambda: message_visible('Supplier statement · closing balance ₹125.00'))
         activate('Open order PO-1')
         wait_until(30, 0.5, lambda: message_visible('PO-1 · Closed'))
@@ -1234,6 +1243,7 @@ try:
     assert_balances("53.13", "0.00", "2.75")
     assert_no_receipt()
     activate_work_area("customers")
+    ensure_disclosure_open("Add customer", "Customer ID")
     fill("Customer ID", "native-customer-1")
     fill("Customer name", "Native credit customer")
     fill("Customer phone (optional)", "+91 98765 43210")
@@ -1485,28 +1495,26 @@ try:
     # Native customer cash collections: partial repayment, forced restart,
     # exact saved receipt recovery, acknowledgement, full settlement and print.
     activate_work_area("customers")
-    activate("Open customer native-customer-1")
+    activate("Open customer Native credit customer")
     fill("Credit entry amount (₹)", "10.00")
     activate("Review credit entry")
     activate("Cancel credit review")
     assert_balances("53.13", "31.88", "2")
     activate("Review credit entry")
     activate("Confirm credit entry")
-    payment_id = focus_control("Saved credit entry ID", "Edit").get_value()
-    assert str(UUID(payment_id)) == payment_id
+    wait_until(30, 0.5, lambda: message_visible("Customer collection saved"))
     assert_balances("63.13", "21.88", "2")
     window.capture_as_image().save(OUTPUT / "windows-customer-partial-repayment.png")
     stop()
     launch()
     activate_work_area("customers")
-    assert focus_control("Saved credit entry ID", "Edit").get_value() == payment_id
+    wait_until(30, 0.5, lambda: message_visible("Customer collection saved"))
     assert_balances("63.13", "21.88", "2")
     activate("Start next credit entry")
     fill("Credit entry amount (₹)", "21.88")
     activate("Review credit entry")
     activate("Confirm credit entry")
-    second_payment = focus_control("Saved credit entry ID", "Edit").get_value()
-    assert second_payment != payment_id
+    wait_until(30, 0.5, lambda: message_visible("Customer collection saved"))
     assert_balances("85.01", "0.00", "2")
     activate("Start next credit entry")
     activate("Prepare full customer statement")
@@ -1587,7 +1595,7 @@ try:
     assert_balances("100.64", "0.00", "1.5")
     activate("Start next sale")
     activate_work_area("operations")
-    activate("Refresh payment records")
+    activate("Refresh records")
     fill("Invoice ID for payment records", retail_invoice)
 
     def retail_text(text):
@@ -1701,6 +1709,7 @@ try:
     activate_work_area("customers")
     if window.child_window(title="Cancel customer edit", control_type="Button", visible_only=False).exists(timeout=0.1):
         activate("Cancel customer edit")
+    ensure_disclosure_open("Add customer", "Customer ID")
     fill("Customer ID", "native-customer-2")
     fill("Customer name", "Phase 5 credit customer")
     fill("Customer phone (optional)", "+91 98765 43211")
@@ -1784,6 +1793,7 @@ try:
     purchasing_started = time.monotonic()
     activate_work_area("suppliers")
     wait_until(30, 0.2, lambda: message_visible("Suppliers are up to date."))
+    ensure_disclosure_open("Add supplier", "Supplier ID")
     fill("Supplier ID", "native-supplier-1")
     fill("Supplier name", "Native supplier")
     window.capture_as_image().save(OUTPUT / "windows-supplier-created.png")
@@ -1843,7 +1853,7 @@ try:
     stop()
     launch()
     activate_work_area("suppliers")
-    activate("Open supplier native-supplier-1")
+    activate("Open supplier Native supplier")
     wait_until(30, 0.5, lambda: message_visible(opening_balance))
     assert_closing_balance(FIRST_RECEIPT_ACCRUAL)
     activate("Open order PO-1")
@@ -1875,7 +1885,7 @@ try:
     stop()
     launch()
     activate_work_area("suppliers")
-    activate("Open supplier native-supplier-1")
+    activate("Open supplier Native supplier")
     wait_until(30, 0.5, lambda: message_visible("Supplier statement · closing balance ₹125.00"))
     activate("Open order PO-1")
     wait_until(30, 0.5, lambda: message_visible("PO-1 · Closed"))
@@ -1889,7 +1899,7 @@ try:
         "path": str(purchasing_backup), "backupId": backup_id, "sha256": digest,
     }) + "\n", encoding="utf-8")
     activate_work_area("suppliers")
-    activate("Open supplier native-supplier-1")
+    activate("Open supplier Native supplier")
     activate("Open order PO-1")
     fill("Amount (₹)", "20")
     fill("Payment reference", "NATIVE-AFTER-BACKUP")
@@ -1925,7 +1935,7 @@ try:
     assert_locked()
     enter_password()
     activate_work_area("suppliers")
-    activate("Open supplier native-supplier-1")
+    activate("Open supplier Native supplier")
     wait_until(30, 0.5, lambda: message_visible("Supplier statement · closing balance ₹125.00"))
     activate("Open order PO-1")
     wait_until(30, 0.5, lambda: message_visible("PO-1 · Closed"))

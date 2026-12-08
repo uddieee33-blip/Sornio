@@ -154,6 +154,8 @@ function rpc(command, args = {}) {
     }
     await native('save_local_customer', { r: { operationId: 'preview-customer-1', id: 'customer-1', name: 'Asha Kaur', phone: null, creditLimitPaise: null, creditDays: 30, expectedRevision: null } });
     await native('save_local_customer', { r: { operationId: 'preview-customer-2', id: 'customer-2', name: 'Rider Singh', phone: null, creditLimitPaise: null, creditDays: 15, expectedRevision: null } });
+    // Synthetic supplier directory record: this renderer review bridge is not native evidence.
+    await native('save_local_supplier', { r: { operationId: 'preview-supplier-1', id: 'supplier-1', name: 'Punjab Cycle Parts (test)', phone: null, gstin: null, address: null, paymentTermsDays: 30, notes: 'Synthetic review data only.', archived: false, expectedRevision: null } });
 
     // 1. Access screen (light + dark): the first surface a shop sees.
     await page.goto(baseUrl);
@@ -279,6 +281,14 @@ function rpc(command, args = {}) {
       await page.waitForTimeout(350);
       await shot(`${area}-light`);
     }
+    await openArea('customers');
+    await page.getByRole('button', { name: 'Open customer Asha Kaur', exact: true }).click();
+    await page.getByRole('heading', { name: 'Asha Kaur', exact: true }).waitFor();
+    await shot('customers-selected');
+    await openArea('suppliers');
+    await page.getByRole('button', { name: 'Open supplier Punjab Cycle Parts (test)', exact: true }).click();
+    await page.getByRole('heading', { name: 'Punjab Cycle Parts (test)', exact: true }).waitFor();
+    await shot('suppliers-selected');
     await openArea('settings');
     await shot('settings-light');
 

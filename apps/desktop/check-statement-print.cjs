@@ -47,11 +47,11 @@ function bridge() {
     await label('Business name for setup').fill('Synthetic statement shop'); await label('Owner name').fill('Synthetic owner');
     await label('Local password').fill(password); await label('Confirm password').fill(password); await button('Set up local access').click();
     await navigate('customers');
-    await button('Refresh customer accounts').waitFor();
+    await button('Refresh accounts').waitFor();
     const scope = (await transport.rpc('read_local_session')).value.scope;
     async function native(command, args = {}) { const r = await admin.rpc(command, { ...args, scope }); assert.equal(r.ok, true, JSON.stringify(r.error)); return r.value; }
     await native('unlock_workspace', { username: 'owner', password });
-    const cashier = await native('create_local_staff', { details: { username: 'cashier', displayName: 'Synthetic cashier', role: 'cashier' }, password });
+    const statementManager = await native('create_local_staff', { details: { username: 'statement-manager', displayName: 'Statement manager', role: 'manager' }, password });
     let customer = await native('save_local_customer', { r: { operationId: 'statement-profile', id: 'statement-account', name: 'Asha <shop> ਪੰਜਾਬੀ', phone: '+919876543210', creditLimitPaise: null, creditDays: 30, expectedRevision: null } });
     for (let i = 1; i <= 105; i++) {
       const r = { operationId: `statement-row-${String(i).padStart(3, '0')}`, customerId: customer.id, expectedRevision: customer.revision, kind: 'opening_due', amountPaise: 101, reason: `Synthetic book row ${i} <not markup>`, dueOn: '2026-01-01', reverseOf: null };
@@ -59,8 +59,8 @@ function bridge() {
       await native('clear_local_credit', { operationId: r.operationId, saved: true }); customer = { ...customer, revision: receipt.revision };
     }
     async function open() {
-      await button('Refresh customer accounts').click(); await panel.getByText('Customer accounts are up to date.', { exact: true }).waitFor();
-      await button('Open customer statement-account').click(); await button('Prepare full customer statement').waitFor();
+      await button('Refresh accounts').click(); await panel.getByText('Customer accounts are up to date.', { exact: true }).waitFor();
+      await button(`Open customer ${customer.name}`).click(); await button('Prepare full customer statement').waitFor();
     }
     async function prepare() { await button('Prepare full customer statement').click(); await button('Print customer statement').waitFor(); }
     // The notice stays on screen after a print, so waiting for the text alone
@@ -149,18 +149,18 @@ function bridge() {
     assert.equal(await printRoot.count(), 1); assert.equal(await printRoot.getAttribute('data-sornio-print-kind'), 'receipt');
     await page.evaluate(() => window.dispatchEvent(new Event('afterprint'))); assert.deepEqual(await state(), afterSale); assert.equal(financialPosts(), posts);
     // Cashier preparation requires a still-enabled human at the final native read.
-    await button('Lock workspace').click(); await label('Account name').fill('cashier'); await label('Local password').fill(password); await button('Unlock workspace').click();
+    await button('Lock workspace').click(); await label('Account name').fill('statement-manager'); await label('Local password').fill(password); await button('Unlock workspace').click();
     await navigate('customers');
-    await button('Refresh customer accounts').waitFor(); await open(); await prepare();
+    await button('Refresh accounts').waitFor(); await open(); await prepare();
     await page.evaluate(() => { Object.defineProperty(document.fonts, 'ready', { configurable: true, value: new Promise(r => { window.__releaseFonts = r; }) }); });
     const countBeforeRevocation = await page.evaluate(() => window.__printCalls);
     await button('Print customer statement').click(); await page.waitForFunction(() => document.querySelector('[data-sornio-print-root]'));
-    await native('change_local_staff', { change: { id: cashier.id, expectedRevision: cashier.revision, role: 'cashier', enabled: false } });
+    await native('change_local_staff', { change: { id: statementManager.id, expectedRevision: statementManager.revision, role: 'manager', enabled: false } });
     await page.evaluate(() => window.__releaseFonts()); await button('Unlock workspace').waitFor();
     assert.equal(await page.locator('.customer-panel').count(), 0); assert.equal(await printRoot.count(), 0); assert.equal(await page.locator('[data-sornio-print-style]').count(), 0);
     assert.equal(await page.evaluate(() => window.__printCalls), countBeforeRevocation); assert.deepEqual(await state(), afterSale); assert.equal(financialPosts(), posts);
     assert.equal(await page.evaluate(() => localStorage.length + sessionStorage.length), 0); assert.deepEqual(errors, []);
     console.log(JSON.stringify({ fullStatementRows: 105, closingBalancePaise: before.closing, additionalRendererFinancialPosts: financialPosts() - posts, printerCalls: countBeforeRevocation }));
-    console.log('Customer statement React/native printing passed: blank-print regression; all 105 rows beyond UI pagination; escaped markup; A4 PDF/repeated header CSS; printer refusal/retry; unchanged account history/stock/balances/billing outbox; before/during-font snapshot changes refused; one shared receipt/statement job; disabled cashier denied after font loading. Not Windows or physical printer acceptance.');
+    console.log('Customer statement React/native printing passed: blank-print regression; all 105 rows beyond UI pagination; escaped markup; A4 PDF/repeated header CSS; printer refusal/retry; unchanged account history/stock/balances/billing outbox; before/during-font snapshot changes refused; one shared receipt/statement job; disabled manager denied after font loading. Not Windows or physical printer acceptance.');
   } finally { if (browser) await browser.close(); await transport.stop(); await admin.stop(); rmSync(dir, { recursive: true, force: true }); }
 })().catch(error => { console.error(error); process.exit(1); });

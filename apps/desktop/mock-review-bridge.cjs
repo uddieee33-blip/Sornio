@@ -34,6 +34,12 @@ const state = {
   staff: [],
   products: [],
   customers: [],
+  suppliers: [],
+  supplierEntries: [],
+  purchaseOrders: [],
+  goodsReceipts: [],
+  purchaseReturns: [],
+  supplierInvoiceTaxes: [],
   invoices: [],
   outbox: [],
   balances: { cashPaise: '0', creditPaise: '0' },
@@ -834,6 +840,43 @@ const handlers = {
     state.productTax[request.productId] = row;
     return { ...row };
   },
+  find_local_suppliers: args => {
+    const search = (args.search ?? '').trim().toLowerCase();
+    return state.suppliers.filter(supplier => (args.includeArchived || !supplier.archived)
+      && (!search || supplier.name.toLowerCase().includes(search) || supplier.id.toLowerCase().includes(search) || String(supplier.phone ?? '').toLowerCase().includes(search)))
+      .map(supplier => ({ ...supplier }));
+  },
+  save_local_supplier: args => {
+    const request = args.r;
+    const existing = state.suppliers.find(supplier => supplier.id === request.id);
+    if (existing && request.expectedRevision !== existing.revision) throw fail('revision_conflict');
+    if (!existing && request.expectedRevision !== null) throw fail('supplier_missing');
+    const supplier = {
+      id: request.id, name: request.name, phone: request.phone ?? null, gstin: request.gstin ?? null,
+      address: request.address ?? null, paymentTermsDays: request.paymentTermsDays, notes: request.notes ?? '',
+      archived: request.archived ?? false, revision: (existing?.revision ?? 0) + 1,
+      balancePaise: existing?.balancePaise ?? '0', overduePaise: existing?.overduePaise ?? '0',
+    };
+    if (existing) Object.assign(existing, supplier); else state.suppliers.push(supplier);
+    return { ...supplier };
+  },
+  read_supplier_statement: args => {
+    const supplier = state.suppliers.find(row => row.id === args.supplierId);
+    if (!supplier) throw fail('supplier_missing');
+    const entries = state.supplierEntries.filter(row => row.supplierId === supplier.id);
+    const after = args.after ?? 0;
+    const page = entries.filter(row => row.sequence > after).slice(0, 100);
+    return {
+      supplier: { ...supplier }, through: entries.length, nextAfter: page.length ? page.at(-1).sequence : after,
+      hasMore: false, openingBalancePaise: '0', closingBalancePaise: supplier.balancePaise,
+      aging: { currentPaise: supplier.balancePaise, days1To30Paise: '0', days31To60Paise: '0', days61To90Paise: '0', days90PlusPaise: '0' },
+      entries: page.map(row => ({ ...row })),
+    };
+  },
+  find_purchase_orders: args => state.purchaseOrders.filter(order => order.supplierId === args.supplierId && (!args.status || order.status === args.status)).map(order => ({ ...order })),
+  list_goods_receipts: args => state.goodsReceipts.filter(receipt => !args.orderId || receipt.orderId === args.orderId).map(receipt => ({ ...receipt })),
+  list_purchase_returns: args => state.purchaseReturns.filter(row => row.supplierId === args.supplierId).map(row => ({ ...row })),
+  list_supplier_invoice_tax: args => state.supplierInvoiceTaxes.filter(row => row.supplierId === args.supplierId).map(row => ({ ...row })),
   save_local_customer: args => {
     const request = args.r;
     const existing = state.customers.find(c => c.id === request.id);

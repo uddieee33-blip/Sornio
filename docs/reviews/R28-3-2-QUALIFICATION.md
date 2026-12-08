@@ -1,5 +1,7 @@
 # R28.3.2 Counter qualification — INCOMPLETE
 
+> **R28.4 follow-up (2026-12-07):** Counter qualification remains **INCOMPLETE**. R28.4 adds a split-sale lost-response/restart test and tightens the valid conflicting-operation assertion, but local Rust execution is blocked because Cargo is unavailable. The test is not yet compiled or run. No new native SQLCipher, scenario-matrix, installed-Windows or display-scaling pass is claimed. See [R28-4-DELIVERY.md](R28-4-DELIVERY.md) for this candidate’s test results, statuses, visual evidence limits and remaining gates. Do not infer installer or release readiness.
+
 Code candidate: `a6b38e253bb4b80a97e0c162bb4ceede658cb841`; draft [PR #226](https://github.com/uddieee33-blip/Sornio/pull/226), stacked on #225. This report and its images are documentation only. **Do not merge, distribute as commercially ready, or claim completion.** No founder usability approval has been obtained.
 
 ## Cash and change
