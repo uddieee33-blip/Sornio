@@ -197,6 +197,7 @@ async function stopBridge() {
     const reviewedOldSale = { ...oldSale, expectedTotalPaise: oldQuote.totalPaise, reviewDigest: oldQuote.reviewDigest };
     await native('prepare_local_checkout', { request: reviewedOldSale }); await native('post_local_invoice', { request: reviewedOldSale }); await native('clear_local_checkout', { operationId: 'legacy-sale', saved: true });
     await ready(); assert.equal(await button('Print customer statement').count(), 0, 'Changed ledger must invalidate the old print snapshot'); await button('Open customer named-account').click();
+    await page.getByText('Advanced account correction', { exact: true }).click();
     await label('Existing credit invoice ID').fill('legacy-sale'); await label('Existing source customer ID').fill('legacy-ref'); await label('Credit link reason').fill('Match the original shop book');
     loseLink = true; await button('Link existing credit sale').click(); await alert('Lost link reply').waitFor();
     await ready(); await button('Link existing credit sale').click(); await panel.getByText('Existing credit sale linked. Original invoice and transfer history were retained.', { exact: true }).waitFor();

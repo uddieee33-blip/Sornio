@@ -87,7 +87,7 @@ function bridge() {
 
     // --- Supplier open + edit (UI) ---
     await page.getByRole('button', { name: 'Open supplier Acme Traders', exact: true }).click();
-    await page.getByRole('heading', { name: 'Acme Traders · acme', exact: true }).waitFor();
+    await page.getByRole('heading', { name: 'Acme Traders', exact: true }).waitFor();
     await button('Edit supplier profile').click();
     await label('Phone').fill('9123456780');
     await button('Save supplier').click();
@@ -103,7 +103,7 @@ function bridge() {
     await page.getByRole('list', { name: 'Suppliers', exact: true }).getByText('Acme Traders', { exact: false }).waitFor();
     assert.equal((await rawScoped('find_local_suppliers', { search: 'acme', includeArchived: false })).value.length, 0);
     await page.getByRole('button', { name: 'Open supplier Acme Traders', exact: true }).click();
-    await page.getByRole('heading', { name: 'Acme Traders · acme', exact: true }).waitFor();
+    await page.getByRole('heading', { name: 'Acme Traders', exact: true }).waitFor();
     await button('Restore supplier').click();
     await page.getByText('Supplier restored.', { exact: true }).waitFor();
     await page.getByLabel('Show archived suppliers').uncheck();
