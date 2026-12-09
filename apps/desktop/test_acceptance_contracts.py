@@ -237,8 +237,18 @@ class WorkAreaNavigation(unittest.TestCase):
         helper = source.split("def open_register_row(prefix, label, identifier):", 1)[1].split("\ndef ", 1)[0]
         self.assertIn('f"{prefix} {label}"', helper)
         self.assertIn('f"{prefix} {identifier}"', helper)
-        self.assertIn("if identifier not in automation_id:", helper)
-        self.assertIn("native_activation.invoke_button(row)", helper)
+        self.assertIn("native_activation.invoke_button(row.wrapper_object())", helper)
+        # Exact accessible-name matching: a substring match would accept a
+        # neighbouring "Native credit customer 2".
+        self.assertNotIn("partial=True", helper)
+        # The row's automation id is React's, not the saved id: requiring the
+        # saved id inside it rejected a row that was plainly on screen (run
+        # 48180532942). Identity is verified on the OPENED record instead, which
+        # the customer panel renders as `Account reference {id}`.
+        self.assertNotIn("automation_id", helper)
+        self.assertIn('identifier in "".join(ui_texts())', helper)
+        panel = (ROOT / "apps/desktop/src/CustomerPanel.tsx").read_text(encoding="utf-8")
+        self.assertIn("Account reference ${selected.id}", panel)
         # Every call states both the visible label and the saved identifier.
         calls = re.findall(r"(?<!def )open_register_row\(([^)]*)\)", source)
         self.assertTrue(calls)

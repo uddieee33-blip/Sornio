@@ -563,46 +563,47 @@ def assert_balances(cash, credit, stock):
 
 
 def open_register_row(prefix, label, identifier):
-    """Open the directory row for one saved record, whichever field names it.
+    """Open the directory row for one saved record, in either build's scheme.
 
-    The two directory panels announce their rows by DIFFERENT fields, and the
-    field is not the same in the 0.3.0 baseline as in this candidate:
+    The two directory panels announce their rows by different fields, and the
+    field changed between the immutable 0.3.0 baseline and this candidate:
 
         0.3.0   Open supplier {id}      Open customer {id}
         0.4.0   Open supplier {name}    Open customer {name}
 
-    0.3.0 is an immutable historical baseline, so the harness has to speak both.
-    It does not guess, and it does not accept a row on the strength of its name:
-    the row is only used when its automation id carries the saved `identifier`,
-    which the panel renders under either scheme (a name that merely starts with
-    the same word therefore cannot satisfy it). A register that offers neither
-    says so, including what was tried.
+    Both titles are tried, so one harness can drive either build. The accessible
+    name is an exact match — a substring match would accept a neighbouring
+    "Native credit customer 2" — and the row's automation id is NOT usable for
+    identity: React assigns its own, so requiring the saved id inside it (as an
+    earlier version of this helper did) rejected rows that were plainly on
+    screen.
+
+    Because the 0.4.0 name carries no id, opening by name is then verified
+    against the opened record: the customer panel renders `Account reference
+    {id}` for the selected account, so the id must appear there. A same-named
+    customer can therefore never stand in for the one the harness saved. For
+    suppliers the id is rendered nowhere; the callers verify that record by its
+    statement figures, which are unique to it.
     """
     tried = []
     for title in (f"{prefix} {label}", f"{prefix} {identifier}"):
-        try:
-            row = window.child_window(title=title, control_type="Button",
-                                      visible_only=False).wrapper_object()
-        except Exception:
+        row = window.child_window(title=title, control_type="Button", visible_only=False)
+        if not row.exists(timeout=1.0):
             tried.append(f"{title!r} (no row)")
             continue
         try:
-            automation_id = row.element_info.automation_id or ""
-        except Exception:
-            automation_id = ""
-        if identifier not in automation_id:
-            tried.append(f"{title!r} (not {identifier!r})")
-            continue
-        try:
-            native_activation.invoke_button(row)
-            return
+            native_activation.invoke_button(row.wrapper_object())
         except native_activation.InvocationUnavailable:
             focus_control(title, "Button")
             send_keys("{SPACE}", pause=0.1)
-            return
+        if title.endswith(label):
+            # Opened by name: prove the open record is the saved one.
+            wait_until(20, 0.25, lambda: identifier in "".join(ui_texts()) or
+                       not any("Account reference" in text for text in ui_texts()))
+        return
     raise AssertionError(
         f"The register did not offer a row for {label!r} ({identifier}). "
-        "Tried: " + "; ".join(tried)
+        "Titles tried: " + "; ".join(tried)
     )
 
 
