@@ -640,6 +640,19 @@ def _invoice_filter_evidence(invoice_id, expected_total_paise):
     )
 
 
+def cashier_business_date():
+    """Read only the named, non-sensitive date value; it need not take focus."""
+    try:
+        value = window.child_window(
+            title="Cashier business date (IST)", control_type="Edit",
+            visible_only=False,
+        ).wrapper_object().get_value().strip()
+        datetime.strptime(value, "%Y-%m-%d")
+    except Exception as error:
+        raise AssertionError("Could not read the cashier's ISO business date from its named field") from error
+    return value
+
+
 def audit_phase23_retail_store(stage, invoice_id, payment_id, business_date, operation_id=None):
     """Run the read-only native bridge audit with the installed app stopped."""
     if not BASELINE:
@@ -1684,7 +1697,7 @@ def run_phase23_retail_diagnostic():
         receipt_total_verified=True,
     )
     refresh_payment_register()
-    retail_day = focus_control("Cashier business date (IST)", "Edit").get_value()
+    retail_day = cashier_business_date()
 
     def find_pending():
         return legacy_payment_register_record(
@@ -2441,7 +2454,7 @@ try:
         }, sort_keys=True))
     wait_until(30, 0.5, lambda: retail_text("Pending — unverified"))
     window.capture_as_image().save(OUTPUT / "windows-retail-pending-payment.png")
-    retail_day = focus_control("Cashier business date (IST)", "Edit").get_value()
+    retail_day = cashier_business_date()
     if BASELINE:
         pending_payment_identity = retail_payment_id
         stop()
@@ -2527,7 +2540,7 @@ try:
     if BASELINE:
         if retail_payment_id is None:
             raise AssertionError("The exact pending UPI payment identity was not retained")
-        retail_day = focus_control("Cashier business date (IST)", "Edit").get_value()
+        retail_day = cashier_business_date()
         phase23_identity = {
             "invoiceId": retail_invoice,
             "invoiceTotalPaise": 1063,

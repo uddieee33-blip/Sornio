@@ -1447,6 +1447,9 @@ class RetailRegisterSpeaksBothBuilds(unittest.TestCase):
         self.assertIn("pending_upi_listed", source)
         self.assertIn("legacy_payment_register_record", source)
         self.assertIn("exact_manual_match_payment_id", source)
+        self.assertIn("def cashier_business_date():", source)
+        self.assertIn('datetime.strptime(value, "%Y-%m-%d")', source)
+        self.assertNotIn('focus_control("Cashier business date (IST)", "Edit")', source)
         self.assertIn("retail_payment_id", source)
         # The current app keeps its accessible group assertion; baseline requires
         # a same-row fragmented Text/Button correlation and native SQLCipher audit.
