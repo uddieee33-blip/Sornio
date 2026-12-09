@@ -1779,7 +1779,19 @@ def run_phase23_retail_diagnostic():
     assert str(UUID(match_id)) == match_id
     stop()
     audit_phase23_retail_store("reconciled", invoice_id, payment_id, retail_day, match_id)
-    launch()
+    try:
+        launch()
+    except Exception as error:
+        try:
+            copy = visible_product_labels()[:24] if window is not None else []
+        except Exception:
+            copy = []
+        print("PHASE23_RESTART_AFTER_RECONCILED_AUDIT " + json.dumps({
+            "errorType": type(error).__name__,
+            "message": str(error)[:1200],
+            "visibleCopy": copy,
+        }, sort_keys=True))
+        raise
     saved_match_id = focus_control("Saved retail operation ID", "Edit").get_value()
     if saved_match_id != match_id:
         raise AssertionError("Manual-match operation identity changed after restart")

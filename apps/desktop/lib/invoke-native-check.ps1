@@ -28,9 +28,18 @@ function Invoke-NativeCheck([string] $stage, [string[]] $stageArgs) {
   # by the native command, so a nonzero exit keeps failing the stage.
   & python @cmd 2>&1 | Tee-Object -Variable nativeOut
   if ($LASTEXITCODE -ne 0) {
-    # 200 lines covers the full label dump (<=160) plus the traceback, so the
-    # editor status that names a refused save survives in the annotation.
-    $tail = (($nativeOut | Select-Object -Last 200) -join "`n") -replace '%','%25' -replace "`r",'%0D' -replace "`n",'%0A'
+    # Surface focused failure markers first: the full accessibility evidence can
+    # exceed GitHub's annotation limit and otherwise hide the root exception.
+    $focused = @($nativeOut | Where-Object {
+      $_ -match 'PHASE23_RESTART_AFTER_|PHASE23_TARGETED_RETAIL_DIAGNOSTIC|TimeoutError:|AssertionError:|RuntimeError:'
+    } | Select-Object -Last 12)
+    if ($focused.Count -gt 0) {
+      $detail = ($focused -join "`n")
+    } else {
+      # 200 lines covers the full label dump (<=160) plus the traceback.
+      $detail = (($nativeOut | Select-Object -Last 200) -join "`n")
+    }
+    $tail = $detail -replace '%','%25' -replace "`r",'%0D' -replace "`n",'%0A'
     Write-Output ("::error::check-native failed at '$stage': $tail")
     throw "Native acceptance failed: $stage"
   }

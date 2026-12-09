@@ -859,10 +859,12 @@ class KeystrokeReliability(unittest.TestCase):
     def test_failure_annotation_keeps_the_full_dump_in_order(self):
         # Block-buffered stdout flushed after the stderr traceback, so the old
         # 40-line tail captured a reordered middle slice and hid the editor
-        # status. Unbuffered output plus a 200-line tail keeps the full dump.
+        # status. Focused failure markers now precede the bounded fallback dump.
         runner = (HERE / "lib" / "invoke-native-check.ps1").read_text(encoding="utf-8")
         self.assertIn("$env:PYTHONUNBUFFERED = '1'", runner)
         self.assertIn("Select-Object -Last 200", runner)
+        self.assertIn("PHASE23_RESTART_AFTER_", runner)
+        self.assertIn("$focused.Count -gt 0", runner)
         self.assertNotIn("Select-Object -Last 40", runner)
         # The interpreter flag must not change the forwarded argv contract.
         self.assertIn("$cmd = @('apps/desktop/check-native.py') + $stageArgs", runner)
