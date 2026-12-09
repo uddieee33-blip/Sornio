@@ -607,6 +607,11 @@ def open_register_row(prefix, label, identifier):
     )
 
 
+# Where the installed stage runner records how far purchasing got, so the
+# persisted-store audit can tell "stopped early" from "lost data".
+PURCHASING_STAGE = OUTPUT / "purchasing-stage.json"
+
+
 def mark_purchasing_stage(stage):
     """Record the installed purchasing step the UI has reached."""
     record = {

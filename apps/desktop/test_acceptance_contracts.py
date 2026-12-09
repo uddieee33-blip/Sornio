@@ -1357,6 +1357,54 @@ class PaymentRecordScope(unittest.TestCase):
         self.assertIn('retail_text("Externally verified: ₹0.00")', self.source)
 
 
+class NoUndefinedModuleNames(unittest.TestCase):
+    """The acceptance harness must not reference a name it never defines.
+
+    A NameError is the one breakage a static test can catch for free, and it is
+    the most expensive kind here: it fires 40 minutes into a Windows run, after
+    the installer has been built. Editing this file with block-level surgery
+    removed PURCHASING_STAGE along with an unrelated helper, and the only
+    symptom was `NameError: name 'PURCHASING_STAGE' is not defined` at the
+    purchasing stage of the next run.
+    """
+
+    MODULES = (NATIVE, GST_SCENARIO, AUDIT,
+               HERE / "check-purchasing-audit-regression.py", HERE / "native_auth.py")
+
+    def test_no_module_references_an_undefined_global(self):
+        import builtins
+        problems = []
+        for path in self.MODULES:
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+            # __file__, __name__ and friends are module attributes, not names.
+            defined = set(dir(builtins)) | {"__file__", "__name__", "__doc__", "__package__"}
+            for node in ast.walk(tree):
+                if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                    defined.add(node.name)
+                elif isinstance(node, ast.Name) and isinstance(node.ctx, (ast.Store, ast.Del)):
+                    defined.add(node.id)
+                elif isinstance(node, (ast.Import, ast.ImportFrom)):
+                    for alias in node.names:
+                        defined.add((alias.asname or alias.name).split(".")[0])
+                elif isinstance(node, ast.arg):
+                    defined.add(node.arg)
+                elif isinstance(node, ast.ExceptHandler) and node.name:
+                    defined.add(node.name)
+                elif isinstance(node, ast.Global):
+                    defined.update(node.names)
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load):
+                    if node.id not in defined:
+                        problems.append(f"{path.name}:{node.lineno}: {node.id}")
+        self.assertEqual(problems, [], "undefined names in the acceptance harness")
+
+    def test_the_stage_marker_path_is_defined_where_it_is_written(self):
+        source = module_source(NATIVE)
+        self.assertIn('PURCHASING_STAGE = OUTPUT / "purchasing-stage.json"', source)
+        self.assertLess(source.index('PURCHASING_STAGE = OUTPUT'),
+                        source.index("PURCHASING_STAGE.write_text"))
+
+
 class PurchasingCompletion(unittest.TestCase):
     """The supplier row the audit reads must be written before the audit runs.
 
