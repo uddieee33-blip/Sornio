@@ -18,6 +18,13 @@ def compact_accessible_text(parts: list[str] | tuple[str, ...]) -> str:
     return re.sub(r"\s+", "", text).casefold()
 
 
+def contains_accessible_phrase(
+    fragments: list[str] | tuple[str, ...], phrase: str,
+) -> bool:
+    """Match expected visible copy even when WebView2 splits UIA text nodes."""
+    return compact_accessible_text([phrase]) in compact_accessible_text(fragments)
+
+
 def invoice_lookup_evidence(
     lookup_value: str | None,
     expected_invoice_id: str,

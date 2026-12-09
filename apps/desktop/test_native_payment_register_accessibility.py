@@ -3,6 +3,7 @@ from uuid import UUID
 
 from payment_register_accessibility import (
     allocation_row_evidence,
+    contains_accessible_phrase,
     exact_manual_match_payment_id,
     invoice_lookup_evidence,
 )
@@ -13,6 +14,16 @@ OTHER_PAYMENT_ID = "598cf326-8321-45a2-a575-dece6d53c0fa"
 
 
 class LegacyPaymentRegisterAccessibility(unittest.TestCase):
+    def test_visible_summary_copy_can_be_split_across_webview_text_nodes(self):
+        self.assertTrue(contains_accessible_phrase(
+            ["Externally verified:", "₹", "0.00"],
+            "Externally verified: ₹0.00",
+        ))
+        self.assertFalse(contains_accessible_phrase(
+            ["Externally verified:", "₹", "5.63"],
+            "Externally verified: ₹0.00",
+        ))
+
     def test_invoice_filter_requires_exact_identity_and_fragmented_total(self):
         evidence = invoice_lookup_evidence(
             "invoice-expected", "invoice-expected",

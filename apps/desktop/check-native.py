@@ -473,6 +473,10 @@ def message_visible(text):
     return any(text in t for t in ui_texts())
 
 
+def message_visible_across_fragments(text):
+    return payment_register_accessibility.contains_accessible_phrase(ui_texts(), text)
+
+
 def _control_type(control):
     try:
         return control.element_info.control_type or "Unknown"
@@ -1818,7 +1822,7 @@ def run_phase23_retail_diagnostic():
         )
         raise AssertionError("The same payment did not return in its persisted reconciled state: "
                              + json.dumps(reconciled_state["diagnostic"], sort_keys=True))
-    wait_until(30, 0.5, lambda: message_visible("Externally verified: ₹0.00"))
+    wait_until(30, 0.5, lambda: message_visible_across_fragments("Externally verified: ₹0.00"))
     print("PHASE23_LEGACY_UIA_ROW " + json.dumps({
         "stage": "reconciled",
         "invoiceFilter": invoice_id,
