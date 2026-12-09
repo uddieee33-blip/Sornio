@@ -1700,6 +1700,12 @@ def run_phase23_retail_diagnostic():
     """Focused baseline split-payment registration/match/restart diagnostic."""
     if not BASELINE:
         raise AssertionError("The targeted Phase 23 diagnostic must use immutable 0.3.0")
+    activate_work_area("operations")
+    empty_register_copy_before_lookup = wait_until(
+        15, 0.25, payment_register_empty_state_visible,
+    )
+    if not empty_register_copy_before_lookup:
+        raise AssertionError("A fresh workspace did not render its initial empty payment-register copy")
     activate_work_area("counter")
     fill("Search items for sale", "NATIVE-RICE")
     activate("Add Sample native rice to sale")
@@ -1716,11 +1722,6 @@ def run_phase23_retail_diagnostic():
     assert_saved_total("10.63")
     activate("Start next sale")
     activate_work_area("operations")
-    empty_register_copy_before_lookup = wait_until(
-        15, 0.25, payment_register_empty_state_visible,
-    )
-    if not empty_register_copy_before_lookup:
-        raise AssertionError("The initial empty payment register did not render its empty-state copy")
     fill("Invoice ID for payment records", invoice_id)
     record_payment_register_diagnostic(
         "diagnostic-lookup-entered-before-refresh", invoice_id, "10.63",
