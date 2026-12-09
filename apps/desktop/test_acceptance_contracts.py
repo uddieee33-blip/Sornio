@@ -1672,6 +1672,12 @@ class RetailWindowDiscipline(unittest.TestCase):
         self.assertIn("if: ${{ !inputs.phase23_retail_diagnostic_only }}", windows_workflow)
         self.assertIn("check-phase23-retail-diagnostic.ps1", diagnostic_workflow)
         self.assertNotIn("run-phase23-workload.py", diagnostic_workflow)
+        diagnostic_ps = (HERE / "check-phase23-retail-diagnostic.ps1").read_text(encoding="utf-8")
+        for failure_artifact in (
+            "native-diagnostic.json", "windows-local-failure.png",
+            "windows-local-failure-labels.txt",
+        ):
+            self.assertIn(failure_artifact, diagnostic_ps)
         audit = (HERE / "check-phase23-retail-store.py").read_text(encoding="utf-8")
         for independent_assertion in (
             'invoice.get("totalPaise") != 1063',

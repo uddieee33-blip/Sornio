@@ -64,7 +64,8 @@ try {
   $nativeDir = Join-Path (Get-Location) 'dist/native-review'
   if (Test-Path -LiteralPath $nativeDir) {
     Get-ChildItem -LiteralPath $nativeDir -File | Where-Object {
-      $_.Name -like 'phase23-*' -or $_.Name -like 'windows-phase23-*'
+      $_.Name -like 'phase23-*' -or $_.Name -like 'windows-phase23-*' -or
+      $_.Name -in @('native-diagnostic.json', 'windows-local-failure.png', 'windows-local-failure-labels.txt')
     } | Copy-Item -Destination $OutputDir -Force
   }
   Get-NetFirewallRule -Name "$prefix-*" -ErrorAction SilentlyContinue | Remove-NetFirewallRule

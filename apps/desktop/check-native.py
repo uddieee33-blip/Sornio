@@ -813,7 +813,15 @@ def record_payment_register_diagnostic(stage, invoice_id, expected_total,
         json.dumps({"snapshots": PAYMENT_REGISTER_DIAGNOSTICS}, indent=2) + "\n",
         encoding="utf-8",
     )
-    print("PHASE23_PAYMENT_REGISTER_DIAGNOSTIC " + json.dumps(evidence, sort_keys=True))
+    print("PHASE23_PAYMENT_REGISTER_DIAGNOSTIC " + json.dumps({
+        key: evidence[key] for key in (
+            "stage", "baseline_mode", "current_work_area", "work_area_visible",
+            "expected_invoice_id", "lookup_value_matches_expected",
+            "invoice_line_returned", "saved_total_returned", "legacy_upi_row_returned",
+            "legacy_payment_id_rendered", "empty_register_copy_visible",
+            "transaction_returned_for_expected_invoice",
+        )
+    }, sort_keys=True))
     return evidence
 
 
@@ -1729,7 +1737,19 @@ def run_phase23_retail_diagnostic():
     window.capture_as_image().save(OUTPUT / "windows-phase23-retail-pending.png")
     stop()
     audit_phase23_retail_store("pending", invoice_id, payment_id, retail_day)
-    launch()
+    try:
+        launch()
+    except Exception as error:
+        try:
+            copy = visible_product_labels()[:24] if window is not None else []
+        except Exception:
+            copy = []
+        print("PHASE23_RESTART_AFTER_PENDING_AUDIT " + json.dumps({
+            "errorType": type(error).__name__,
+            "message": str(error)[:1200],
+            "visibleCopy": copy,
+        }, sort_keys=True))
+        raise
     activate_work_area("operations")
     fill("Invoice ID for payment records", invoice_id)
     refresh_payment_register()
