@@ -36,6 +36,12 @@ on:
       - 'docs/reviews/phase23-windows-pilot-readiness.md'
       - 'docs/reviews/windows-physical-bench-and-pilot-readiness.md'
   workflow_dispatch:
+    inputs:
+      phase23_retail_diagnostic_only:
+        description: Run only the bounded immutable 0.3.0 payment-register diagnostic
+        required: false
+        type: boolean
+        default: false
 permissions:
   contents: read
   actions: read
@@ -45,7 +51,16 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  phase23-retail-diagnostic:
+    name: Bounded Phase 23 legacy retail diagnostic only
+    if: ${{ inputs.phase23_retail_diagnostic_only }}
+    uses: ./.github/workflows/windows-phase23-retail-diagnostic.yml
+    permissions:
+      contents: read
+      actions: read
+
   local-windows:
+    if: ${{ !inputs.phase23_retail_diagnostic_only }}
     runs-on: windows-latest
     # The installed-application acceptance runs the whole installed-app
     # lifecycle, not just the first assertion. It previously finished early
@@ -372,6 +387,7 @@ jobs:
           retention-days: 7
 
   phase23-upgrade-offline-scale:
+    if: ${{ !inputs.phase23_retail_diagnostic_only }}
     name: Phase 23 upgrade (0.3.0 -> 0.4.0), offline install & 10k/50k scale
     needs: local-windows
     runs-on: windows-latest
@@ -517,7 +533,7 @@ jobs:
   installed-gst:
     name: Installed nonzero GST and persisted financial audit
     needs: local-windows
-    if: ${{ !cancelled() && needs.local-windows.outputs.gst-input-uploaded == 'true' }}
+    if: ${{ !inputs.phase23_retail_diagnostic_only && !cancelled() && needs.local-windows.outputs.gst-input-uploaded == 'true' }}
     runs-on: windows-latest
     timeout-minutes: 90
     env:
