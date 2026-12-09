@@ -131,12 +131,23 @@ try {
   # 2. Seed realistic data inside the installed 0.3.0 application offline
   Write-Stage 'upgrade-2: seed genuine 0.3.0 workspace offline'
   $env:SORNIO_REVIEW_EXE = $oldApp
+  $env:SORNIO_REVIEW_BRIDGE = $auditBridge
+  $env:SORNIO_REVIEW_DEVICE_DIR = $dataDir
   # 0.3.0 predates UI localization: it has no `ui-language` picker, so the
   # Assamese acceptance stages cannot run against it. State that explicitly; the
   # current build still asserts them in the main installed-app fixture.
-  $nativeDiagnostic = Join-Path (Get-Location) 'dist/native-review/phase23-payment-register-diagnostic.json'
-  $nativeFailureImage = Join-Path (Get-Location) 'dist/native-review/windows-phase23-payment-register-diagnostic.png'
-  Remove-Item -LiteralPath $nativeDiagnostic, $nativeFailureImage -Force -ErrorAction SilentlyContinue
+  $nativeEvidence = @(
+    (Join-Path (Get-Location) 'dist/native-review/phase23-payment-register-diagnostic.json'),
+    (Join-Path (Get-Location) 'dist/native-review/windows-phase23-payment-register-diagnostic.png'),
+    (Join-Path (Get-Location) 'dist/native-review/phase23-retail-identity.json'),
+    (Join-Path (Get-Location) 'dist/native-review/phase23-payment-store-pending.json'),
+    (Join-Path (Get-Location) 'dist/native-review/phase23-payment-store-reconciled.json'),
+    (Join-Path (Get-Location) 'dist/native-review/windows-retail-pending-payment.png'),
+    (Join-Path (Get-Location) 'dist/native-review/windows-retail-reconciliation.png'),
+    (Join-Path (Get-Location) 'dist/native-review/windows-phase23-retail-pending.png'),
+    (Join-Path (Get-Location) 'dist/native-review/windows-phase23-retail-reconciled.png')
+  )
+  Remove-Item -LiteralPath $nativeEvidence -Force -ErrorAction SilentlyContinue
   try {
     Invoke-NativeCheck 'seed 0.3.0 installed workspace' @('--baseline')
   }
@@ -144,7 +155,7 @@ try {
     # The native harness writes its UIA snapshot at each lookup transition. Copy
     # it even when acceptance throws so the uploaded Phase 23 artifact retains
     # the evidence needed to distinguish a wrong ID/view from a missing render.
-    foreach ($diagnostic in @($nativeDiagnostic, $nativeFailureImage)) {
+    foreach ($diagnostic in $nativeEvidence) {
       if (Test-Path -LiteralPath $diagnostic -PathType Leaf) {
         Copy-Item -LiteralPath $diagnostic -Destination $OutputDir -Force
       }
@@ -397,5 +408,8 @@ finally {
   Write-Output "::notice::PHASE23_UPGRADE_EVIDENCE $compact"
   Get-NetFirewallRule -Name "$prefix-*" -ErrorAction SilentlyContinue | Remove-NetFirewallRule
   Remove-Item Env:SORNIO_REVIEW_EXE -ErrorAction SilentlyContinue
+  Remove-Item Env:SORNIO_REVIEW_BRIDGE -ErrorAction SilentlyContinue
+  Remove-Item Env:SORNIO_REVIEW_DEVICE_DIR -ErrorAction SilentlyContinue
+  Remove-Item Env:SORNIO_REVIEW_OWNER_PASSWORD -ErrorAction SilentlyContinue
   if (Test-Path -LiteralPath $oldBinCopy) { Remove-Item -LiteralPath $oldBinCopy -Force -ErrorAction SilentlyContinue }
 }

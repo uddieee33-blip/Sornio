@@ -13,6 +13,7 @@ import sys
 import time
 import traceback
 from datetime import datetime, timezone
+from decimal import Decimal
 from uuid import UUID, uuid4
 
 from pywinauto import Application, Desktop
@@ -29,6 +30,7 @@ import native_activation  # noqa: E402
 import native_focus  # noqa: E402
 import native_auth  # noqa: E402
 import native_appearance  # noqa: E402
+import payment_register_accessibility  # noqa: E402
 
 EXE = Path(os.environ.get("SORNIO_REVIEW_EXE", "apps/desktop/src-tauri/target/release/sornio-desktop.exe")).resolve()
 OUTPUT = Path("dist/native-review")
@@ -471,6 +473,252 @@ def message_visible(text):
     return any(text in t for t in ui_texts())
 
 
+def _control_type(control):
+    try:
+        return control.element_info.control_type or "Unknown"
+    except Exception:
+        return "Unknown"
+
+
+def _control_text(control):
+    # Never read edit/value patterns here. In particular, the bank reference,
+    # customer fields and credentials are not eligible for diagnostic capture.
+    if _control_type(control) not in ("Text", "Button", "Group", "Header", "ListItem"):
+        return ""
+    try:
+        return control.window_text().strip()
+    except Exception:
+        return ""
+
+
+def _subtree_controls(control):
+    """A bounded UIA subtree including its root, with stale-element tolerance."""
+    controls = [control]
+    try:
+        controls.extend(control.descendants()[:250])
+    except Exception:
+        pass
+    return controls
+
+
+def _parent_control(control):
+    try:
+        return control.parent()
+    except Exception:
+        return None
+
+
+def _safe_payment_fragments(texts, invoice_id=None):
+    """Allowlist native payment evidence; never log arbitrary visible copy."""
+    safe = set()
+    payment_id_pattern = r"(?i)payment\s*id\s*:\s*([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})"
+    action_pattern = r"(?i)^review manual match\s+([0-9a-f-]{36})$"
+    amount_pattern = r"₹\s*([0-9]+(?:\.[0-9]{2})?)"
+    joined = " ".join(str(raw or "") for raw in texts)
+    if invoice_id and invoice_id in joined:
+        safe.add("Invoice ID " + invoice_id)
+    for match in re.finditer(payment_id_pattern, joined):
+        safe.add("Payment ID: " + match.group(1).lower())
+    for raw in texts:
+        text = str(raw or "")
+        action = re.fullmatch(action_pattern, text.strip())
+        if action:
+            safe.add("Review manual match " + action.group(1).lower())
+    if re.search(r"\bUPI\b", joined, re.IGNORECASE):
+        safe.add("UPI")
+    for match in re.finditer(amount_pattern, joined):
+        safe.add("₹" + match.group(1))
+    compact = payment_register_accessibility.compact_accessible_text([joined])
+    for phrase, token in (
+        ("Pending — unverified", "pending—unverified"),
+        ("Manually matched — not externally verified", "manuallymatched—notexternallyverified"),
+        ("Externally verified: ₹0.00", "externallyverified:₹0.00"),
+    ):
+        if token in compact:
+            safe.add(phrase)
+    if "Invoice payment register" in joined:
+        safe.add("Invoice payment register")
+    return sorted(safe)
+
+
+def _legacy_payment_row_context(payment_id, expected_status, require_manual_match_action,
+                                expected_invoice, expected_total_paise):
+    """Find the nearest UIA ancestor that proves one exact legacy payment row.
+
+    0.3.0 exposes payment copy as individual Text descendants and names its
+    action with the payment UUID. We climb only from that UUID/action to the
+    nearest subtree that contains exactly one Payment ID label and all expected
+    row fields. A larger ancestor containing several rows is rejected by the
+    one-label / one-action checks in the pure evaluator.
+    """
+    expected_action = f"Review manual match {payment_id}"
+    anchors = []
+    for control in ui_descendants():
+        name = _control_text(control)
+        kind = _control_type(control)
+        if (kind == "Button" and name == expected_action) or (
+                kind == "Text" and (payment_id in name or "Payment ID:" in name)):
+            anchors.append(control)
+    candidates = []
+    diagnostics = []
+    for anchor in anchors[:60]:
+        current = anchor
+        chain = []
+        seen_controls = set()
+        for _ in range(9):
+            if current is None:
+                break
+            try:
+                identity = tuple(current.element_info.runtime_id)
+            except Exception:
+                identity = id(current)
+            if identity in seen_controls:
+                break
+            seen_controls.add(identity)
+            chain.append(_control_type(current))
+            controls = _subtree_controls(current)
+            pairs = [(item, _control_text(item)) for item in controls]
+            texts = [text for _, text in pairs if text]
+            actions = [text for item, text in pairs
+                       if _control_type(item) == "Button" and text.startswith("Review manual match ")]
+            evidence = payment_register_accessibility.allocation_row_evidence(
+                texts,
+                actions,
+                payment_id=payment_id,
+                amount_paise=563,
+                expected_status=expected_status,
+                require_manual_match_action=require_manual_match_action,
+            )
+            child_type_counts = {}
+            for item in controls[:250]:
+                kind = _control_type(item)
+                child_type_counts[kind] = child_type_counts.get(kind, 0) + 1
+            if evidence["complete"]:
+                candidates.append({
+                    "control_count": len(controls),
+                    "ancestor_control_types": list(chain),
+                    "child_control_type_counts": child_type_counts,
+                    "evidence": evidence,
+                    "safe_fragments": _safe_payment_fragments(texts, expected_invoice),
+                })
+                break
+            if len(diagnostics) < 12:
+                diagnostics.append({
+                    "ancestor_control_types": list(chain),
+                    "child_control_type_counts": child_type_counts,
+                    "evidence": evidence,
+                    "safe_fragments": _safe_payment_fragments(texts, expected_invoice),
+                })
+            parent = _parent_control(current)
+            if parent is None or parent is current:
+                break
+            current = parent
+
+    # Multiple anchors in the same native row can produce equivalent snapshots.
+    # Select the smallest proved subtree; different equally-small matches are
+    # ambiguous and fail closed.
+    candidates.sort(key=lambda row: row["control_count"])
+    best = candidates[0] if candidates else None
+    if best and sum(row["control_count"] == best["control_count"] for row in candidates) > 1:
+        signatures = {tuple(row["safe_fragments"]) for row in candidates
+                      if row["control_count"] == best["control_count"]}
+        if len(signatures) > 1:
+            best = None
+    return best, diagnostics
+
+
+def _invoice_filter_evidence(invoice_id, expected_total_paise):
+    try:
+        lookup = window.child_window(
+            title="Invoice ID for payment records", control_type="Edit",
+            visible_only=False,
+        ).wrapper_object().get_value()
+    except Exception:
+        lookup = None
+    return payment_register_accessibility.invoice_lookup_evidence(
+        lookup, invoice_id, ui_texts(), invoice_total_paise=expected_total_paise,
+    )
+
+
+def audit_phase23_retail_store(stage, invoice_id, payment_id, business_date, operation_id=None):
+    """Run the read-only native bridge audit with the installed app stopped."""
+    if not BASELINE:
+        return
+    bridge = os.environ.get("SORNIO_REVIEW_BRIDGE")
+    device_dir = os.environ.get("SORNIO_REVIEW_DEVICE_DIR")
+    if not bridge or not device_dir:
+        raise AssertionError("Phase 23 native payment audit needs the authorized device-mode bridge")
+    output = OUTPUT / f"phase23-payment-store-{stage}.json"
+    command = [
+        sys.executable, "apps/desktop/check-phase23-retail-store.py",
+        "--bridge", bridge,
+        "--device-dir", device_dir,
+        "--invoice-id", invoice_id,
+        "--payment-id", payment_id,
+        "--business-date", business_date,
+        "--stage", stage,
+        "--output", str(output),
+    ]
+    if stage == "reconciled":
+        if not operation_id:
+            raise AssertionError("Reconciled native audit requires the saved match operation ID")
+        command.extend([
+            "--prior-pending", str(OUTPUT / "phase23-payment-store-pending.json"),
+            "--operation-id", operation_id,
+        ])
+    env = {**os.environ, "SORNIO_REVIEW_OWNER_PASSWORD": PASSWORD}
+    result = subprocess.run(command, env=env, check=False)
+    if result.returncode != 0:
+        raise AssertionError(f"Independent native {stage} payment-store audit failed ({result.returncode})")
+
+
+def legacy_payment_register_record(invoice_id, expected_total_paise, payment_id,
+                                   expected_status, require_manual_match_action):
+    """Return a single baseline payment proven by fragmented native UIA text."""
+    invoice_evidence = _invoice_filter_evidence(invoice_id, expected_total_paise)
+    if not (invoice_evidence["lookup_matches_expected_invoice"] and
+            invoice_evidence["saved_total_visible_for_filtered_invoice"]):
+        return None, {"invoice": invoice_evidence, "candidate_rows": []}
+
+    if payment_id is None:
+        possible_ids = []
+        for button in ui_descendants(control_type="Button"):
+            name = _control_text(button)
+            parsed = payment_register_accessibility.exact_manual_match_payment_id(name)
+            if parsed:
+                possible_ids.append(parsed)
+    else:
+        possible_ids = [str(UUID(payment_id))]
+
+    matches = []
+    candidate_rows = []
+    for candidate_id in sorted(set(possible_ids))[:12]:
+        context, diagnostics = _legacy_payment_row_context(
+            candidate_id, expected_status, require_manual_match_action,
+            invoice_id, expected_total_paise,
+        )
+        candidate_rows.extend(diagnostics[:3])
+        if context:
+            matches.append((candidate_id, context))
+    # R27's unique-action requirement is retained and strengthened: the exact
+    # payment ID must be the only matching native row, never the first button.
+    if len(matches) != 1:
+        return None, {
+            "invoice": invoice_evidence,
+            "candidate_payment_ids": sorted(set(possible_ids)),
+            "matching_row_count": len(matches),
+            "candidate_rows": candidate_rows[:8],
+        }
+    candidate_id, context = matches[0]
+    return {"payment_id": candidate_id, **context,
+            "invoice_evidence": invoice_evidence}, {
+        "invoice": invoice_evidence,
+        "candidate_payment_ids": [candidate_id],
+        "matching_row_count": 1,
+        "selected_row": context,
+    }
+
+
 PAYMENT_REGISTER_DIAGNOSTICS = []
 
 
@@ -484,13 +732,26 @@ def record_payment_register_diagnostic(stage, invoice_id, expected_total,
     """
     texts = ui_texts()
     rendered = " ".join(text for text in texts if text)
+    expected_total_paise = int(Decimal(expected_total) * 100)
+    invoice_evidence = _invoice_filter_evidence(invoice_id, expected_total_paise)
+    legacy_status = (
+        "Manually matched — not externally verified"
+        if "reconciled" in stage else "Pending — unverified"
+    )
+    legacy_record, legacy_accessibility = (None, {})
+    if BASELINE:
+        legacy_record, legacy_accessibility = legacy_payment_register_record(
+            invoice_id, 1063, None, legacy_status,
+            require_manual_match_action="reconciled" not in stage,
+        )
+    lookup = None
     try:
         lookup = window.child_window(
             title="Invoice ID for payment records", control_type="Edit",
             visible_only=False,
         ).wrapper_object().get_value()
     except Exception:
-        lookup = None
+        pass
     try:
         work_area_visible = window.child_window(
             auto_id=f"area-{CURRENT_AREA}", visible_only=True,
@@ -504,10 +765,10 @@ def record_payment_register_diagnostic(stage, invoice_id, expected_total,
     except Exception:
         candidate_payment_group = False
 
-    legacy_row = "UPI · ₹5.63" in rendered
+    legacy_row = bool(legacy_record)
     legacy_payment_id = "Payment ID:" in rendered
-    invoice_line = f"Invoice {invoice_id}" in rendered
-    saved_total_line = "Saved total" in rendered and f"₹{expected_total}" in rendered
+    invoice_line = invoice_evidence["invoice_id_visible_in_register_copy"]
+    saved_total_line = invoice_evidence["saved_total_visible_for_filtered_invoice"]
     empty_register = "No payment details match this invoice" in rendered
     evidence = {
         "stage": stage,
@@ -518,6 +779,8 @@ def record_payment_register_diagnostic(stage, invoice_id, expected_total,
         "expected_invoice_id": invoice_id,
         "lookup_value_matches_expected": lookup == invoice_id,
         "lookup_value_present": bool(lookup),
+        "invoice_filter_evidence": invoice_evidence,
+        "legacy_payment_row_evidence": legacy_accessibility,
         "receipt_saved_total_verified_before_lookup": bool(receipt_total_verified),
         "invoice_line_returned": invoice_line,
         "saved_total_returned": saved_total_line,
@@ -526,7 +789,9 @@ def record_payment_register_diagnostic(stage, invoice_id, expected_total,
         "current_accessible_upi_group_returned": candidate_payment_group,
         "empty_register_copy_visible": empty_register,
         "transaction_returned_for_expected_invoice": (
-            invoice_line and (legacy_row and legacy_payment_id or candidate_payment_group)
+            invoice_evidence["lookup_matches_expected_invoice"]
+            and invoice_evidence["saved_total_visible_for_filtered_invoice"]
+            and (legacy_row or candidate_payment_group)
         ),
     }
     PAYMENT_REGISTER_DIAGNOSTICS.append(evidence)
@@ -1393,8 +1658,143 @@ def stop():
         time.sleep(1)
 
 
+def run_phase23_retail_diagnostic():
+    """Focused baseline split-payment registration/match/restart diagnostic."""
+    if not BASELINE:
+        raise AssertionError("The targeted Phase 23 diagnostic must use immutable 0.3.0")
+    activate_work_area("counter")
+    fill("Search items for sale", "NATIVE-RICE")
+    activate("Add Sample native rice to sale")
+    fill("Quantity for Sample native rice (pcs)", "0.250")
+    fill("Tax (%)", "0")
+    select_tender("UPI / card / split", "Split cash amount (₹)")
+    fill("Split cash amount (₹)", "5.00")
+    fill("Split UPI amount (₹)", "5.63")
+    wait_enabled("Review sale")
+    activate("Review sale")
+    activate("Confirm sale")
+    invoice_id = saved_invoice_id()
+    assert str(UUID(invoice_id)) == invoice_id
+    assert_saved_total("10.63")
+    activate("Start next sale")
+    activate_work_area("operations")
+    fill("Invoice ID for payment records", invoice_id)
+    record_payment_register_diagnostic(
+        "diagnostic-lookup-entered-before-refresh", invoice_id, "10.63",
+        receipt_total_verified=True,
+    )
+    refresh_payment_register()
+    retail_day = focus_control("Cashier business date (IST)", "Edit").get_value()
+
+    def find_pending():
+        return legacy_payment_register_record(
+            invoice_id, 1063, None, "Pending — unverified",
+            require_manual_match_action=True,
+        )
+
+    pending_state = {"record": None, "diagnostic": {}}
+    def pending_ready():
+        pending_state["record"], pending_state["diagnostic"] = find_pending()
+        return pending_state["record"] is not None
+    if not poll(45, 0.5, pending_ready):
+        (OUTPUT / "windows-phase23-payment-register-diagnostic.png").parent.mkdir(
+            parents=True, exist_ok=True,
+        )
+        window.capture_as_image().save(OUTPUT / "windows-phase23-payment-register-diagnostic.png")
+        record_payment_register_diagnostic(
+            "diagnostic-pending-row-timeout", invoice_id, "10.63",
+            receipt_total_verified=True,
+        )
+        raise AssertionError("The fragmented native UIA tree did not prove the exact pending UPI allocation: "
+                             + json.dumps(pending_state["diagnostic"], sort_keys=True))
+    payment_id = pending_state["record"]["payment_id"]
+    print("PHASE23_LEGACY_UIA_ROW " + json.dumps({
+        "stage": "pending",
+        "invoiceFilter": invoice_id,
+        "row": pending_state["record"],
+    }, sort_keys=True))
+    window.capture_as_image().save(OUTPUT / "windows-phase23-retail-pending.png")
+    stop()
+    audit_phase23_retail_store("pending", invoice_id, payment_id, retail_day)
+    launch()
+    activate_work_area("operations")
+    fill("Invoice ID for payment records", invoice_id)
+    refresh_payment_register()
+    same_pending, same_pending_diagnostic = find_pending()
+    if not same_pending or same_pending["payment_id"] != payment_id:
+        raise AssertionError("The same exact pending UPI allocation did not survive restart: "
+                             + json.dumps(same_pending_diagnostic, sort_keys=True))
+
+    fill("Bank or terminal reference (never card number)", "WINUPI123456")
+    fill("Bank statement amount (₹)", "5.63")
+    fill("Manual statement check note", "Manually compared synthetic bank statement")
+    action_name = f"Review manual match {payment_id}"
+    action_buttons = [button for button in ui_descendants(control_type="Button")
+                      if _control_text(button) == action_name]
+    if len(action_buttons) != 1:
+        raise AssertionError(f"Expected exactly one action for native payment {payment_id}; found {len(action_buttons)}")
+    native_activation.invoke_button(action_buttons[0])
+    activate("Confirm retail operation")
+    match_id = focus_control("Saved retail operation ID", "Edit").get_value()
+    assert str(UUID(match_id)) == match_id
+    stop()
+    audit_phase23_retail_store("reconciled", invoice_id, payment_id, retail_day, match_id)
+    launch()
+    saved_match_id = focus_control("Saved retail operation ID", "Edit").get_value()
+    if saved_match_id != match_id:
+        raise AssertionError("Manual-match operation identity changed after restart")
+    activate("Start next retail operation")
+    activate_work_area("operations")
+    fill("Invoice ID for payment records", invoice_id)
+    record_payment_register_diagnostic(
+        "diagnostic-reconciled-lookup-entered-before-refresh", invoice_id, "10.63",
+        receipt_total_verified=True,
+    )
+    refresh_payment_register()
+    reconciled_state = {"record": None, "diagnostic": {}}
+    def reconciled_ready():
+        reconciled_state["record"], reconciled_state["diagnostic"] = legacy_payment_register_record(
+            invoice_id, 1063, payment_id,
+            "Manually matched — not externally verified",
+            require_manual_match_action=False,
+        )
+        return reconciled_state["record"] is not None
+    if not poll(45, 0.5, reconciled_ready):
+        record_payment_register_diagnostic(
+            "diagnostic-reconciled-row-timeout", invoice_id, "10.63",
+            receipt_total_verified=True,
+        )
+        raise AssertionError("The same payment did not return in its persisted reconciled state: "
+                             + json.dumps(reconciled_state["diagnostic"], sort_keys=True))
+    wait_until(30, 0.5, lambda: message_visible("Externally verified: ₹0.00"))
+    print("PHASE23_LEGACY_UIA_ROW " + json.dumps({
+        "stage": "reconciled",
+        "invoiceFilter": invoice_id,
+        "row": reconciled_state["record"],
+    }, sort_keys=True))
+    window.capture_as_image().save(OUTPUT / "windows-phase23-retail-reconciled.png")
+    result = {
+        "status": "PASS",
+        "invoiceId": invoice_id,
+        "invoiceTotalPaise": 1063,
+        "paymentId": payment_id,
+        "cashAllocationPaise": 500,
+        "upiAllocationPaise": 563,
+        "matchOperationId": match_id,
+        "businessDate": retail_day,
+        "sourceCommit": os.environ.get("SORNIO_ACCEPTANCE_SOURCE_SHA") or os.environ.get("GITHUB_SHA"),
+        "candidate": "immutable 0.3.0 installed baseline",
+    }
+    (OUTPUT / "phase23-retail-identity.json").write_text(
+        json.dumps(result, indent=2) + "\n", encoding="utf-8",
+    )
+    print("PHASE23_TARGETED_RETAIL_DIAGNOSTIC " + json.dumps(result, sort_keys=True))
+
+
 try:
-    if sys.argv[1:] not in ([], ['--verify-preserved'], ['--gst'], ['--baseline']):
+    allowed_modes = ([], ['--verify-preserved'], ['--gst'], ['--baseline'],
+                     ['--baseline', '--phase23-retail-only'])
+    if sys.argv[1:] not in allowed_modes:
         raise ValueError('Unknown native acceptance mode')
     if '--gst' in sys.argv:
         from native_gst_scenario import run
@@ -1478,6 +1878,9 @@ try:
     wait_until(30, 0.5, lambda: message_visible("4 pcs"))
     activate("Acknowledge item save")
     window.capture_as_image().save(OUTPUT / "windows-local-stock.png")
+    if "--phase23-retail-only" in sys.argv:
+        run_phase23_retail_diagnostic()
+        sys.exit(0)
 
     # Actual bundled cashier -> authorized native posting -> encrypted SQLite.
     activate_work_area("counter")
@@ -1929,6 +2332,8 @@ try:
         return window.child_window(title=label, control_type="Group",
                                    visible_only=False).exists(timeout=0.5)
 
+    retail_payment_id = None
+
     def activate_payment_action(record_label, action):
         """Activate one action inside one named payment record.
 
@@ -1963,22 +2368,18 @@ try:
             return None
 
         def baseline_record():
-            """The 0.3.0 action, matched by prefix and restricted to the tender."""
-            tender = record_label.split()[0]
+            """Resolve only the exact legacy action proven for this payment row."""
+            if retail_payment_id is None:
+                return None
+            exact_name = f"{action} {retail_payment_id}"
+            matches = []
             for button in ui_descendants(control_type="Button"):
                 try:
-                    text = button.window_text().strip()
+                    if button.window_text().strip() == exact_name:
+                        matches.append(button)
                 except Exception:
                     continue
-                if text.startswith(action) and tender in text:
-                    return button
-            for button in ui_descendants(control_type="Button"):
-                try:
-                    if button.window_text().strip().startswith(action):
-                        return button
-                except Exception:
-                    continue
-            return None
+            return matches[0] if len(matches) == 1 else None
 
         if not poll(45, 0.5, lambda: pending_record() is not None or baseline_record() is not None):
             visible = " | ".join(visible_product_labels()[:60])
@@ -2000,10 +2401,17 @@ try:
     # own row reads "UPI · ₹5.63 · Pending — unverified · Refundable allocation
     # ₹5.63", so the same payment is identified there by that row.
     def pending_upi_listed():
-        if retail_row_ready("UPI payment ₹5.63"):
+        global retail_payment_id
+        if not BASELINE:
+            return retail_row_ready("UPI payment ₹5.63")
+        record, _diagnostic = legacy_payment_register_record(
+            retail_invoice, 1063, None, "Pending — unverified",
+            require_manual_match_action=True,
+        )
+        if record:
+            retail_payment_id = record["payment_id"]
             return True
-        return (BASELINE and message_visible("UPI · ₹5.63") and
-                message_visible("Pending — unverified"))
+        return False
 
     if not poll(45, 0.5, pending_upi_listed):
         failed_lookup = record_payment_register_diagnostic(
@@ -2020,8 +2428,33 @@ try:
             + ". Visible copy: "
             + " | ".join(visible_product_labels()[:60])[:1500]
         )
+    if BASELINE:
+        proved_pending, pending_details = legacy_payment_register_record(
+            retail_invoice, 1063, retail_payment_id, "Pending — unverified",
+            require_manual_match_action=True,
+        )
+        print("PHASE23_LEGACY_UIA_ROW " + json.dumps({
+            "stage": "pending",
+            "invoiceFilter": retail_invoice,
+            "row": proved_pending,
+            "diagnostic": pending_details,
+        }, sort_keys=True))
     wait_until(30, 0.5, lambda: retail_text("Pending — unverified"))
     window.capture_as_image().save(OUTPUT / "windows-retail-pending-payment.png")
+    retail_day = focus_control("Cashier business date (IST)", "Edit").get_value()
+    if BASELINE:
+        pending_payment_identity = retail_payment_id
+        stop()
+        audit_phase23_retail_store("pending", retail_invoice, pending_payment_identity, retail_day)
+        launch()
+        activate_work_area("operations")
+        fill("Invoice ID for payment records", retail_invoice)
+        refresh_payment_register()
+        if (not poll(45, 0.5, pending_upi_listed)
+                or retail_payment_id != pending_payment_identity):
+            raise AssertionError(
+                "The exact pending UPI allocation did not survive the audited baseline restart"
+            )
     fill("Bank or terminal reference (never card number)", "WINUPI123456")
     fill("Bank statement amount (₹)", "5.63")
     fill("Manual statement check note", "Manually compared synthetic bank statement")
@@ -2032,6 +2465,10 @@ try:
     match_id = focus_control("Saved retail operation ID", "Edit").get_value()
     assert str(UUID(match_id)) == match_id
     stop()
+    if BASELINE:
+        audit_phase23_retail_store(
+            "reconciled", retail_invoice, retail_payment_id, retail_day, match_id,
+        )
     launch()
     activate_work_area("operations")
     assert focus_control("Saved retail operation ID", "Edit").get_value() == match_id
@@ -2052,14 +2489,60 @@ try:
         "reconciled-lookup-refreshed", retail_invoice, "10.63",
         receipt_total_verified=True,
     )
-    if not poll(30, 0.5, lambda: retail_row_ready("UPI payment ₹5.63")):
+    if BASELINE:
+        if retail_payment_id is None:
+            raise AssertionError("The baseline payment ID was not pinned before manual reconciliation")
+        reconciled_state = {"record": None, "diagnostic": {}}
+        def reconciled_legacy_row_ready():
+            record, diagnostic = legacy_payment_register_record(
+                retail_invoice, 1063, retail_payment_id,
+                "Manually matched — not externally verified",
+                require_manual_match_action=False,
+            )
+            reconciled_state["record"] = record
+            reconciled_state["diagnostic"] = diagnostic
+            return record is not None
+        reconciled_row_found = poll(45, 0.5, reconciled_legacy_row_ready)
+        reconciled_diagnostic = reconciled_state["diagnostic"]
+    else:
+        reconciled_row_found = poll(30, 0.5,
+                                    lambda: retail_row_ready("UPI payment ₹5.63"))
+        reconciled_diagnostic = reconciled_snapshot
+    if not reconciled_row_found:
         raise AssertionError(
-            "The reconciled payment row did not come back after acknowledgement: "
-            + json.dumps(reconciled_snapshot, sort_keys=True)
+            "The same payment allocation did not return in its reconciled state after "
+            "restart and acknowledgement: "
+            + json.dumps(reconciled_diagnostic, sort_keys=True)
         )
     wait_until(30, 0.5, lambda: retail_text("Manually matched — not externally verified"))
     wait_until(30, 0.5, lambda: retail_text("Externally verified: ₹0.00"))
+    if BASELINE:
+        print("PHASE23_LEGACY_UIA_ROW " + json.dumps({
+            "stage": "reconciled",
+            "invoiceFilter": retail_invoice,
+            "row": reconciled_state["record"],
+            "diagnostic": reconciled_diagnostic,
+        }, sort_keys=True))
     window.capture_as_image().save(OUTPUT / "windows-retail-reconciliation.png")
+    if BASELINE:
+        if retail_payment_id is None:
+            raise AssertionError("The exact pending UPI payment identity was not retained")
+        retail_day = focus_control("Cashier business date (IST)", "Edit").get_value()
+        phase23_identity = {
+            "invoiceId": retail_invoice,
+            "invoiceTotalPaise": 1063,
+            "paymentId": retail_payment_id,
+            "paymentMethod": "upi",
+            "paymentAmountPaise": 563,
+            "cashAllocationPaise": 500,
+            "matchOperationId": match_id,
+            "businessDate": retail_day,
+            "sourceCommit": os.environ.get("SORNIO_ACCEPTANCE_SOURCE_SHA") or os.environ.get("GITHUB_SHA"),
+        }
+        (OUTPUT / "phase23-retail-identity.json").write_text(
+            json.dumps(phase23_identity, indent=2) + "\n", encoding="utf-8",
+        )
+        print("PHASE23_RETAIL_IDENTITY " + json.dumps(phase23_identity, sort_keys=True))
     fill("Return quantity for line 1: Sample native rice (pcs)", "0.250")
     fill("Return or correction reason", "Native returned goods inspected")
     activate("Calculate native return")

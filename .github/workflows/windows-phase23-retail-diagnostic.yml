@@ -1,0 +1,95 @@
+name: Windows Phase 23 legacy payment-register diagnostic
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: windows-phase23-retail-diagnostic-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  legacy-retail-register:
+    name: Immutable 0.3.0 split-payment register and persisted-state diagnostic
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      CARGO_BUILD_JOBS: '2'
+      CARGO_TERM_COLOR: never
+      SORNIO_ACCEPTANCE_SOURCE_SHA: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: |
+            packages/local-store
+            baseline-src/packages/local-store
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            apps/desktop/package-lock.json
+      - name: Select Strawberry Perl for vendored OpenSSL
+        shell: pwsh
+        run: |
+          $perl = 'C:\Strawberry\perl\bin\perl.exe'
+          if (-not (Test-Path -LiteralPath $perl -PathType Leaf)) { throw "Required Strawberry Perl was not found: $perl" }
+          "OPENSSL_SRC_PERL=$perl" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          (Split-Path -Parent $perl) | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+      - name: Install candidate tools
+        run: npm ci
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: 0a9ec374b3a8d877c6332f33d5ba1d23e5f8c0f9
+          path: baseline-src
+          persist-credentials: false
+      - name: Install immutable baseline dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm ci --prefix baseline-src
+          npm ci --prefix baseline-src/apps/desktop
+      - name: Verify and build immutable 0.3.0 baseline installer
+        shell: pwsh
+        run: |
+          $source = (git -C baseline-src rev-parse HEAD).Trim()
+          if ($LASTEXITCODE -ne 0 -or $source -ne '0a9ec374b3a8d877c6332f33d5ba1d23e5f8c0f9') { throw "Wrong baseline source: $source" }
+          $config = Get-Content 'baseline-src/apps/desktop/src-tauri/tauri.conf.json' -Raw | ConvertFrom-Json
+          if ($config.version -ne '0.3.0') { throw "Expected 0.3.0 baseline, found $($config.version)" }
+          npm run desktop:build --prefix baseline-src/apps/desktop
+          if ($LASTEXITCODE -ne 0) { throw "Baseline installer build failed: $LASTEXITCODE" }
+          $setups = @(Get-ChildItem 'baseline-src/apps/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe')
+          if ($setups.Count -ne 1) { throw "Expected one immutable baseline installer, found $($setups.Count)" }
+          New-Item -ItemType Directory -Force -Path artifacts/baseline | Out-Null
+          Copy-Item $setups[0].FullName artifacts/baseline/
+      - name: Build authorized native SQLCipher audit bridge
+        run: cargo build --locked --release --manifest-path packages/local-store/Cargo.toml --example cashier_review_bridge --target-dir apps/desktop/src-tauri/target
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Install native UI Automation tooling
+        run: python -m pip install pywinauto==0.6.9 Pillow==12.0.0
+      - name: Run bounded legacy register seed and native-store audits
+        shell: pwsh
+        run: |
+          $baseline = @(Get-ChildItem artifacts/baseline -Filter '*-setup.exe')[0].FullName
+          ./apps/desktop/check-phase23-retail-diagnostic.ps1 `
+            -InstallerPath $baseline `
+            -AuditBridgePath 'apps/desktop/src-tauri/target/release/examples/cashier_review_bridge.exe' `
+            -OutputDir 'dist/phase23-retail-diagnostic'
+      - name: Upload bounded native evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Sornio-Phase23-Retail-Diagnostic
+          path: dist/phase23-retail-diagnostic/
+          if-no-files-found: warn
+          retention-days: 14

@@ -281,7 +281,7 @@ class WorkAreaNavigation(unittest.TestCase):
         self.assertIn("activate(label)", refresh)
         self.assertEqual(re.findall(r'activate\("Refresh (?:payment )?records"\)', source), [],
                          "the refresh control must be resolved, not hardcoded")
-        self.assertEqual(len(re.findall(r"^    refresh_payment_register\(\)$", source, re.M)), 2)
+        self.assertEqual(len(re.findall(r"^    refresh_payment_register\(\)$", source, re.M)), 5)
 
     def test_every_copied_since_03_control_name_tolerates_the_baselines_name(self):
         # The same audit found the saved-collection receipt: identical
@@ -1151,6 +1151,7 @@ class TenderSelection(unittest.TestCase):
             ("UPI / card / split", "Split cash amount (₹)"),
             ("UPI / card / split", "Split cash amount (₹)"),
             ("UPI / card / split", "Split cash amount (₹)"),
+            ("UPI / card / split", "Split cash amount (₹)"),
         ], "every transaction-type selection must be verified against its own field")
         # No raw keystroke may drive that select outside the helper.
         helper = next(node for node in ast.walk(tree)
@@ -1444,6 +1445,15 @@ class RetailRegisterSpeaksBothBuilds(unittest.TestCase):
         self.assertIn("pending_record() or baseline_record()", source)
         self.assertIn("or baseline_record() is not None", source)
         self.assertIn("pending_upi_listed", source)
+        self.assertIn("legacy_payment_register_record", source)
+        self.assertIn("exact_manual_match_payment_id", source)
+        self.assertIn("retail_payment_id", source)
+        # The current app keeps its accessible group assertion; baseline requires
+        # a same-row fragmented Text/Button correlation and native SQLCipher audit.
+        self.assertIn('retail_row_ready("UPI payment ₹5.63")', source)
+        self.assertIn('"Manually matched — not externally verified"', source)
+        self.assertIn('audit_phase23_retail_store("pending"', source)
+        self.assertIn('audit_phase23_retail_store("reconciled"', source)
         # The reconciliation itself asserts exactly as before on both builds.
         for expected in ('retail_text("Manually matched — not externally verified")',
                          'retail_text("Externally verified: ₹0.00")',
@@ -1583,13 +1593,13 @@ class RetailWindowDiscipline(unittest.TestCase):
                    if stage.startswith('fill("Invoice ID for payment records", retail_invoice)', pos)]
         refreshes = [pos for pos in range(len(stage))
                      if stage.startswith("refresh_payment_register()", pos)]
-        self.assertEqual(len(lookups), 2)
-        self.assertEqual(len(refreshes), 2)
+        self.assertEqual(len(lookups), 3)
+        self.assertEqual(len(refreshes), 3)
         for lookup, refresh in zip(lookups, refreshes):
             self.assertLess(lookup, refresh,
                             "the invoice filter clears the register view; refresh only after typing")
         acknowledge = stage.index('activate("Start next retail operation")')
-        self.assertLess(acknowledge, lookups[1])
+        self.assertLess(acknowledge, lookups[2])
         # Both versions use the invoice filter as input state and expose an
         # explicit refresh action. The harness must enter the intended ID before
         # asking that action to read the register, independent of effect timing.
@@ -1607,6 +1617,25 @@ class RetailWindowDiscipline(unittest.TestCase):
         self.assertLess(row, action)
         self.assertIn('if not poll(45, 0.5, pending_upi_listed)', self.source)
         self.assertIn('"reconciled-lookup-refreshed"', self.source)
+
+    def test_legacy_register_repair_keeps_downstream_financial_acceptance(self):
+        r27 = subprocess.check_output(
+            ["git", "show", "56821ab0711f2cf18040a388c5b4deca21ea5741:apps/desktop/check-native.py"],
+            cwd=ROOT, text=True,
+        )
+        downstream = (
+            'wait_until(30, 0.5, lambda: retail_text("Digital refund pending ₹5.63"))',
+            'activate("Review invoice return")',
+            'assert_balances("95.64", "0.00", "1.75")',
+            'activate("Save CA settlement CSV")',
+            'activate("Review cashier closing")',
+            'retail_text("Manually matched — not externally verified")',
+            'retail_text("Externally verified: ₹0.00")',
+        )
+        for assertion in downstream:
+            with self.subTest(assertion=assertion):
+                self.assertIn(assertion, r27)
+                self.assertIn(assertion, self.source)
 
     def test_phase23_failure_keeps_native_lookup_evidence(self):
         sale = self.source.index('retail_invoice = saved_invoice_id()')
@@ -1626,11 +1655,43 @@ class RetailWindowDiscipline(unittest.TestCase):
             with self.subTest(evidence_field=evidence_field):
                 self.assertIn(evidence_field, self.source)
         self.assertIn('"windows-phase23-payment-register-diagnostic.png"', self.source)
+        self.assertIn('"child_control_type_counts"', self.source)
+        self.assertIn('"safe_fragments"', self.source)
+        self.assertIn('"phase23-retail-identity.json"', self.source)
+        self.assertIn("--phase23-retail-only", self.source)
+        diagnostic_workflow = (ROOT / ".github/workflows/windows-phase23-retail-diagnostic.yml").read_text(encoding="utf-8")
+        self.assertIn("workflow_dispatch:", diagnostic_workflow)
+        self.assertIn(BASELINE_COMMIT, diagnostic_workflow)
+        self.assertIn("check-phase23-retail-diagnostic.ps1", diagnostic_workflow)
+        self.assertNotIn("run-phase23-workload.py", diagnostic_workflow)
+        audit = (HERE / "check-phase23-retail-store.py").read_text(encoding="utf-8")
+        for independent_assertion in (
+            'invoice.get("totalPaise") != 1063',
+            'cash.get("amountPaise") != 500',
+            'upi.get("amountPaise") != 563',
+            'upi.get("invoiceId") != args.invoice_id',
+            'upi.get("status") != expected_upi_status',
+            'result["matchedPaiseDelta"] != 563',
+            'result["pendingPaiseDelta"] != -563',
+            'request.get("operationId") != args.operation_id',
+            'receipt.get("operationId") != args.operation_id',
+            'action.get("paymentId") != args.payment_id',
+            'action.get("statementAmountPaise") != 563',
+            'result["replayedOperationIdentityVerified"] = True',
+        ):
+            self.assertIn(independent_assertion, audit)
         upgrade = (HERE / "check-upgrade.ps1").read_text(encoding="utf-8")
         seed = upgrade.index("Invoke-NativeCheck 'seed 0.3.0 installed workspace'")
         capture = upgrade.index("Copy-Item -LiteralPath $diagnostic -Destination $OutputDir", seed)
         self.assertLess(seed, capture)
         self.assertIn("finally {", upgrade[seed:capture])
+        for screenshot in (
+            "windows-retail-pending-payment.png",
+            "windows-retail-reconciliation.png",
+            "windows-phase23-retail-pending.png",
+            "windows-phase23-retail-reconciled.png",
+        ):
+            self.assertIn(screenshot, upgrade)
         # Source-level finance and reconciliation assertions remain unchanged.
         for required in (
             'retail_text("Manually matched — not externally verified")',
