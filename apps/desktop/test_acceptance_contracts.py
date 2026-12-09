@@ -1546,6 +1546,7 @@ class RetailWindowDiscipline(unittest.TestCase):
         self.source = module_source(NATIVE)
         self.counter = (HERE / "src/CounterWorkspace.tsx").read_text(encoding="utf-8")
         self.shell = (HERE / "src/main.tsx").read_text(encoding="utf-8")
+        self.retail = (HERE / "src/RetailPanel.tsx").read_text(encoding="utf-8")
 
     def test_the_counter_names_six_jobs_including_its_own_payments_stage(self):
         for label in ("'Sell'", "'Take payment'", "'Find a customer'",
@@ -1570,26 +1571,74 @@ class RetailWindowDiscipline(unittest.TestCase):
         # The refresh control is named differently by 0.3.0 ("Refresh payment
         # records") and this candidate ("Refresh records"), so it is reached
         # through the helper that resolves whichever name the build renders.
-        self.assertIn('activate_work_area("operations")\n    refresh_payment_register()', stage)
+        self.assertIn('activate_work_area("operations")\n    fill("Invoice ID for payment records", retail_invoice)', stage)
         self.assertIn('fill("Invoice ID for payment records", retail_invoice)', stage)
         self.assertIn('activate_payment_action("UPI payment ₹5.63", "Review manual match")', stage)
 
-    def test_the_register_is_re_read_before_each_lookup_and_row_checked_first(self):
+    def test_lookup_precedes_refresh_on_legacy_and_current_registers(self):
         start = self.source.index('retail_invoice = saved_invoice_id()')
         end = self.source.index('fill("Return quantity for line 1: Sample native rice (pcs)", "0.250")')
         stage = self.source[start:end]
-        # After the acknowledgement the register is re-read, never typed into
-        # mid-reload.
+        lookups = [pos for pos in range(len(stage))
+                   if stage.startswith('fill("Invoice ID for payment records", retail_invoice)', pos)]
+        refreshes = [pos for pos in range(len(stage))
+                     if stage.startswith("refresh_payment_register()", pos)]
+        self.assertEqual(len(lookups), 2)
+        self.assertEqual(len(refreshes), 2)
+        for lookup, refresh in zip(lookups, refreshes):
+            self.assertLess(lookup, refresh,
+                            "the invoice filter clears the register view; refresh only after typing")
         acknowledge = stage.index('activate("Start next retail operation")')
-        refresh = stage.rindex("refresh_payment_register()")
-        second_lookup = stage.rindex('fill("Invoice ID for payment records", retail_invoice)')
-        self.assertLess(acknowledge, refresh)
-        self.assertLess(refresh, second_lookup)
+        self.assertLess(acknowledge, lookups[1])
+        # Both versions use the invoice filter as input state and expose an
+        # explicit refresh action. The harness must enter the intended ID before
+        # asking that action to read the register, independent of effect timing.
+        legacy = baseline_source("RetailPanel.tsx")
+        if legacy is not None:
+            self.assertIn('onClick={() => void run(load)}>Refresh payment records', legacy)
+            self.assertIn('setInvoiceId(e.target.value)', legacy)
+        self.assertIn('setInvoiceId(e.target.value)', self.retail)
+        self.assertIn('"receipt_saved_total_verified_before_lookup"', self.source)
+        self.assertIn('"lookup_value_matches_expected"', self.source)
+        self.assertIn('"transaction_returned_for_expected_invoice"', self.source)
         # The record is proven listed before its action is chased.
         row = self.source.index('retail_row_ready("UPI payment ₹5.63")')
         action = self.source.index('activate_payment_action("UPI payment ₹5.63", "Review manual match")')
         self.assertLess(row, action)
-        self.assertIn('if not poll(30, 0.5, lambda: retail_row_ready("UPI payment ₹5.63"))', self.source)
+        self.assertIn('if not poll(45, 0.5, pending_upi_listed)', self.source)
+        self.assertIn('"reconciled-lookup-refreshed"', self.source)
+
+    def test_phase23_failure_keeps_native_lookup_evidence(self):
+        sale = self.source.index('retail_invoice = saved_invoice_id()')
+        saved_total = self.source.index('assert_saved_total("10.63")', sale)
+        first_lookup = self.source.index('fill("Invoice ID for payment records", retail_invoice)', sale)
+        self.assertLess(saved_total, first_lookup,
+                        "the receipt total must be proven before the register lookup")
+        for evidence_field in (
+            '"lookup_value_matches_expected"',
+            '"current_work_area"',
+            '"work_area_visible"',
+            '"saved_total_returned"',
+            '"legacy_payment_id_rendered"',
+            '"current_accessible_upi_group_returned"',
+            '"transaction_returned_for_expected_invoice"',
+        ):
+            with self.subTest(evidence_field=evidence_field):
+                self.assertIn(evidence_field, self.source)
+        self.assertIn('"windows-phase23-payment-register-diagnostic.png"', self.source)
+        upgrade = (HERE / "check-upgrade.ps1").read_text(encoding="utf-8")
+        seed = upgrade.index("Invoke-NativeCheck 'seed 0.3.0 installed workspace'")
+        capture = upgrade.index("Copy-Item -LiteralPath $diagnostic -Destination $OutputDir", seed)
+        self.assertLess(seed, capture)
+        self.assertIn("finally {", upgrade[seed:capture])
+        # Source-level finance and reconciliation assertions remain unchanged.
+        for required in (
+            'retail_text("Manually matched — not externally verified")',
+            'retail_text("Externally verified: ₹0.00")',
+            'assert str(UUID(match_id)) == match_id',
+            'assert_balances("95.64", "0.00", "1.75")',
+        ):
+            self.assertIn(required, self.source)
 
 
 if __name__ == "__main__":

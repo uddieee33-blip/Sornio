@@ -134,7 +134,22 @@ try {
   # 0.3.0 predates UI localization: it has no `ui-language` picker, so the
   # Assamese acceptance stages cannot run against it. State that explicitly; the
   # current build still asserts them in the main installed-app fixture.
-  Invoke-NativeCheck 'seed 0.3.0 installed workspace' @('--baseline')
+  $nativeDiagnostic = Join-Path (Get-Location) 'dist/native-review/phase23-payment-register-diagnostic.json'
+  $nativeFailureImage = Join-Path (Get-Location) 'dist/native-review/windows-phase23-payment-register-diagnostic.png'
+  Remove-Item -LiteralPath $nativeDiagnostic, $nativeFailureImage -Force -ErrorAction SilentlyContinue
+  try {
+    Invoke-NativeCheck 'seed 0.3.0 installed workspace' @('--baseline')
+  }
+  finally {
+    # The native harness writes its UIA snapshot at each lookup transition. Copy
+    # it even when acceptance throws so the uploaded Phase 23 artifact retains
+    # the evidence needed to distinguish a wrong ID/view from a missing render.
+    foreach ($diagnostic in @($nativeDiagnostic, $nativeFailureImage)) {
+      if (Test-Path -LiteralPath $diagnostic -PathType Leaf) {
+        Copy-Item -LiteralPath $diagnostic -Destination $OutputDir -Force
+      }
+    }
+  }
 
   $dbPath = Join-Path $dataDir 'workspace.db'
   if (-not (Test-Path -LiteralPath $dbPath -PathType Leaf)) {
