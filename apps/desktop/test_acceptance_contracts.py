@@ -1652,6 +1652,9 @@ class RetailWindowDiscipline(unittest.TestCase):
             '"work_area_visible"',
             '"saved_total_returned"',
             '"legacy_payment_id_rendered"',
+            'payment_register_empty_state_visible()',
+            'empty_register_copy_before_lookup=empty_register_copy_before_lookup',
+            'row_evidence.get("payment_id_label_match")',
             '"current_accessible_upi_group_returned"',
             '"transaction_returned_for_expected_invoice"',
         ):
