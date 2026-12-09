@@ -30,10 +30,16 @@ function Invoke-NativeCheck([string] $stage, [string[]] $stageArgs) {
   if ($LASTEXITCODE -ne 0) {
     # Surface focused failure markers first: the full accessibility evidence can
     # exceed GitHub's annotation limit and otherwise hide the root exception.
+    $tracebackStart = -1
+    for ($i = 0; $i -lt $nativeOut.Count; $i++) {
+      if ($nativeOut[$i] -match '^Traceback \(most recent call last\):') { $tracebackStart = $i }
+    }
     $focused = @($nativeOut | Where-Object {
       $_ -match 'PHASE23_RESTART_AFTER_|PHASE23_TARGETED_RETAIL_DIAGNOSTIC|TimeoutError:|AssertionError:|RuntimeError:'
     } | Select-Object -Last 12)
-    if ($focused.Count -gt 0) {
+    if ($tracebackStart -ge 0) {
+      $detail = (($nativeOut | Select-Object -Skip $tracebackStart -First 60) -join "`n")
+    } elseif ($focused.Count -gt 0) {
       $detail = ($focused -join "`n")
     } else {
       # 200 lines covers the full label dump (<=160) plus the traceback.

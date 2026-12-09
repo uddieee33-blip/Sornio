@@ -864,6 +864,7 @@ class KeystrokeReliability(unittest.TestCase):
         self.assertIn("$env:PYTHONUNBUFFERED = '1'", runner)
         self.assertIn("Select-Object -Last 200", runner)
         self.assertIn("PHASE23_RESTART_AFTER_", runner)
+        self.assertIn("$tracebackStart", runner)
         self.assertIn("$focused.Count -gt 0", runner)
         self.assertNotIn("Select-Object -Last 40", runner)
         # The interpreter flag must not change the forwarded argv contract.
