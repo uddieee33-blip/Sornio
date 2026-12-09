@@ -61,6 +61,10 @@ try {
 } finally {
   $evidence.finishedAtUtc = (Get-Date).ToUniversalTime().ToString('o')
   $evidence | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $OutputDir 'phase23-targeted-retail-run.json') -Encoding utf8
+  $overlayRecord = Join-Path (Get-Location) 'baseline-src/phase23-readonly-audit-overlay.json'
+  if (Test-Path -LiteralPath $overlayRecord -PathType Leaf) {
+    Copy-Item -LiteralPath $overlayRecord -Destination $OutputDir -Force
+  }
   $nativeDir = Join-Path (Get-Location) 'dist/native-review'
   if (Test-Path -LiteralPath $nativeDir) {
     Get-ChildItem -LiteralPath $nativeDir -File | Where-Object {

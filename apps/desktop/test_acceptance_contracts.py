@@ -1679,6 +1679,29 @@ class RetailWindowDiscipline(unittest.TestCase):
         ):
             self.assertIn(failure_artifact, diagnostic_ps)
         audit = (HERE / "check-phase23-retail-store.py").read_text(encoding="utf-8")
+        overlay = (HERE / "apply-phase23-readonly-audit-overlay.py").read_text(encoding="utf-8")
+        for read_only_contract in (
+            "OpenFlags::SQLITE_OPEN_READ_ONLY",
+            "pub fn login_read_only",
+            "initialize_read_only",
+            "SORNIO_REVIEW_READONLY_AUDIT",
+            "The immutable installer must be built and version-checked before this overlay is",
+        ):
+            self.assertIn(read_only_contract, overlay)
+        for source_immutability in (
+            "workspace_snapshot_hashes(source_dir)",
+            "source_files_after != source_files_before",
+            "tempfile.TemporaryDirectory",
+            "auditReadOnly",
+            "sourceWorkspaceUnchanged",
+        ):
+            self.assertIn(source_immutability, audit)
+        self.assertLess(
+            diagnostic_workflow.index("Verify and build immutable 0.3.0 baseline installer"),
+            diagnostic_workflow.index("Add read-only native audit bridge overlay"),
+        )
+        self.assertIn("baseline-src/apps/desktop/src-tauri/target/release/examples/cashier_review_bridge.exe", diagnostic_workflow)
+        self.assertNotIn("--manifest-path packages/local-store/Cargo.toml --example cashier_review_bridge", diagnostic_workflow)
         for independent_assertion in (
             'invoice.get("totalPaise") != 1063',
             'cash.get("amountPaise") != 500',

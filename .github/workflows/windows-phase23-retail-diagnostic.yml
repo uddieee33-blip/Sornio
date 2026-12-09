@@ -21,6 +21,7 @@ jobs:
       CARGO_BUILD_JOBS: '2'
       CARGO_TERM_COLOR: never
       SORNIO_ACCEPTANCE_SOURCE_SHA: ${{ github.sha }}
+      SORNIO_PHASE23_AUDIT_SOURCE_SHA: '0a9ec374b3a8d877c6332f33d5ba1d23e5f8c0f9 + explicit READONLY audit overlay'
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -28,6 +29,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
+          cache-on-failure: true
           workspaces: |
             packages/local-store
             apps/desktop/src-tauri
@@ -73,8 +75,10 @@ jobs:
           if ($setups.Count -ne 1) { throw "Expected one immutable baseline installer, found $($setups.Count)" }
           New-Item -ItemType Directory -Force -Path artifacts/baseline | Out-Null
           Copy-Item $setups[0].FullName artifacts/baseline/
-      - name: Build authorized native SQLCipher audit bridge
-        run: cargo build --locked --release --manifest-path packages/local-store/Cargo.toml --example cashier_review_bridge --target-dir apps/desktop/src-tauri/target
+      - name: Add read-only native audit bridge overlay after pristine installer build
+        run: python apps/desktop/apply-phase23-readonly-audit-overlay.py baseline-src
+      - name: Build immutable-version SQLCipher READONLY audit bridge
+        run: cargo build --locked --release --manifest-path baseline-src/packages/local-store/Cargo.toml --example cashier_review_bridge --target-dir baseline-src/apps/desktop/src-tauri/target
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
@@ -86,7 +90,7 @@ jobs:
           $baseline = @(Get-ChildItem artifacts/baseline -Filter '*-setup.exe')[0].FullName
           ./apps/desktop/check-phase23-retail-diagnostic.ps1 `
             -InstallerPath $baseline `
-            -AuditBridgePath 'apps/desktop/src-tauri/target/release/examples/cashier_review_bridge.exe' `
+            -AuditBridgePath 'baseline-src/apps/desktop/src-tauri/target/release/examples/cashier_review_bridge.exe' `
             -OutputDir 'dist/phase23-retail-diagnostic'
       - name: Upload bounded native evidence
         if: always()

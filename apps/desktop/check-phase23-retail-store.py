@@ -1,19 +1,42 @@
 """Read-only SQLCipher audit of the Phase 23 baseline retail split payment.
 
-Uses the test-only native bridge in device mode, which opens the installed
-workspace with the real OS credential-store key. It never reads the database
-file directly and never posts a financial operation.
+A byte-for-byte snapshot of the quiescent encrypted workspace is opened by the
+immutable 0.3.0 native store in SQLite READONLY mode. The installed workspace,
+its SQLCipher files, the OS credential vault, and login audit counters are never
+written. Authentication uses the real owner Argon2 hash and Sell permission.
 """
 import argparse
+import hashlib
 import json
 import os
+import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 
 def fail(message):
     raise AssertionError(message)
+
+
+def file_sha256(path):
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for block in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def workspace_snapshot_hashes(directory):
+    hashes = {}
+    for name in ("workspace.db", "workspace.db-wal"):
+        path = directory / name
+        if path.is_file():
+            hashes[name] = file_sha256(path)
+    if "workspace.db" not in hashes:
+        fail(f"installed encrypted workspace is missing: {directory / 'workspace.db'}")
+    return hashes
 
 
 def main():
@@ -24,67 +47,87 @@ def main():
     parser.add_argument("--payment-id", required=True)
     parser.add_argument("--business-date", required=True)
     parser.add_argument("--stage", choices=("pending", "reconciled"), required=True)
-    parser.add_argument("--operation-id", default="")
     parser.add_argument("--output", required=True)
     parser.add_argument("--prior-pending", default="")
+    parser.add_argument("--operation-id", default="")
     args = parser.parse_args()
 
     password = os.environ.get("SORNIO_REVIEW_OWNER_PASSWORD")
     if not password:
         fail("authorized native audit requires the fixture owner password in the process environment")
-    device_dir = Path(args.device_dir)
-    database = device_dir / "workspace.db"
-    if not database.is_file():
-        fail(f"installed encrypted workspace is missing: {database}")
-    with database.open("rb") as handle:
+    source_dir = Path(args.device_dir)
+    source_files_before = workspace_snapshot_hashes(source_dir)
+    source_db = source_dir / "workspace.db"
+    with source_db.open("rb") as handle:
         if handle.read(16).startswith(b"SQLite format 3"):
             fail("installed workspace is plaintext SQLite, not SQLCipher")
 
-    process = subprocess.Popen(
-        [str(Path(args.bridge).resolve()), "unused-in-device-mode"],
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        encoding="utf-8",
-        env={**os.environ, "SORNIO_REVIEW_DEVICE_DIR": str(device_dir)},
-    )
-
-    def call(command, **values):
-        request = {"command": command, "args": values}
-        process.stdin.write(json.dumps(request) + "\n")
-        process.stdin.flush()
-        line = process.stdout.readline()
-        if not line:
-            detail = process.stderr.read() if process.poll() is not None else ""
-            fail(f"native bridge stopped during {command}: {detail.strip()[:800]}")
-        response = json.loads(line)
-        if not response.get("ok"):
-            fail(f"native {command} refused the audit: {response.get('error')}")
-        return response.get("value")
-
-    try:
-        access = call("workspace_access_status")
-        if access.get("configured") is not True:
-            fail("the installed workspace is not configured")
-        unlocked = call("unlock_workspace", username="owner", password=password)
-        if unlocked.get("unlocked") is not True:
-            fail("the authorized owner unlock was refused")
-        session = call("read_local_session")
-        scope = session["scope"]
-        view = call(
-            "read_local_retail",
-            scope=scope,
-            day=args.business_date,
-            username="owner",
-            invoiceId=args.invoice_id,
+    # The desktop process is stopped before the caller runs this audit. Snapshot
+    # the database plus any committed WAL frames so the native auditor can use
+    # its required SQLite shared-memory sidecar only in this disposable copy.
+    # The production workspace and its files remain untouched.
+    with tempfile.TemporaryDirectory(prefix="sornio-phase23-readonly-") as temporary:
+        snapshot = Path(temporary)
+        for filename in source_files_before:
+            shutil.copyfile(source_dir / filename, snapshot / filename)
+        snapshot_files_before = workspace_snapshot_hashes(snapshot)
+        process = subprocess.Popen(
+            [str(Path(args.bridge).resolve()), "--phase23-readonly-audit"],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            encoding="utf-8",
+            env={
+                **os.environ,
+                "SORNIO_REVIEW_DEVICE_DIR": str(snapshot),
+                "SORNIO_REVIEW_READONLY_AUDIT": "1",
+            },
         )
-    finally:
+
+        def call(command, **values):
+            request = {"command": command, "args": values}
+            process.stdin.write(json.dumps(request) + "\n")
+            process.stdin.flush()
+            line = process.stdout.readline()
+            if not line:
+                detail = process.stderr.read() if process.poll() is not None else ""
+                fail(f"native read-only bridge stopped during {command}: {detail.strip()[:800]}")
+            response = json.loads(line)
+            if not response.get("ok"):
+                fail(f"native {command} refused the read-only audit: {response.get('error')}")
+            return response.get("value")
+
         try:
-            process.stdin.close()
-            process.wait(timeout=10)
-        except Exception:
-            process.terminate()
-            process.wait(timeout=10)
+            access = call("workspace_access_status")
+            if access.get("configured") is not True:
+                fail("the installed workspace is not configured")
+            unlocked = call("unlock_workspace", username="owner", password=password)
+            if unlocked.get("unlocked") is not True:
+                fail("the authorized read-only owner authentication was refused")
+            session = call("read_local_session")
+            view = call(
+                "read_local_retail",
+                scope=session["scope"],
+                day=args.business_date,
+                username="owner",
+                invoiceId=args.invoice_id,
+            )
+        finally:
+            try:
+                process.stdin.close()
+                process.wait(timeout=10)
+            except Exception:
+                process.terminate()
+                process.wait(timeout=10)
+
+        snapshot_files_after = workspace_snapshot_hashes(snapshot)
+        if snapshot_files_after.get("workspace.db") != snapshot_files_before.get("workspace.db"):
+            fail("native read-only bridge changed the encrypted snapshot database")
+        # SQLite may create/update only the snapshot's WAL index during a
+        # read-only WAL session; no such sidecar is ever copied back to source.
+        source_files_after = workspace_snapshot_hashes(source_dir)
+        if source_files_after != source_files_before:
+            fail("native audit changed the installed workspace or SQLCipher sidecar bytes")
 
     invoice = view.get("invoice")
     if not invoice or invoice.get("id") != args.invoice_id:
@@ -130,8 +173,11 @@ def main():
     result = {
         "status": "PASS",
         "stage": args.stage,
+        "auditReadOnly": True,
+        "sourceWorkspaceUnchanged": True,
+        "sourceWorkspaceSha256": source_files_before,
         "databaseEncryptedAtRest": True,
-        "auditPath": "cashier_review_bridge -> device::initialize -> read_local_retail",
+        "auditPath": "SQLCipher READONLY snapshot -> OS credential key -> owner Argon2 authentication -> read_local_retail",
         "invoiceId": invoice["id"],
         "invoiceTotalPaise": invoice["totalPaise"],
         "paymentCount": len(payments),
@@ -145,6 +191,7 @@ def main():
             "digitalPendingPaise", "manuallyMatchedPaise", "externallyVerifiedPaise",
         )},
         "sourceCommit": os.environ.get("SORNIO_ACCEPTANCE_SOURCE_SHA") or os.environ.get("GITHUB_SHA"),
+        "auditBridgeSourceCommit": os.environ.get("SORNIO_PHASE23_AUDIT_SOURCE_SHA"),
         "runId": os.environ.get("GITHUB_RUN_ID"),
     }
     if args.stage == "reconciled":
