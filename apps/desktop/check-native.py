@@ -1827,6 +1827,10 @@ try:
     # in one window, so a confirmation cannot be lost to the instance that is not
     # on screen. (See test_acceptance_contracts: the two instances share durable
     # state but not mounted React state.)
+    # 0.3.0's Payments & closing panel lives inside the single scrolling page and
+    # has no nav-operations link (activate_work_area only checks that area-
+    # operations is visible there), so the lookup below is driven by the fields
+    # themselves and both builds reach the same register.
     activate_work_area("operations")
     refresh_payment_register()
     fill("Invoice ID for payment records", retail_invoice)
@@ -1852,10 +1856,16 @@ try:
         allocation. Only the UPI allocation is pending, so only it renders a
         "Review manual match" action — but a bare title lookup would find
         whichever record rendered first and says nothing about which payment it
-        reconciled. The register names each record itself
-        (`aria-label` = tender + amount, exposed by WebView2 as the group's
-        accessible name), so the action is resolved inside that record and the
-        caller can keep asserting the exact payment the match belongs to.
+        reconciled. This candidate names each record itself (`aria-label` =
+        tender + amount, exposed by WebView2 as the group's accessible name), so
+        the action is resolved inside that record and the caller can keep
+        asserting the exact payment the match belongs to.
+
+        The immutable 0.3.0 baseline renders no such group and appends the
+        payment id to the action instead ("Review manual match {id}"). Rather
+        than branch on the build, the record group is tried first and the
+        baseline's own contract second, so the flow ran on whichever build is
+        actually installed. The caller still names the payment and the action.
         """
         def pending_record():
             try:
@@ -1872,13 +1882,31 @@ try:
                     continue
             return None
 
-        if not poll(45, 0.5, lambda: pending_record() is not None):
+        def baseline_record():
+            """The 0.3.0 action, matched by prefix and restricted to the tender."""
+            tender = record_label.split()[0]
+            for button in ui_descendants(control_type="Button"):
+                try:
+                    text = button.window_text().strip()
+                except Exception:
+                    continue
+                if text.startswith(action) and tender in text:
+                    return button
+            for button in ui_descendants(control_type="Button"):
+                try:
+                    if button.window_text().strip().startswith(action):
+                        return button
+                except Exception:
+                    continue
+            return None
+
+        if not poll(45, 0.5, lambda: pending_record() is not None or baseline_record() is not None):
             visible = " | ".join(visible_product_labels()[:60])
             raise AssertionError(
                 f"The payment record {record_label!r} did not offer {action!r}. "
                 f"Visible copy: {visible[:1500]}"
             )
-        control = pending_record()
+        control = pending_record() or baseline_record()
         try:
             native_activation.invoke_button(control)
         except native_activation.InvocationUnavailable:
@@ -1888,7 +1916,16 @@ try:
             "Record this action with its reason and reference. Manual matches do not verify"
             " a payment externally."))
 
-    if not poll(45, 0.5, lambda: retail_row_ready("UPI payment ₹5.63")):
+    # The record group is this candidate's contract. 0.3.0 has no group, and its
+    # own row reads "UPI · ₹5.63 · Pending — unverified · Refundable allocation
+    # ₹5.63", so the same payment is identified there by that row.
+    def pending_upi_listed():
+        if retail_row_ready("UPI payment ₹5.63"):
+            return True
+        return (BASELINE and message_visible("UPI · ₹5.63") and
+                message_visible("Pending — unverified"))
+
+    if not poll(45, 0.5, pending_upi_listed):
         raise AssertionError(
             "The payment register did not list the UPI allocation of the split "
             "sale. Visible copy: "

@@ -1405,6 +1405,52 @@ class NoUndefinedModuleNames(unittest.TestCase):
                         source.index("PURCHASING_STAGE.write_text"))
 
 
+class RetailRegisterSpeaksBothBuilds(unittest.TestCase):
+    """Reconciliation must run on the build that is installed.
+
+    0.3.0's payment register has no record group and appends the payment id to
+    its action; this candidate names the record and renders the bare action. The
+    harness resolves both from the register's own markup instead of branching on
+    the mode, because a branch is what let the baseline seed get as far as this
+    stage and then fail on a selector only this build has.
+    """
+
+    def test_the_candidate_record_contract_still_exists(self):
+        panel = (ROOT / "apps/desktop/src/RetailPanel.tsx").read_text(encoding="utf-8")
+        self.assertIn('role="group"', panel)
+        self.assertIn("aria-label", panel)
+        self.assertIn("Review manual match", panel)
+
+    def test_the_baseline_contracts_the_harness_tolerates_are_real(self):
+        panel = baseline_source("RetailPanel.tsx")
+        if panel is None:
+            self.skipTest("no 0.3.0 source available in this checkout to compare against")
+        # The baseline's own row, its action and the absence of a record group.
+        self.assertIn("Review manual match {p.id}", panel)
+        self.assertIn("Refund {f.id}", panel)
+        self.assertNotIn('aria-label={`${p.method.toUpperCase()} payment', panel)
+        types = baseline_source("retail-types.ts")
+        if types is not None:
+            self.assertIn("'Pending — unverified'", types)
+        # And the refusal copy the disabled-account check relies on is absent
+        # there, which is why that check tolerates its absence.
+        gate = baseline_source("AccessGate.tsx")
+        if gate is not None:
+            self.assertNotIn("That password did not unlock this workspace.", gate)
+
+    def test_the_harness_tries_the_candidate_record_then_the_baseline_action(self):
+        source = module_source(NATIVE)
+        self.assertIn("def baseline_record():", source)
+        self.assertIn("pending_record() or baseline_record()", source)
+        self.assertIn("or baseline_record() is not None", source)
+        self.assertIn("pending_upi_listed", source)
+        # The reconciliation itself asserts exactly as before on both builds.
+        for expected in ('retail_text("Manually matched — not externally verified")',
+                         'retail_text("Externally verified: ₹0.00")',
+                         'assert str(UUID(match_id)) == match_id'):
+            self.assertIn(expected, source)
+
+
 class PurchasingCompletion(unittest.TestCase):
     """The supplier row the audit reads must be written before the audit runs.
 
