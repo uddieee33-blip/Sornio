@@ -33,9 +33,14 @@ class HistoricalSourceUnavailable(RuntimeError):
 
 
 def git_text(*args: str, root: Path = ROOT) -> str:
-    result = subprocess.run(
-        ["git", *args], cwd=root, text=True, capture_output=True, check=False,
-    )
+    try:
+        result = subprocess.run(
+            ["git", *args], cwd=root, text=True, encoding="utf-8", errors="strict",
+            capture_output=True, check=False,
+        )
+    except (OSError, UnicodeError) as error:
+        raise HistoricalSourceUnavailable(
+            f"git {' '.join(args)} could not be read as UTF-8: {error}") from error
     if result.returncode:
         detail = result.stderr.strip() or result.stdout.strip() or f"exit {result.returncode}"
         raise HistoricalSourceUnavailable(f"git {' '.join(args)} failed: {detail}")
