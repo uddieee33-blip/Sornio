@@ -15,9 +15,15 @@ import ast
 import importlib.util
 import os
 import re
-import subprocess
 import unittest
 from pathlib import Path
+
+from acceptance_history import (
+    BASELINE_COMMIT,
+    LEGACY_REPAIR_COMMIT,
+    HistoricalSourceUnavailable,
+    source_at,
+)
 
 HERE = Path(__file__).resolve().parent
 NATIVE = HERE / "check-native.py"
@@ -26,29 +32,24 @@ GST_SCENARIO = HERE / "native_gst_scenario.py"
 ROOT = HERE.parent.parent
 
 
-BASELINE_COMMIT = "0a9ec374b3a8d877c6332f33d5ba1d23e5f8c0f9"
 BASELINE_SOURCE_DIRS = (ROOT / "baseline-src", ROOT.parent / "baseline-src",
                         Path(os.environ.get("SORNIO_BASELINE_SRC", "/nonexistent")))
 
 
 def baseline_source(name):
-    """Source of one 0.3.0 file, or None when this checkout cannot show it.
+    """Return one immutable 0.3.0 source file when available locally.
 
-    CI defaults to a depth-1 checkout, so the immutable 0.3.0 commit is often
-    absent; asking git for it then fails with a bare CalledProcessError, which is
-    exactly the kind of failure that hides a real one. A contract that compares
-    against the baseline must therefore be able to say "not available here".
+    CI performs a fail-closed historical-source preflight before this suite, so
+    its baseline comparisons are never silently omitted. The optional result is
+    retained for standalone developer runs in intentionally shallow checkouts.
     """
     for directory in BASELINE_SOURCE_DIRS:
         candidate = Path(directory) / "apps/desktop/src" / name
         if candidate.exists():
             return candidate.read_text(encoding="utf-8")
     try:
-        return subprocess.run(
-            ["git", "show", f"{BASELINE_COMMIT}:apps/desktop/src/{name}"],
-            cwd=ROOT, capture_output=True, text=True, check=True,
-        ).stdout
-    except (OSError, subprocess.CalledProcessError):
+        return source_at(BASELINE_COMMIT, f"apps/desktop/src/{name}", root=ROOT)
+    except (OSError, HistoricalSourceUnavailable):
         return None
 
 
@@ -1625,10 +1626,10 @@ class RetailWindowDiscipline(unittest.TestCase):
         self.assertIn('"reconciled-lookup-refreshed"', self.source)
 
     def test_legacy_register_repair_keeps_downstream_financial_acceptance(self):
-        r27 = subprocess.check_output(
-            ["git", "show", "56821ab0711f2cf18040a388c5b4deca21ea5741:apps/desktop/check-native.py"],
-            cwd=ROOT, text=True,
-        )
+        # This exact historical source is part of the contract, not an optional
+        # baseline comparison. Missing history must fail with a useful message;
+        # CI preflights the pinned commit before any expensive build starts.
+        r27 = source_at(LEGACY_REPAIR_COMMIT, "apps/desktop/check-native.py", root=ROOT)
         downstream = (
             'wait_until(30, 0.5, lambda: retail_text("Digital refund pending ₹5.63"))',
             'activate("Review invoice return")',
@@ -1642,6 +1643,21 @@ class RetailWindowDiscipline(unittest.TestCase):
             with self.subTest(assertion=assertion):
                 self.assertIn(assertion, r27)
                 self.assertIn(assertion, self.source)
+
+    def test_historical_source_preflight_and_contracts_precede_expensive_windows_builds(self):
+        workflow = (ROOT / ".github/workflows/windows-local.yml").read_text(encoding="utf-8")
+        self.assertIn("fetch-depth: 0", workflow)
+        historical = workflow.index("Verify pinned historical source for acceptance contracts")
+        contracts = workflow.index("Test source-only installed acceptance contracts")
+        accessibility = workflow.index("Test native payment-register accessibility row semantics")
+        release_rust = workflow.index("Test encrypted storage, Windows vault and restart behavior")
+        debug_rust = workflow.index("Test encrypted storage in the debug profile")
+        installer = workflow.index("Build independent Windows installer")
+        self.assertLess(historical, contracts)
+        self.assertLess(contracts, accessibility)
+        self.assertLess(accessibility, release_rust)
+        self.assertLess(release_rust, debug_rust)
+        self.assertLess(debug_rust, installer)
 
     def test_phase23_failure_keeps_native_lookup_evidence(self):
         sale = self.source.index('retail_invoice = saved_invoice_id()')
