@@ -1672,6 +1672,10 @@ class RetailWindowDiscipline(unittest.TestCase):
         self.assertIn("workflow_call:", diagnostic_workflow)
         self.assertIn(BASELINE_COMMIT, diagnostic_workflow)
         windows_workflow = (ROOT / ".github/workflows/windows-local.yml").read_text(encoding="utf-8")
+        self.assertIn("ref: 0a9ec374b3a8d877c6332f33d5ba1d23e5f8c0f9", windows_workflow)
+        self.assertIn("Apply read-only overlay to the immutable 0.3.0 audit bridge", windows_workflow)
+        self.assertIn("Build schema-23 read-only auditor for genuine 0.3.0 seed checks", windows_workflow)
+        self.assertIn("BaselineAuditBridgePath 'baseline-src/apps/desktop/src-tauri/target/release/examples/cashier_review_bridge.exe'", windows_workflow)
         self.assertIn("phase23_retail_diagnostic_only", windows_workflow)
         self.assertIn("uses: ./.github/workflows/windows-phase23-retail-diagnostic.yml", windows_workflow)
         self.assertIn("if: ${{ !inputs.phase23_retail_diagnostic_only }}", windows_workflow)
@@ -1727,6 +1731,10 @@ class RetailWindowDiscipline(unittest.TestCase):
         capture = upgrade.index("Copy-Item -LiteralPath $diagnostic -Destination $OutputDir", seed)
         self.assertLess(seed, capture)
         self.assertIn("finally {", upgrade[seed:capture])
+        self.assertIn("$env:SORNIO_REVIEW_BRIDGE = $baselineAuditBridge", upgrade)
+        self.assertIn("$env:SORNIO_REVIEW_BRIDGE = $auditBridge", upgrade)
+        self.assertIn("[string] $BaselineAuditBridgePath", upgrade)
+        self.assertIn("schema 23", upgrade)
         for screenshot in (
             "windows-retail-pending-payment.png",
             "windows-retail-reconciliation.png",

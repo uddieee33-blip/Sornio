@@ -14,6 +14,8 @@ param(
   [Parameter(Mandatory = $true)]
   [string] $AuditBridgePath,
   [Parameter(Mandatory = $true)]
+  [string] $BaselineAuditBridgePath,
+  [Parameter(Mandatory = $true)]
   [string] $OutputDir
 )
 
@@ -27,6 +29,7 @@ if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hoste
 $oldInstaller = (Resolve-Path -LiteralPath $OldInstallerPath).Path
 $newInstaller = (Resolve-Path -LiteralPath $NewInstallerPath).Path
 $auditBridge = (Resolve-Path -LiteralPath $AuditBridgePath).Path
+$baselineAuditBridge = (Resolve-Path -LiteralPath $BaselineAuditBridgePath).Path
 New-Item -ItemType Directory -Force -Path $OutputDir | Out-Null
 
 $oldVer = (Get-Item -LiteralPath $oldInstaller).VersionInfo.ProductVersion
@@ -131,7 +134,10 @@ try {
   # 2. Seed realistic data inside the installed 0.3.0 application offline
   Write-Stage 'upgrade-2: seed genuine 0.3.0 workspace offline'
   $env:SORNIO_REVIEW_EXE = $oldApp
-  $env:SORNIO_REVIEW_BRIDGE = $auditBridge
+  # The 0.3.0 product database is schema 23. Its matching read-only auditor
+  # must never be replaced by the current schema bridge, which could migrate it
+  # before the actual 0.4.0 installer is exercised.
+  $env:SORNIO_REVIEW_BRIDGE = $baselineAuditBridge
   $env:SORNIO_REVIEW_DEVICE_DIR = $dataDir
   # 0.3.0 predates UI localization: it has no `ui-language` picker, so the
   # Assamese acceptance stages cannot run against it. State that explicitly; the
@@ -179,6 +185,9 @@ try {
   # 3. Genuine IN-PLACE upgrade: run 0.4.0 installer directly over 0.3.0 (no uninstall!)
   Write-Stage 'upgrade-3: in-place upgrade 0.3.0 -> 0.4.0'
   $newApp = Invoke-SilentInstall $newInstaller $installDir
+  # From here the app has performed the real in-place upgrade. Subsequent
+  # purchasing and workstation audits must use the current schema bridge.
+  $env:SORNIO_REVIEW_BRIDGE = $auditBridge
   $newExeVer = (Get-Item -LiteralPath $newApp).VersionInfo.FileVersion
   $evidence.installedNewExeVersion = $newExeVer
   if ($newExeVer -notlike '0.4.0*') {

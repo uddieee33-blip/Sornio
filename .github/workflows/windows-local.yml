@@ -97,6 +97,8 @@ jobs:
           workspaces: |
             packages/local-store
             apps/desktop/src-tauri
+            baseline-src/packages/local-store
+            baseline-src/apps/desktop/src-tauri
       - name: Select Strawberry Perl for vendored OpenSSL
         # Both locked Rust dependency trees use openssl-src 300.6.1, which
         # selects OPENSSL_SRC_PERL before PERL and PATH. A PowerShell PATH
@@ -295,6 +297,15 @@ jobs:
         run: python -m unittest discover -s apps/desktop -p test_windows_evidence.py
       - name: Build native synthetic scale fixture
         run: cargo build --release --locked --manifest-path packages/local-store/Cargo.toml --example cashier_review_bridge --target-dir apps/desktop/src-tauri/target
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: 0a9ec374b3a8d877c6332f33d5ba1d23e5f8c0f9
+          path: baseline-src
+          persist-credentials: false
+      - name: Apply read-only overlay to the immutable 0.3.0 audit bridge
+        run: python apps/desktop/apply-phase23-readonly-audit-overlay.py baseline-src
+      - name: Build schema-23 read-only auditor for genuine 0.3.0 seed checks
+        run: cargo build --release --locked --manifest-path baseline-src/packages/local-store/Cargo.toml --example cashier_review_bridge --target-dir baseline-src/apps/desktop/src-tauri/target
       - name: Exercise purchasing audit with a disposable SQLCipher workspace
         run: python apps/desktop/check-purchasing-audit-regression.py --bridge apps/desktop/src-tauri/target/release/examples/cashier_review_bridge.exe
       - name: Derive independent synthetic GST expected values (not statutory)
@@ -506,6 +517,7 @@ jobs:
             -OldInstallerPath $old `
             -NewInstallerPath $new `
             -AuditBridgePath 'apps/desktop/src-tauri/target/release/examples/cashier_review_bridge.exe' `
+            -BaselineAuditBridgePath 'baseline-src/apps/desktop/src-tauri/target/release/examples/cashier_review_bridge.exe' `
             -OutputDir 'dist/phase23-evidence'
       - name: Audit offline Windows installation and WebView2 runtime behavior
         shell: pwsh
