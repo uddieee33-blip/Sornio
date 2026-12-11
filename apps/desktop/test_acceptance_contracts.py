@@ -15,9 +15,15 @@ import ast
 import importlib.util
 import os
 import re
-import subprocess
 import unittest
 from pathlib import Path
+
+from acceptance_history import (
+    BASELINE_COMMIT,
+    LEGACY_REPAIR_COMMIT,
+    HistoricalSourceUnavailable,
+    source_at,
+)
 
 HERE = Path(__file__).resolve().parent
 NATIVE = HERE / "check-native.py"
@@ -26,29 +32,24 @@ GST_SCENARIO = HERE / "native_gst_scenario.py"
 ROOT = HERE.parent.parent
 
 
-BASELINE_COMMIT = "0a9ec374b3a8d877c6332f33d5ba1d23e5f8c0f9"
 BASELINE_SOURCE_DIRS = (ROOT / "baseline-src", ROOT.parent / "baseline-src",
                         Path(os.environ.get("SORNIO_BASELINE_SRC", "/nonexistent")))
 
 
 def baseline_source(name):
-    """Source of one 0.3.0 file, or None when this checkout cannot show it.
+    """Return one immutable 0.3.0 source file when available locally.
 
-    CI defaults to a depth-1 checkout, so the immutable 0.3.0 commit is often
-    absent; asking git for it then fails with a bare CalledProcessError, which is
-    exactly the kind of failure that hides a real one. A contract that compares
-    against the baseline must therefore be able to say "not available here".
+    CI performs a fail-closed historical-source preflight before this suite, so
+    its baseline comparisons are never silently omitted. The optional result is
+    retained for standalone developer runs in intentionally shallow checkouts.
     """
     for directory in BASELINE_SOURCE_DIRS:
         candidate = Path(directory) / "apps/desktop/src" / name
         if candidate.exists():
             return candidate.read_text(encoding="utf-8")
     try:
-        return subprocess.run(
-            ["git", "show", f"{BASELINE_COMMIT}:apps/desktop/src/{name}"],
-            cwd=ROOT, capture_output=True, text=True, check=True,
-        ).stdout
-    except (OSError, subprocess.CalledProcessError):
+        return source_at(BASELINE_COMMIT, f"apps/desktop/src/{name}", root=ROOT)
+    except (OSError, HistoricalSourceUnavailable):
         return None
 
 
@@ -281,7 +282,7 @@ class WorkAreaNavigation(unittest.TestCase):
         self.assertIn("activate(label)", refresh)
         self.assertEqual(re.findall(r'activate\("Refresh (?:payment )?records"\)', source), [],
                          "the refresh control must be resolved, not hardcoded")
-        self.assertEqual(len(re.findall(r"^    refresh_payment_register\(\)$", source, re.M)), 2)
+        self.assertEqual(len(re.findall(r"^    refresh_payment_register\(\)$", source, re.M)), 5)
 
     def test_every_copied_since_03_control_name_tolerates_the_baselines_name(self):
         # The same audit found the saved-collection receipt: identical
@@ -859,10 +860,13 @@ class KeystrokeReliability(unittest.TestCase):
     def test_failure_annotation_keeps_the_full_dump_in_order(self):
         # Block-buffered stdout flushed after the stderr traceback, so the old
         # 40-line tail captured a reordered middle slice and hid the editor
-        # status. Unbuffered output plus a 200-line tail keeps the full dump.
+        # status. Focused failure markers now precede the bounded fallback dump.
         runner = (HERE / "lib" / "invoke-native-check.ps1").read_text(encoding="utf-8")
         self.assertIn("$env:PYTHONUNBUFFERED = '1'", runner)
         self.assertIn("Select-Object -Last 200", runner)
+        self.assertIn("PHASE23_RESTART_AFTER_", runner)
+        self.assertIn("$tracebackStart", runner)
+        self.assertIn("$focused.Count -gt 0", runner)
         self.assertNotIn("Select-Object -Last 40", runner)
         # The interpreter flag must not change the forwarded argv contract.
         self.assertIn("$cmd = @('apps/desktop/check-native.py') + $stageArgs", runner)
@@ -924,6 +928,24 @@ class BaselineUpgradeSeed(unittest.TestCase):
     """The 0.3.0 seed runs this fixture against a build with no UI language picker."""
 
     UPGRADE = HERE / "check-upgrade.ps1"
+
+    def test_phase23_upgrade_failure_is_checkpointed_before_failing_the_job(self):
+        workflow = (HERE.parent.parent / ".github/workflows/windows-local.yml").read_text(encoding="utf-8")
+        step = workflow[workflow.index("Verify genuine 0.3.0 -> 0.4.0 Windows in-place upgrade"):]
+        step = step[:step.index("      - name: Audit offline Windows installation")]
+        for required in (
+            "upgrade-preflight: resolve installers and audit bridges",
+            "-ErrorAction Stop",
+            "scripts/phase23-upgrade-diagnostics.py",
+            "installerEvidence",
+            "Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256",
+            "$env:GITHUB_STEP_SUMMARY",
+            "throw $failure",
+            "Sornio-Phase23-Evidence",
+            "if: always()",
+        ):
+            self.assertIn(required, workflow if required in ("Sornio-Phase23-Evidence", "if: always()") else step)
+        self.assertIn("upgrade-failure-checkpoint.json", (HERE.parent.parent / "scripts/phase23-upgrade-diagnostics.py").read_text(encoding="utf-8"))
 
     def test_the_baseline_seed_declares_its_mode(self):
         script = self.UPGRADE.read_text(encoding="utf-8")
@@ -1148,6 +1170,7 @@ class TenderSelection(unittest.TestCase):
         chosen = sorted(tuple(arg.value for arg in call.args) for call in selections)
         self.assertEqual(chosen, [
             ("Credit", "Credit customer reference"),
+            ("UPI / card / split", "Split cash amount (₹)"),
             ("UPI / card / split", "Split cash amount (₹)"),
             ("UPI / card / split", "Split cash amount (₹)"),
             ("UPI / card / split", "Split cash amount (₹)"),
@@ -1444,6 +1467,18 @@ class RetailRegisterSpeaksBothBuilds(unittest.TestCase):
         self.assertIn("pending_record() or baseline_record()", source)
         self.assertIn("or baseline_record() is not None", source)
         self.assertIn("pending_upi_listed", source)
+        self.assertIn("legacy_payment_register_record", source)
+        self.assertIn("exact_manual_match_payment_id", source)
+        self.assertIn("def cashier_business_date():", source)
+        self.assertIn('datetime.strptime(value, "%Y-%m-%d")', source)
+        self.assertNotIn('focus_control("Cashier business date (IST)", "Edit")', source)
+        self.assertIn("retail_payment_id", source)
+        # The current app keeps its accessible group assertion; baseline requires
+        # a same-row fragmented Text/Button correlation and native SQLCipher audit.
+        self.assertIn('retail_row_ready("UPI payment ₹5.63")', source)
+        self.assertIn('"Manually matched — not externally verified"', source)
+        self.assertIn('audit_phase23_retail_store("pending"', source)
+        self.assertIn('audit_phase23_retail_store("reconciled"', source)
         # The reconciliation itself asserts exactly as before on both builds.
         for expected in ('retail_text("Manually matched — not externally verified")',
                          'retail_text("Externally verified: ₹0.00")',
@@ -1546,6 +1581,7 @@ class RetailWindowDiscipline(unittest.TestCase):
         self.source = module_source(NATIVE)
         self.counter = (HERE / "src/CounterWorkspace.tsx").read_text(encoding="utf-8")
         self.shell = (HERE / "src/main.tsx").read_text(encoding="utf-8")
+        self.retail = (HERE / "src/RetailPanel.tsx").read_text(encoding="utf-8")
 
     def test_the_counter_names_six_jobs_including_its_own_payments_stage(self):
         for label in ("'Sell'", "'Take payment'", "'Find a customer'",
@@ -1570,26 +1606,184 @@ class RetailWindowDiscipline(unittest.TestCase):
         # The refresh control is named differently by 0.3.0 ("Refresh payment
         # records") and this candidate ("Refresh records"), so it is reached
         # through the helper that resolves whichever name the build renders.
-        self.assertIn('activate_work_area("operations")\n    refresh_payment_register()', stage)
+        self.assertIn('activate_work_area("operations")\n    fill("Invoice ID for payment records", retail_invoice)', stage)
         self.assertIn('fill("Invoice ID for payment records", retail_invoice)', stage)
         self.assertIn('activate_payment_action("UPI payment ₹5.63", "Review manual match")', stage)
 
-    def test_the_register_is_re_read_before_each_lookup_and_row_checked_first(self):
+    def test_lookup_precedes_refresh_on_legacy_and_current_registers(self):
         start = self.source.index('retail_invoice = saved_invoice_id()')
         end = self.source.index('fill("Return quantity for line 1: Sample native rice (pcs)", "0.250")')
         stage = self.source[start:end]
-        # After the acknowledgement the register is re-read, never typed into
-        # mid-reload.
+        lookups = [pos for pos in range(len(stage))
+                   if stage.startswith('fill("Invoice ID for payment records", retail_invoice)', pos)]
+        refreshes = [pos for pos in range(len(stage))
+                     if stage.startswith("refresh_payment_register()", pos)]
+        self.assertEqual(len(lookups), 3)
+        self.assertEqual(len(refreshes), 3)
+        for lookup, refresh in zip(lookups, refreshes):
+            self.assertLess(lookup, refresh,
+                            "the invoice filter clears the register view; refresh only after typing")
         acknowledge = stage.index('activate("Start next retail operation")')
-        refresh = stage.rindex("refresh_payment_register()")
-        second_lookup = stage.rindex('fill("Invoice ID for payment records", retail_invoice)')
-        self.assertLess(acknowledge, refresh)
-        self.assertLess(refresh, second_lookup)
+        self.assertLess(acknowledge, lookups[2])
+        # Both versions use the invoice filter as input state and expose an
+        # explicit refresh action. The harness must enter the intended ID before
+        # asking that action to read the register, independent of effect timing.
+        legacy = baseline_source("RetailPanel.tsx")
+        if legacy is not None:
+            self.assertIn('onClick={() => void run(load)}>Refresh payment records', legacy)
+            self.assertIn('setInvoiceId(e.target.value)', legacy)
+        self.assertIn('setInvoiceId(e.target.value)', self.retail)
+        self.assertIn('"receipt_saved_total_verified_before_lookup"', self.source)
+        self.assertIn('"lookup_value_matches_expected"', self.source)
+        self.assertIn('"transaction_returned_for_expected_invoice"', self.source)
         # The record is proven listed before its action is chased.
         row = self.source.index('retail_row_ready("UPI payment ₹5.63")')
         action = self.source.index('activate_payment_action("UPI payment ₹5.63", "Review manual match")')
         self.assertLess(row, action)
-        self.assertIn('if not poll(30, 0.5, lambda: retail_row_ready("UPI payment ₹5.63"))', self.source)
+        self.assertIn('if not poll(45, 0.5, pending_upi_listed)', self.source)
+        self.assertIn('"reconciled-lookup-refreshed"', self.source)
+
+    def test_legacy_register_repair_keeps_downstream_financial_acceptance(self):
+        # This exact historical source is part of the contract, not an optional
+        # baseline comparison. Missing history must fail with a useful message;
+        # CI preflights the pinned commit before any expensive build starts.
+        r27 = source_at(LEGACY_REPAIR_COMMIT, "apps/desktop/check-native.py", root=ROOT)
+        downstream = (
+            'wait_until(30, 0.5, lambda: retail_text("Digital refund pending ₹5.63"))',
+            'activate("Review invoice return")',
+            'assert_balances("95.64", "0.00", "1.75")',
+            'activate("Save CA settlement CSV")',
+            'activate("Review cashier closing")',
+            'retail_text("Manually matched — not externally verified")',
+            'retail_text("Externally verified: ₹0.00")',
+        )
+        for assertion in downstream:
+            with self.subTest(assertion=assertion):
+                self.assertIn(assertion, r27)
+                self.assertIn(assertion, self.source)
+
+    def test_historical_source_preflight_and_contracts_precede_expensive_windows_builds(self):
+        workflow = (ROOT / ".github/workflows/windows-local.yml").read_text(encoding="utf-8")
+        self.assertIn("fetch-depth: 0", workflow)
+        historical = workflow.index("Verify pinned historical source for acceptance contracts")
+        contracts = workflow.index("Test source-only installed acceptance contracts")
+        accessibility = workflow.index("Test native payment-register accessibility row semantics")
+        release_rust = workflow.index("Test encrypted storage, Windows vault and restart behavior")
+        debug_rust = workflow.index("Test encrypted storage in the debug profile")
+        installer = workflow.index("Build independent Windows installer")
+        self.assertLess(historical, contracts)
+        self.assertLess(contracts, accessibility)
+        self.assertLess(accessibility, release_rust)
+        self.assertLess(release_rust, debug_rust)
+        self.assertLess(debug_rust, installer)
+
+    def test_phase23_failure_keeps_native_lookup_evidence(self):
+        sale = self.source.index('retail_invoice = saved_invoice_id()')
+        saved_total = self.source.index('assert_saved_total("10.63")', sale)
+        first_lookup = self.source.index('fill("Invoice ID for payment records", retail_invoice)', sale)
+        self.assertLess(saved_total, first_lookup,
+                        "the receipt total must be proven before the register lookup")
+        for evidence_field in (
+            '"lookup_value_matches_expected"',
+            '"current_work_area"',
+            '"work_area_visible"',
+            '"saved_total_returned"',
+            '"legacy_payment_id_rendered"',
+            '"empty_register_copy_expected": not BASELINE',
+            'row_evidence.get("payment_id_label_match")',
+            '"current_accessible_upi_group_returned"',
+            '"transaction_returned_for_expected_invoice"',
+        ):
+            with self.subTest(evidence_field=evidence_field):
+                self.assertIn(evidence_field, self.source)
+        self.assertIn('"windows-phase23-payment-register-diagnostic.png"', self.source)
+        self.assertIn('"child_control_type_counts"', self.source)
+        self.assertIn('"safe_fragments"', self.source)
+        self.assertIn('"phase23-retail-identity.json"', self.source)
+        self.assertIn("--phase23-retail-only", self.source)
+        diagnostic_workflow = (ROOT / ".github/workflows/windows-phase23-retail-diagnostic.yml").read_text(encoding="utf-8")
+        self.assertIn("workflow_dispatch:", diagnostic_workflow)
+        self.assertIn("workflow_call:", diagnostic_workflow)
+        self.assertIn(BASELINE_COMMIT, diagnostic_workflow)
+        windows_workflow = (ROOT / ".github/workflows/windows-local.yml").read_text(encoding="utf-8")
+        self.assertIn("ref: 0a9ec374b3a8d877c6332f33d5ba1d23e5f8c0f9", windows_workflow)
+        self.assertIn("Apply read-only overlay to the immutable 0.3.0 audit bridge", windows_workflow)
+        self.assertIn("Build schema-23 read-only auditor for genuine 0.3.0 seed checks", windows_workflow)
+        self.assertIn("'-BaselineAuditBridgePath', 'baseline-src/apps/desktop/src-tauri/target/release/examples/cashier_review_bridge.exe'", windows_workflow)
+        self.assertIn("phase23_retail_diagnostic_only", windows_workflow)
+        self.assertIn("uses: ./.github/workflows/windows-phase23-retail-diagnostic.yml", windows_workflow)
+        self.assertIn("if: ${{ !inputs.phase23_retail_diagnostic_only }}", windows_workflow)
+        self.assertIn("check-phase23-retail-diagnostic.ps1", diagnostic_workflow)
+        self.assertNotIn("run-phase23-workload.py", diagnostic_workflow)
+        diagnostic_ps = (HERE / "check-phase23-retail-diagnostic.ps1").read_text(encoding="utf-8")
+        for failure_artifact in (
+            "native-diagnostic.json", "windows-local-failure.png",
+            "windows-local-failure-labels.txt",
+        ):
+            self.assertIn(failure_artifact, diagnostic_ps)
+        audit = (HERE / "check-phase23-retail-store.py").read_text(encoding="utf-8")
+        overlay = (HERE / "apply-phase23-readonly-audit-overlay.py").read_text(encoding="utf-8")
+        for read_only_contract in (
+            "OpenFlags::SQLITE_OPEN_READ_ONLY",
+            "pub fn login_read_only",
+            "initialize_read_only",
+            "SORNIO_REVIEW_READONLY_AUDIT",
+            "The immutable installer must be built and version-checked before this overlay is",
+        ):
+            self.assertIn(read_only_contract, overlay)
+        for source_immutability in (
+            "workspace_snapshot_hashes(source_dir)",
+            "source_files_after != source_files_before",
+            "tempfile.TemporaryDirectory",
+            "auditReadOnly",
+            "sourceWorkspaceUnchanged",
+        ):
+            self.assertIn(source_immutability, audit)
+        self.assertLess(
+            diagnostic_workflow.index("Verify and build immutable 0.3.0 baseline installer"),
+            diagnostic_workflow.index("Add read-only native audit bridge overlay"),
+        )
+        self.assertIn("baseline-src/apps/desktop/src-tauri/target/release/examples/cashier_review_bridge.exe", diagnostic_workflow)
+        self.assertNotIn("--manifest-path packages/local-store/Cargo.toml --example cashier_review_bridge", diagnostic_workflow)
+        for independent_assertion in (
+            'invoice.get("totalPaise") != 1063',
+            'cash.get("amountPaise") != 500',
+            'upi.get("amountPaise") != 563',
+            'upi.get("invoiceId") != args.invoice_id',
+            'upi.get("status") != expected_upi_status',
+            'result["matchedPaiseDelta"] != 563',
+            'result["pendingPaiseDelta"] != -563',
+            'request.get("operationId") != args.operation_id',
+            'receipt.get("operationId") != args.operation_id',
+            'action.get("paymentId") != args.payment_id',
+            'action.get("statementAmountPaise") != 563',
+            'result["replayedOperationIdentityVerified"] = True',
+        ):
+            self.assertIn(independent_assertion, audit)
+        upgrade = (HERE / "check-upgrade.ps1").read_text(encoding="utf-8")
+        seed = upgrade.index("Invoke-NativeCheck 'seed 0.3.0 installed workspace'")
+        capture = upgrade.index("Copy-Item -LiteralPath $diagnostic -Destination $OutputDir", seed)
+        self.assertLess(seed, capture)
+        self.assertIn("finally {", upgrade[seed:capture])
+        self.assertIn("$env:SORNIO_REVIEW_BRIDGE = $baselineAuditBridge", upgrade)
+        self.assertIn("$env:SORNIO_REVIEW_BRIDGE = $auditBridge", upgrade)
+        self.assertIn("[string] $BaselineAuditBridgePath", upgrade)
+        self.assertIn("schema 23", upgrade)
+        for screenshot in (
+            "windows-retail-pending-payment.png",
+            "windows-retail-reconciliation.png",
+            "windows-phase23-retail-pending.png",
+            "windows-phase23-retail-reconciled.png",
+        ):
+            self.assertIn(screenshot, upgrade)
+        # Source-level finance and reconciliation assertions remain unchanged.
+        for required in (
+            'retail_text("Manually matched — not externally verified")',
+            'retail_text("Externally verified: ₹0.00")',
+            'assert str(UUID(match_id)) == match_id',
+            'assert_balances("95.64", "0.00", "1.75")',
+        ):
+            self.assertIn(required, self.source)
 
 
 if __name__ == "__main__":

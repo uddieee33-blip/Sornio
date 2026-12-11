@@ -36,6 +36,12 @@ on:
       - 'docs/reviews/phase23-windows-pilot-readiness.md'
       - 'docs/reviews/windows-physical-bench-and-pilot-readiness.md'
   workflow_dispatch:
+    inputs:
+      phase23_retail_diagnostic_only:
+        description: Run only the bounded immutable 0.3.0 payment-register diagnostic
+        required: false
+        type: boolean
+        default: false
 permissions:
   contents: read
   actions: read
@@ -45,7 +51,16 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  phase23-retail-diagnostic:
+    name: Bounded Phase 23 legacy retail diagnostic only
+    if: ${{ inputs.phase23_retail_diagnostic_only }}
+    uses: ./.github/workflows/windows-phase23-retail-diagnostic.yml
+    permissions:
+      contents: read
+      actions: read
+
   local-windows:
+    if: ${{ !inputs.phase23_retail_diagnostic_only }}
     runs-on: windows-latest
     # The installed-application acceptance runs the whole installed-app
     # lifecycle, not just the first assertion. It previously finished early
@@ -67,7 +82,33 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          fetch-depth: 0
           persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Verify pinned historical source for acceptance contracts
+        run: python scripts/check-acceptance-history.py
+      - name: Test injected Phase 23 upgrade diagnostic failure capture
+        run: python -m unittest scripts.test_phase23_upgrade_diagnostics -v
+      - name: Test source-only installed acceptance contracts
+        shell: pwsh
+        run: |
+          $logPath = Join-Path $env:RUNNER_TEMP 'acceptance-contracts.log'
+          python -m unittest discover -s apps/desktop -p test_acceptance_contracts.py *> $logPath
+          $testExit = $LASTEXITCODE
+          $log = Get-Content -LiteralPath $logPath -Raw
+          Write-Output $log
+          if ($testExit -ne 0) {
+            Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value ("Acceptance unittest failed (exit $testExit).`n" + $log) -Encoding utf8
+            $details = $log.Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
+            Write-Output "::error title=Acceptance unittest details::$details"
+            exit $testExit
+          }
+      - name: Test source-only GST acceptance math
+        run: python -m unittest apps/desktop/test_gst_acceptance_math.py
+      - name: Test native payment-register accessibility row semantics
+        run: python -m unittest discover -s apps/desktop -p test_native_payment_register_accessibility.py
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24
@@ -82,6 +123,8 @@ jobs:
           workspaces: |
             packages/local-store
             apps/desktop/src-tauri
+            baseline-src/packages/local-store
+            baseline-src/apps/desktop/src-tauri
       - name: Select Strawberry Perl for vendored OpenSSL
         # Both locked Rust dependency trees use openssl-src 300.6.1, which
         # selects OPENSSL_SRC_PERL before PERL and PATH. A PowerShell PATH
@@ -269,9 +312,6 @@ jobs:
             dist/native-review/gst-installer-manifest.json
           if-no-files-found: error
           retention-days: 3
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: '3.12'
       - name: Install native accessibility review tooling
         run: python -m pip install pywinauto==0.6.9 Pillow==12.0.0
       - name: Test ciphertext preservation helper
@@ -280,15 +320,19 @@ jobs:
         run: python -m unittest discover -s apps/desktop -p test_windows_evidence.py
       - name: Build native synthetic scale fixture
         run: cargo build --release --locked --manifest-path packages/local-store/Cargo.toml --example cashier_review_bridge --target-dir apps/desktop/src-tauri/target
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: 0a9ec374b3a8d877c6332f33d5ba1d23e5f8c0f9
+          path: baseline-src
+          persist-credentials: false
+      - name: Apply read-only overlay to the immutable 0.3.0 audit bridge
+        run: python apps/desktop/apply-phase23-readonly-audit-overlay.py baseline-src
+      - name: Build schema-23 read-only auditor for genuine 0.3.0 seed checks
+        run: cargo build --release --locked --manifest-path baseline-src/packages/local-store/Cargo.toml --example cashier_review_bridge --target-dir baseline-src/apps/desktop/src-tauri/target
       - name: Exercise purchasing audit with a disposable SQLCipher workspace
         run: python apps/desktop/check-purchasing-audit-regression.py --bridge apps/desktop/src-tauri/target/release/examples/cashier_review_bridge.exe
       - name: Derive independent synthetic GST expected values (not statutory)
         run: python apps/desktop/gst-acceptance-math.py --output dist/native-review/gst-expected.json
-      - name: Test installed acceptance contracts
-        run: |
-          python -m unittest discover -s apps/desktop -p test_acceptance_contracts.py
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python -m unittest apps/desktop/test_gst_acceptance_math.py
       - name: Verify native scale and damaged-return recovery
         run: python apps/desktop/check-native-scale.py --bridge apps/desktop/src-tauri/target/release/examples/cashier_review_bridge.exe --output dist/native-review/native-scale.json
       - name: Test the OS Save/Open dialog driver contract
@@ -372,6 +416,7 @@ jobs:
           retention-days: 7
 
   phase23-upgrade-offline-scale:
+    if: ${{ !inputs.phase23_retail_diagnostic_only }}
     name: Phase 23 upgrade (0.3.0 -> 0.4.0), offline install & 10k/50k scale
     needs: local-windows
     runs-on: windows-latest
@@ -484,13 +529,80 @@ jobs:
         env:
           SORNIO_DIALOG_EVIDENCE: dist/phase23-evidence/upgrade-dialog.jsonl
         run: |
-          $old = @(Get-ChildItem 'artifacts/baseline-0.3.0' -Filter '*-setup.exe' -Recurse)[0].FullName
-          $new = @(Get-ChildItem 'artifacts/new-0.4.0' -Filter '*-setup.exe' -Recurse)[0].FullName
-          ./apps/desktop/check-upgrade.ps1 `
-            -OldInstallerPath $old `
-            -NewInstallerPath $new `
-            -AuditBridgePath 'apps/desktop/src-tauri/target/release/examples/cashier_review_bridge.exe' `
-            -OutputDir 'dist/phase23-evidence'
+          $ErrorActionPreference = 'Stop'
+          $evidenceDir = 'dist/phase23-evidence'
+          New-Item -ItemType Directory -Force -Path $evidenceDir | Out-Null
+          $old = $null
+          $new = $null
+          $stage = 'upgrade-preflight: resolve installers and audit bridges'
+          $capturedUpgradeOutput = @()
+          try {
+            $oldSetups = @(Get-ChildItem 'artifacts/baseline-0.3.0' -Filter '*-setup.exe' -Recurse -File -ErrorAction Stop)
+            $newSetups = @(Get-ChildItem 'artifacts/new-0.4.0' -Filter '*-setup.exe' -Recurse -File -ErrorAction Stop)
+            if ($oldSetups.Count -ne 1) { throw "Expected one 0.3.0 baseline installer, found $($oldSetups.Count)." }
+            if ($newSetups.Count -ne 1) { throw "Expected one 0.4.0 candidate installer, found $($newSetups.Count)." }
+            $old = $oldSetups[0].FullName
+            $new = $newSetups[0].FullName
+            $upgradeArgs = @(
+              '-OldInstallerPath', $old,
+              '-NewInstallerPath', $new,
+              '-AuditBridgePath', 'apps/desktop/src-tauri/target/release/examples/cashier_review_bridge.exe',
+              '-BaselineAuditBridgePath', 'baseline-src/apps/desktop/src-tauri/target/release/examples/cashier_review_bridge.exe',
+              '-OutputDir', $evidenceDir
+            )
+            & ./apps/desktop/check-upgrade.ps1 @upgradeArgs 2>&1 | Tee-Object -Variable capturedUpgradeOutput
+            if (-not $?) { throw 'check-upgrade.ps1 returned a failed status.' }
+          } catch {
+            $failure = $_
+            foreach ($line in @($capturedUpgradeOutput)) {
+              if ([string]$line -match '::notice::installer lifecycle stage: (.+)$') { $stage = $Matches[1] }
+            }
+            # Preserve available UIA/screenshots even if the upgrade script failed in preflight.
+            $nativeEvidence = 'dist/native-review'
+            if (Test-Path -LiteralPath $nativeEvidence -PathType Container) {
+              Get-ChildItem -LiteralPath $nativeEvidence -File | Where-Object {
+                $_.Name -like 'phase23-*' -or $_.Name -like 'windows-phase23-*' -or
+                $_.Name -in @('native-diagnostic.json', 'windows-local-failure.png', 'windows-local-failure-labels.txt')
+              } | Copy-Item -Destination $evidenceDir -Force
+            }
+            $screenshots = @(Get-ChildItem -LiteralPath $evidenceDir -File -ErrorAction SilentlyContinue | Where-Object { $_.Extension -in @('.png', '.jpg', '.jpeg') } | ForEach-Object { $_.Name })
+            $installerEvidence = @()
+            foreach ($candidate in @(@{ role = 'baseline-0.3.0'; path = $old }, @{ role = 'candidate-0.4.0'; path = $new })) {
+              if ($candidate.path -and (Test-Path -LiteralPath $candidate.path -PathType Leaf)) {
+                try {
+                  $file = Get-Item -LiteralPath $candidate.path
+                  $installerEvidence += @{
+                    role = $candidate.role
+                    fileName = $file.Name
+                    bytes = $file.Length
+                    productVersion = $file.VersionInfo.ProductVersion
+                    sha256 = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+                  }
+                } catch { $installerEvidence += @{ role = $candidate.role; identityCaptureError = $_.Exception.GetType().Name } }
+              } else {
+                $installerEvidence += @{ role = $candidate.role; present = $false }
+              }
+            }
+            $payload = @{
+              stage = $stage
+              exceptionType = $failure.Exception.GetType().FullName
+              message = $failure.Exception.Message
+              stackTrace = $failure.ScriptStackTrace
+              sourceSha = $env:GITHUB_SHA
+              runId = $env:GITHUB_RUN_ID
+              installers = $installerEvidence
+              console = @($capturedUpgradeOutput | ForEach-Object { [string]$_ })
+              screenshots = $screenshots
+            }
+            try {
+              $json = $payload | ConvertTo-Json -Depth 6 -Compress
+              $json | python scripts/phase23-upgrade-diagnostics.py --output-dir $evidenceDir --summary $env:GITHUB_STEP_SUMMARY
+              if ($LASTEXITCODE -ne 0) { Write-Output '::warning::Phase 23 failure recorder returned nonzero; original upgrade failure remains authoritative.' }
+            } catch {
+              Write-Output '::warning::Could not write structured Phase 23 diagnostics; original upgrade failure remains authoritative.'
+            }
+            throw $failure
+          }
       - name: Audit offline Windows installation and WebView2 runtime behavior
         shell: pwsh
         run: |
@@ -514,10 +626,44 @@ jobs:
           retention-days: 7
 
 
+  source-recovery:
+    name: Verified R28.4.6 candidate source recovery bundle
+    # Source bundles are produced for explicit full qualification dispatches,
+    # not for the diagnostic-only path or every push/PR check.
+    if: ${{ !inputs.phase23_retail_diagnostic_only && github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.ref_name }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Build and verify complete-history recovery bundle for this candidate
+        env:
+          CANDIDATE_BRANCH: ${{ github.ref_name }}
+          CANDIDATE_SHA: ${{ github.sha }}
+        run: |
+          git show-ref --verify --quiet "refs/heads/$CANDIDATE_BRANCH" || git branch "$CANDIDATE_BRANCH" "origin/$CANDIDATE_BRANCH"
+          git show-ref --verify --quiet refs/heads/main || git branch main origin/main
+          python scripts/make-recovery-bundle.py \
+            --commit "$CANDIDATE_SHA" \
+            --branch "$CANDIDATE_BRANCH" \
+            --release R28.4.6 \
+            --pr 229 \
+            --output dist/recovery/r28-4-6
+          cat dist/recovery/r28-4-6/recovery.json >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Sornio-R28.4.6-Source-Recovery
+          path: dist/recovery/r28-4-6/
+          if-no-files-found: error
+          retention-days: 14
+
   installed-gst:
     name: Installed nonzero GST and persisted financial audit
     needs: local-windows
-    if: ${{ !cancelled() && needs.local-windows.outputs.gst-input-uploaded == 'true' }}
+    if: ${{ !inputs.phase23_retail_diagnostic_only && !cancelled() && needs.local-windows.outputs.gst-input-uploaded == 'true' }}
     runs-on: windows-latest
     timeout-minutes: 90
     env:

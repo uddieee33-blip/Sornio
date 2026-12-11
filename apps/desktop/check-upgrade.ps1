@@ -14,6 +14,8 @@ param(
   [Parameter(Mandatory = $true)]
   [string] $AuditBridgePath,
   [Parameter(Mandatory = $true)]
+  [string] $BaselineAuditBridgePath,
+  [Parameter(Mandatory = $true)]
   [string] $OutputDir
 )
 
@@ -27,6 +29,7 @@ if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hoste
 $oldInstaller = (Resolve-Path -LiteralPath $OldInstallerPath).Path
 $newInstaller = (Resolve-Path -LiteralPath $NewInstallerPath).Path
 $auditBridge = (Resolve-Path -LiteralPath $AuditBridgePath).Path
+$baselineAuditBridge = (Resolve-Path -LiteralPath $BaselineAuditBridgePath).Path
 New-Item -ItemType Directory -Force -Path $OutputDir | Out-Null
 
 $oldVer = (Get-Item -LiteralPath $oldInstaller).VersionInfo.ProductVersion
@@ -131,10 +134,39 @@ try {
   # 2. Seed realistic data inside the installed 0.3.0 application offline
   Write-Stage 'upgrade-2: seed genuine 0.3.0 workspace offline'
   $env:SORNIO_REVIEW_EXE = $oldApp
+  # The 0.3.0 product database is schema 23. Its matching read-only auditor
+  # must never be replaced by the current schema bridge, which could migrate it
+  # before the actual 0.4.0 installer is exercised.
+  $env:SORNIO_REVIEW_BRIDGE = $baselineAuditBridge
+  $env:SORNIO_REVIEW_DEVICE_DIR = $dataDir
   # 0.3.0 predates UI localization: it has no `ui-language` picker, so the
   # Assamese acceptance stages cannot run against it. State that explicitly; the
   # current build still asserts them in the main installed-app fixture.
-  Invoke-NativeCheck 'seed 0.3.0 installed workspace' @('--baseline')
+  $nativeEvidence = @(
+    (Join-Path (Get-Location) 'dist/native-review/phase23-payment-register-diagnostic.json'),
+    (Join-Path (Get-Location) 'dist/native-review/windows-phase23-payment-register-diagnostic.png'),
+    (Join-Path (Get-Location) 'dist/native-review/phase23-retail-identity.json'),
+    (Join-Path (Get-Location) 'dist/native-review/phase23-payment-store-pending.json'),
+    (Join-Path (Get-Location) 'dist/native-review/phase23-payment-store-reconciled.json'),
+    (Join-Path (Get-Location) 'dist/native-review/windows-retail-pending-payment.png'),
+    (Join-Path (Get-Location) 'dist/native-review/windows-retail-reconciliation.png'),
+    (Join-Path (Get-Location) 'dist/native-review/windows-phase23-retail-pending.png'),
+    (Join-Path (Get-Location) 'dist/native-review/windows-phase23-retail-reconciled.png')
+  )
+  Remove-Item -LiteralPath $nativeEvidence -Force -ErrorAction SilentlyContinue
+  try {
+    Invoke-NativeCheck 'seed 0.3.0 installed workspace' @('--baseline')
+  }
+  finally {
+    # The native harness writes its UIA snapshot at each lookup transition. Copy
+    # it even when acceptance throws so the uploaded Phase 23 artifact retains
+    # the evidence needed to distinguish a wrong ID/view from a missing render.
+    foreach ($diagnostic in $nativeEvidence) {
+      if (Test-Path -LiteralPath $diagnostic -PathType Leaf) {
+        Copy-Item -LiteralPath $diagnostic -Destination $OutputDir -Force
+      }
+    }
+  }
 
   $dbPath = Join-Path $dataDir 'workspace.db'
   if (-not (Test-Path -LiteralPath $dbPath -PathType Leaf)) {
@@ -153,6 +185,9 @@ try {
   # 3. Genuine IN-PLACE upgrade: run 0.4.0 installer directly over 0.3.0 (no uninstall!)
   Write-Stage 'upgrade-3: in-place upgrade 0.3.0 -> 0.4.0'
   $newApp = Invoke-SilentInstall $newInstaller $installDir
+  # From here the app has performed the real in-place upgrade. Subsequent
+  # purchasing and workstation audits must use the current schema bridge.
+  $env:SORNIO_REVIEW_BRIDGE = $auditBridge
   $newExeVer = (Get-Item -LiteralPath $newApp).VersionInfo.FileVersion
   $evidence.installedNewExeVersion = $newExeVer
   if ($newExeVer -notlike '0.4.0*') {
@@ -382,5 +417,8 @@ finally {
   Write-Output "::notice::PHASE23_UPGRADE_EVIDENCE $compact"
   Get-NetFirewallRule -Name "$prefix-*" -ErrorAction SilentlyContinue | Remove-NetFirewallRule
   Remove-Item Env:SORNIO_REVIEW_EXE -ErrorAction SilentlyContinue
+  Remove-Item Env:SORNIO_REVIEW_BRIDGE -ErrorAction SilentlyContinue
+  Remove-Item Env:SORNIO_REVIEW_DEVICE_DIR -ErrorAction SilentlyContinue
+  Remove-Item Env:SORNIO_REVIEW_OWNER_PASSWORD -ErrorAction SilentlyContinue
   if (Test-Path -LiteralPath $oldBinCopy) { Remove-Item -LiteralPath $oldBinCopy -Force -ErrorAction SilentlyContinue }
 }
