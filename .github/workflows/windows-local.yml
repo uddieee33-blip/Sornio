@@ -89,6 +89,8 @@ jobs:
           python-version: '3.12'
       - name: Verify pinned historical source for acceptance contracts
         run: python scripts/check-acceptance-history.py
+      - name: Test injected Phase 23 upgrade diagnostic failure capture
+        run: python -m unittest scripts.test_phase23_upgrade_diagnostics -v
       - name: Test source-only installed acceptance contracts
         shell: pwsh
         run: |
@@ -527,14 +529,80 @@ jobs:
         env:
           SORNIO_DIALOG_EVIDENCE: dist/phase23-evidence/upgrade-dialog.jsonl
         run: |
-          $old = @(Get-ChildItem 'artifacts/baseline-0.3.0' -Filter '*-setup.exe' -Recurse)[0].FullName
-          $new = @(Get-ChildItem 'artifacts/new-0.4.0' -Filter '*-setup.exe' -Recurse)[0].FullName
-          ./apps/desktop/check-upgrade.ps1 `
-            -OldInstallerPath $old `
-            -NewInstallerPath $new `
-            -AuditBridgePath 'apps/desktop/src-tauri/target/release/examples/cashier_review_bridge.exe' `
-            -BaselineAuditBridgePath 'baseline-src/apps/desktop/src-tauri/target/release/examples/cashier_review_bridge.exe' `
-            -OutputDir 'dist/phase23-evidence'
+          $ErrorActionPreference = 'Stop'
+          $evidenceDir = 'dist/phase23-evidence'
+          New-Item -ItemType Directory -Force -Path $evidenceDir | Out-Null
+          $old = $null
+          $new = $null
+          $stage = 'upgrade-preflight: resolve installers and audit bridges'
+          $capturedUpgradeOutput = @()
+          try {
+            $oldSetups = @(Get-ChildItem 'artifacts/baseline-0.3.0' -Filter '*-setup.exe' -Recurse -File -ErrorAction Stop)
+            $newSetups = @(Get-ChildItem 'artifacts/new-0.4.0' -Filter '*-setup.exe' -Recurse -File -ErrorAction Stop)
+            if ($oldSetups.Count -ne 1) { throw "Expected one 0.3.0 baseline installer, found $($oldSetups.Count)." }
+            if ($newSetups.Count -ne 1) { throw "Expected one 0.4.0 candidate installer, found $($newSetups.Count)." }
+            $old = $oldSetups[0].FullName
+            $new = $newSetups[0].FullName
+            $upgradeArgs = @(
+              '-OldInstallerPath', $old,
+              '-NewInstallerPath', $new,
+              '-AuditBridgePath', 'apps/desktop/src-tauri/target/release/examples/cashier_review_bridge.exe',
+              '-BaselineAuditBridgePath', 'baseline-src/apps/desktop/src-tauri/target/release/examples/cashier_review_bridge.exe',
+              '-OutputDir', $evidenceDir
+            )
+            & ./apps/desktop/check-upgrade.ps1 @upgradeArgs 2>&1 | Tee-Object -Variable capturedUpgradeOutput
+            if (-not $?) { throw 'check-upgrade.ps1 returned a failed status.' }
+          } catch {
+            $failure = $_
+            foreach ($line in @($capturedUpgradeOutput)) {
+              if ([string]$line -match '::notice::installer lifecycle stage: (.+)$') { $stage = $Matches[1] }
+            }
+            # Preserve available UIA/screenshots even if the upgrade script failed in preflight.
+            $nativeEvidence = 'dist/native-review'
+            if (Test-Path -LiteralPath $nativeEvidence -PathType Container) {
+              Get-ChildItem -LiteralPath $nativeEvidence -File | Where-Object {
+                $_.Name -like 'phase23-*' -or $_.Name -like 'windows-phase23-*' -or
+                $_.Name -in @('native-diagnostic.json', 'windows-local-failure.png', 'windows-local-failure-labels.txt')
+              } | Copy-Item -Destination $evidenceDir -Force
+            }
+            $screenshots = @(Get-ChildItem -LiteralPath $evidenceDir -File -ErrorAction SilentlyContinue | Where-Object { $_.Extension -in @('.png', '.jpg', '.jpeg') } | ForEach-Object { $_.Name })
+            $installerEvidence = @()
+            foreach ($candidate in @(@{ role = 'baseline-0.3.0'; path = $old }, @{ role = 'candidate-0.4.0'; path = $new })) {
+              if ($candidate.path -and (Test-Path -LiteralPath $candidate.path -PathType Leaf)) {
+                try {
+                  $file = Get-Item -LiteralPath $candidate.path
+                  $installerEvidence += @{
+                    role = $candidate.role
+                    fileName = $file.Name
+                    bytes = $file.Length
+                    productVersion = $file.VersionInfo.ProductVersion
+                    sha256 = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+                  }
+                } catch { $installerEvidence += @{ role = $candidate.role; identityCaptureError = $_.Exception.GetType().Name } }
+              } else {
+                $installerEvidence += @{ role = $candidate.role; present = $false }
+              }
+            }
+            $payload = @{
+              stage = $stage
+              exceptionType = $failure.Exception.GetType().FullName
+              message = $failure.Exception.Message
+              stackTrace = $failure.ScriptStackTrace
+              sourceSha = $env:GITHUB_SHA
+              runId = $env:GITHUB_RUN_ID
+              installers = $installerEvidence
+              console = @($capturedUpgradeOutput | ForEach-Object { [string]$_ })
+              screenshots = $screenshots
+            }
+            try {
+              $json = $payload | ConvertTo-Json -Depth 6 -Compress
+              $json | python scripts/phase23-upgrade-diagnostics.py --output-dir $evidenceDir --summary $env:GITHUB_STEP_SUMMARY
+              if ($LASTEXITCODE -ne 0) { Write-Output '::warning::Phase 23 failure recorder returned nonzero; original upgrade failure remains authoritative.' }
+            } catch {
+              Write-Output '::warning::Could not write structured Phase 23 diagnostics; original upgrade failure remains authoritative.'
+            }
+            throw $failure
+          }
       - name: Audit offline Windows installation and WebView2 runtime behavior
         shell: pwsh
         run: |

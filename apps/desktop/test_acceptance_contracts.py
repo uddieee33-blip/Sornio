@@ -929,6 +929,24 @@ class BaselineUpgradeSeed(unittest.TestCase):
 
     UPGRADE = HERE / "check-upgrade.ps1"
 
+    def test_phase23_upgrade_failure_is_checkpointed_before_failing_the_job(self):
+        workflow = (HERE.parent.parent / ".github/workflows/windows-local.yml").read_text(encoding="utf-8")
+        step = workflow[workflow.index("Verify genuine 0.3.0 -> 0.4.0 Windows in-place upgrade"):]
+        step = step[:step.index("      - name: Audit offline Windows installation")]
+        for required in (
+            "upgrade-preflight: resolve installers and audit bridges",
+            "-ErrorAction Stop",
+            "scripts/phase23-upgrade-diagnostics.py",
+            "installerEvidence",
+            "Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256",
+            "$env:GITHUB_STEP_SUMMARY",
+            "throw $failure",
+            "Sornio-Phase23-Evidence",
+            "if: always()",
+        ):
+            self.assertIn(required, workflow if required in ("Sornio-Phase23-Evidence", "if: always()") else step)
+        self.assertIn("upgrade-failure-checkpoint.json", (HERE.parent.parent / "scripts/phase23-upgrade-diagnostics.py").read_text(encoding="utf-8"))
+
     def test_the_baseline_seed_declares_its_mode(self):
         script = self.UPGRADE.read_text(encoding="utf-8")
         seed = next(line for line in script.splitlines()
@@ -1691,7 +1709,7 @@ class RetailWindowDiscipline(unittest.TestCase):
         self.assertIn("ref: 0a9ec374b3a8d877c6332f33d5ba1d23e5f8c0f9", windows_workflow)
         self.assertIn("Apply read-only overlay to the immutable 0.3.0 audit bridge", windows_workflow)
         self.assertIn("Build schema-23 read-only auditor for genuine 0.3.0 seed checks", windows_workflow)
-        self.assertIn("BaselineAuditBridgePath 'baseline-src/apps/desktop/src-tauri/target/release/examples/cashier_review_bridge.exe'", windows_workflow)
+        self.assertIn("'-BaselineAuditBridgePath', 'baseline-src/apps/desktop/src-tauri/target/release/examples/cashier_review_bridge.exe'", windows_workflow)
         self.assertIn("phase23_retail_diagnostic_only", windows_workflow)
         self.assertIn("uses: ./.github/workflows/windows-phase23-retail-diagnostic.yml", windows_workflow)
         self.assertIn("if: ${{ !inputs.phase23_retail_diagnostic_only }}", windows_workflow)
