@@ -244,6 +244,7 @@ area audit covers.
 | `check-checkout.cjs` | **FAIL — pre-existing**, reproduced identically on the stashed baseline (waits for `Cash recorded: ₹55.79`). Not caused by R28.5. |
 | `check-authorization.cjs`, `check-customers.cjs`, `check-suppliers.cjs` | **FAIL — pre-existing**, reproduced identically on the stashed baseline. Not caused by R28.5. |
 | Rust tests | **NOT RUN** — no Rust toolchain in this sandbox. No Rust code was changed. |
+| Negative-control probes on the two new guards | **Both fire.** Injecting `font-size: 9px` into `style.css` makes `verify:type-floor` exit 1 naming the offender; deleting `display:flex; flex-wrap:nowrap` from `.finance-tabs` makes `test-commercial-workspaces.mjs` fail 1/8 (7/8 pass). Both files were restored and re-verified clean afterwards, so neither guard is vacuous. |
 
 Performance: no new renders, subscriptions or native calls were added. The
 settings readiness list is a small array filter computed per render; the finance
