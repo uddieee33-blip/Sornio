@@ -263,13 +263,14 @@ Pushing the branch triggered three runs at head `34e2869`:
 |---|---|---|
 | [`48956456617`](https://github.com/uddieee33-blip/Sornio/actions/runs/48956456617) | CI | **PASS** — lint/types/build, dependency audit, historical SQLCipher 4.6.1 → 4.20.0 |
 | [`48956456586`](https://github.com/uddieee33-blip/Sornio/actions/runs/48956456586) | Workspace browser review | **PASS** — rustfmt, R28.4 exact-once recovery and conflict regressions, native billing/inventory in debug and release, cashier integration fixture, synthetic native scale and damaged-return recovery, native customer-data workload, purchasing crash/acknowledgement session, npm build, **browser acceptance** (includes the modified `check-checkout.cjs` with the new discount-disclosure assertions), local desktop access UI |
-| [`48956456623`](https://github.com/uddieee33-blip/Sornio/actions/runs/48956456623) | Windows local workspace | **pending** at the time of writing — waiting for a Windows runner |
+| [`48953617604`](https://github.com/uddieee33-blip/Sornio/actions/runs/48953617604) | Windows local workspace | **in progress** at head `f07fcfe` (R28.5 code commit) — `local-windows` at step 20 of 46; steps 1–19 success (dependencies, type check, frontend build, Node receipt/allocation tests, encrypted storage + Windows vault + restart) |
+| [`48956456623`](https://github.com/uddieee33-blip/Sornio/actions/runs/48956456623) | Windows local workspace | **queued** behind `48953617604` (the workflow's per-ref concurrency serialises runs on one branch) at head `34e2869` |
 
 The browser run passing is meaningful: it exercises the R28.5 presentation
 commit against the real Rust review bridge, including the discount disclosure
-contract. The Windows run is the remaining evidence gap noted in §8: the passing
-run `48947205144` tested the R28.4.9 candidate, and this run tests the R28.5
-presentation commit on Windows.
+contract. The Windows runs are the remaining evidence gap noted in §8: the
+passing run `48947205144` tested the R28.4.9 candidate, and these test the R28.5
+presentation commits on Windows.
 
 ## 10. Next step
 
