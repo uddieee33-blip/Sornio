@@ -37,14 +37,49 @@ export function settingsCategoriesFor(owner: boolean) {
   return SETTINGS_CATEGORIES.filter(category => owner || !category.ownerOnly);
 }
 
-export function SettingsHub({ active, owner = true, onSelect }: {
+/**
+ * R28.5: a category that renders no panel must not render a heading either.
+ *
+ * Settings previously opened on every category at once, so a store that had
+ * finished onboarding still had to scroll past four empty sections ("Billing
+ * and taxes" collapsed to a 46px heading because its panel only appears once a
+ * shop profile exists). Empty categories are hidden here — at the source — so
+ * the page cannot advertise work that is not there, and the visible heading
+ * count matches the visible work. A category reappears the moment its panel is
+ * available; nothing is deleted and no panel is moved.
+ */
+export function hasVisibleSettingsCategory(category: SettingsCategory, ready: SettingsReadiness): boolean {
+  if (category === 'my-business') return true;
+  if (category === 'payments') return true;
+  if (category === 'billing-taxes') return ready.shopProfile;
+  if (category === 'language-appearance') return ready.snapshot;
+  if (category === 'printing-devices') return ready.snapshot;
+  if (category === 'staff-permissions') return ready.snapshot;
+  if (category === 'backup-security') return ready.snapshot;
+  if (category === 'advanced') return ready.snapshot;
+  return false;
+}
+
+export type SettingsReadiness = {
+  /** A saved draft exists, so language, devices, staff and backup panels render. */
+  snapshot: boolean;
+  /** The shop profile has been completed (or this is not the owner), so onboarding renders. */
+  shopProfile: boolean;
+};
+
+export function SettingsHub({ active, owner = true, onSelect, visibleCategories }: {
   active: SettingsCategory;
   /** Non-owners never see categories whose panels are all owner-only. */
   owner?: boolean;
   onSelect: (category: SettingsCategory) => void;
+  /**
+   * Categories whose panel actually renders right now. The owner filter still
+   * applies inside, so a caller may pass the full list for an owner.
+   */
+  visibleCategories?: readonly SettingsCategory[];
 }) {
   const { t } = useI18n();
-  const categories = settingsCategoriesFor(owner);
+  const categories = settingsCategoriesFor(owner).filter(category => !visibleCategories || visibleCategories.includes(category.id));
   return <section className="panel settings-landing" aria-label={t('Settings')}>
     <div className="panel-heading">
       <div><p className="eyebrow">{t('SETTINGS')}</p><h2>{t('Settings for your business.')}</h2></div>

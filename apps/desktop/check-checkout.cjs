@@ -130,6 +130,15 @@ async function stopBridge() {
     await page.waitForFunction(before => globalThis.reviewCashierReads > before, readsBeforeRelease);
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     assert.equal(await button('Add Review oil to sale').count(), 1, 'An old background read replaced the newer explicit checkout snapshot');
+    // R28.5 progressive disclosure: the optional discount form is collapsed
+    // until the cashier asks for it, so a no-discount sale stays short. The
+    // native acceptance harness opens the same disclosure before applying one.
+    assert.equal(await page.locator('#sale-discount-value').count(), 0, 'the discount form must start collapsed');
+    await button('Add discount').click();
+    await page.locator('#sale-discount-value').waitFor({ state: 'visible' });
+    assert.equal(await page.locator('#sale-discount-value').count(), 1, 'the discount form opens on request');
+    await button('Cancel').click();
+    assert.equal(await page.locator('#sale-discount-value').count(), 0, 'cancelling collapses the discount form again');
     // Physical scanners act as keyboards; exercise exact code input and review safety.
     const search = label('Search items for sale');
     await search.fill('001234'); await search.press('Enter');

@@ -20,7 +20,12 @@ on:
     # base listed here a pull request could change the acceptance harness and
     # produce no Windows result at all — the same silent gap the comment below
     # describes for the Phase 13-18 stack.
-    branches: [main, 'recovery/windows-r16-integration', 'integration/windows-finance-recovery', 'hardening/financial-recovery-audit-2026-10-31', 'hardening/phase22-native-recovery-20261116', 'test/windows-evidence-verification-2026-11-01', 'feature/windows-native-authorization', 'feature/windows-customer-credit', 'feature/*phase1*', 'feature/*lane*', 'repair/*', 'arena/*']
+    # `codex/*` is the head branch of draft PR #230 (the R28.4.9 candidate). The
+    # R28.5 continuation PR #231 is stacked on that head so its diff is R28.5
+    # only; without this entry a stacked draft whose base is a `codex/*` branch
+    # would silently produce no Windows result — the same gap the bases above
+    # were added to close.
+    branches: [main, 'recovery/windows-r16-integration', 'integration/windows-finance-recovery', 'hardening/financial-recovery-audit-2026-10-31', 'hardening/phase22-native-recovery-20261116', 'test/windows-evidence-verification-2026-11-01', 'feature/windows-native-authorization', 'feature/windows-customer-credit', 'feature/*phase1*', 'feature/*lane*', 'repair/*', 'arena/*', 'codex/*']
     # The same reasoning applies to `paths`: the base filtered again, so a
     # Phase 22D head that changed acceptance scripts and Rust tests produced no
     # Windows result at all until a temporary PR was opened to force one. The
