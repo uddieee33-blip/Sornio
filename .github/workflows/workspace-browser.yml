@@ -6,7 +6,10 @@ on:
   pull_request:
     # Stacked Phase 13-18 draft PRs use another `feature/` branch as their base,
     # so a `[main]`-only filter meant they produced no Windows or browser result.
-    branches: [main, 'recovery/windows-r16-integration', 'integration/windows-finance-recovery', 'hardening/financial-recovery-audit-2026-10-31', 'test/windows-evidence-verification-2026-11-01', 'feature/windows-native-authorization', 'feature/windows-customer-credit', 'feature/*phase1*', 'feature/*lane*', 'repair/*', 'arena/*']
+    # `codex/*` is the base of the R28.4.9 candidate (PR #230); the stacked R28.5
+    # draft (#231) changes apps/desktop, so without it the browser suite would
+    # silently produce no result for that draft.
+    branches: [main, 'recovery/windows-r16-integration', 'integration/windows-finance-recovery', 'hardening/financial-recovery-audit-2026-10-31', 'test/windows-evidence-verification-2026-11-01', 'feature/windows-native-authorization', 'feature/windows-customer-credit', 'feature/*phase1*', 'feature/*lane*', 'repair/*', 'arena/*', 'codex/*']
     paths: ['app/**', 'components/**', 'apps/desktop/**', 'packages/business-domain/**', 'packages/local-store/**', 'scripts/verify-workspace-browser.cjs', 'scripts/test-ci-logged-wrappers.py', '.github/workflows/windows-local.yml', '.github/workflows/workspace-browser.yml']
   workflow_dispatch:
 permissions:

@@ -1,12 +1,13 @@
 # Sornio R28.5 — operational product experience: delivery report
 
 **Disposition:** R28.5 has implemented and verified desktop usability work on top
-of the R28.4.9 candidate, and **the installed-Windows qualification now covers
-the R28.5 code directly**. Run `48947205144` at the R28.4.9 candidate
+of the R28.4.9 candidate, and **the installed-Windows qualification covers the
+R28.5 code directly and repeatedly**. Run `48947205144` at the R28.4.9 candidate
 `5b47e90` completed `success` with all three release gates green; run
-`48960400783` at head `aeeb346` — which contains the R28.5 code commit —
-**also completed `success` with all three gates green** (`local-windows` 52/52,
-Phase 23 upgrade/offline/scale 26/26, installed nonzero GST 15/15). R28.5 is
+`48960400783` at head `aeeb346` and run `48976155846` at head `8f966f9` — both
+containing the R28.5 code commit — **each completed `success` with all three
+gates green** (`local-windows` 52/52, Phase 23 upgrade/offline/scale 26/26,
+installed nonzero GST 15/15; zero non-success, non-skipped steps). R28.5 is
 published as a separate draft continuation.
 
 This is **not** a release approval: do not merge to `main`, distribute an
@@ -23,11 +24,11 @@ discounts, denser finance/settings".
 **Head:** see `git log origin/arena/11e110cf-sornio -1`; this report does not
 name a final head, because record commits after the qualification run are
 expected. Lineage: `f07fcfe` (R28.5 code) → `34e2869` (finance strip no-wrap) →
-record commits → **`aeeb346`, the head the green Windows run tested** → further
-record/trigger commits. **Every commit after `aeeb346` changes only
-`docs/reviews/R28-5-DELIVERY.md` and `.github/workflows/*.yml`** — check with
-`git diff --stat aeeb346..HEAD`. So the native binaries the qualification run
-exercised are exactly the R28.5 binaries.
+record commits → **`aeeb346`, one of the two heads the green Windows runs
+tested** → further record/trigger commits. **Every commit after `aeeb346`
+changes only `docs/reviews/R28-5-DELIVERY.md` and `.github/workflows/*.yml`** —
+check with `git diff --stat aeeb346..HEAD`. So the native binaries the
+qualification runs exercised are exactly the R28.5 binaries.
 **PR:** [`#231`](https://github.com/uddieee33-blip/Sornio/pull/231) — draft,
 open, mergeable, `arena/11e110cf-sornio` → `codex/r28-4-8-qualification`
 (stacked on the R28.4.9 candidate so the diff is R28.5 only). Published after
@@ -87,6 +88,21 @@ workflow lists its own file under `paths`, so editing it made PR #231 match and
 the run fired — [`48962750980`](https://github.com/uddieee33-blip/Sornio/actions/runs/48962750980)
 **completed `success`** at head `d213699`, giving the R28.5 head fresh
 replication evidence rather than a carried-forward one.
+
+`workspace-browser.yml` is the third: its `pull_request` base filter also lacked
+`codex/*`, so a stacked draft that changed `apps/desktop/**` would silently
+produce no browser-suite result. `codex/*` was added there as well, because the
+browser acceptance suite (including the modified `check-checkout.cjs`) is one of
+the qualification gates.
+
+Other workflows carry the same base-filter shape and, for `android-review`,
+`mobile` and `macos-desktop`, no `push` trigger at all — so they share the
+defect. They are **not** changed here: R28.5 is a Windows desktop presentation
+change, and none of the three is a gate this report claims (the report
+explicitly makes no macOS claim). `r17-historical-sqlcipher` and
+`r17-native-verify` have the same filter but *do* have an `arena/*` push trigger,
+so they are reached when their paths change. Recorded as a known inconsistency
+for a future hardening pass rather than silently ignored.
 
 ---
 
@@ -236,10 +252,10 @@ area audit covers.
 | `apps/desktop npm run test:split-payments` | **PASS 65/65** |
 | `verify:type-floor`, `verify:quiet-precision`, `verify:appearance`, `verify:motion`, `verify:desktop-contract`, `verify:r28`, `verify:desktop-i18n`, `verify:desktop-copy` | **PASS** |
 | `check-ui.cjs`, `check-r28-workspace.cjs`, `check-focus.cjs` (mocked IPC) | **PASS** |
-| CI at `34e2869` (`48956456617`) and at every later head through `1d6e89f` (`48960395888` at `aeeb346`, `48962746768` at `d213699`, `48974904201` at `1d6e89f`) | **PASS** — lint/types/build, dependency audit, historical SQLCipher. (Heads after `1d6e89f` are record-only and their CI was still in flight.) |
+| CI at `34e2869` (`48956456617`) and at every later head through `8f966f9` (`48960395888` at `aeeb346`, `48974904201` at `1d6e89f`, `48976152514` at `8f966f9`) | **PASS** — lint/types/build, dependency audit, historical SQLCipher. |
 | Browser run `48956456586` at `34e2869` | **PASS** — Rust regressions, native fixtures, browser acceptance incl. `check-checkout.cjs` |
-| **Windows run `48960400783` at `aeeb346`** | **PASS — all three release gates** (§9.1) |
-| Replication PostgreSQL `48962750980` at `d213699` | **PASS** — real PostgreSQL concurrency |
+| **Windows runs `48960400783` at `aeeb346` and `48976155846` at `8f966f9`** | **PASS — all three release gates, both runs** (§9.1) |
+| Replication PostgreSQL `48962750980` at `d213699`, `48975513559` at `7a22395`, `48976155860` at `8f966f9` | **PASS** — real PostgreSQL concurrency at each head |
 | `check-finance.cjs` | **FAIL — pre-existing**, reproduced identically on the stashed baseline at the same line (waits for `Monthly electricity bill · Ref EB-101`). Not caused by R28.5. |
 | `check-checkout.cjs` | **FAIL — pre-existing**, reproduced identically on the stashed baseline (waits for `Cash recorded: ₹55.79`). Not caused by R28.5. |
 | `check-authorization.cjs`, `check-customers.cjs`, `check-suppliers.cjs` | **FAIL — pre-existing**, reproduced identically on the stashed baseline. Not caused by R28.5. |
@@ -273,10 +289,12 @@ unchanged in character (js ≈ 866 kB).
    completed `success` with all three release gates passed, and the R28.5-commit
    run `48960400783` repeated that result.
 2. ~~No Windows run of the R28.5 commit~~ — **resolved**: `48960400783` at head
-   `aeeb346` (contains the R28.5 code) completed `success`, all three gates.
+   `aeeb346` and `48976155846` at head `8f966f9` (both contain the R28.5 code)
+   each completed `success`, all three gates.
 3. ~~A stacked draft on a `codex/*` base silently produced no Windows or
-   replication result~~ — **resolved**: `codex/*` added to both workflows'
-   `pull_request` base filters.
+   replication result~~ — **resolved**: `codex/*` added to the `pull_request`
+   base filters of `windows-local.yml`, `replication-postgres.yml` and
+   `workspace-browser.yml`.
 4. Settings "all" view is still ~4.8k px tall. The native suite reads controls
    across every category immediately after `activate_work_area("settings")`, so
    the default cannot be changed to a single category without changing the
@@ -289,8 +307,14 @@ unchanged in character (js ≈ 866 kB).
    Assamese/Hindi/Punjabi catalogues.
 7. Record commits after `aeeb346` are Markdown/workflow text only (see the
    `git diff --stat aeeb346..HEAD` invariant above), so they cannot change the
-   native result; but the *pushed head itself* is not the head that was run, and
-   this report does not claim otherwise.
+   native result. Two heads have now been run green (`aeeb346`, `8f966f9`); any
+   later record commit is covered by that invariant rather than by its own run,
+   and this report does not claim a run it does not name.
+8. `android-review.yml`, `mobile.yml` and `macos-desktop.yml` still lack
+   `codex/*` and have no `push` trigger, so a stacked draft on a `codex/*` base
+   would silently produce no result from them either. Out of scope for a Windows
+   desktop presentation change and not a gate this report claims; recorded for a
+   future hardening pass.
 
 ---
 
@@ -298,16 +322,17 @@ unchanged in character (js ≈ 866 kB).
 
 **Qualified, not released.** `releaseReady` remains false. The installed-Windows
 qualification gate passes in full both at the R28.4.9 candidate (run
-`48947205144`) and at the R28.5 code (run `48960400783` at `aeeb346`). That is
+`48947205144`) and at the R28.5 code (runs `48960400783` at `aeeb346` and
+`48976155846` at `8f966f9`). That is
 not a release approval:
 
 - No installer checksum is quoted here — the artifact host is unreachable from
   this sandbox, and quoting an unread value would be fabrication.
 - No founder commercial-distribution authorization is recorded.
 - The R28.5 changes are presentation-only, and the Windows qualification now
-  covers them directly: run `48960400783` at head `aeeb346` (which contains the
-  R28.5 code commit) completed `success` with all three release gates green
-  (§9.1). Later branch commits are Markdown/workflow text only.
+  covers them directly and reproducibly: runs `48960400783` (`aeeb346`) and
+  `48976155846` (`8f966f9`) each completed `success` with all three release
+  gates green (§9.1). Later branch commits are Markdown/workflow text only.
 - The rendered evidence in §4 is browser simulation against the synthetic
   review bridge, not an installed-Windows capture.
 
@@ -322,35 +347,37 @@ Runs triggered on the R28.5 branch, in order:
 | [`48953617604`](https://github.com/uddieee33-blip/Sornio/actions/runs/48953617604) | Windows local workspace | ran at head `f07fcfe` (R28.5 code commit); steps 1–20 succeeded (dependencies, type check, frontend build, Node receipt/allocation tests, encrypted storage + Windows vault + restart, overflow/debug storage) before the run was superseded |
 | [`48956456623`](https://github.com/uddieee33-blip/Sornio/actions/runs/48956456623) | Windows local workspace | **cancelled** (superseded by the PR-triggered run below); its per-ref concurrency had queued it behind `48953617604` |
 | [`48960400783`](https://github.com/uddieee33-blip/Sornio/actions/runs/48960400783) | Windows local workspace (triggered by draft PR #231) | **COMPLETE `success` at head `aeeb346`** — the R28.5 code commit `f07fcfe` + strip fix `34e2869` + record commits. See §9.1. |
+| [`48976155846`](https://github.com/uddieee33-blip/Sornio/actions/runs/48976155846) | Windows local workspace (triggered by draft PR #231) | **COMPLETE `success` at head `8f966f9`** — same code, later record commits. See §9.1. |
 
 The browser run passing is meaningful: it exercises the R28.5 presentation
 commit against the real Rust review bridge, including the discount disclosure
 contract.
 
-### 9.1 R28.5 native result — run `48960400783` at `aeeb346`
+### 9.1 R28.5 native result — runs `48960400783` (`aeeb346`) and `48976155846` (`8f966f9`)
 
-**The full Windows run completed `success`.** All three release gates named by
+**Both Windows runs completed `success`.** All three release gates named by
 `scripts/render-windows-qualification.py` passed on the R28.5 code, with **zero
-non-success, non-skipped steps anywhere in the run**:
+non-success, non-skipped steps anywhere in either run**:
 
-| Job | Result | Steps |
+| Job | `48960400783` @ `aeeb346` | `48976155846` @ `8f966f9` |
 |---|---|---|
-| `local-windows` | **PASS** | 52/52 success |
-| `Phase 23 upgrade (0.3.0 -> 0.4.0), offline install & 10k/50k scale` | **PASS** | 26/26 success |
-| `Installed nonzero GST and persisted financial audit` | **PASS** | 15/15 success |
+| `local-windows` | **PASS — 52/52 steps** | **PASS — 52/52 steps** |
+| `Phase 23 upgrade (0.3.0 -> 0.4.0), offline install & 10k/50k scale` | **PASS — 26/26 steps** | **PASS — 26/26 steps** |
+| `Installed nonzero GST and persisted financial audit` | **PASS — 15/15 steps** | **PASS — 15/15 steps** |
 
 Step 17 — **the genuine 0.3.0 → 0.4.0 Windows in-place upgrade with vault
 preservation, instance lock and downgrade refusal**, the step that failed in the
-prior run `48781799721` — **passes on the R28.5 code**. Step 18 (offline install
-+ WebView2) and step 19 (10,000-product / 50,000-invoice SQLCipher workload)
-also pass.
+prior run `48781799721` — **passes in both runs**. Step 18 (offline install +
+WebView2) and step 19 (10,000-product / 50,000-invoice SQLCipher workload) also
+pass in both.
 
 This closes the evidence gap in §8: the R28.5 commit is no longer qualified only
-by proxy. The run's head `aeeb346` contains the R28.5 code commit `f07fcfe`, the
-strip fix `34e2869`, and record commits; the only later commits on the branch
-are Markdown/workflow-text changes (`git diff --stat aeeb346..HEAD` shows
-`docs/reviews/R28-5-DELIVERY.md` and `.github/workflows/*.yml` only), so the
-native binaries under test are the R28.5 binaries.
+by proxy, and the qualification is reproducible across two heads. Both heads
+contain the R28.5 code commit `f07fcfe` and the strip fix `34e2869`; every
+commit after `aeeb346` is a Markdown/workflow-text change
+(`git diff --stat aeeb346..HEAD` shows `docs/reviews/R28-5-DELIVERY.md` and
+`.github/workflows/*.yml` only), so the native binaries under test are the R28.5
+binaries in both runs.
 
 ## 10. Next step
 
