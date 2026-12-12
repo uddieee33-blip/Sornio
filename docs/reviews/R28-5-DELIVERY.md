@@ -15,9 +15,10 @@ founder authorization.
 **R28.4.9 candidate:** `5b47e900a411373f9e440d03b7ab438f1d0c2596` (PR #230, draft).
 **R28.5 commit:** `f07fcfe` — "R28.5: readable type floor, disclosed discounts,
 denser finance/settings" (pushed to `arena/11e110cf-sornio`).
-**PR:** none open for the R28.5 commit yet. R28.5 is a separate draft
-continuation and is deliberately **not** published until the native
-prerequisites pass.
+**PR:** [`#231`](https://github.com/uddieee33-blip/Sornio/pull/231) — draft,
+open, mergeable, `arena/11e110cf-sornio` → `codex/r28-4-8-qualification`
+(stacked on the R28.4.9 candidate so the diff is R28.5 only). Published after
+the native prerequisites passed.
 
 ---
 
