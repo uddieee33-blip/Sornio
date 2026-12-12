@@ -42,9 +42,9 @@ at candidate `5b47e90`.
 
 | Job | Result | Notes |
 |---|---|---|
-| `local-windows` | **PASS — 46/46 steps** | Encrypted storage (release + debug profiles), Windows vault and restart, independent installer build, Authenticode fail-closed contract, signing manifest, installer identity staging, native accessibility tooling, ciphertext-preservation helper, Windows artifact evidence contract, synthetic scale fixture, read-only 0.3.0 audit bridge, schema-23 auditor, purchasing audit on a disposable SQLCipher workspace, independent synthetic GST expected values, native scale + damaged-return recovery, OS Save/Open dialog driver, native accessibility focus + button invocation, wrong-password refusal, installer identity chain, native-check argument forwarding, installed offline app + recovery + lifecycle preservation, persisted purchasing audit, native screenshots + checksum + lifecycle evidence, engineering installer upload, native screenshot upload. |
-| `Installed nonzero GST and persisted financial audit` | **PASS** | Installed-app GST reconciliation and persisted financial audit. |
-| `Phase 23 upgrade (0.3.0 -> 0.4.0), offline install & 10k/50k scale` | **PASS — 20/20 steps** | Baseline 0.3.0 source checkout, reproducible 0.3.0 installer build + verify, read-only overlay, baseline audit bridge, native audit bridge + release benchmark build, **genuine 0.3.0 → 0.4.0 Windows in-place upgrade with vault preservation, instance lock and downgrade refusal**, **offline install + WebView2 runtime behaviour**, **10,000-product / 50,000-invoice SQLCipher workload**, evidence upload. |
+| `local-windows` | **PASS — 52/52 steps** (verified from the run's job record) | Encrypted storage (release + debug profiles), Windows vault and restart, independent installer build, Authenticode fail-closed contract, signing manifest, installer identity staging, native accessibility tooling, ciphertext-preservation helper, Windows artifact evidence contract, synthetic scale fixture, read-only 0.3.0 audit bridge, schema-23 auditor, purchasing audit on a disposable SQLCipher workspace, independent synthetic GST expected values, native scale + damaged-return recovery, OS Save/Open dialog driver, native accessibility focus + button invocation, wrong-password refusal, installer identity chain, native-check argument forwarding, installed offline app + recovery + lifecycle preservation, persisted purchasing audit, native screenshots + checksum + lifecycle evidence, engineering installer upload, native screenshot upload. |
+| `Installed nonzero GST and persisted financial audit` | **PASS — 15/15 steps** | Installed-app GST reconciliation and persisted financial audit. |
+| `Phase 23 upgrade (0.3.0 -> 0.4.0), offline install & 10k/50k scale` | **PASS — 26/26 steps** | Baseline 0.3.0 source checkout, reproducible 0.3.0 installer build + verify, read-only overlay, baseline audit bridge, native audit bridge + release benchmark build, **genuine 0.3.0 → 0.4.0 Windows in-place upgrade with vault preservation, instance lock and downgrade refusal**, **offline install + WebView2 runtime behaviour**, **10,000-product / 50,000-invoice SQLCipher workload**, evidence upload. |
 | CI / dependency audit / lint-types-build / historical SQLCipher | **PASS** | `actions/checkout` pinned; historical SQLCipher 4.6.1 → 4.20.0 compatibility job passed. |
 | macOS | not run for R28.5 | Not used as native evidence; no macOS claim is made here. |
 | Workspace browser review `48956456586` / `48960395868` | **PASS** | Rendered/bridge checks against synthetic IPC. Explicitly **not** native evidence. |
@@ -236,7 +236,7 @@ area audit covers.
 | `apps/desktop npm run test:split-payments` | **PASS 65/65** |
 | `verify:type-floor`, `verify:quiet-precision`, `verify:appearance`, `verify:motion`, `verify:desktop-contract`, `verify:r28`, `verify:desktop-i18n`, `verify:desktop-copy` | **PASS** |
 | `check-ui.cjs`, `check-r28-workspace.cjs`, `check-focus.cjs` (mocked IPC) | **PASS** |
-| CI run `48956456617` at `34e2869` (re-run at `48959320643`/`48962746768`/`48974904201`) | **PASS** — lint/types/build, dependency audit, historical SQLCipher |
+| CI at `34e2869` (`48956456617`) and at every later head through `1d6e89f` (`48960395888` at `aeeb346`, `48962746768` at `d213699`, `48974904201` at `1d6e89f`) | **PASS** — lint/types/build, dependency audit, historical SQLCipher. (Heads after `1d6e89f` are record-only and their CI was still in flight.) |
 | Browser run `48956456586` at `34e2869` | **PASS** — Rust regressions, native fixtures, browser acceptance incl. `check-checkout.cjs` |
 | **Windows run `48960400783` at `aeeb346`** | **PASS — all three release gates** (§9.1) |
 | Replication PostgreSQL `48962750980` at `d213699` | **PASS** — real PostgreSQL concurrency |
@@ -307,12 +307,12 @@ not a release approval:
   covers them directly: run `48960400783` at head `aeeb346` (which contains the
   R28.5 code commit) completed `success` with all three release gates green
   (§9.1). Later branch commits are Markdown/workflow text only.
-- The rendered evidence in §5 is browser simulation against the synthetic
+- The rendered evidence in §4 is browser simulation against the synthetic
   review bridge, not an installed-Windows capture.
 
 ## 9. R28.5 native re-run
 
-Pushing the branch triggered three runs at head `34e2869`:
+Runs triggered on the R28.5 branch, in order:
 
 | Run | Workflow | Result |
 |---|---|---|
@@ -353,7 +353,8 @@ native binaries under test are the R28.5 binaries.
 
 ## 10. Next step
 
-1. Obtain founder review of the rendered before/after gallery and the
-   `audit-rendered.mjs` findings.
-3. Obtain founder authorization before any merge, commercial release or pilot
+1. Obtain founder review of the rendered before/after gallery
+   (`docs/reviews/r28-5-evidence/index.html`) and the `audit-rendered.mjs`
+   findings.
+2. Obtain founder authorization before any merge, commercial release or pilot
    claim.
