@@ -278,10 +278,10 @@ approval:
 - No installer checksum is quoted here — the artifact host is unreachable from
   this sandbox, and quoting an unread value would be fabrication.
 - No founder commercial-distribution authorization is recorded.
-- The R28.5 changes themselves are presentation-only and, until run
-  `48960400783` completes, have **not** been through a Windows run — the passing
-  run tested the R28.4.9 candidate `5b47e90`, not the R28.5 commit. That
-  re-run is in flight (§9).
+- The R28.5 changes are presentation-only, and the Windows qualification now
+  covers them directly: run `48960400783` at head `aeeb346` (which contains the
+  R28.5 code commit) completed `success` with all three release gates green
+  (§9.1). Later branch commits are Markdown/workflow text only.
 - The rendered evidence in §5 is browser simulation against the synthetic
   review bridge, not an installed-Windows capture.
 
@@ -295,33 +295,40 @@ Pushing the branch triggered three runs at head `34e2869`:
 | [`48956456586`](https://github.com/uddieee33-blip/Sornio/actions/runs/48956456586) | Workspace browser review | **PASS** — rustfmt, R28.4 exact-once recovery and conflict regressions, native billing/inventory in debug and release, cashier integration fixture, synthetic native scale and damaged-return recovery, native customer-data workload, purchasing crash/acknowledgement session, npm build, **browser acceptance** (includes the modified `check-checkout.cjs` with the new discount-disclosure assertions), local desktop access UI |
 | [`48953617604`](https://github.com/uddieee33-blip/Sornio/actions/runs/48953617604) | Windows local workspace | ran at head `f07fcfe` (R28.5 code commit); steps 1–20 succeeded (dependencies, type check, frontend build, Node receipt/allocation tests, encrypted storage + Windows vault + restart, overflow/debug storage) before the run was superseded |
 | [`48956456623`](https://github.com/uddieee33-blip/Sornio/actions/runs/48956456623) | Windows local workspace | **cancelled** (superseded by the PR-triggered run below); its per-ref concurrency had queued it behind `48953617604` |
-| [`48960400783`](https://github.com/uddieee33-blip/Sornio/actions/runs/48960400783) | Windows local workspace (triggered by draft PR #231) | head `aeeb346` (contains the R28.5 code commit `f07fcfe` + strip fix `34e2869`): **`local-windows` completed `success`, all 52 steps, no failures**; the Phase 23 upgrade/offline/scale job and the installed-GST job were still running at this revision |
+| [`48960400783`](https://github.com/uddieee33-blip/Sornio/actions/runs/48960400783) | Windows local workspace (triggered by draft PR #231) | **COMPLETE `success` at head `aeeb346`** — the R28.5 code commit `f07fcfe` + strip fix `34e2869` + record commits. See §9.1. |
 
 The browser run passing is meaningful: it exercises the R28.5 presentation
 commit against the real Rust review bridge, including the discount disclosure
 contract.
 
-**`local-windows` is now green on the R28.5 code.** Run `48960400783` at head
-`aeeb346` — which contains the R28.5 code commit `f07fcfe` and the strip fix
-`34e2869` — completed the `local-windows` job with **every step successful**
-(steps 1–52, zero failures), including the encrypted-storage release and debug
-profiles, the Windows vault and restart behaviour, the independent installer
-build, the Authenticode fail-closed contract, the schema-23 read-only auditor
-on a genuine 0.3.0 seed, the purchasing audit on a disposable SQLCipher
-workspace, the independent synthetic GST values, and the installed offline app
-+ recovery + lifecycle preservation. The two remaining jobs in that run (Phase 23
-upgrade/offline/scale and installed nonzero GST) were still executing when this
-revision was written; their result is recorded in §9.1.
+### 9.1 R28.5 native result — run `48960400783` at `aeeb346`
+
+**The full Windows run completed `success`.** All three release gates named by
+`scripts/render-windows-qualification.py` passed on the R28.5 code, with **zero
+non-success, non-skipped steps anywhere in the run**:
+
+| Job | Result | Steps |
+|---|---|---|
+| `local-windows` | **PASS** | 52/52 success |
+| `Phase 23 upgrade (0.3.0 -> 0.4.0), offline install & 10k/50k scale` | **PASS** | 26/26 success |
+| `Installed nonzero GST and persisted financial audit` | **PASS** | 15/15 success |
+
+Step 17 — **the genuine 0.3.0 → 0.4.0 Windows in-place upgrade with vault
+preservation, instance lock and downgrade refusal**, the step that failed in the
+prior run `48781799721` — **passes on the R28.5 code**. Step 18 (offline install
++ WebView2) and step 19 (10,000-product / 50,000-invoice SQLCipher workload)
+also pass.
+
+This closes the evidence gap in §8: the R28.5 commit is no longer qualified only
+by proxy. The run's head `aeeb346` contains the R28.5 code commit `f07fcfe`, the
+strip fix `34e2869`, and record commits; the only later commits on the branch
+are Markdown/workflow-text changes (`git diff --stat aeeb346..HEAD` shows
+`docs/reviews/R28-5-DELIVERY.md` and `.github/workflows/*.yml` only), so the
+native binaries under test are the R28.5 binaries.
 
 ## 10. Next step
 
-0. Collect run `48960400783` (the PR-triggered Windows run at head `aeeb346`).
-   If it passes, the R28.5 presentation commit has native evidence too. If it
-   fails, recover the actual exception, diagnostic checkpoint, logs and
-   screenshots, find the evidenced root cause, and apply
-   the smallest correct fix plus a regression test — without weakening
-   assertions or re-running an identical workflow unchanged.
-2. Obtain founder review of the rendered before/after gallery and the
+1. Obtain founder review of the rendered before/after gallery and the
    `audit-rendered.mjs` findings.
 3. Obtain founder authorization before any merge, commercial release or pilot
    claim.
