@@ -20,12 +20,14 @@ sandbox) and no founder commercial-distribution authorization is recorded.
 **R28.4.9 candidate:** `5b47e900a411373f9e440d03b7ab438f1d0c2596` (PR #230, draft).
 **R28.5 code commit:** `f07fcfe` — "R28.5: readable type floor, disclosed
 discounts, denser finance/settings".
-**Head:** `1d6e89f`, pushed to `arena/11e110cf-sornio`. Lineage:
-`f07fcfe` (R28.5 code) → `34e2869` (finance strip no-wrap) → record commits →
-`aeeb346` (windows-local `codex/*` trigger, **the head the green Windows run
-tested**) → six record/trigger commits → `1d6e89f` (this report). Every commit
-after `aeeb346` changes only `docs/reviews/R28-5-DELIVERY.md` and
-`.github/workflows/*.yml` — verified with `git diff --stat aeeb346..HEAD`.
+**Head:** see `git log origin/arena/11e110cf-sornio -1`; this report does not
+name a final head, because record commits after the qualification run are
+expected. Lineage: `f07fcfe` (R28.5 code) → `34e2869` (finance strip no-wrap) →
+record commits → **`aeeb346`, the head the green Windows run tested** → further
+record/trigger commits. **Every commit after `aeeb346` changes only
+`docs/reviews/R28-5-DELIVERY.md` and `.github/workflows/*.yml`** — check with
+`git diff --stat aeeb346..HEAD`. So the native binaries the qualification run
+exercised are exactly the R28.5 binaries.
 **PR:** [`#231`](https://github.com/uddieee33-blip/Sornio/pull/231) — draft,
 open, mergeable, `arena/11e110cf-sornio` → `codex/r28-4-8-qualification`
 (stacked on the R28.4.9 candidate so the diff is R28.5 only). Published after
@@ -284,9 +286,10 @@ unchanged in character (js ≈ 866 kB).
 6. No vision-based rendered review; no human usability study. The rendered
    findings are programmatic measurements, not a fluent-reader judgement of the
    Assamese/Hindi/Punjabi catalogues.
-7. The final pushed head `1d6e89f` differs from the green-run head `aeeb346` only
-   by Markdown and workflow text; its own Windows run was still in flight when
-   this revision was written.
+7. Record commits after `aeeb346` are Markdown/workflow text only (see the
+   `git diff --stat aeeb346..HEAD` invariant above), so they cannot change the
+   native result; but the *pushed head itself* is not the head that was run, and
+   this report does not claim otherwise.
 
 ---
 
