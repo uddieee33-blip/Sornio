@@ -1,13 +1,18 @@
 # Sornio R28.5 — operational product experience: delivery report
 
 **Disposition:** R28.5 has implemented and verified desktop usability work on top
-of the R28.4.9 candidate. **The installed-Windows qualification gate now passes
-in full** — run `48947205144` completed `success` with `local-windows` 46/46,
-the installed nonzero-GST job, and the Phase 23 upgrade / offline install /
-10k-50k scale job all green. R28.5 is therefore unblocked and published as a
-separate draft continuation. This is **not** a release approval: do not merge to
-`main`, distribute an installer, or describe the product as pilot-ready without
-founder authorization.
+of the R28.4.9 candidate, and **the installed-Windows qualification now covers
+the R28.5 code directly**. Run `48947205144` at the R28.4.9 candidate
+`5b47e90` completed `success` with all three release gates green; run
+`48960400783` at head `aeeb346` — which contains the R28.5 code commit —
+**also completed `success` with all three gates green** (`local-windows` 52/52,
+Phase 23 upgrade/offline/scale 26/26, installed nonzero GST 15/15). R28.5 is
+published as a separate draft continuation.
+
+This is **not** a release approval: do not merge to `main`, distribute an
+installer, or describe the product as pilot-ready without founder authorization.
+No installer checksum is quoted (the artifact host is unreachable from this
+sandbox) and no founder commercial-distribution authorization is recorded.
 
 **Branch:** `arena/11e110cf-sornio`
 **Base:** `arena/bd9a9649-sornio` (via PR #230's base); branch note base
@@ -15,8 +20,12 @@ founder authorization.
 **R28.4.9 candidate:** `5b47e900a411373f9e440d03b7ab438f1d0c2596` (PR #230, draft).
 **R28.5 code commit:** `f07fcfe` — "R28.5: readable type floor, disclosed
 discounts, denser finance/settings".
-**Head at this revision:** `c37ef64` (code commit + finance strip no-wrap fix
-`34e2869` + record/trigger commits), pushed to `arena/11e110cf-sornio`.
+**Head:** `1d6e89f`, pushed to `arena/11e110cf-sornio`. Lineage:
+`f07fcfe` (R28.5 code) → `34e2869` (finance strip no-wrap) → record commits →
+`aeeb346` (windows-local `codex/*` trigger, **the head the green Windows run
+tested**) → six record/trigger commits → `1d6e89f` (this report). Every commit
+after `aeeb346` changes only `docs/reviews/R28-5-DELIVERY.md` and
+`.github/workflows/*.yml` — verified with `git diff --stat aeeb346..HEAD`.
 **PR:** [`#231`](https://github.com/uddieee33-blip/Sornio/pull/231) — draft,
 open, mergeable, `arena/11e110cf-sornio` → `codex/r28-4-8-qualification`
 (stacked on the R28.4.9 candidate so the diff is R28.5 only). Published after
@@ -225,8 +234,10 @@ area audit covers.
 | `apps/desktop npm run test:split-payments` | **PASS 65/65** |
 | `verify:type-floor`, `verify:quiet-precision`, `verify:appearance`, `verify:motion`, `verify:desktop-contract`, `verify:r28`, `verify:desktop-i18n`, `verify:desktop-copy` | **PASS** |
 | `check-ui.cjs`, `check-r28-workspace.cjs`, `check-focus.cjs` (mocked IPC) | **PASS** |
-| CI run `48956456617` at `34e2869` | **PASS** — lint/types/build, dependency audit, historical SQLCipher |
+| CI run `48956456617` at `34e2869` (re-run at `48959320643`/`48962746768`/`48974904201`) | **PASS** — lint/types/build, dependency audit, historical SQLCipher |
 | Browser run `48956456586` at `34e2869` | **PASS** — Rust regressions, native fixtures, browser acceptance incl. `check-checkout.cjs` |
+| **Windows run `48960400783` at `aeeb346`** | **PASS — all three release gates** (§9.1) |
+| Replication PostgreSQL `48962750980` at `d213699` | **PASS** — real PostgreSQL concurrency |
 | `check-finance.cjs` | **FAIL — pre-existing**, reproduced identically on the stashed baseline at the same line (waits for `Monthly electricity bill · Ref EB-101`). Not caused by R28.5. |
 | `check-checkout.cjs` | **FAIL — pre-existing**, reproduced identically on the stashed baseline (waits for `Cash recorded: ₹55.79`). Not caused by R28.5. |
 | `check-authorization.cjs`, `check-customers.cjs`, `check-suppliers.cjs` | **FAIL — pre-existing**, reproduced identically on the stashed baseline. Not caused by R28.5. |
@@ -256,24 +267,35 @@ unchanged in character (js ≈ 866 kB).
 ## 7. Remaining defects / open work
 
 1. ~~Phase 23 qualification job unfinished~~ — **resolved**: run `48947205144`
-   completed `success` with all three release gates passed.
-2. Settings "all" view is still ~4.8k px tall. The native suite reads controls
+   completed `success` with all three release gates passed, and the R28.5-commit
+   run `48960400783` repeated that result.
+2. ~~No Windows run of the R28.5 commit~~ — **resolved**: `48960400783` at head
+   `aeeb346` (contains the R28.5 code) completed `success`, all three gates.
+3. ~~A stacked draft on a `codex/*` base silently produced no Windows or
+   replication result~~ — **resolved**: `codex/*` added to both workflows'
+   `pull_request` base filters.
+4. Settings "all" view is still ~4.8k px tall. The native suite reads controls
    across every category immediately after `activate_work_area("settings")`, so
    the default cannot be changed to a single category without changing the
    native harness. Left as-is rather than risking the qualification gate.
-3. `check-finance.cjs`, `check-checkout.cjs`, `check-authorization.cjs`,
+5. `check-finance.cjs`, `check-checkout.cjs`, `check-authorization.cjs`,
    `check-customers.cjs`, `check-suppliers.cjs` fail in this sandbox for
    pre-existing environmental reasons (verified against the stashed baseline).
-4. No vision-based rendered review; no human usability study.
+6. No vision-based rendered review; no human usability study. The rendered
+   findings are programmatic measurements, not a fluent-reader judgement of the
+   Assamese/Hindi/Punjabi catalogues.
+7. The final pushed head `1d6e89f` differs from the green-run head `aeeb346` only
+   by Markdown and workflow text; its own Windows run was still in flight when
+   this revision was written.
 
 ---
 
 ## 8. Honest release readiness
 
 **Qualified, not released.** `releaseReady` remains false. The installed-Windows
-qualification gate passes in full at the R28.4.9 candidate (run `48947205144`),
-which is what unblocks R28.5 as a draft continuation. That is not a release
-approval:
+qualification gate passes in full both at the R28.4.9 candidate (run
+`48947205144`) and at the R28.5 code (run `48960400783` at `aeeb346`). That is
+not a release approval:
 
 - No installer checksum is quoted here — the artifact host is unreachable from
   this sandbox, and quoting an unread value would be fabrication.
