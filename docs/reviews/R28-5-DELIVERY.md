@@ -295,13 +295,23 @@ Pushing the branch triggered three runs at head `34e2869`:
 | [`48956456586`](https://github.com/uddieee33-blip/Sornio/actions/runs/48956456586) | Workspace browser review | **PASS** — rustfmt, R28.4 exact-once recovery and conflict regressions, native billing/inventory in debug and release, cashier integration fixture, synthetic native scale and damaged-return recovery, native customer-data workload, purchasing crash/acknowledgement session, npm build, **browser acceptance** (includes the modified `check-checkout.cjs` with the new discount-disclosure assertions), local desktop access UI |
 | [`48953617604`](https://github.com/uddieee33-blip/Sornio/actions/runs/48953617604) | Windows local workspace | ran at head `f07fcfe` (R28.5 code commit); steps 1–20 succeeded (dependencies, type check, frontend build, Node receipt/allocation tests, encrypted storage + Windows vault + restart, overflow/debug storage) before the run was superseded |
 | [`48956456623`](https://github.com/uddieee33-blip/Sornio/actions/runs/48956456623) | Windows local workspace | **cancelled** (superseded by the PR-triggered run below); its per-ref concurrency had queued it behind `48953617604` |
-| [`48960400783`](https://github.com/uddieee33-blip/Sornio/actions/runs/48960400783) | Windows local workspace (triggered by draft PR #231) | **in progress** at head `aeeb346` — `local-windows` running |
+| [`48960400783`](https://github.com/uddieee33-blip/Sornio/actions/runs/48960400783) | Windows local workspace (triggered by draft PR #231) | head `aeeb346` (contains the R28.5 code commit `f07fcfe` + strip fix `34e2869`): **`local-windows` completed `success`, all 52 steps, no failures**; the Phase 23 upgrade/offline/scale job and the installed-GST job were still running at this revision |
 
 The browser run passing is meaningful: it exercises the R28.5 presentation
 commit against the real Rust review bridge, including the discount disclosure
-contract. The Windows runs are the remaining evidence gap noted in §8: the
-passing run `48947205144` tested the R28.4.9 candidate, and these test the R28.5
-presentation commits on Windows.
+contract.
+
+**`local-windows` is now green on the R28.5 code.** Run `48960400783` at head
+`aeeb346` — which contains the R28.5 code commit `f07fcfe` and the strip fix
+`34e2869` — completed the `local-windows` job with **every step successful**
+(steps 1–52, zero failures), including the encrypted-storage release and debug
+profiles, the Windows vault and restart behaviour, the independent installer
+build, the Authenticode fail-closed contract, the schema-23 read-only auditor
+on a genuine 0.3.0 seed, the purchasing audit on a disposable SQLCipher
+workspace, the independent synthetic GST values, and the installed offline app
++ recovery + lifecycle preservation. The two remaining jobs in that run (Phase 23
+upgrade/offline/scale and installed nonzero GST) were still executing when this
+revision was written; their result is recorded in §9.1.
 
 ## 10. Next step
 
