@@ -170,6 +170,13 @@ is stated as a limit, not a pass.
 They are not installed-Windows captures and prove nothing about SQLCipher,
 native permissions, persisted accounting or durability.**
 
+A tab sweep of all nine finance reports at 1365×1000 (overview, profit, expenses,
+cashbook, inventory value, parties, reconciliation, GST, export) found no
+document overflow, no element past the viewport and a minimum computed type of
+11–12px on every tab. Expenses/cashbook (1683/1178px) and Reports are reached
+from this strip; returns/refunds are reached from Payments & closing, which the
+area audit covers.
+
 | Workspace (1365×1000) | min type before → after | panel height before → after |
 |---|---|---|
 | overview | 10 → 11 | 1470 → 1491 |
