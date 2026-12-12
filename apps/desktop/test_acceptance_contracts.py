@@ -947,6 +947,27 @@ class BaselineUpgradeSeed(unittest.TestCase):
             self.assertIn(required, workflow if required in ("Sornio-Phase23-Evidence", "if: always()") else step)
         self.assertIn("upgrade-failure-checkpoint.json", (HERE.parent.parent / "scripts/phase23-upgrade-diagnostics.py").read_text(encoding="utf-8"))
 
+    def test_phase23_upgrade_splats_named_script_parameters(self):
+        workflow = (HERE.parent.parent / ".github/workflows/windows-local.yml").read_text(encoding="utf-8")
+        step = workflow[workflow.index("Verify genuine 0.3.0 -> 0.4.0 Windows in-place upgrade"):]
+        step = step[:step.index("      - name: Audit offline Windows installation")]
+        # Array splatting sends literal "-ParameterName" strings positionally
+        # to a PowerShell script; the keys below must be named bindings.
+        match = re.search(r"\$upgradeArgs\s*=\s*@\{\s*(.*?)\n\s*\}", step, re.S)
+        self.assertIsNotNone(match, "Upgrade invocation must use named hashtable splatting")
+        mapping = dict(re.findall(r"^\s*(\w+)\s*=\s*(.+?)\s*$", match.group(1), re.M))
+        self.assertEqual(mapping, {
+            "OldInstallerPath": "$old",
+            "NewInstallerPath": "$new",
+            "AuditBridgePath": "'apps/desktop/src-tauri/target/release/examples/cashier_review_bridge.exe'",
+            "BaselineAuditBridgePath": "'baseline-src/apps/desktop/src-tauri/target/release/examples/cashier_review_bridge.exe'",
+            "OutputDir": "$evidenceDir",
+        })
+        params = self.UPGRADE.read_text(encoding="utf-8").split("Set-StrictMode", 1)[0]
+        self.assertEqual(set(mapping), set(re.findall(r"\[string\]\s*\$(\w+)", params)))
+        self.assertIn("& ./apps/desktop/check-upgrade.ps1 @upgradeArgs 2>&1 | Tee-Object", step)
+        self.assertNotIn("$upgradeArgs = @(", step)
+
     def test_the_baseline_seed_declares_its_mode(self):
         script = self.UPGRADE.read_text(encoding="utf-8")
         seed = next(line for line in script.splitlines()
@@ -1709,7 +1730,7 @@ class RetailWindowDiscipline(unittest.TestCase):
         self.assertIn("ref: 0a9ec374b3a8d877c6332f33d5ba1d23e5f8c0f9", windows_workflow)
         self.assertIn("Apply read-only overlay to the immutable 0.3.0 audit bridge", windows_workflow)
         self.assertIn("Build schema-23 read-only auditor for genuine 0.3.0 seed checks", windows_workflow)
-        self.assertIn("'-BaselineAuditBridgePath', 'baseline-src/apps/desktop/src-tauri/target/release/examples/cashier_review_bridge.exe'", windows_workflow)
+        self.assertIn("BaselineAuditBridgePath = 'baseline-src/apps/desktop/src-tauri/target/release/examples/cashier_review_bridge.exe'", windows_workflow)
         phase23_job = windows_workflow.split("  phase23-upgrade-offline-scale:", 1)[1].split("\n  source-recovery:", 1)[0]
         staged = phase23_job.index("Verify and stage the rebuilt 0.3.0 baseline installer")
         overlay_step = phase23_job.index("Apply read-only overlay to the Phase 23 baseline audit bridge")

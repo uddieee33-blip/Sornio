@@ -549,13 +549,14 @@ jobs:
             if ($newSetups.Count -ne 1) { throw "Expected one 0.4.0 candidate installer, found $($newSetups.Count)." }
             $old = $oldSetups[0].FullName
             $new = $newSetups[0].FullName
-            $upgradeArgs = @(
-              '-OldInstallerPath', $old,
-              '-NewInstallerPath', $new,
-              '-AuditBridgePath', 'apps/desktop/src-tauri/target/release/examples/cashier_review_bridge.exe',
-              '-BaselineAuditBridgePath', 'baseline-src/apps/desktop/src-tauri/target/release/examples/cashier_review_bridge.exe',
-              '-OutputDir', $evidenceDir
-            )
+            # PowerShell script array splatting binds positionally; use named keys instead.
+            $upgradeArgs = @{
+              OldInstallerPath = $old
+              NewInstallerPath = $new
+              AuditBridgePath = 'apps/desktop/src-tauri/target/release/examples/cashier_review_bridge.exe'
+              BaselineAuditBridgePath = 'baseline-src/apps/desktop/src-tauri/target/release/examples/cashier_review_bridge.exe'
+              OutputDir = $evidenceDir
+            }
             & ./apps/desktop/check-upgrade.ps1 @upgradeArgs 2>&1 | Tee-Object -Variable capturedUpgradeOutput
             if (-not $?) { throw 'check-upgrade.ps1 returned a failed status.' }
           } catch {
