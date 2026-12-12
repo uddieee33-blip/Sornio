@@ -48,10 +48,10 @@ The run produces an engineering installer and records its checksum in the
 `Sornio-Local-Workspace-Review` artifact (step 44 verifies "native screenshots,
 installer checksum and lifecycle evidence"). **No checksum or byte count is
 quoted in this report**: the artifact and job logs live on
-`*.blob.core.windows.net`, which this sandbox cannot reach, and the run was
-still in progress. Quoting a value that was not read would be fabrication. The
-identity is verifiable from the run's own evidence artifact once the run
-completes and from a network that can reach it.
+`*.blob.core.windows.net`, which this sandbox cannot reach (both
+`gh run download` and the job-log API return `EOF`). Quoting a value that was
+not read would be fabrication. The identity is verifiable from the run's own
+evidence artifact by anyone whose network can reach it.
 
 ---
 
@@ -246,11 +246,23 @@ R28.5 changes themselves are presentation-only and have **not** been through a
 Windows run — the passing run tested the R28.4.9 candidate `5b47e90`, not the
 R28.5 commit. A Windows re-run of the R28.5 commit is the next evidence gap.
 
-## 9. Next step
+## 9. R28.5 native re-run
 
-1. Re-run the Windows qualification on the R28.5 commit `f07fcfe` / `34e2869`
-   (or a squashed equivalent) so the presentation changes are covered by native
-   evidence too, not just the R28.4.9 candidate.
+Pushing the branch triggered a Windows run of the R28.5 code:
+[`48956456623`](https://github.com/uddieee33-blip/Sornio/actions/runs/48956456623)
+(`Windows local workspace`, head `34e2869`), plus `CI` and
+`Workspace browser review` at the same SHA. **Result not yet collected at the
+time of writing** — this is the evidence gap noted in §8: the passing run
+`48947205144` tested the R28.4.9 candidate, and this run tests the R28.5
+presentation commit.
+
+## 10. Next step
+
+1. Collect run `48956456623`. If it passes, the R28.5 presentation commit has
+   native evidence too. If it fails, recover the actual exception, diagnostic
+   checkpoint, logs and screenshots, find the evidenced root cause, and apply
+   the smallest correct fix plus a regression test — without weakening
+   assertions or re-running an identical workflow unchanged.
 2. Obtain founder review of the rendered before/after gallery and the
    `audit-rendered.mjs` findings.
 3. Obtain founder authorization before any merge, commercial release or pilot
