@@ -30,12 +30,12 @@
 }
 .workspace-name .eyebrow { margin: 0; }
 .workspace-name strong { font-size: 13px; font-weight: 650; }
-.workspace-name > span:last-child { font-size: 11px; line-height: 1.5; }
+.workspace-name > span:last-child { font-size: 12px; line-height: 1.5; }
 .rail-group { margin-top: 18px; }
 .rail-group-label {
   margin: 0 10px 7px;
-  font-size: 9px;
-  letter-spacing: 0.13em;
+  font-size: 11px;
+  letter-spacing: 0.08em;
 }
 .rail nav a {
   min-height: 42px;
@@ -64,10 +64,10 @@
   margin: auto 4px 0;
   padding: 20px 8px 0;
   color: var(--text-secondary);
-  font-size: 10px;
+  font-size: 11px;
   line-height: 1.7;
 }
-.rail-bottom p { margin: 5px 0 0 14px; font-size: 10px; }
+.rail-bottom p { margin: 5px 0 0 14px; font-size: 11px; }
 
 .topbar {
   position: sticky;
@@ -81,10 +81,10 @@
   backdrop-filter: blur(14px);
   border-bottom-color: var(--border);
 }
-.operator-context { font-size: 11px; color: var(--text-secondary); }
+.operator-context { font-size: 12px; color: var(--text-secondary); }
 .topbar-actions { gap: 10px; }
 .topbar-actions .chip { padding: 8px 11px; white-space: nowrap; }
-.topbar-actions button { min-height: 40px; font-size: 11px; }
+.topbar-actions button { min-height: 40px; font-size: 12px; }
 .topbar-search { white-space: normal; }
 
 .page {
@@ -113,7 +113,7 @@
   border-radius: var(--radius-pill);
   background: var(--status-warning-bg);
   color: var(--status-warning-text);
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 650;
   line-height: 1.4;
   text-align: center;
@@ -129,7 +129,7 @@
 }
 .status-icon { width: 34px; height: 34px; border-radius: 10px; font-size: 17px; }
 .status-panel strong { font-size: 12px; }
-.status-panel p { margin-top: 3px; font-size: 11px; }
+.status-panel p { margin-top: 3px; font-size: 12px; }
 
 /* Overview: live native facts, a single next action, and calm task routing.
    Money is formatted from integer-paise strings returned by native reports. */
@@ -319,27 +319,39 @@
 .settings-category-header { margin-bottom: 12px; }
 .panel, .side-panel { border-radius: 18px; }
 
-/* Finance tabs: keep the selected report unmistakable without making every
-   destination look like a primary action. The tablist also exposes the same
-   selected state through aria-selected and roving tabindex. */
+/* Finance tabs: R28.5 replaced nine boxed buttons (which wrapped Export onto a
+   second row) with the same underline tab strip the stock workspace uses. The
+   strip scrolls horizontally at narrow widths instead of wrapping, so the
+   report panel starts at one stable y position. Selected state is still
+   exposed through aria-selected and roving tabindex. */
+.finance-tabs {
+  min-width: 0;
+  flex: 1;
+  gap: 2px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
 .finance-tabs button {
-  min-height: 42px;
-  padding: 10px 13px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-control);
-  background: var(--surface);
-  color: var(--text-primary);
-  transition: border-color var(--motion-fast) var(--motion-ease), background var(--motion-fast) var(--motion-ease), color var(--motion-fast) var(--motion-ease);
+  flex: 0 0 auto;
+  min-height: 38px;
+  padding: 8px 13px;
+  border: 1px solid transparent;
+  border-bottom-color: transparent;
+  border-radius: 8px 8px 0 0;
+  background: none;
+  color: var(--text-secondary);
+  font-weight: 550;
+  white-space: nowrap;
+  transition: color var(--motion-fast) var(--motion-ease), background var(--motion-fast) var(--motion-ease);
 }
 .finance-tabs button:hover:not(:disabled):not([aria-selected="true"]) {
-  border-color: var(--accent-border);
-  background: var(--accent-quiet);
+  background: var(--surface-subtle);
+  color: var(--text-primary);
 }
 .finance-tabs button[aria-selected="true"] {
-  border-color: var(--accent-border);
-  background: var(--accent-soft);
-  color: var(--accent-soft-text);
-  box-shadow: inset 0 -2px 0 var(--accent-text);
+  color: var(--text-primary);
+  font-weight: 640;
+  box-shadow: inset 0 -2px 0 var(--accent);
 }
 .finance-tabs button:disabled { cursor: default; }
 
@@ -360,7 +372,7 @@
   .topbar-actions { width: 100%; justify-content: flex-end; }
   .wordmark { font-size: 21px; }
   .workspace-name { margin: 20px 2px 16px; padding: 12px; }
-  .rail nav a { gap: 8px; padding-inline: 9px; font-size: 11px; }
+  .rail nav a { gap: 8px; padding-inline: 9px; font-size: 12px; }
   .rail-group { margin-top: 12px; }
   .overview-hero { grid-template-columns: minmax(0, 1fr); }
   .overview-next-action { border-inline-start: 0; border-block-start: 1px solid var(--border); }
@@ -413,7 +425,7 @@
   .heading { align-items: start; gap: 10px; }
   .heading h1 { font-size: clamp(28px, 8vw, 36px); letter-spacing: -1.1px; }
   .heading .intro { max-width: 100%; font-size: 12px; }
-  .review-label { max-width: 115px; margin-top: 4px; font-size: 9px; }
+  .review-label { max-width: 115px; margin-top: 4px; font-size: 11px; }
   .status-panel { align-items: start; gap: 10px; padding: 13px; }
   .status-icon { display: none; }
   .revision { display: none; }

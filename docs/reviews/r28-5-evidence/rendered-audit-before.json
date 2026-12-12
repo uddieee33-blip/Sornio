@@ -1,0 +1,1005 @@
+{
+  "scenario": "cycle",
+  "generatedAt": "2026-12-12T07:46:15.871Z",
+  "viewports": [
+    {
+      "name": "desktop-1365",
+      "width": 1365,
+      "height": 1000
+    },
+    {
+      "name": "laptop-1024",
+      "width": 1024,
+      "height": 768
+    }
+  ],
+  "areas": {
+    "desktop-1365:overview": {
+      "heading": "Your day, at a glance.",
+      "containers": 1,
+      "buttons": 18,
+      "inputs": 0,
+      "textElements": 72,
+      "fontSizes": [
+        10,
+        11,
+        12,
+        13,
+        14,
+        16,
+        20,
+        21,
+        22,
+        26,
+        28.7
+      ],
+      "smallestText": [
+        {
+          "text": "Local workspace",
+          "size": 10,
+          "tag": "p",
+          "className": "eyebrow"
+        },
+        {
+          "text": "Ready for the next bill?",
+          "size": 10,
+          "tag": "p",
+          "className": "eyebrow"
+        },
+        {
+          "text": "Workspace",
+          "size": 10,
+          "tag": "p",
+          "className": "eyebrow"
+        },
+        {
+          "text": "FIRST-TIME SHOP ONBOARDING · 1/5 READY · RESUMABLE",
+          "size": 10,
+          "tag": "p",
+          "className": "eyebrow"
+        },
+        {
+          "text": "Every step saves directly to your encrypted SQLCipher databa",
+          "size": 11,
+          "tag": "p",
+          "className": "panel-note"
+        },
+        {
+          "text": "Setup",
+          "size": 10,
+          "tag": "span",
+          "className": "onboarding-badge pending"
+        },
+        {
+          "text": "Unregistered / composition · INR · IST",
+          "size": 11,
+          "tag": "p",
+          "className": "field-hint"
+        },
+        {
+          "text": "Edit shop profile",
+          "size": 11,
+          "tag": "button",
+          "className": "ghost onboarding-jump-btn"
+        },
+        {
+          "text": "Setup",
+          "size": 10,
+          "tag": "span",
+          "className": "onboarding-badge pending"
+        },
+        {
+          "text": "Only Owner exists — add Cashier or Manager accounts for shif",
+          "size": 11,
+          "tag": "p",
+          "className": "field-hint"
+        },
+        {
+          "text": "Open Staff & roles",
+          "size": 11,
+          "tag": "button",
+          "className": "ghost onboarding-jump-btn"
+        },
+        {
+          "text": "Setup",
+          "size": 10,
+          "tag": "span",
+          "className": "onboarding-badge pending"
+        },
+        {
+          "text": "80MM paper · Windows default printer · Drawer: none",
+          "size": 11,
+          "tag": "p",
+          "className": "field-hint"
+        },
+        {
+          "text": "Configure printer",
+          "size": 11,
+          "tag": "button",
+          "className": "ghost onboarding-jump-btn"
+        },
+        {
+          "text": "Setup",
+          "size": 10,
+          "tag": "span",
+          "className": "onboarding-badge pending"
+        },
+        {
+          "text": "No backup folder or snapshot exported yet",
+          "size": 11,
+          "tag": "p",
+          "className": "field-hint"
+        },
+        {
+          "text": "Configure backup",
+          "size": 11,
+          "tag": "button",
+          "className": "ghost onboarding-jump-btn"
+        },
+        {
+          "text": "Ready",
+          "size": 10,
+          "tag": "span",
+          "className": "onboarding-badge ready"
+        },
+        {
+          "text": "3 active items ready for counter billing",
+          "size": 11,
+          "tag": "p",
+          "className": "field-hint"
+        },
+        {
+          "text": "Import CSV / items",
+          "size": 11,
+          "tag": "button",
+          "className": "ghost onboarding-jump-btn"
+        }
+      ],
+      "lowContrast": [],
+      "docHorizontalOverflowPx": 0,
+      "elementsPastViewport": [],
+      "panelHeight": 1470,
+      "scrollHeight": 1470,
+      "clientHeight": 1470
+    },
+    "desktop-1365:stock": {
+      "heading": "Items & spare parts",
+      "containers": 1,
+      "buttons": 6,
+      "inputs": 9,
+      "textElements": 36,
+      "fontSizes": [
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        18
+      ],
+      "smallestText": [
+        {
+          "text": "Items",
+          "size": 11,
+          "tag": "dt",
+          "className": ""
+        },
+        {
+          "text": "Out of stock",
+          "size": 11,
+          "tag": "dt",
+          "className": ""
+        },
+        {
+          "text": "LOCAL STOCK REVIEW",
+          "size": 11,
+          "tag": "p",
+          "className": "eyebrow"
+        },
+        {
+          "text": "3 items",
+          "size": 10,
+          "tag": "span",
+          "className": "small-chip"
+        }
+      ],
+      "lowContrast": [],
+      "docHorizontalOverflowPx": 0,
+      "elementsPastViewport": [],
+      "panelHeight": 1069,
+      "scrollHeight": 1069,
+      "clientHeight": 1069
+    },
+    "desktop-1365:customers": {
+      "heading": "Customers & udhaar",
+      "containers": 1,
+      "buttons": 3,
+      "inputs": 7,
+      "textElements": 19,
+      "fontSizes": [
+        12,
+        13,
+        14,
+        15,
+        16,
+        21
+      ],
+      "smallestText": [],
+      "lowContrast": [],
+      "docHorizontalOverflowPx": 0,
+      "elementsPastViewport": [],
+      "panelHeight": 452,
+      "scrollHeight": 452,
+      "clientHeight": 452
+    },
+    "desktop-1365:suppliers": {
+      "heading": "Suppliers & purchases",
+      "containers": 1,
+      "buttons": 3,
+      "inputs": 9,
+      "textElements": 21,
+      "fontSizes": [
+        12,
+        13,
+        15,
+        16,
+        21
+      ],
+      "smallestText": [],
+      "lowContrast": [],
+      "docHorizontalOverflowPx": 0,
+      "elementsPastViewport": [],
+      "panelHeight": 491,
+      "scrollHeight": 491,
+      "clientHeight": 491
+    },
+    "desktop-1365:operations": {
+      "heading": "Payments & closing",
+      "containers": 1,
+      "buttons": 7,
+      "inputs": 15,
+      "textElements": 44,
+      "fontSizes": [
+        11,
+        12,
+        13,
+        16,
+        21
+      ],
+      "smallestText": [
+        {
+          "text": "Cash sales: ₹0.00 · UPI recorded: ₹0.00 · Card recorded: ₹0.",
+          "size": 11,
+          "tag": "p",
+          "className": "field-hint"
+        },
+        {
+          "text": "+ Opening float ₹0.00 + Cash sales ₹0.00 + Credit collection",
+          "size": 11,
+          "tag": "p",
+          "className": "field-hint"
+        },
+        {
+          "text": "Record counter cash taken out for petty shop expenses, local",
+          "size": 11,
+          "tag": "p",
+          "className": "field-hint"
+        }
+      ],
+      "lowContrast": [],
+      "docHorizontalOverflowPx": 0,
+      "elementsPastViewport": [],
+      "panelHeight": 1831,
+      "scrollHeight": 1831,
+      "clientHeight": 1831
+    },
+    "desktop-1365:finance": {
+      "heading": "Finance",
+      "containers": 1,
+      "buttons": 10,
+      "inputs": 3,
+      "textElements": 35,
+      "fontSizes": [
+        12,
+        13,
+        14,
+        16,
+        21
+      ],
+      "smallestText": [],
+      "lowContrast": [],
+      "docHorizontalOverflowPx": 0,
+      "elementsPastViewport": [],
+      "panelHeight": 1287,
+      "scrollHeight": 1287,
+      "clientHeight": 1287
+    },
+    "desktop-1365:settings": {
+      "heading": "Business & settings",
+      "containers": 9,
+      "buttons": 20,
+      "inputs": 25,
+      "textElements": 133,
+      "fontSizes": [
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        18,
+        21
+      ],
+      "smallestText": [
+        {
+          "text": "SETTINGS",
+          "size": 11,
+          "tag": "p",
+          "className": "eyebrow"
+        },
+        {
+          "text": "Your shop name, business type and the note kept on this PC.",
+          "size": 11,
+          "tag": "p",
+          "className": "panel-note"
+        },
+        {
+          "text": "FIRST WORKSPACE",
+          "size": 11,
+          "tag": "p",
+          "className": "eyebrow"
+        },
+        {
+          "text": "Saved",
+          "size": 10,
+          "tag": "span",
+          "className": "small-chip"
+        },
+        {
+          "text": "Nothing leaves this PC in this build.",
+          "size": 10,
+          "tag": "p",
+          "className": ""
+        },
+        {
+          "text": "A STRONGER FOUNDATION",
+          "size": 11,
+          "tag": "p",
+          "className": "eyebrow"
+        },
+        {
+          "text": "The app screens are included in the Windows package. Opening",
+          "size": 11,
+          "tag": "p",
+          "className": ""
+        },
+        {
+          "text": "What this review includes",
+          "size": 11,
+          "tag": "h3",
+          "className": ""
+        },
+        {
+          "text": "Local draft save and reopen",
+          "size": 11,
+          "tag": "li",
+          "className": ""
+        },
+        {
+          "text": "Encrypted device storage",
+          "size": 11,
+          "tag": "li",
+          "className": ""
+        },
+        {
+          "text": "Password lock and unlock",
+          "size": 11,
+          "tag": "li",
+          "className": ""
+        },
+        {
+          "text": "Local item and stock entry",
+          "size": 11,
+          "tag": "li",
+          "className": ""
+        },
+        {
+          "text": "Cash and credit checkout",
+          "size": 11,
+          "tag": "li",
+          "className": ""
+        },
+        {
+          "text": "Owner and staff access is enforced on this PC. LAN pairing a",
+          "size": 10,
+          "tag": "p",
+          "className": "footnote"
+        },
+        {
+          "text": "GST rates, tax invoices and how prices are taxed.",
+          "size": 11,
+          "tag": "p",
+          "className": "panel-note"
+        },
+        {
+          "text": "Cash, UPI, card recording and day closing.",
+          "size": 11,
+          "tag": "p",
+          "className": "panel-note"
+        },
+        {
+          "text": "Interface language and light or dark looks.",
+          "size": 11,
+          "tag": "p",
+          "className": "panel-note"
+        },
+        {
+          "text": "Choose the language Sornio uses on this PC.",
+          "size": 11,
+          "tag": "p",
+          "className": "muted"
+        },
+        {
+          "text": "Receipt paper, printer, barcode scanner and cash drawer.",
+          "size": 11,
+          "tag": "p",
+          "className": "panel-note"
+        },
+        {
+          "text": "Saved (revision 1).",
+          "size": 10,
+          "tag": "p",
+          "className": ""
+        }
+      ],
+      "lowContrast": [],
+      "docHorizontalOverflowPx": 0,
+      "elementsPastViewport": [],
+      "panelHeight": 4815,
+      "scrollHeight": 4815,
+      "clientHeight": 4815
+    },
+    "desktop-1365:counter": {
+      "heading": "Counter",
+      "containers": 1,
+      "buttons": 13,
+      "inputs": 7,
+      "textElements": 44,
+      "fontSizes": [
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        18
+      ],
+      "smallestText": [
+        {
+          "text": "0",
+          "size": 11,
+          "tag": "span",
+          "className": "workspace-tab-hint"
+        },
+        {
+          "text": "LOCAL CASHIER",
+          "size": 11,
+          "tag": "p",
+          "className": "eyebrow"
+        },
+        {
+          "text": "You can authorise this discount. It is recorded with the sal",
+          "size": 11,
+          "tag": "p",
+          "className": "field-hint"
+        }
+      ],
+      "lowContrast": [],
+      "docHorizontalOverflowPx": 0,
+      "elementsPastViewport": [],
+      "panelHeight": 1091,
+      "scrollHeight": 1091,
+      "clientHeight": 1091
+    },
+    "laptop-1024:overview": {
+      "heading": "Your day, at a glance.",
+      "containers": 1,
+      "buttons": 18,
+      "inputs": 0,
+      "textElements": 72,
+      "fontSizes": [
+        10,
+        11,
+        12,
+        13,
+        14,
+        16,
+        20,
+        20.5,
+        21,
+        22,
+        23
+      ],
+      "smallestText": [
+        {
+          "text": "Local workspace",
+          "size": 10,
+          "tag": "p",
+          "className": "eyebrow"
+        },
+        {
+          "text": "Ready for the next bill?",
+          "size": 10,
+          "tag": "p",
+          "className": "eyebrow"
+        },
+        {
+          "text": "Workspace",
+          "size": 10,
+          "tag": "p",
+          "className": "eyebrow"
+        },
+        {
+          "text": "FIRST-TIME SHOP ONBOARDING · 1/5 READY · RESUMABLE",
+          "size": 10,
+          "tag": "p",
+          "className": "eyebrow"
+        },
+        {
+          "text": "Every step saves directly to your encrypted SQLCipher databa",
+          "size": 11,
+          "tag": "p",
+          "className": "panel-note"
+        },
+        {
+          "text": "Setup",
+          "size": 10,
+          "tag": "span",
+          "className": "onboarding-badge pending"
+        },
+        {
+          "text": "Unregistered / composition · INR · IST",
+          "size": 11,
+          "tag": "p",
+          "className": "field-hint"
+        },
+        {
+          "text": "Edit shop profile",
+          "size": 11,
+          "tag": "button",
+          "className": "ghost onboarding-jump-btn"
+        },
+        {
+          "text": "Setup",
+          "size": 10,
+          "tag": "span",
+          "className": "onboarding-badge pending"
+        },
+        {
+          "text": "Only Owner exists — add Cashier or Manager accounts for shif",
+          "size": 11,
+          "tag": "p",
+          "className": "field-hint"
+        },
+        {
+          "text": "Open Staff & roles",
+          "size": 11,
+          "tag": "button",
+          "className": "ghost onboarding-jump-btn"
+        },
+        {
+          "text": "Setup",
+          "size": 10,
+          "tag": "span",
+          "className": "onboarding-badge pending"
+        },
+        {
+          "text": "80MM paper · Windows default printer · Drawer: none",
+          "size": 11,
+          "tag": "p",
+          "className": "field-hint"
+        },
+        {
+          "text": "Configure printer",
+          "size": 11,
+          "tag": "button",
+          "className": "ghost onboarding-jump-btn"
+        },
+        {
+          "text": "Setup",
+          "size": 10,
+          "tag": "span",
+          "className": "onboarding-badge pending"
+        },
+        {
+          "text": "No backup folder or snapshot exported yet",
+          "size": 11,
+          "tag": "p",
+          "className": "field-hint"
+        },
+        {
+          "text": "Configure backup",
+          "size": 11,
+          "tag": "button",
+          "className": "ghost onboarding-jump-btn"
+        },
+        {
+          "text": "Ready",
+          "size": 10,
+          "tag": "span",
+          "className": "onboarding-badge ready"
+        },
+        {
+          "text": "3 active items ready for counter billing",
+          "size": 11,
+          "tag": "p",
+          "className": "field-hint"
+        },
+        {
+          "text": "Import CSV / items",
+          "size": 11,
+          "tag": "button",
+          "className": "ghost onboarding-jump-btn"
+        }
+      ],
+      "lowContrast": [],
+      "docHorizontalOverflowPx": 0,
+      "elementsPastViewport": [],
+      "panelHeight": 1780,
+      "scrollHeight": 1780,
+      "clientHeight": 1780
+    },
+    "laptop-1024:stock": {
+      "heading": "Items & spare parts",
+      "containers": 1,
+      "buttons": 6,
+      "inputs": 9,
+      "textElements": 36,
+      "fontSizes": [
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        18
+      ],
+      "smallestText": [
+        {
+          "text": "Items",
+          "size": 11,
+          "tag": "dt",
+          "className": ""
+        },
+        {
+          "text": "Out of stock",
+          "size": 11,
+          "tag": "dt",
+          "className": ""
+        },
+        {
+          "text": "LOCAL STOCK REVIEW",
+          "size": 11,
+          "tag": "p",
+          "className": "eyebrow"
+        },
+        {
+          "text": "3 items",
+          "size": 10,
+          "tag": "span",
+          "className": "small-chip"
+        }
+      ],
+      "lowContrast": [],
+      "docHorizontalOverflowPx": 0,
+      "elementsPastViewport": [],
+      "panelHeight": 1332,
+      "scrollHeight": 1332,
+      "clientHeight": 1332
+    },
+    "laptop-1024:customers": {
+      "heading": "Customers & udhaar",
+      "containers": 1,
+      "buttons": 3,
+      "inputs": 7,
+      "textElements": 19,
+      "fontSizes": [
+        12,
+        13,
+        14,
+        15,
+        16,
+        21
+      ],
+      "smallestText": [],
+      "lowContrast": [],
+      "docHorizontalOverflowPx": 0,
+      "elementsPastViewport": [],
+      "panelHeight": 476,
+      "scrollHeight": 476,
+      "clientHeight": 476
+    },
+    "laptop-1024:suppliers": {
+      "heading": "Suppliers & purchases",
+      "containers": 1,
+      "buttons": 3,
+      "inputs": 9,
+      "textElements": 21,
+      "fontSizes": [
+        12,
+        13,
+        15,
+        16,
+        21
+      ],
+      "smallestText": [],
+      "lowContrast": [],
+      "docHorizontalOverflowPx": 0,
+      "elementsPastViewport": [],
+      "panelHeight": 491,
+      "scrollHeight": 491,
+      "clientHeight": 491
+    },
+    "laptop-1024:operations": {
+      "heading": "Payments & closing",
+      "containers": 1,
+      "buttons": 7,
+      "inputs": 15,
+      "textElements": 44,
+      "fontSizes": [
+        11,
+        12,
+        13,
+        16,
+        21
+      ],
+      "smallestText": [
+        {
+          "text": "Cash sales: ₹0.00 · UPI recorded: ₹0.00 · Card recorded: ₹0.",
+          "size": 11,
+          "tag": "p",
+          "className": "field-hint"
+        },
+        {
+          "text": "+ Opening float ₹0.00 + Cash sales ₹0.00 + Credit collection",
+          "size": 11,
+          "tag": "p",
+          "className": "field-hint"
+        },
+        {
+          "text": "Record counter cash taken out for petty shop expenses, local",
+          "size": 11,
+          "tag": "p",
+          "className": "field-hint"
+        }
+      ],
+      "lowContrast": [],
+      "docHorizontalOverflowPx": 0,
+      "elementsPastViewport": [],
+      "panelHeight": 1898,
+      "scrollHeight": 1898,
+      "clientHeight": 1898
+    },
+    "laptop-1024:finance": {
+      "heading": "Finance",
+      "containers": 1,
+      "buttons": 10,
+      "inputs": 3,
+      "textElements": 35,
+      "fontSizes": [
+        12,
+        13,
+        14,
+        16,
+        21
+      ],
+      "smallestText": [],
+      "lowContrast": [],
+      "docHorizontalOverflowPx": 0,
+      "elementsPastViewport": [],
+      "panelHeight": 1287,
+      "scrollHeight": 1287,
+      "clientHeight": 1287
+    },
+    "laptop-1024:settings": {
+      "heading": "Business & settings",
+      "containers": 9,
+      "buttons": 20,
+      "inputs": 25,
+      "textElements": 124,
+      "fontSizes": [
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        18,
+        21
+      ],
+      "smallestText": [
+        {
+          "text": "SETTINGS",
+          "size": 11,
+          "tag": "p",
+          "className": "eyebrow"
+        },
+        {
+          "text": "Your shop name, business type and the note kept on this PC.",
+          "size": 11,
+          "tag": "p",
+          "className": "panel-note"
+        },
+        {
+          "text": "FIRST WORKSPACE",
+          "size": 11,
+          "tag": "p",
+          "className": "eyebrow"
+        },
+        {
+          "text": "Saved",
+          "size": 10,
+          "tag": "span",
+          "className": "small-chip"
+        },
+        {
+          "text": "Nothing leaves this PC in this build.",
+          "size": 10,
+          "tag": "p",
+          "className": ""
+        },
+        {
+          "text": "GST rates, tax invoices and how prices are taxed.",
+          "size": 11,
+          "tag": "p",
+          "className": "panel-note"
+        },
+        {
+          "text": "Cash, UPI, card recording and day closing.",
+          "size": 11,
+          "tag": "p",
+          "className": "panel-note"
+        },
+        {
+          "text": "Interface language and light or dark looks.",
+          "size": 11,
+          "tag": "p",
+          "className": "panel-note"
+        },
+        {
+          "text": "Choose the language Sornio uses on this PC.",
+          "size": 11,
+          "tag": "p",
+          "className": "muted"
+        },
+        {
+          "text": "Receipt paper, printer, barcode scanner and cash drawer.",
+          "size": 11,
+          "tag": "p",
+          "className": "panel-note"
+        },
+        {
+          "text": "Saved (revision 1).",
+          "size": 10,
+          "tag": "p",
+          "className": ""
+        },
+        {
+          "text": "Staff accounts, roles and what each role may do.",
+          "size": 11,
+          "tag": "p",
+          "className": "panel-note"
+        },
+        {
+          "text": "Full shop control & recovery",
+          "size": 11,
+          "tag": "span",
+          "className": "role-matrix-sub"
+        },
+        {
+          "text": "Shop & GST profile, staff accounts, workstation printer/draw",
+          "size": 11,
+          "tag": "p",
+          "className": "field-hint"
+        },
+        {
+          "text": "Store operations & EOD cash close",
+          "size": 11,
+          "tag": "span",
+          "className": "role-matrix-sub"
+        },
+        {
+          "text": "Counter billing, catalog & CSV import, supplier purchasing, ",
+          "size": 11,
+          "tag": "p",
+          "className": "field-hint"
+        },
+        {
+          "text": "Stock, suppliers & customer credit",
+          "size": 11,
+          "tag": "span",
+          "className": "role-matrix-sub"
+        },
+        {
+          "text": "Counter billing, catalog & stock adjustments, supplier goods",
+          "size": 11,
+          "tag": "p",
+          "className": "field-hint"
+        },
+        {
+          "text": "Fast counter billing & opening float",
+          "size": 11,
+          "tag": "span",
+          "className": "role-matrix-sub"
+        },
+        {
+          "text": "Counter cash/UPI/card/credit checkout, invoice reprints, and",
+          "size": 11,
+          "tag": "p",
+          "className": "field-hint"
+        }
+      ],
+      "lowContrast": [],
+      "docHorizontalOverflowPx": 0,
+      "elementsPastViewport": [],
+      "panelHeight": 5225,
+      "scrollHeight": 5225,
+      "clientHeight": 5225
+    },
+    "laptop-1024:counter": {
+      "heading": "Counter",
+      "containers": 1,
+      "buttons": 13,
+      "inputs": 7,
+      "textElements": 44,
+      "fontSizes": [
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        18
+      ],
+      "smallestText": [
+        {
+          "text": "0",
+          "size": 11,
+          "tag": "span",
+          "className": "workspace-tab-hint"
+        },
+        {
+          "text": "LOCAL CASHIER",
+          "size": 11,
+          "tag": "p",
+          "className": "eyebrow"
+        },
+        {
+          "text": "You can authorise this discount. It is recorded with the sal",
+          "size": 11,
+          "tag": "p",
+          "className": "field-hint"
+        }
+      ],
+      "lowContrast": [],
+      "docHorizontalOverflowPx": 0,
+      "elementsPastViewport": [],
+      "panelHeight": 1362,
+      "scrollHeight": 1362,
+      "clientHeight": 1362
+    }
+  },
+  "focus": [
+    {
+      "key": "BUTTON|quiet-button topbar-search|Find a taskCtrl K",
+      "outlineStyle": "none",
+      "outlineWidth": 3,
+      "outlineColor": "rgb(69, 88, 78)",
+      "boxShadow": "none",
+      "inViewport": true,
+      "accessibleName": "Find a taskCtrl K"
+    }
+  ]
+}

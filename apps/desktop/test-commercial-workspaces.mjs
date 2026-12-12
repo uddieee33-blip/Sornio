@@ -62,10 +62,56 @@ test('payment register makes unverified, pending and manually reconciled states 
   assert.doesNotMatch(retail, /Payment ID: \{p\.id\}/);
 });
 
+test('checkout discloses the optional discount form only on request', () => {
+  const checkout = source('CheckoutPanel.tsx');
+  assert.match(checkout, /const \[discountFormOpen, setDiscountFormOpen\] = useState\(false\)/,
+    'the discount form must default to collapsed');
+  assert.match(checkout, /discountFormOpen \? <div className="discount-form">/,
+    'the discount form must be conditional on the disclosure state');
+  assert.match(checkout, /Apply discount/);
+  assert.match(checkout, /setDiscountFormOpen\(true\)/);
+  assert.match(checkout, /setDiscountFormOpen\(false\)/);
+  // The native acceptance harness must open the disclosure before filling it.
+  const native = readFileSync(new URL('./native_gst_scenario.py', import.meta.url), 'utf8');
+  const open = native.indexOf('activate("Add discount")');
+  const type = native.indexOf('\n    select_discount_type()');
+  const apply = native.indexOf('activate("Apply discount")');
+  assert.ok(open >= 0 && type > open && apply > type,
+    'the native harness must open the discount form before choosing a type and applying it');
+});
+
 test('commercial workspaces are responsive, token-driven and reduced-motion aware', () => {
   assert.match(styles, /@media \(max-width: 980px\)/);
   assert.match(styles, /@media \(max-width: 620px\)/);
   assert.match(styles, /prefers-reduced-motion: reduce/);
   assert.match(styles, /:focus-visible/);
   assert.doesNotMatch(styles, /#[0-9a-fA-F]{3,8}\b/);
+});
+
+test('settings categories appear only when their panel actually renders', () => {
+  const hub = source('SettingsHub.tsx');
+  const main = source('main.tsx');
+  // Empty categories must be hidden at the source, not merely unpicked.
+  assert.match(hub, /export function hasVisibleSettingsCategory\(category: SettingsCategory, ready: SettingsReadiness\): boolean/);
+  assert.match(hub, /if \(category === 'billing-taxes'\) return ready\.shopProfile;/);
+  assert.match(hub, /if \(category === 'my-business'\) return true;/);
+  assert.match(main, /const visibleSettingsCategories = settingsCategoriesFor\(owner\)\s*\.filter\(category => hasVisibleSettingsCategory\(category\.id, settingsReadiness\)\)/);
+  assert.match(main, /hidden=\{!\(settingsReadiness\.shopProfile && \(effectiveSettingsCategory === 'all' \|\| effectiveSettingsCategory === 'billing-taxes'\)\)\}/);
+  // The hub must honour the caller's readiness list rather than re-deriving it.
+  assert.match(hub, /visibleCategories\.includes\(category\.id\)/);
+  // A category that becomes unavailable must not leave a stale selection: the
+  // rendered category is derived, so a hidden selection reads as the full list.
+  assert.match(main, /const effectiveSettingsCategory = settingsCategory !== 'all'[\s\S]{0,200}visibleSettingsCategories\.some\(category => category\.id === settingsCategory\)[\s\S]{0,80}: settingsCategory;/);
+  assert.match(main, /<SettingsHub active=\{effectiveSettingsCategory\}/);
+});
+
+test('finance reports use one underline tab strip, not nine boxed buttons', () => {
+  const finance = source('FinancePanel.tsx');
+  assert.match(finance, /<div className="workspace-tabs-bar">/);
+  assert.match(finance, /className="finance-tabs" role="tablist"/);
+  assert.doesNotMatch(finance, /finance-tabs button\.selected/);
+  const styles = readFileSync(new URL('./src/workspace.css', import.meta.url), 'utf8');
+  assert.match(styles, /\.finance-tabs \{[\s\S]{0,200}overflow-x: auto;/);
+  assert.match(styles, /\.finance-tabs button\[aria-selected="true"\] \{[\s\S]{0,200}inset 0 -2px 0 var\(--accent\)/);
+  assert.doesNotMatch(styles, /\.finance-tabs button \{[\s\S]{0,200}border-radius: var\(--radius-control\)/);
 });
