@@ -1,0 +1,246 @@
+# Sornio R28.5 — operational product experience: delivery report
+
+**Disposition:** R28.5 has implemented and verified desktop usability work on top
+of the R28.4.9 candidate. The installed-Windows qualification gate is **not
+complete**: the `local-windows` job passed all 46 steps and the installed
+nonzero-GST job passed, but the Phase 23 upgrade / offline install / 10k-50k
+scale job was still running when this report was written. **R28.5 stays blocked
+until that job returns.** Do not merge, distribute, or describe this candidate as
+Windows-qualified or pilot-ready without founder authorization.
+
+**Branch:** `arena/11e110cf-sornio`
+**Base:** `arena/bd9a9649-sornio` (via PR #230's base); branch note base
+`6f655490c2d41aeb4e361d4e6ddccf94824c20b9` of `main`.
+**R28.4.9 candidate:** `5b47e900a411373f9e440d03b7ab438f1d0c2596` (PR #230, draft).
+**R28.5 commit:** `f07fcfe` — "R28.5: readable type floor, disclosed discounts,
+denser finance/settings" (pushed to `arena/11e110cf-sornio`).
+**PR:** none open for the R28.5 commit yet. R28.5 is a separate draft
+continuation and is deliberately **not** published until the native
+prerequisites pass.
+
+---
+
+## 1. Native qualification (authoritative gate)
+
+Run [`48947205144`](https://github.com/uddieee33-blip/Sornio/actions/runs/48947205144)
+at candidate `5b47e90`.
+
+| Job | Result | Notes |
+|---|---|---|
+| `local-windows` | **PASS — 46/46 steps** | Encrypted storage (release + debug profiles), Windows vault and restart, independent installer build, Authenticode fail-closed contract, signing manifest, installer identity staging, native accessibility tooling, ciphertext-preservation helper, Windows artifact evidence contract, synthetic scale fixture, read-only 0.3.0 audit bridge, schema-23 auditor, purchasing audit on a disposable SQLCipher workspace, independent synthetic GST expected values, native scale + damaged-return recovery, OS Save/Open dialog driver, native accessibility focus + button invocation, wrong-password refusal, installer identity chain, native-check argument forwarding, installed offline app + recovery + lifecycle preservation, persisted purchasing audit, native screenshots + checksum + lifecycle evidence, engineering installer upload, native screenshot upload. |
+| `Installed nonzero GST and persisted financial audit` | **PASS** | Installed-app GST reconciliation and persisted financial audit. |
+| `Phase 23 upgrade (0.3.0 -> 0.4.0), offline install & 10k/50k scale` | **IN PROGRESS** | Steps 1–15 passed (baseline 0.3.0 source checkout, reproducible 0.3.0 installer build + verify, read-only overlay, baseline audit bridge). Step 16 (native audit bridge + release benchmark build) was running; steps 17–20 pending: genuine 0.3.0 → 0.4.0 in-place upgrade with vault preservation, instance lock and downgrade refusal; offline install + WebView2; 10,000-product / 50,000-invoice SQLCipher workload; evidence upload. |
+| CI / dependency audit / lint-types-build / historical SQLCipher | **PASS** | `actions/checkout` pinned; historical SQLCipher 4.6.1 → 4.20.0 compatibility job passed. |
+| macOS, browser | pending at inspection | Not used as native evidence. |
+
+**This is the first run of the R28.4.9 fix** ("bind Phase 23 upgrade script
+arguments by name"). The prior run `48781799721` failed on exactly this Phase 23
+job. `local-windows` and the installed-GST job passing is new and positive; the
+Phase 23 job is the one that failed before and its result is not yet known.
+
+### Installer artifact identity
+
+The run produces an engineering installer and records its checksum in the
+`Sornio-Local-Workspace-Review` artifact (step 44 verifies "native screenshots,
+installer checksum and lifecycle evidence"). **No checksum or byte count is
+quoted in this report**: the artifact and job logs live on
+`*.blob.core.windows.net`, which this sandbox cannot reach, and the run was
+still in progress. Quoting a value that was not read would be fabrication. The
+identity is verifiable from the run's own evidence artifact once the run
+completes and from a network that can reach it.
+
+---
+
+## 2. R28.5 implemented improvements
+
+All changes are presentation-only. No Rust authority, integer-paise arithmetic,
+transaction atomicity, idempotency, SQLCipher encryption, audit append-only
+log, RBAC, stock consistency, GST snapshot, credit limit, offline-first or
+backup-compatibility behaviour was changed.
+
+### 2.1 Readable type floor (all desktop workspaces)
+
+- Every `font-size` declaration across the desktop CSS is now **≥ 11px**; the
+  previous floor was 9–10px in chrome (rail labels, topbar, chips, eyebrows,
+  review labels, status copy, hints).
+- `--text-3xs` = 11px, `--text-2xs` = 12px. Working content (hints, notes,
+  status, table cells) sits at 12px.
+- New `scripts/verify-type-floor.mjs`, wired as `verify:type-floor` into the
+  `verify` chain. It fails on any CSS `font-size` below 11px, a `--text-3xs`
+  below 11px, a `--text-2xs` below 12px, or a missing floor block in
+  `quiet-precision.css`.
+
+Measured (1365×1000): minimum type rose from 10px → 11px on overview, stock and
+settings; sub-12px text counts fell (overview 20 → 9, settings 20 → 8,
+operations 3 → 0).
+
+### 2.2 Counter: discount progressive disclosure
+
+- The optional discount form is **collapsed by default**. One quiet
+  "Add discount" action reveals it; "Apply discount" and "Cancel" act on it.
+- It resets/collapses on sale release, `emptyBill`, and after apply.
+- `native_gst_scenario.py` opens the disclosure before `select_discount_type()`;
+  `check-checkout.cjs` asserts collapsed → open → cancel;
+  `test-commercial-workspaces.mjs` pins the contract.
+- Counter panel height at 1365×1000: **1091 → 782** (was 1091; the discount
+  fieldset is now disclosed on request).
+
+### 2.3 Finance: one tab strip instead of nine boxed buttons
+
+- Nine reports were nine equal boxed buttons that wrapped "Export" onto a
+  second row (tab strip 976×92). They are now one underline tab strip:
+  `role="tablist"`, `aria-selected`, roving `tabIndex`, arrow/Home/End keys
+  retained, selected state = accent underline + weight + colour.
+- All nine labels on one 38px row; the report panel starts at a stable y.
+- Deleted the stale `.finance-tabs button.selected{background:var(--accent)}`
+  rule, which out-specified the strip and produced **dark text on dark green at
+  2.22:1**. Finance is now clean in the rendered audit.
+
+### 2.4 Settings: no empty categories, derived selection
+
+- A category whose panel does not render no longer renders a heading either.
+  `hasVisibleSettingsCategory()` hides "Billing and taxes" until a shop profile
+  exists, and hides language/devices/staff/backup/advanced until a draft is
+  saved. Nothing is deleted; a category reappears when its panel is available.
+- The rendered category is **derived state** (`effectiveSettingsCategory`), so
+  a selection that becomes unreachable reads as the full list rather than a
+  hidden panel. This removed a `setState`-inside-effect lint error and a
+  `useMemo` dependency warning.
+- The redundant "SORNIO FOR WINDOWS" eyebrow above the page heading was removed
+  (the heading leads); its now-unused locale key was deleted from `en.json` and
+  `as.json`.
+
+### 2.5 Shell
+
+- `.rail`, `.topbar`, `.heading`, `.status-panel` audited: minimum 11px, no
+  contrast failure, no horizontal overflow.
+- 25 real-keyboard Tab samples: **0 without an outline or shadow**.
+
+---
+
+## 3. Skills: verified, installed, applied
+
+Full record: [`R28-5-SKILLS.md`](R28-5-SKILLS.md).
+
+| Skill | Upstream (verified revision) | Installed |
+|---|---|---|
+| UI/UX Pro Max | `nextlevelbuilder/ui-ux-pro-max-skill` @ `ad81b313` | `.claude/skills/ui-ux-pro-max/` |
+| React best practices | `vercel-labs/agent-skills` @ `5a37a632` | `.claude/skills/react-best-practices/` |
+| Web design guidelines | `vercel-labs/agent-skills` @ `5a37a632` | `.claude/skills/web-design-guidelines/` |
+| Frontend design | `anthropics/skills` @ `c82f95bc` | `.claude/skills/frontend-design/` |
+| Webapp testing | `anthropics/skills` @ `c82f95bc` | `.claude/skills/webapp-testing/` |
+
+Applied: UI/UX Pro Max accessibility/navigation/empty-state rules (focus on
+every control, active state by colour + underline, empty state = message +
+action); frontend-design restraint rules (no new decoration, no new ambient
+motion, structural numbering only for real sequences); React best practices
+(derived state instead of effect-corrected state).
+
+**Unavailable, with fallbacks:** no verified upstream accessibility/keyboard
+skill and no verified desktop-usability skill could be found; the fallbacks are
+the repository's own `verify-appearance.mjs` token contrast checks, the rendered
+focus audit, and the existing Windows UIA/native accessibility contracts.
+Rendered visual inspection was programmatic (no vision in this session), which
+is stated as a limit, not a pass.
+
+---
+
+## 4. Rendered evidence
+
+- `docs/reviews/r28-5-evidence/rendered-audit-before.json` and
+  `rendered-audit-after.json` — programmatic audit at 1365×1000 and 1024×768
+  across overview, stock, customers, suppliers, operations, finance, settings
+  and counter, plus shell chrome and a real-keyboard Tab focus audit.
+- `docs/reviews/r28-5-evidence/before/` and `after/` — 45 screenshots per cycle.
+- `docs/reviews/r28-5-evidence/index.html` — before/after gallery with the
+  measured table.
+- `apps/desktop/audit-rendered.mjs` — the reusable audit.
+
+**These are browser renders against `mock-review-bridge.cjs` (synthetic data).
+They are not installed-Windows captures and prove nothing about SQLCipher,
+native permissions, persisted accounting or durability.**
+
+| Workspace (1365×1000) | min type before → after | panel height before → after |
+|---|---|---|
+| overview | 10 → 11 | 1470 → 1491 |
+| stock | 10 → 11 | 1069 → 1069 |
+| customers | 12 → 12 | 452 → 452 |
+| suppliers | 12 → 12 | 491 → 491 |
+| operations | 11 → 12 | 1831 → 1853 |
+| finance | 12 → 12 | 1287 → 1218 |
+| settings | 10 → 11 | 4815 → 4779 |
+| counter | 11 → 11 | 1091 → 782 |
+
+---
+
+## 5. Verification results (this environment)
+
+| Check | Result |
+|---|---|
+| `npm run typecheck` (typescript 6.0.3) | **PASS** — no type errors |
+| `npm run lint` | **PASS** — 0 errors, 9 warnings (pre-existing unused-import warnings) |
+| `npm run build` | **PASS** |
+| `node --test apps/desktop/test-commercial-workspaces.mjs` | **PASS 8/8** |
+| `apps/desktop npm run test:split-payments` | **PASS 65/65** |
+| `verify:type-floor`, `verify:quiet-precision`, `verify:appearance`, `verify:motion`, `verify:desktop-contract`, `verify:r28`, `verify:desktop-i18n`, `verify:desktop-copy` | **PASS** |
+| `check-ui.cjs`, `check-r28-workspace.cjs`, `check-focus.cjs` (mocked IPC) | **PASS** |
+| `check-finance.cjs` | **FAIL — pre-existing**, reproduced identically on the stashed baseline at the same line (waits for `Monthly electricity bill · Ref EB-101`). Not caused by R28.5. |
+| `check-checkout.cjs` | **FAIL — pre-existing**, reproduced identically on the stashed baseline (waits for `Cash recorded: ₹55.79`). Not caused by R28.5. |
+| `check-authorization.cjs`, `check-customers.cjs`, `check-suppliers.cjs` | **FAIL — pre-existing**, reproduced identically on the stashed baseline. Not caused by R28.5. |
+| Rust tests | **NOT RUN** — no Rust toolchain in this sandbox. No Rust code was changed. |
+
+Performance: no new renders, subscriptions or native calls were added. The
+settings readiness list is a small array filter computed per render; the finance
+tab strip is the same number of buttons in a different layout. Build output is
+unchanged in character (js ≈ 866 kB).
+
+---
+
+## 6. Accessibility findings
+
+- **Positive:** 25 real-keyboard Tab stops, 0 without a visible outline or
+  shadow; shell and workspace contrast clean; finance's 2.22:1 selected-tab
+  defect found and fixed.
+- **Remaining:** no automated screen-reader test, no human accessibility audit,
+  and no vision-based visual inspection were performed. The audit measures
+  computed style, not perceived readability. Assamese/Hindi/Punjabi catalogues
+  are partial and unvalidated by a fluent reviewer.
+- Owner/staff visibility still depends on native role enforcement; the mock
+  bridge is never used to infer authorization.
+
+---
+
+## 7. Remaining defects / open work
+
+1. **Phase 23 qualification job unfinished** — the blocking gate. R28.5 must not
+   be published as a PR until it returns.
+2. Settings "all" view is still ~4.8k px tall. The native suite reads controls
+   across every category immediately after `activate_work_area("settings")`, so
+   the default cannot be changed to a single category without changing the
+   native harness. Left as-is rather than risking the qualification gate.
+3. `check-finance.cjs`, `check-checkout.cjs`, `check-authorization.cjs`,
+   `check-customers.cjs`, `check-suppliers.cjs` fail in this sandbox for
+   pre-existing environmental reasons (verified against the stashed baseline).
+4. No vision-based rendered review; no human usability study.
+
+---
+
+## 8. Honest release readiness
+
+**Not release-ready.** `releaseReady` remains false. The installed-Windows
+qualification gate is incomplete (Phase 23 job running). No installer checksum
+is claimed. No founder commercial-distribution authorization is recorded. The
+R28.5 work is a presentation-layer improvement on a candidate whose native
+prerequisites are still being established.
+
+## 9. Next step
+
+1. Collect the Phase 23 job result from run `48947205144`. If it passes, the
+   native prerequisites are met and R28.5 can be published as a separate draft
+   continuation PR. If it fails, recover the actual exception, diagnostic
+   checkpoint, logs and screenshots, find the evidenced root cause, and apply
+   the smallest correct fix plus a regression test — without weakening
+   assertions or re-running an identical workflow unchanged.
+2. Re-run the rendered audit after any further change and refresh the gallery.
+3. Obtain founder authorization before any merge, commercial release or pilot
+   claim.
