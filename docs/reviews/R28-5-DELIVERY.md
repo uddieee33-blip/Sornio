@@ -194,6 +194,8 @@ native permissions, persisted accounting or durability.**
 | `apps/desktop npm run test:split-payments` | **PASS 65/65** |
 | `verify:type-floor`, `verify:quiet-precision`, `verify:appearance`, `verify:motion`, `verify:desktop-contract`, `verify:r28`, `verify:desktop-i18n`, `verify:desktop-copy` | **PASS** |
 | `check-ui.cjs`, `check-r28-workspace.cjs`, `check-focus.cjs` (mocked IPC) | **PASS** |
+| CI run `48956456617` at `34e2869` | **PASS** — lint/types/build, dependency audit, historical SQLCipher |
+| Browser run `48956456586` at `34e2869` | **PASS** — Rust regressions, native fixtures, browser acceptance incl. `check-checkout.cjs` |
 | `check-finance.cjs` | **FAIL — pre-existing**, reproduced identically on the stashed baseline at the same line (waits for `Monthly electricity bill · Ref EB-101`). Not caused by R28.5. |
 | `check-checkout.cjs` | **FAIL — pre-existing**, reproduced identically on the stashed baseline (waits for `Cash recorded: ₹55.79`). Not caused by R28.5. |
 | `check-authorization.cjs`, `check-customers.cjs`, `check-suppliers.cjs` | **FAIL — pre-existing**, reproduced identically on the stashed baseline. Not caused by R28.5. |
@@ -248,13 +250,19 @@ R28.5 commit. A Windows re-run of the R28.5 commit is the next evidence gap.
 
 ## 9. R28.5 native re-run
 
-Pushing the branch triggered a Windows run of the R28.5 code:
-[`48956456623`](https://github.com/uddieee33-blip/Sornio/actions/runs/48956456623)
-(`Windows local workspace`, head `34e2869`), plus `CI` and
-`Workspace browser review` at the same SHA. **Result not yet collected at the
-time of writing** — this is the evidence gap noted in §8: the passing run
-`48947205144` tested the R28.4.9 candidate, and this run tests the R28.5
-presentation commit.
+Pushing the branch triggered three runs at head `34e2869`:
+
+| Run | Workflow | Result |
+|---|---|---|
+| [`48956456617`](https://github.com/uddieee33-blip/Sornio/actions/runs/48956456617) | CI | **PASS** — lint/types/build, dependency audit, historical SQLCipher 4.6.1 → 4.20.0 |
+| [`48956456586`](https://github.com/uddieee33-blip/Sornio/actions/runs/48956456586) | Workspace browser review | **PASS** — rustfmt, R28.4 exact-once recovery and conflict regressions, native billing/inventory in debug and release, cashier integration fixture, synthetic native scale and damaged-return recovery, native customer-data workload, purchasing crash/acknowledgement session, npm build, **browser acceptance** (includes the modified `check-checkout.cjs` with the new discount-disclosure assertions), local desktop access UI |
+| [`48956456623`](https://github.com/uddieee33-blip/Sornio/actions/runs/48956456623) | Windows local workspace | **pending** at the time of writing — waiting for a Windows runner |
+
+The browser run passing is meaningful: it exercises the R28.5 presentation
+commit against the real Rust review bridge, including the discount disclosure
+contract. The Windows run is the remaining evidence gap noted in §8: the passing
+run `48947205144` tested the R28.4.9 candidate, and this run tests the R28.5
+presentation commit on Windows.
 
 ## 10. Next step
 
