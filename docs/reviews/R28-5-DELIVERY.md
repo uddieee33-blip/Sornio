@@ -263,8 +263,9 @@ Pushing the branch triggered three runs at head `34e2869`:
 |---|---|---|
 | [`48956456617`](https://github.com/uddieee33-blip/Sornio/actions/runs/48956456617) | CI | **PASS** — lint/types/build, dependency audit, historical SQLCipher 4.6.1 → 4.20.0 |
 | [`48956456586`](https://github.com/uddieee33-blip/Sornio/actions/runs/48956456586) | Workspace browser review | **PASS** — rustfmt, R28.4 exact-once recovery and conflict regressions, native billing/inventory in debug and release, cashier integration fixture, synthetic native scale and damaged-return recovery, native customer-data workload, purchasing crash/acknowledgement session, npm build, **browser acceptance** (includes the modified `check-checkout.cjs` with the new discount-disclosure assertions), local desktop access UI |
-| [`48953617604`](https://github.com/uddieee33-blip/Sornio/actions/runs/48953617604) | Windows local workspace | **in progress** at head `f07fcfe` (R28.5 code commit) — `local-windows` at step 20 of 46; steps 1–19 success (dependencies, type check, frontend build, Node receipt/allocation tests, encrypted storage + Windows vault + restart) |
-| [`48956456623`](https://github.com/uddieee33-blip/Sornio/actions/runs/48956456623) | Windows local workspace | **queued** behind `48953617604` (the workflow's per-ref concurrency serialises runs on one branch) at head `34e2869` |
+| [`48953617604`](https://github.com/uddieee33-blip/Sornio/actions/runs/48953617604) | Windows local workspace | ran at head `f07fcfe` (R28.5 code commit); steps 1–20 succeeded (dependencies, type check, frontend build, Node receipt/allocation tests, encrypted storage + Windows vault + restart, overflow/debug storage) before the run was superseded |
+| [`48956456623`](https://github.com/uddieee33-blip/Sornio/actions/runs/48956456623) | Windows local workspace | **cancelled** (superseded by the PR-triggered run below); its per-ref concurrency had queued it behind `48953617604` |
+| [`48960400783`](https://github.com/uddieee33-blip/Sornio/actions/runs/48960400783) | Windows local workspace (triggered by draft PR #231) | **in progress** at head `aeeb346` — `local-windows` running |
 
 The browser run passing is meaningful: it exercises the R28.5 presentation
 commit against the real Rust review bridge, including the discount disclosure
@@ -274,9 +275,10 @@ presentation commits on Windows.
 
 ## 10. Next step
 
-1. Collect run `48956456623`. If it passes, the R28.5 presentation commit has
-   native evidence too. If it fails, recover the actual exception, diagnostic
-   checkpoint, logs and screenshots, find the evidenced root cause, and apply
+0. Collect run `48960400783` (the PR-triggered Windows run at head `aeeb346`).
+   If it passes, the R28.5 presentation commit has native evidence too. If it
+   fails, recover the actual exception, diagnostic checkpoint, logs and
+   screenshots, find the evidenced root cause, and apply
    the smallest correct fix plus a regression test — without weakening
    assertions or re-running an identical workflow unchanged.
 2. Obtain founder review of the rendered before/after gallery and the
