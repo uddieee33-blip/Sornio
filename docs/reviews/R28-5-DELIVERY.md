@@ -13,8 +13,10 @@ founder authorization.
 **Base:** `arena/bd9a9649-sornio` (via PR #230's base); branch note base
 `6f655490c2d41aeb4e361d4e6ddccf94824c20b9` of `main`.
 **R28.4.9 candidate:** `5b47e900a411373f9e440d03b7ab438f1d0c2596` (PR #230, draft).
-**R28.5 commit:** `f07fcfe` — "R28.5: readable type floor, disclosed discounts,
-denser finance/settings" (pushed to `arena/11e110cf-sornio`).
+**R28.5 code commit:** `f07fcfe` — "R28.5: readable type floor, disclosed
+discounts, denser finance/settings".
+**Head at this revision:** `c37ef64` (code commit + finance strip no-wrap fix
+`34e2869` + record/trigger commits), pushed to `arena/11e110cf-sornio`.
 **PR:** [`#231`](https://github.com/uddieee33-blip/Sornio/pull/231) — draft,
 open, mergeable, `arena/11e110cf-sornio` → `codex/r28-4-8-qualification`
 (stacked on the R28.4.9 candidate so the diff is R28.5 only). Published after
@@ -33,7 +35,8 @@ at candidate `5b47e90`.
 | `Installed nonzero GST and persisted financial audit` | **PASS** | Installed-app GST reconciliation and persisted financial audit. |
 | `Phase 23 upgrade (0.3.0 -> 0.4.0), offline install & 10k/50k scale` | **PASS — 20/20 steps** | Baseline 0.3.0 source checkout, reproducible 0.3.0 installer build + verify, read-only overlay, baseline audit bridge, native audit bridge + release benchmark build, **genuine 0.3.0 → 0.4.0 Windows in-place upgrade with vault preservation, instance lock and downgrade refusal**, **offline install + WebView2 runtime behaviour**, **10,000-product / 50,000-invoice SQLCipher workload**, evidence upload. |
 | CI / dependency audit / lint-types-build / historical SQLCipher | **PASS** | `actions/checkout` pinned; historical SQLCipher 4.6.1 → 4.20.0 compatibility job passed. |
-| macOS, browser | pending at inspection | Not used as native evidence; the browser suites are mocked-IPC renders. |
+| macOS | not run for R28.5 | Not used as native evidence; no macOS claim is made here. |
+| Workspace browser review `48956456586` / `48960395868` | **PASS** | Rendered/bridge checks against synthetic IPC. Explicitly **not** native evidence. |
 
 **This is the first run of the R28.4.9 fix** ("bind Phase 23 upgrade script
 arguments by name"). The prior run `48781799721` failed on exactly this Phase 23
@@ -52,6 +55,18 @@ quoted in this report**: the artifact and job logs live on
 `gh run download` and the job-log API return `EOF`). Quoting a value that was
 not read would be fabrication. The identity is verifiable from the run's own
 evidence artifact by anyone whose network can reach it.
+
+### The stacked-PR Windows trigger gap (found and closed this round)
+
+`.github/workflows/windows-local.yml` filters `pull_request` by **base** branch.
+PR #231 is stacked on `codex/r28-4-8-qualification`, and `codex/*` was absent
+from that list — so the draft produced **no Windows result at all**, silently.
+That is the same class of gap the existing base entries were added to close, and
+it would have left R28.5 without native evidence even though every other check
+was green. `codex/*` is now listed with the reasoning recorded in the workflow
+comment. The change broadens trigger coverage only: no assertion, signing
+requirement or evidence path was weakened or bypassed. With it in place the PR
+triggered `48960400783`.
 
 ---
 
@@ -247,13 +262,19 @@ unchanged in character (js ≈ 866 kB).
 ## 8. Honest release readiness
 
 **Qualified, not released.** `releaseReady` remains false. The installed-Windows
-qualification gate now passes in full (run `48947205144`), which is what
-unblocks R28.5 as a draft continuation. That is not a release approval: no
-installer checksum is quoted here (the artifact host is unreachable from this
-sandbox), no founder commercial-distribution authorization is recorded, and the
-R28.5 changes themselves are presentation-only and have **not** been through a
-Windows run — the passing run tested the R28.4.9 candidate `5b47e90`, not the
-R28.5 commit. A Windows re-run of the R28.5 commit is the next evidence gap.
+qualification gate passes in full at the R28.4.9 candidate (run `48947205144`),
+which is what unblocks R28.5 as a draft continuation. That is not a release
+approval:
+
+- No installer checksum is quoted here — the artifact host is unreachable from
+  this sandbox, and quoting an unread value would be fabrication.
+- No founder commercial-distribution authorization is recorded.
+- The R28.5 changes themselves are presentation-only and, until run
+  `48960400783` completes, have **not** been through a Windows run — the passing
+  run tested the R28.4.9 candidate `5b47e90`, not the R28.5 commit. That
+  re-run is in flight (§9).
+- The rendered evidence in §5 is browser simulation against the synthetic
+  review bridge, not an installed-Windows capture.
 
 ## 9. R28.5 native re-run
 
