@@ -171,7 +171,22 @@ const AREAS = ['overview', 'stock', 'customers', 'suppliers', 'operations', 'fin
       const buttons = all.filter(el => visible(el) && (el.tagName === 'BUTTON' || el.getAttribute('role') === 'button')).length;
       const inputs = all.filter(el => visible(el) && /^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName)).length;
       const docOverflow = document.documentElement.scrollWidth - document.documentElement.clientWidth;
-      const wide = all.filter(el => visible(el) && el.getBoundingClientRect().right > document.documentElement.clientWidth + 1)
+      // A control that is wider than the viewport is only a defect when the page
+      // itself overflows. Inside a container that scrolls horizontally (a tab
+      // strip, a wide table) the control is reachable by scrolling and the
+      // document stays at its own width, so it is not counted.
+      const scrollsHorizontally = el => {
+        let node = el.parentElement;
+        while (node && node !== document.documentElement) {
+          const style = getComputedStyle(node);
+          if (/(auto|scroll|hidden)/.test(style.overflowX)) return true;
+          node = node.parentElement;
+        }
+        return false;
+      };
+      const wide = all.filter(el => visible(el)
+        && el.getBoundingClientRect().right > document.documentElement.clientWidth + 1
+        && !scrollsHorizontally(el))
         .map(el => ({ tag: el.tagName.toLowerCase(), className: el.className?.toString().slice(0, 80), right: Math.round(el.getBoundingClientRect().right) })).slice(0, 12);
       const rootRect = root.getBoundingClientRect();
       return {

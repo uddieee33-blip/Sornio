@@ -92,6 +92,12 @@ operations 3 → 0).
   `role="tablist"`, `aria-selected`, roving `tabIndex`, arrow/Home/End keys
   retained, selected state = accent underline + weight + colour.
 - All nine labels on one 38px row; the report panel starts at a stable y.
+- The strip is a real no-wrap flex row (`display:flex; flex-wrap:nowrap;
+  overflow-x:auto`). At 1024×768 the labels stay on one row and the strip
+  scrolls horizontally (scrollWidth 758 vs clientWidth 710, document overflow
+  0) instead of wrapping to a second row and moving the report panel. Verified
+  with the Assamese catalogue, whose labels are the longest
+  (`লাভ আৰু লোকচান`, `দেনা আৰু ধাৰ`); a regression test pins the no-wrap rule.
 - Deleted the stale `.finance-tabs button.selected{background:var(--accent)}`
   rule, which out-specified the strip and produced **dark text on dark green at
   2.22:1**. Finance is now clean in the rendered audit.

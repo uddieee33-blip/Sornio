@@ -1,6 +1,6 @@
 {
   "scenario": "cycle",
-  "generatedAt": "2026-12-12T08:33:46.809Z",
+  "generatedAt": "2026-12-12T08:52:26.178Z",
   "viewports": [
     {
       "name": "desktop-1365",
@@ -557,9 +557,9 @@
       "lowContrast": [],
       "docHorizontalOverflowPx": 0,
       "elementsPastViewport": [],
-      "panelHeight": 1256,
-      "scrollHeight": 1256,
-      "clientHeight": 1256
+      "panelHeight": 1218,
+      "scrollHeight": 1218,
+      "clientHeight": 1218
     },
     "laptop-1024:settings": {
       "heading": "Business & settings",

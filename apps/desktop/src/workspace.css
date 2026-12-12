@@ -325,6 +325,8 @@
    report panel starts at one stable y position. Selected state is still
    exposed through aria-selected and roving tabindex. */
 .finance-tabs {
+  display: flex;
+  flex-wrap: nowrap;
   min-width: 0;
   flex: 1;
   gap: 2px;

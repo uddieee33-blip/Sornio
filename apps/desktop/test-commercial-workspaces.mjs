@@ -112,6 +112,10 @@ test('finance reports use one underline tab strip, not nine boxed buttons', () =
   assert.doesNotMatch(finance, /finance-tabs button\.selected/);
   const styles = readFileSync(new URL('./src/workspace.css', import.meta.url), 'utf8');
   assert.match(styles, /\.finance-tabs \{[\s\S]{0,200}overflow-x: auto;/);
+  // The strip must be a real no-wrap flex row: without `display:flex` the
+  // buttons wrap to a second row at 1024px instead of scrolling, which moves
+  // the report panel and breaks the stable layout the strip exists to give.
+  assert.match(styles, /\.finance-tabs \{[\s\S]{0,120}display: flex;[\s\S]{0,120}flex-wrap: nowrap;/);
   assert.match(styles, /\.finance-tabs button\[aria-selected="true"\] \{[\s\S]{0,200}inset 0 -2px 0 var\(--accent\)/);
   assert.doesNotMatch(styles, /\.finance-tabs button \{[\s\S]{0,200}border-radius: var\(--radius-control\)/);
 });
