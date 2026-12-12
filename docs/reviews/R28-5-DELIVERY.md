@@ -37,6 +37,7 @@ at candidate `5b47e90`.
 | CI / dependency audit / lint-types-build / historical SQLCipher | **PASS** | `actions/checkout` pinned; historical SQLCipher 4.6.1 → 4.20.0 compatibility job passed. |
 | macOS | not run for R28.5 | Not used as native evidence; no macOS claim is made here. |
 | Workspace browser review `48956456586` / `48960395868` | **PASS** | Rendered/bridge checks against synthetic IPC. Explicitly **not** native evidence. |
+| Real PostgreSQL concurrency `48564215286` | **PASS** | `workflow_dispatch` at `10d84b9c` on the lineage base `arena/bd9a9649-sornio` (PR #230's base). R28.5 touches no `packages/replication-cloud/**` or `packages/local-store/**` path, so this result carries forward. It is **not** a fresh R28.5 run — stated rather than implied. |
 
 **This is the first run of the R28.4.9 fix** ("bind Phase 23 upgrade script
 arguments by name"). The prior run `48781799721` failed on exactly this Phase 23
@@ -67,6 +68,11 @@ was green. `codex/*` is now listed with the reasoning recorded in the workflow
 comment. The change broadens trigger coverage only: no assertion, signing
 requirement or evidence path was weakened or bypassed. With it in place the PR
 triggered `48960400783`.
+
+`replication-postgres.yml` had the same defect and no `push` trigger at all, so
+a stacked draft on a `codex/*` base could never produce a replication result
+even when it changed replication paths; `codex/*` was added there too. It is
+inert for PR #231 because this diff matches none of that workflow's `paths`.
 
 ---
 
