@@ -1,12 +1,13 @@
 # Sornio R28.5 — operational product experience: delivery report
 
 **Disposition:** R28.5 has implemented and verified desktop usability work on top
-of the R28.4.9 candidate. The installed-Windows qualification gate is **not
-complete**: the `local-windows` job passed all 46 steps and the installed
-nonzero-GST job passed, but the Phase 23 upgrade / offline install / 10k-50k
-scale job was still running when this report was written. **R28.5 stays blocked
-until that job returns.** Do not merge, distribute, or describe this candidate as
-Windows-qualified or pilot-ready without founder authorization.
+of the R28.4.9 candidate. **The installed-Windows qualification gate now passes
+in full** — run `48947205144` completed `success` with `local-windows` 46/46,
+the installed nonzero-GST job, and the Phase 23 upgrade / offline install /
+10k-50k scale job all green. R28.5 is therefore unblocked and published as a
+separate draft continuation. This is **not** a release approval: do not merge to
+`main`, distribute an installer, or describe the product as pilot-ready without
+founder authorization.
 
 **Branch:** `arena/11e110cf-sornio`
 **Base:** `arena/bd9a9649-sornio` (via PR #230's base); branch note base
@@ -29,14 +30,16 @@ at candidate `5b47e90`.
 |---|---|---|
 | `local-windows` | **PASS — 46/46 steps** | Encrypted storage (release + debug profiles), Windows vault and restart, independent installer build, Authenticode fail-closed contract, signing manifest, installer identity staging, native accessibility tooling, ciphertext-preservation helper, Windows artifact evidence contract, synthetic scale fixture, read-only 0.3.0 audit bridge, schema-23 auditor, purchasing audit on a disposable SQLCipher workspace, independent synthetic GST expected values, native scale + damaged-return recovery, OS Save/Open dialog driver, native accessibility focus + button invocation, wrong-password refusal, installer identity chain, native-check argument forwarding, installed offline app + recovery + lifecycle preservation, persisted purchasing audit, native screenshots + checksum + lifecycle evidence, engineering installer upload, native screenshot upload. |
 | `Installed nonzero GST and persisted financial audit` | **PASS** | Installed-app GST reconciliation and persisted financial audit. |
-| `Phase 23 upgrade (0.3.0 -> 0.4.0), offline install & 10k/50k scale` | **IN PROGRESS** | Steps 1–15 passed (baseline 0.3.0 source checkout, reproducible 0.3.0 installer build + verify, read-only overlay, baseline audit bridge). Step 16 (native audit bridge + release benchmark build) was running; steps 17–20 pending: genuine 0.3.0 → 0.4.0 in-place upgrade with vault preservation, instance lock and downgrade refusal; offline install + WebView2; 10,000-product / 50,000-invoice SQLCipher workload; evidence upload. |
+| `Phase 23 upgrade (0.3.0 -> 0.4.0), offline install & 10k/50k scale` | **PASS — 20/20 steps** | Baseline 0.3.0 source checkout, reproducible 0.3.0 installer build + verify, read-only overlay, baseline audit bridge, native audit bridge + release benchmark build, **genuine 0.3.0 → 0.4.0 Windows in-place upgrade with vault preservation, instance lock and downgrade refusal**, **offline install + WebView2 runtime behaviour**, **10,000-product / 50,000-invoice SQLCipher workload**, evidence upload. |
 | CI / dependency audit / lint-types-build / historical SQLCipher | **PASS** | `actions/checkout` pinned; historical SQLCipher 4.6.1 → 4.20.0 compatibility job passed. |
-| macOS, browser | pending at inspection | Not used as native evidence. |
+| macOS, browser | pending at inspection | Not used as native evidence; the browser suites are mocked-IPC renders. |
 
 **This is the first run of the R28.4.9 fix** ("bind Phase 23 upgrade script
 arguments by name"). The prior run `48781799721` failed on exactly this Phase 23
-job. `local-windows` and the installed-GST job passing is new and positive; the
-Phase 23 job is the one that failed before and its result is not yet known.
+job; run `48947205144` is green end to end, including the previously failing
+step 17 (the genuine 0.3.0 → 0.4.0 upgrade). All three release gates named by
+`scripts/render-windows-qualification.py` — `local-windows`, the installed GST
+audit, and the Phase 23 upgrade/offline/scale job — are **Passed**.
 
 ### Installer artifact identity
 
@@ -218,8 +221,8 @@ unchanged in character (js ≈ 866 kB).
 
 ## 7. Remaining defects / open work
 
-1. **Phase 23 qualification job unfinished** — the blocking gate. R28.5 must not
-   be published as a PR until it returns.
+1. ~~Phase 23 qualification job unfinished~~ — **resolved**: run `48947205144`
+   completed `success` with all three release gates passed.
 2. Settings "all" view is still ~4.8k px tall. The native suite reads controls
    across every category immediately after `activate_work_area("settings")`, so
    the default cannot be changed to a single category without changing the
@@ -233,20 +236,21 @@ unchanged in character (js ≈ 866 kB).
 
 ## 8. Honest release readiness
 
-**Not release-ready.** `releaseReady` remains false. The installed-Windows
-qualification gate is incomplete (Phase 23 job running). No installer checksum
-is claimed. No founder commercial-distribution authorization is recorded. The
-R28.5 work is a presentation-layer improvement on a candidate whose native
-prerequisites are still being established.
+**Qualified, not released.** `releaseReady` remains false. The installed-Windows
+qualification gate now passes in full (run `48947205144`), which is what
+unblocks R28.5 as a draft continuation. That is not a release approval: no
+installer checksum is quoted here (the artifact host is unreachable from this
+sandbox), no founder commercial-distribution authorization is recorded, and the
+R28.5 changes themselves are presentation-only and have **not** been through a
+Windows run — the passing run tested the R28.4.9 candidate `5b47e90`, not the
+R28.5 commit. A Windows re-run of the R28.5 commit is the next evidence gap.
 
 ## 9. Next step
 
-1. Collect the Phase 23 job result from run `48947205144`. If it passes, the
-   native prerequisites are met and R28.5 can be published as a separate draft
-   continuation PR. If it fails, recover the actual exception, diagnostic
-   checkpoint, logs and screenshots, find the evidenced root cause, and apply
-   the smallest correct fix plus a regression test — without weakening
-   assertions or re-running an identical workflow unchanged.
-2. Re-run the rendered audit after any further change and refresh the gallery.
+1. Re-run the Windows qualification on the R28.5 commit `f07fcfe` / `34e2869`
+   (or a squashed equivalent) so the presentation changes are covered by native
+   evidence too, not just the R28.4.9 candidate.
+2. Obtain founder review of the rendered before/after gallery and the
+   `audit-rendered.mjs` findings.
 3. Obtain founder authorization before any merge, commercial release or pilot
    claim.
