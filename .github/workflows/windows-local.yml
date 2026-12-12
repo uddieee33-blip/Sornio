@@ -505,6 +505,12 @@ jobs:
           $hash = (Get-FileHash $old[0].FullName -Algorithm SHA256).Hash.ToLowerInvariant()
           Write-Output "Baseline source: $source (tree $($config.version))"
           Write-Output "Baseline 0.3.0 installer: $($old[0].FullName) ($($old[0].Length) bytes), SHA-256 $hash"
+      # Jobs run on separate machines: the auditor built by local-windows is
+      # not present here. Overlay only after the pristine installer is staged.
+      - name: Apply read-only overlay to the Phase 23 baseline audit bridge
+        run: python apps/desktop/apply-phase23-readonly-audit-overlay.py baseline-src
+      - name: Build Phase 23 baseline read-only audit bridge
+        run: cargo build --release --locked --manifest-path baseline-src/packages/local-store/Cargo.toml --example cashier_review_bridge --target-dir baseline-src/apps/desktop/src-tauri/target
       - name: Build native audit bridge and Phase 23 release benchmark binary
         shell: pwsh
         run: |
@@ -543,13 +549,14 @@ jobs:
             if ($newSetups.Count -ne 1) { throw "Expected one 0.4.0 candidate installer, found $($newSetups.Count)." }
             $old = $oldSetups[0].FullName
             $new = $newSetups[0].FullName
-            $upgradeArgs = @(
-              '-OldInstallerPath', $old,
-              '-NewInstallerPath', $new,
-              '-AuditBridgePath', 'apps/desktop/src-tauri/target/release/examples/cashier_review_bridge.exe',
-              '-BaselineAuditBridgePath', 'baseline-src/apps/desktop/src-tauri/target/release/examples/cashier_review_bridge.exe',
-              '-OutputDir', $evidenceDir
-            )
+            # PowerShell script array splatting binds positionally; use named keys instead.
+            $upgradeArgs = @{
+              OldInstallerPath = $old
+              NewInstallerPath = $new
+              AuditBridgePath = 'apps/desktop/src-tauri/target/release/examples/cashier_review_bridge.exe'
+              BaselineAuditBridgePath = 'baseline-src/apps/desktop/src-tauri/target/release/examples/cashier_review_bridge.exe'
+              OutputDir = $evidenceDir
+            }
             & ./apps/desktop/check-upgrade.ps1 @upgradeArgs 2>&1 | Tee-Object -Variable capturedUpgradeOutput
             if (-not $?) { throw 'check-upgrade.ps1 returned a failed status.' }
           } catch {
