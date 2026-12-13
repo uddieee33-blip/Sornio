@@ -34,6 +34,14 @@ const config = [
     files: ['**/*.{ts,tsx,js,jsx,mjs}'],
   },
   {
+    // `review/sha256.js` and `review/storage.js` are fragments that
+    // `review/generate-bridge.mjs` concatenates into `review/bridge.js`; each is
+    // deliberately incomplete on its own, so "unused" at fragment level is
+    // expected rather than a defect.
+    files: ['apps/desktop/review/*.js'],
+    rules: { '@typescript-eslint/no-unused-vars': 'off' },
+  },
+  {
     // Next.js loads `next.config.js` as CommonJS, and `postcss.config.js` /
     // `tailwind.config.ts` are consumed by CommonJS tooling, so `require()` is
     // the correct form there rather than a style violation.

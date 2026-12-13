@@ -12,6 +12,7 @@
  * Usage:
  *   node apps/desktop/check-review-env.cjs <baseUrl> [chromiumPath] [outDir]
  */
+/* eslint-disable @typescript-eslint/no-require-imports -- CommonJS loads the isolated Playwright/Chromium harness through NODE_PATH. */
 const { chromium } = require('playwright');
 const assert = require('node:assert/strict');
 const { mkdirSync } = require('node:fs');

@@ -47,14 +47,14 @@
 </head>
 <body>
 <div id="review-gate">
-  <form class="gate-card" id="review-gate-form" autocomplete="off">
+  <form class="gate-card" id="review-gate-form" autocomplete="off" novalidate>
     <h1>Sornio — R29 product review</h1>
     <p>Synthetic data only. This is a browser rendering of the shared desktop
        interface, not the installed Windows application and not the public
        website.</p>
     <label for="review-pass">Review passphrase</label>
-    <input id="review-pass" type="password" autocomplete="current-password" />
-    <p class="gate-error" id="review-gate-error"></p>
+    <input id="review-pass" type="password" name="review-passphrase" autocomplete="off" />
+    <p class="gate-error" id="review-gate-error" role="status" aria-live="polite"></p>
     <button type="submit">Open review workspace</button>
   </form>
 </div>
