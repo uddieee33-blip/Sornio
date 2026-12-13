@@ -2,161 +2,161 @@
   {
     "step": "unlocked",
     "detail": "seeded bicycle shop mounted",
-    "at": "2026-12-13T10:12:32.234Z"
+    "at": "2026-12-13T13:22:55.985Z"
   },
   {
     "step": "captured",
     "detail": "r29-walk-overview.png",
-    "at": "2026-12-13T10:12:32.337Z"
+    "at": "2026-12-13T13:22:56.075Z"
   },
   {
     "step": "captured",
     "detail": "r29-walk-overview-tablet.png",
-    "at": "2026-12-13T10:12:32.490Z"
+    "at": "2026-12-13T13:22:56.207Z"
   },
   {
     "step": "captured",
     "detail": "r29-walk-ipad-overview.png",
-    "at": "2026-12-13T10:12:33.327Z"
+    "at": "2026-12-13T13:22:57.054Z"
   },
   {
     "step": "captured",
     "detail": "r29-walk-ipad-counter.png",
-    "at": "2026-12-13T10:12:33.665Z"
+    "at": "2026-12-13T13:22:57.411Z"
   },
   {
     "step": "ipad review",
     "detail": "1024x1366 touch Safari emulation, gate + navigation",
-    "at": "2026-12-13T10:12:33.665Z"
+    "at": "2026-12-13T13:22:57.411Z"
   },
   {
     "step": "captured",
     "detail": "r29-walk-counter-empty.png",
-    "at": "2026-12-13T10:12:33.847Z"
+    "at": "2026-12-13T13:22:57.580Z"
   },
   {
     "step": "captured",
     "detail": "r29-walk-counter-cart.png",
-    "at": "2026-12-13T10:12:34.087Z"
+    "at": "2026-12-13T13:22:57.817Z"
   },
   {
     "step": "captured",
     "detail": "r29-walk-counter-discount.png",
-    "at": "2026-12-13T10:12:34.313Z"
+    "at": "2026-12-13T13:22:58.050Z"
   },
   {
     "step": "captured",
     "detail": "r29-walk-counter-tender.png",
-    "at": "2026-12-13T10:12:34.420Z"
+    "at": "2026-12-13T13:22:58.164Z"
   },
   {
     "step": "cash sale saved",
     "detail": "2 tyres + 2 tubes, ₹25 discount, cash ₹2,000",
-    "at": "2026-12-13T10:12:34.582Z"
+    "at": "2026-12-13T13:22:58.336Z"
   },
   {
     "step": "captured",
     "detail": "r29-walk-counter-saved.png",
-    "at": "2026-12-13T10:12:34.651Z"
+    "at": "2026-12-13T13:22:58.428Z"
   },
   {
     "step": "captured",
     "detail": "r29-walk-counter-credit.png",
-    "at": "2026-12-13T10:12:35.344Z"
+    "at": "2026-12-13T13:22:59.129Z"
   },
   {
     "step": "credit sale saved",
     "detail": "Baljeet Singh, 1 bell on udhaar",
-    "at": "2026-12-13T10:12:35.466Z"
+    "at": "2026-12-13T13:22:59.256Z"
   },
   {
     "step": "captured",
     "detail": "r29-walk-customers.png",
-    "at": "2026-12-13T10:12:35.682Z"
+    "at": "2026-12-13T13:22:59.490Z"
   },
   {
     "step": "customer ledger opened",
     "detail": "Outstanding balance ₹0.00 Amount still owed",
-    "at": "2026-12-13T10:12:35.687Z"
+    "at": "2026-12-13T13:22:59.495Z"
   },
   {
     "step": "captured",
     "detail": "r29-walk-customer-credit.png",
-    "at": "2026-12-13T10:12:35.938Z"
+    "at": "2026-12-13T13:22:59.730Z"
   },
   {
     "step": "opening due recorded",
     "detail": "Outstanding balance ₹1,250.00 Amount still owed",
-    "at": "2026-12-13T10:12:35.938Z"
+    "at": "2026-12-13T13:22:59.730Z"
   },
   {
     "step": "synthetic limit",
     "detail": "repayment sign and credit-sale receivable not modelled by the review bridge",
-    "at": "2026-12-13T10:12:35.938Z"
+    "at": "2026-12-13T13:22:59.730Z"
   },
   {
     "step": "captured",
     "detail": "r29-walk-suppliers.png",
-    "at": "2026-12-13T10:12:36.185Z"
+    "at": "2026-12-13T13:22:59.977Z"
   },
   {
     "step": "supplier record opened",
     "detail": "purchase lifecycle visible",
-    "at": "2026-12-13T10:12:36.185Z"
+    "at": "2026-12-13T13:22:59.977Z"
   },
   {
     "step": "captured",
     "detail": "r29-walk-stock.png",
-    "at": "2026-12-13T10:12:36.361Z"
+    "at": "2026-12-13T13:23:00.145Z"
   },
   {
     "step": "stock reviewed",
     "detail": "bicycle catalogue visible",
-    "at": "2026-12-13T10:12:36.365Z"
+    "at": "2026-12-13T13:23:00.149Z"
   },
   {
     "step": "captured",
     "detail": "r29-walk-finance.png",
-    "at": "2026-12-13T10:12:36.498Z"
+    "at": "2026-12-13T13:23:00.287Z"
   },
   {
     "step": "finance reviewed",
     "detail": "report figures rendered",
-    "at": "2026-12-13T10:12:36.502Z"
+    "at": "2026-12-13T13:23:00.290Z"
   },
   {
     "step": "captured",
     "detail": "r29-walk-settings.png",
-    "at": "2026-12-13T10:12:36.702Z"
+    "at": "2026-12-13T13:23:00.430Z"
   },
   {
     "step": "settings reviewed",
     "detail": "8 categories",
-    "at": "2026-12-13T10:12:36.702Z"
+    "at": "2026-12-13T13:23:00.430Z"
   },
   {
     "step": "captured",
     "detail": "r29-walk-backup.png",
-    "at": "2026-12-13T10:12:36.897Z"
+    "at": "2026-12-13T13:23:00.619Z"
   },
   {
     "step": "backup reviewed",
     "detail": "encrypted backup control reachable",
-    "at": "2026-12-13T10:12:36.897Z"
+    "at": "2026-12-13T13:23:00.619Z"
   },
   {
     "step": "keyboard focus",
     "detail": "34 samples, none obscured by the review toolbar",
-    "at": "2026-12-13T10:12:37.176Z"
+    "at": "2026-12-13T13:23:00.868Z"
   },
   {
     "step": "restricted session",
     "detail": "cashier signed in",
-    "at": "2026-12-13T10:12:37.325Z"
+    "at": "2026-12-13T13:23:00.996Z"
   },
   {
     "step": "captured",
     "detail": "r29-walk-cashier-rail.png",
-    "at": "2026-12-13T10:12:37.414Z"
+    "at": "2026-12-13T13:23:01.077Z"
   }
 ]
