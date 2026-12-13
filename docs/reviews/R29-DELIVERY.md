@@ -277,21 +277,24 @@ main 6f65549
          └─ arena/6b011155-sornio 031d15e +16  (no open PR)          16 commits
             └─ arena/bd9a9649-sornio 1837494 +18 PR #229 → 6b011155  17 files
                └─ codex/r28-4-8-qualification 5b47e90 +2 PR #230 → bd9a9649  2 files
-                  └─ arena/11e110cf-sornio 2c6d25a +24 PR #231 → codex/r28-4-8  327 files
+                  └─ arena/11e110cf-sornio 155b330 +36 PR #231 → codex/r28-4-8  331 files
 ```
 
 Every link is `behind=0` against its base: the stack is linear and current.
 
 ### 8.2 Unique changes
 
-`git diff main...arena/11e110cf-sornio` = **624 files**. Dominant groups:
+`git diff main...arena/11e110cf-sornio` at `155b330` = **627 files**,
+105,852 insertions / 672 deletions. Dominant groups:
 
-| Group | Files | Insertions | Note |
-| --- | --- | --- | --- |
-| `docs/reviews` | 291 | 4,060 | evidence and reports |
-| `.claude/skills` | 175 | 85,054 | installed tooling, not app code |
-| `apps/desktop` | 99 | 13,174 / 618 del | the product |
-| `packages/local-store` | 9 | 669 / 24 del | Rust store |
+| Group | Files | Note |
+| --- | --- | --- |
+| `docs/` | 304 | evidence and reports |
+| `.claude/skills` | 175 | installed tooling, not app code |
+| `apps/` | 99 | the product |
+| `artifacts/` | 19 | committed R26/R28.4.1 evidence bundles, pre-existing |
+| `scripts/` | 13 | verification and acceptance drivers |
+| `packages/` | 9 | Rust store |
 
 ### 8.3 Superseded / duplicate work
 
@@ -372,6 +375,12 @@ Legend: ✅ measured green · ❌ failed · ⏳ running · 🚫 not run / blocke
 16/16, `Phase 23 upgrade (0.3.0 → 0.4.0), offline install & 10k/50k scale` 26/26.
 The two optional diagnostic jobs are `skipped` by design (they are bounded
 one-shot diagnostics, not gates).
+
+**Branch head vs qualified candidate.** The green run `49157734212` is at
+`e2eddc8`. Later heads differ only in `docs/reviews/**`; before relying on this
+report, check `git diff --name-only e2eddc8..HEAD` and confirm no path outside
+`docs/` appears. The Windows run at the then-current head is recorded in the
+table below, so the qualification is not silently detached from the branch.
 
 R29 run table (filled from the GitHub API, never typed by hand):
 
