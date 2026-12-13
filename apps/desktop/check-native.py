@@ -328,6 +328,10 @@ def open_overview_for_evidence():
     on. These extra Overview captures are evidence, not acceptance, so they
     drive the same stable rail id directly instead of extending that guarded
     list. Do not convert this into an acceptance assertion.
+
+    Returns True when the Overview panel was opened and may be captured, and
+    False when this build has no Overview surface (the 0.3.0 baseline), so the
+    caller can skip the capture instead of writing a mislabelled file.
     """
     # Mirror activate_work_area's gesture exactly: scroll into view, focus, then
     # the real ENTER/SPACE activation. A bare `.click()` is not the same
@@ -335,6 +339,13 @@ def open_overview_for_evidence():
     # keystroke recoverable while WebView re-renders. `poll` is used rather than
     # `wait_until` because wait_until raises on timeout, which would abort on the
     # first attempt instead of retrying.
+    if BASELINE:
+        # The immutable 0.3.0 baseline predates the Overview panel entirely: it
+        # renders every work area in one scrolling page and has no `nav-overview`
+        # rail link. There is no Overview surface to photograph there, so report
+        # "nothing captured" rather than inventing a capture or failing the
+        # upgrade seed. The 0.4.0 captures are taken by the non-baseline runs.
+        return False
     for _ in range(3):
         for control_type in ("Hyperlink", "Button"):
             target = window.child_window(auto_id="nav-overview",
@@ -1949,8 +1960,8 @@ try:
     # The empty workspace: a configured shop with no items, customers, sales or
     # purchases yet. This is the state a new installer actually lands in, which
     # the populated captures below cannot show.
-    open_overview_for_evidence()
-    window.capture_as_image().save(OUTPUT / "windows-empty-overview.png")
+    if open_overview_for_evidence():
+        window.capture_as_image().save(OUTPUT / "windows-empty-overview.png")
     activate_work_area("settings")
 
     fill("Workspace note", "A second saved draft to undo.")
@@ -1986,8 +1997,8 @@ try:
     window.capture_as_image().save(OUTPUT / "windows-local-stock.png")
     # The populated overview: the same screen a shop owner opens each morning
     # once the day has sales, stock and customers behind it.
-    open_overview_for_evidence()
-    window.capture_as_image().save(OUTPUT / "windows-overview.png")
+    if open_overview_for_evidence():
+        window.capture_as_image().save(OUTPUT / "windows-overview.png")
     # Representative window sizes are deliberately NOT produced by resizing the
     # packaged window. An earlier R29 attempt swept 1365x1000 / 1280x800 /
     # 1920x1080 here; resizing a WebView2 window re-renders it and disrupted the

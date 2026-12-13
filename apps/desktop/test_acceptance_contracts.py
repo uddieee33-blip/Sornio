@@ -192,6 +192,19 @@ class WorkAreaNavigation(unittest.TestCase):
         self.assertIn("for attempt in range(2):", navigation)
         self.assertIn('auto_id=f"area-{area}", visible_only=True', navigation)
 
+    def test_evidence_only_overview_capture_skips_the_scroll_only_baseline(self):
+        # The 0.3.0 baseline has no Overview panel and no nav-overview rail link,
+        # so the evidence capture must be skipped there rather than failing the
+        # genuine upgrade seed (run 49104262544 failed exactly this way).
+        source = module_source(NATIVE)
+        helper = source.split("def open_overview_for_evidence():", 1)[1].split("\ndef ", 1)[0]
+        self.assertIn("if BASELINE:", helper)
+        self.assertIn("return False", helper)
+        # The captures are conditional on the helper reporting a real panel, so
+        # a skipped build cannot write a mislabelled file.
+        self.assertIn('if open_overview_for_evidence():\n        window.capture_as_image().save(OUTPUT / "windows-empty-overview.png")', source)
+        self.assertIn('if open_overview_for_evidence():\n        window.capture_as_image().save(OUTPUT / "windows-overview.png")', source)
+
     def test_native_balance_assertions_read_visible_work_areas_and_restore(self):
         source = module_source(NATIVE)
         balance = source.split("def assert_balances(cash, credit, stock):", 1)[1].split("\ndef ", 1)[0]
