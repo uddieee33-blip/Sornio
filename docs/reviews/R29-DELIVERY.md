@@ -12,7 +12,8 @@ restart from `main`.
 | --- | --- |
 | Branch | `arena/11e110cf-sornio` (session branch; no other branch touched) |
 | R28.5 baseline | `f07fcfe` → `efaf0a3`, preserved; draft PR #231 `MERGEABLE` |
-| R29 commits | `110c76c`, `095df9a`, `2c6d25a`, `ad1eab4`, `f0bbb96`, `2cb54d4`, `4de6a94`, `005ef8d`, `fc6f214`, `5842d92` |
+| R29 commits | `110c76c`, `095df9a`, `2c6d25a`, `ad1eab4`, `f0bbb96`, `2cb54d4`, `4de6a94`, `005ef8d`, `fc6f214`, `5842d92`, `b64cbc8`, `7abaaec`, `e2eddc8` |
+| Final candidate | **`e2eddc8`** — Windows run `49157734212` `success` (§9) |
 | Qualified Windows runs inherited | `48960400783` @ `aeeb346`, `48976155846` @ `8f966f9`, `48988937738` @ `efaf0a3` — all `success` |
 | Existing PRs / branches | Not merged, closed or deleted. No authorisation was sought or given for that. |
 
@@ -119,7 +120,9 @@ New **genuine installed** captures:
 
 Both are pure screenshots; the Overview navigation used for them drives the rail's
 stable `auto_id` directly so the guarded acceptance navigation sequence asserted by
-`test_acceptance_contracts.py` is left exactly as it was.
+`test_acceptance_contracts.py` is left exactly as it was. The helper returns
+without capturing on the 0.3.0 baseline, which has no Overview panel at all —
+see the Phase 23 failure in §9.
 
 An attempt to add Finance report-tab captures to the installed GST scenario was
 **reverted**: it changed the exact work-area order that the contract pins and
@@ -350,19 +353,25 @@ Legend: ✅ measured green · ❌ failed · ⏳ running · 🚫 not run / blocke
 | TypeScript | ✅ | ✅ |
 | Production build | ✅ | ✅ |
 | `npm run verify` (16 + 164) | ✅ | ✅ |
-| Rust debug + release tests | ✅ (Windows runner) | ⏳ `49097719056` |
-| Historical SQLCipher | ✅ | ⏳ |
-| Browser acceptance | ✅ | ✅ `49097719032`, `49097722926` |
+| Rust debug + release tests | ✅ (Windows runner) | ✅ `49157734212` |
+| Historical SQLCipher | ✅ | ✅ `49157734212` (Phase 23 job) |
+| Browser acceptance | ✅ | ✅ `49157734320`, `49157738254` |
 | Accessibility / keyboard | ✅ (25 tab stops) | ✅ (+34 in the review env) |
-| Real PostgreSQL concurrency | ✅ `48988937667` | ✅ `49097723028` |
-| Installed Windows acceptance | ✅ `48988937738` | ✅ `49104262544` (steps 42-48 green) |
-| Installed nonzero GST + persisted audit | ✅ 15/15 | ✅ `49104262544` |
-| Genuine 0.3.0 → 0.4.0 upgrade | ✅ | ⏳ Phase 23 job in `49104262544` |
-| Vault preservation | ✅ | ⏳ Phase 23 job |
-| Offline install + WebView2 | ✅ | ⏳ Phase 23 job |
-| 10k-product / 50k-invoice | ✅ | ⏳ Phase 23 job |
+| Real PostgreSQL concurrency | ✅ `48988937667` | ✅ `49157738291` |
+| Installed Windows acceptance | ✅ `48988937738` | ✅ `49157734212` (54 steps) |
+| Installed nonzero GST + persisted audit | ✅ 15/15 | ✅ `49157734212` (16 steps) |
+| Genuine 0.3.0 → 0.4.0 upgrade | ✅ | ✅ `49157734212` step 17 |
+| Vault preservation | ✅ | ✅ `49157734212` |
+| Offline install + WebView2 | ✅ | ✅ `49157734212` |
+| 10k-product / 50k-invoice | ✅ | ✅ `49157734212` (26 steps) |
 | Installed review gallery | n/a | ✅ published, artifact §10 |
-| CI (lint/types/build) | ✅ `48988933770` | ✅ `49097719014`, `49104262553`, `49104528926` |
+| CI (lint/types/build) | ✅ `48988933770` | ✅ `49157734155` |
+
+**Final candidate: `e2eddc8`, run `49157734212` — `success`, no failed steps.**
+`local-windows` 54/54, `Installed nonzero GST and persisted financial audit`
+16/16, `Phase 23 upgrade (0.3.0 → 0.4.0), offline install & 10k/50k scale` 26/26.
+The two optional diagnostic jobs are `skipped` by design (they are bounded
+one-shot diagnostics, not gates).
 
 R29 run table (filled from the GitHub API, never typed by hand):
 
@@ -384,7 +393,12 @@ R29 run table (filled from the GitHub API, never typed by hand):
 | `49097723006` | `4de6a94` | Windows local | ❌ failure (steps 42, 43) |
 | `49104262553` | `5842d92` | CI | ✅ success |
 | `49104268480` | `5842d92` | Replication | ✅ success |
-| `49104262544` | `5842d92` | Windows local | ✅ success (local-windows, GST; Phase 23 running) |
+| `49104262544` | `5842d92` | Windows local | ❌ Phase 23 step 17 (local-windows + GST green) |
+| `49114973014` | `7abaaec` | Windows local | ❌ same Phase 23 step (product code identical to `5842d92`) |
+| `49157734155` | `e2eddc8` | CI | ✅ success |
+| `49157734320` / `49157738254` | `e2eddc8` | Browser review | ✅ success |
+| `49157738291` | `e2eddc8` | Replication | ✅ success |
+| `49157734212` | `e2eddc8` | Windows local | ✅ **success** (final candidate) |
 
 Two **real regressions R29 introduced**, both recorded rather than hidden:
 
@@ -421,6 +435,25 @@ Two **real regressions R29 introduced**, both recorded rather than hidden:
   (`*.blob.core.windows.net` → `EOF`, the same block as §10), so this is
   derived from the source diff plus the step outcomes, not from a log.
   **No assertion was weakened and no failure was suppressed.**
+- `5842d92` fixed step 42, and the **Phase 23 job then failed** at "Verify genuine
+  0.3.0 → 0.4.0 Windows in-place upgrade, vault preservation, instance lock &
+  downgrade refusal": `Native acceptance failed: seed 0.3.0 installed workspace`.
+  The same failure reproduced at `7abaaec` (run `49114973014`), whose product code
+  is byte-identical to `5842d92`. **Root cause:** the 0.3.0 baseline has no
+  Overview panel and no `nav-overview` rail link, but `open_overview_for_evidence()`
+  assumed the 0.4.0 shell and raised `AssertionError`, aborting the genuine upgrade
+  seed. Fixed in `e2eddc8`: the helper returns `False` under `BASELINE` and both
+  captures are conditional, so a build with no Overview surface writes no
+  mislabelled file. A new contract test pins it; `test_acceptance_contracts.py`
+  is now **108/108 OK**.
+
+**How the Phase 23 failure was read without job logs.** The job log endpoint is
+blocked (`*.blob.core.windows.net` → `EOF`), but GitHub's check-run **annotations**
+API is not. `GET /repos/…/check-runs/{id}/annotations` returned the step's own
+`::error::` lines, including the Python traceback and the
+`PHASE23_UPGRADE_EVIDENCE` JSON (both installer SHA-256 values, and
+`result: "FAIL"`). That is how the root cause above was established rather than
+guessed.
 
 ---
 
@@ -431,14 +464,21 @@ are not (the download redirects to `*.blob.core.windows.net`, which returns
 `EOF` from this sandbox — the same block as the job logs). So the table below
 records what is genuinely readable and says plainly what is not.
 
-Run `49104262544` @ `5842d92` (Windows local, `success`):
+Final candidate `e2eddc8`, run `49157734212` (`success`):
 
 | Artifact | Bytes | SHA-256 (artifact archive) | Expires |
 | --- | --- | --- | --- |
-| `Sornio-Local-Workspace-Review` | 306,599,593 | `afcbaaf250c162cd1f04d3ec30629ffc21c9a788710152e0fc82ed5f0a4ca1b4` | 2026-12-20T12:58:05Z |
-| `Sornio-Local-Native-Captures` | 3,266,349 | `27e65025c95eb306c4f8d30e84ce713d791ea545bffe1fec0fe5ca08c353d147` | 2026-12-20T12:58:15Z |
-| `Sornio-Installed-GST-Evidence` | 1,506,281 | `6b5b55522a75a5aad54bd36e3a4524ccc6a2f5ad9a0dc97018a2f5ad7782ce69` | 2026-12-20T13:04:22Z |
-| `Sornio-GST-Unqualified-Installer-Input` | 306,598,726 | `7e89bf7fa18b122c41329dc708e58afbb9fcddb86ec719a8c0c148805cf424e6` | 2026-12-16T12:34:24Z |
+| `Sornio-Local-Workspace-Review` | 306,607,435 | `8f3c9eb1d4b79cefa511fd16fce1d578b82eaaaf7c930b23ef6a950d0afd7996` | 2026-12-20T21:14:21Z |
+| `Sornio-Local-Native-Captures` | 3,195,806 | `7316112a3a56587673f4b86ac5200f31b8f593249cef06fc339ae787695d952b` | 2026-12-20T21:14:31Z |
+| `Sornio-Installed-GST-Evidence` | 1,505,423 | `2d1e91b99e0d4cd6449f7e6b4df87e15b94037e2f10f409bbcb3431204214e95` | 2026-12-20T21:20:33Z |
+| `Sornio-Phase23-Evidence` | 93,081 | `ab1ec3dbc5d9dd2bc3a447bd47adb070e44bb6f0e7e10727ebed7147d7c5069d` | 2026-12-20T22:06:06Z |
+| `Sornio-GST-Unqualified-Installer-Input` | 306,606,572 | `0620e830d8ffdef3a625e6184d9f15067ed2372f2b017e4e9bc4c5119ec66ff3` | 2026-12-16T20:50:06Z |
+
+For comparison, the earlier `5842d92` run `49104262544` (whose Phase 23 job
+failed) uploaded `Sornio-Local-Workspace-Review` at 306,599,593 B /
+`afcbaaf2…` and `Sornio-Local-Native-Captures` at 3,266,349 B / `27e65025…`.
+The sizes differ because the two runs captured a slightly different set of PNGs;
+both are recorded rather than one being preferred.
 
 - `Sornio-Local-Workspace-Review` carries the installer executable,
   `installer-manifest.json` and `phase23-release-manifest.json`. Retention
@@ -472,6 +512,8 @@ Run `49104262544` @ `5842d92` (Windows local, `success`):
    packaged app; the attempt was reverted (§4.1).
 10. **Installed-Windows resolution/scaling sweep** — resizing the packaged window
    is disruptive and true display scaling needs an interactive logon (§4.3).
+11. **Installed-Windows expenses UI** — still not exercised on the packaged app
+    (§6.3); Rust tests and browser acceptance only.
 
 ---
 
@@ -495,10 +537,24 @@ durable hosting, no installer-executable checksum readable from here (the
 artifact archive digest is recorded in §10, and it is not the same value), no
 commercial authorisation. `releaseReady` stays **false**.
 
-**The R29 regression, stated plainly.** R29 broke the installed Windows
-acceptance twice and fixed both: first the guarded navigation contract, then an
-evidence-only helper that was *less* recoverable than the code it replaced. The
-second one is the more instructive failure — a new code path was added beside a
-hardened one instead of reusing it, and the difference only showed up on a
-hosted Windows runner. Both are recorded with their run ids rather than
-described as "pre-existing".
+**The R29 regressions, stated plainly.** R29 broke the installed Windows
+acceptance three times and fixed all three:
+
+1. the guarded navigation contract (`ad1eab4`),
+2. an evidence-only helper that was *less* recoverable than the code it replaced
+   (`5842d92`),
+3. the same helper assuming the 0.4.0 shell on the immutable 0.3.0 baseline,
+   which has no Overview panel (`e2eddc8`).
+
+The second and third are the instructive ones: a new code path was added beside a
+hardened one instead of reusing it, and the defects only showed up on a hosted
+Windows runner. All three are recorded with their run ids rather than described
+as "pre-existing", and the final candidate `e2eddc8` is green end to end
+(run `49157734212`).
+
+**Verified locally at `e2eddc8`.** `npm run verify` (16 R28 + 164 replication),
+`npm run typecheck`, `npm run lint` (0 errors, 9 pre-existing warnings),
+`apps/desktop` production build, `test_acceptance_contracts.py` **108/108**,
+`test-commercial-workspaces.mjs` 8/8, `test:split-payments` 65/65,
+`test:review-bridge` 2/2, review env check PASS, 32-step walkthrough PASS, and
+all 21 evidence references resolve.
