@@ -20,7 +20,11 @@
   .gate-card input { width: 100%; padding: 11px 12px; border-radius: 9px; border: 1px solid #384646; background: #121819; color: #e8ece9; font-size: 15px; }
   .gate-card button { width: 100%; margin-top: 14px; padding: 11px 12px; border: 0; border-radius: 9px; background: #0f6b5c; color: #fff; font-size: 15px; font-weight: 600; }
   .gate-card .gate-error { color: #e08b8b; font-size: 13px; min-height: 18px; margin: 8px 0 0; }
-  #review-toolbar { position: fixed; top: 0; left: 0; right: 0; z-index: 4000; display: flex; align-items: center; gap: 10px;
+  /* In normal flow, never an overlay: a fixed or sticky toolbar can slide under
+     the application's own top bar and hide the focused control, which is exactly
+     the "focus not obscured" failure this review page must not introduce. It
+     scrolls away instead, and the application below always starts beneath it. */
+  #review-toolbar { position: static; z-index: 4000; display: flex; align-items: center; gap: 10px;
     padding: 8px 12px; background: rgba(18, 24, 25, 0.94); color: #e8ece9; border-bottom: 1px solid #2e3a3b;
     font-size: 13px; backdrop-filter: blur(6px); }
   #review-toolbar[data-hidden="true"] { display: none; }
@@ -33,15 +37,12 @@
   #review-toolbar .rt-mode { display: flex; border: 1px solid #384646; border-radius: 8px; overflow: hidden; }
   #review-toolbar .rt-mode button { border: 0; border-radius: 0; background: transparent; }
   #review-toolbar .rt-mode button[aria-pressed="true"] { background: #0f6b5c; }
-  /* The toolbar is fixed, so the application starts below it in both modes. */
-  html[data-review-mode="desktop"] body { padding-top: 52px; }
   /* Tablet review mode: the application keeps its desktop layout inside a
      device-shaped frame so the founder can inspect it on an iPad without the
      Windows design requirements changing. */
-  html[data-review-mode="tablet"] body { padding: 52px 18px 18px; background: #0f1314; }
+  html[data-review-mode="tablet"] body { padding: 14px 18px 18px; background: #0f1314; }
   html[data-review-mode="tablet"] #root { width: 1180px; max-width: none; margin: 0 auto; border: 10px solid #232c2d;
     border-radius: 22px; overflow: hidden; box-shadow: 0 18px 50px rgba(0, 0, 0, 0.55); background: #fff; }
-  html[data-review-mode="tablet"] #review-toolbar { top: 0; }
 </style>
 </head>
 <body>

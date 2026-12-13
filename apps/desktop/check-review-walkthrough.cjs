@@ -231,6 +231,42 @@ function record(step, detail = '') {
     record('backup reviewed', 'encrypted backup control reachable');
     await page.getByRole('button', { name: 'All settings', exact: true }).click();
 
+    /* -------------------------------------------- keyboard focus obstruction */
+    // UI/UX Pro Max: "Focus Not Obscured (Enhanced)" — persistent author UI must
+    // not hide any part of the focused control. The review toolbar is fixed, so
+    // tab through real controls and prove none of them lands underneath it.
+    await openArea('overview');
+    const toolbarBox = await page.locator('#review-toolbar').boundingBox();
+    assert.ok(toolbarBox, 'the review toolbar should be measurable');
+    let obscured = 0;
+    let sampled = 0;
+    for (let step = 0; step < 40; step += 1) {
+      await page.keyboard.press('Tab');
+      const focused = await page.evaluate(() => {
+        const element = document.activeElement;
+        if (!element || element === document.body) return null;
+        // The toolbar's own controls live inside its box by design; the question
+        // is whether any APPLICATION control is hidden behind it.
+        if (element.closest('#review-toolbar')) return null;
+        const rect = element.getBoundingClientRect();
+        if (!rect.width && !rect.height) return null;
+        return { tag: element.tagName, text: (element.textContent ?? '').trim().slice(0, 40), x: rect.x, y: rect.y, width: rect.width, height: rect.height };
+      });
+      if (!focused) continue;
+      sampled += 1;
+      const overlaps = focused.x < toolbarBox.x + toolbarBox.width
+        && focused.x + focused.width > toolbarBox.x
+        && focused.y < toolbarBox.y + toolbarBox.height
+        && focused.y + focused.height > toolbarBox.y;
+      if (overlaps) {
+        obscured += 1;
+        record('focus obscured', `${focused.tag} "${focused.text}" at ${Math.round(focused.y)}`);
+      }
+    }
+    assert.ok(sampled >= 8, `expected real keyboard samples, got ${sampled}`);
+    assert.equal(obscured, 0, `${obscured} of ${sampled} focused controls were hidden by the review toolbar`);
+    record('keyboard focus', `${sampled} samples, none obscured by the review toolbar`);
+
     /* ----------------------------------------------- permission-restricted */
     // A cashier must not reach finance. Sign out and sign in as the cashier.
     await page.locator('.rail').waitFor({ state: 'visible' });
