@@ -1,0 +1,386 @@
+# R29 — Remote Product Acceptance & Release Candidate Consolidation
+
+Branch `arena/11e110cf-sornio`. Draft PR #231 (base `codex/r28-4-8-qualification`).
+This report is the R29 delivery record. It keeps R28.5's evidence and does not
+restart from `main`.
+
+---
+
+## 1. Continuity
+
+| Item | State |
+| --- | --- |
+| Branch | `arena/11e110cf-sornio` (session branch; no other branch touched) |
+| R28.5 baseline | `f07fcfe` → `efaf0a3`, preserved; draft PR #231 `MERGEABLE` |
+| R29 commits | `110c76c`, `095df9a`, `2c6d25a`, `ad1eab4` |
+| Qualified Windows runs inherited | `48960400783` @ `aeeb346`, `48976155846` @ `8f966f9`, `48988937738` @ `efaf0a3` — all `success` |
+| Existing PRs / branches | Not merged, closed or deleted. No authorisation was sought or given for that. |
+
+Recon at the start of R29 re-verified `AGENTS.md`, the live PR state, the
+stacked-PR chain, the 250-branch remote list and the five installed skills. The
+chain was re-derived from commit ancestry rather than from PR metadata (§8).
+
+---
+
+## 2. Skills
+
+See **`docs/reviews/R29-SKILLS.md`**. Five skills are installed and were applied,
+not just listed. The concrete result that matters: a `ui-ux-pro-max` guideline
+("persistent UI must not cover the focused element") and the same rule in
+`web-design-guidelines` both caught a real R29 defect — the review toolbar
+obscured 9 of 39 focused controls. Fixed and re-measured (§5).
+
+---
+
+## 3. Remote founder review environment (iPad / Safari)
+
+### 3.1 What was built
+
+| Artifact | Role |
+| --- | --- |
+| `apps/desktop/review.html` | Passphrase-gated review page; mounts the **real** `src/main.tsx` |
+| `apps/desktop/review/shell.js` | Gate, sample-shop seeding, desktop/tablet modes, reset |
+| `apps/desktop/review/bridge.js` | **Generated** in-page port of `mock-review-bridge.cjs` |
+| `apps/desktop/review/generate-bridge.mjs` | The generator, with its own truncation/leftover-`process.` assertions |
+| `apps/desktop/review/{sha256,storage,transport}.js` | Generator fragments |
+| `apps/desktop/review/serve.mjs` | Protected static server for the production build |
+| `apps/desktop/test-review-bridge-parity.mjs` | Proves the browser bridge matches the Node stand-in |
+| `apps/desktop/check-review-env.cjs` | Gate, seed, unlock, both modes, reset, negative control |
+| `apps/desktop/check-review-walkthrough.cjs` | 32-step day-of-retail walkthrough incl. iPad/touch |
+
+`vite.config.ts` gained a second build entry, so `/review.html` is served from the
+**production** bundle rather than a dev server.
+
+### 3.2 Parity with the acceptance harness (the claim that matters)
+
+The review page must exercise the same command surface the acceptance harness
+uses. `review/bridge.js` is therefore generated from `mock-review-bridge.cjs`, not
+written twice. `test-review-bridge-parity.mjs` drives **both** implementations
+through 39 identical calls — setup, catalogue, customer, supplier, quote,
+prepare, post, statements, lock/unlock, language sidecars, backup config — and
+asserts the payloads are deep-equal. A second test asserts the **review digest**
+itself is byte-identical (same SHA-256 implementation, verified against
+`node:crypto`).
+
+Result: **2/2 tests pass, 0 divergences.** The only difference is transport
+framing (`{ok,value}` on stdout vs a bare return), which the test unwraps.
+
+### 3.3 Access control, and its honest limit
+
+- The page is gated by a shared review passphrase (`Sornio-R29-Review`). A wrong
+  passphrase is refused and unlocks nothing (asserted).
+- The preview URL is unlisted. `review/serve.mjs` also supports HTTP Basic Auth
+  via `SORNIO_REVIEW_USER` / `SORNIO_REVIEW_PASS`.
+- **This is a review access control, not a security boundary.** The URL is live
+  only while this session's sandbox runs; there is no durable authorized hosting.
+  A permanent deployment needs the founder's own host, which is not authorised
+  here. Recorded as an outstanding gate (§11).
+- No privileged native bridge is exposed. The page is synthetic-only: no
+  SQLCipher, no encryption, no native permissions, no printers.
+
+### 3.4 Two distinguishable modes
+
+- **Desktop fidelity** at 1365×1000 and 1024×768.
+- **Tablet review**: a device frame at 1180 px, exercised under an emulated iPad
+  Pro 11" (1024×1366, DPR 2, touch, Safari user agent). Gate, unlock and rail
+  navigation all work under touch; captured as evidence.
+
+### 3.5 Simulated interactions, not screenshots
+
+`check-review-walkthrough.cjs` performs a day of bicycle retail through the
+product's own controls and records 32 steps in
+`docs/reviews/r29-evidence/r29-walkthrough-log.json`: a cash sale with a disclosed
+discount and change, a credit sale, a customer ledger with an opening due,
+supplier record, stock, finance, settings, the owner-only encrypted backup
+controls, an iPad pass, and a restricted cashier session.
+
+### 3.6 Evidence
+
+`docs/reviews/r29-evidence/` — 24 files, 3.5 MB, `index.html` with 21 resolved
+references. **Every capture is labelled browser simulation.** None is presented
+as installed-Windows evidence.
+
+---
+
+## 4. Genuine installed-Windows evidence
+
+### 4.1 New in R29
+
+| Artifact | Role |
+| --- | --- |
+| `apps/desktop/render-native-gallery.py` | Classifies every `windows-*.png` by surface, SHA-256 hashes it, writes `native-evidence-index.json` + `.html` |
+| `windows-local.yml` | Renders the gallery in both the local and installed-GST jobs; records display metrics |
+
+New **genuine installed** captures:
+
+- `windows-empty-overview.png` — a configured shop with no data, the state a fresh
+  install actually lands in.
+- `windows-overview.png` — the populated morning overview.
+- `windows-overview-{1365x1000,1280x800,1920x1080}.png` — representative window
+  sizes.
+- `windows-gst-finance-{profit,cashbook,parties,reconciliation,gst-report}.png` —
+  the reporting surfaces with the scenario's real figures.
+
+The classifier lists unmatched files as **Unclassified** rather than dropping
+them, so a capture cannot be silently mislabelled.
+
+### 4.2 Classification rule
+
+| Class | Meaning |
+| --- | --- |
+| Genuine installed | Packaged Tauri app driven on a GitHub-hosted Windows runner by pywinauto. |
+| Browser simulation | Real React components + synthetic bridge. Design evidence only. |
+| Not obtainable | Requires hardware or an interactive logon. |
+
+### 4.3 125% / 150% display scaling — documented blocker, not claimed
+
+Windows applies display scaling at **interactive logon**. A GitHub-hosted runner
+cannot log on interactively, so the applied scale cannot be changed mid-job. R29
+therefore:
+
+- records the metrics that were actually in effect (`display-metrics.json`:
+  screen bounds, `AppliedDPI`, `LogPixels`);
+- captures representative **window sizes** instead;
+- states the blocker in the gallery and here.
+
+**No 125% or 150% capture exists and none is claimed.** This is an outstanding
+physical/environment gate (§11).
+
+---
+
+## 5. Product experience — defects found and fixed
+
+R29 continued Quiet Precision and looked for operational readability rather than
+redesigning workspaces that already perform.
+
+1. **Review toolbar obscured focused controls (fixed).** The fixed toolbar slid
+   under the application's own top bar once the page scrolled: 9 of 39 tab stops
+   were hidden, including the command palette and lock-workspace. The toolbar is
+   now in normal flow. Re-run: **34 samples, 0 obscured**. Found from
+   `ui-ux-pro-max` ("Focus Not Obscured") and confirmed by `web-design-guidelines`
+   ("sticky headers/overlays must not cover the focused element").
+2. **Review gate status was not announced (fixed).** The passphrase error is now
+   `role="status" aria-live="polite"`.
+3. **11 px floor kept; not treated as the ideal.** R28.5's floor stands. R29's
+   review chrome uses 13–19 px and does not restyle the product. No new product
+   surface was redesigned in R29.
+
+**Known synthetic-surface limit, recorded rather than hidden:** the review bridge
+is generated from the acceptance stand-in, which applies one sign to every customer
+credit entry and does not create a receivable from a counter credit sale. So a
+cash repayment does not reduce the balance and a credit sale does not raise it in
+the browser review. The walkthrough demonstrates the ledger through the flow the
+surface does model (an opening due) and states the limit in its log. These
+consequences are native-backed and are covered by Rust qualification.
+
+---
+
+## 6. End-to-end operational acceptance
+
+### 6.1 Browser-simulated day (review environment)
+
+32 recorded steps, `docs/reviews/r29-evidence/r29-walkthrough-log.json`. Covers
+counter cash sale, discount disclosure, credit sale, customer ledger, suppliers,
+stock, finance, settings, encrypted backup, iPad touch navigation and a restricted
+cashier session.
+
+### 6.2 Native installed-Windows acceptance
+
+Carried by the Windows workflow (§9). The R28.5 runs already exercised the
+full-day scenario: open business, purchases, receive, cash billing, split tender,
+customer credit and repayment, sales return, supplier payment and return, day
+closing, backup/restore, restart and recovery, plus validation refusals.
+
+### 6.3 Persisted reconciliation
+
+`check-gst-store.py` and `check-purchasing-store.py` read the stopped workspace's
+encrypted store and assert the ledger reconciles with the operations performed.
+R29 does not weaken those assertions.
+
+---
+
+## 7. Non-negotiable invariants
+
+Unchanged and unweakened in R29: Rust-authoritative financial logic, integer
+paise accounting, atomic checkout, idempotency, append-only financial/audit
+records, SQLCipher, GST calculations with historical snapshots, stock
+consistency, customer receivables, supplier payables, RBAC, offline-first, backup
+compatibility, historical migrations, downgrade refusal and workspace instance
+locking.
+
+R29 added **no** financial code path. Its only product-code-adjacent changes are
+the review shell and the generator. No assertion was weakened, no security control
+removed, no failure suppressed.
+
+---
+
+## 8. Release-candidate consolidation audit
+
+### 8.1 The real chain (derived from commit ancestry, not PR metadata)
+
+```
+main 6f65549
+└─ arena/d0621a2a-sornio  aa64411  +59   PR #225 → main            255 files
+   └─ arena/cc7bbd0f-sornio 18c41cd  +6    PR #226 → d0621a2a        32 files
+      └─ arena/5e7bcffe-sornio db0b0b3 +21   PR #228 → cc7bbd0f       31 files
+         └─ arena/6b011155-sornio 031d15e +16  (no open PR)          16 commits
+            └─ arena/bd9a9649-sornio 1837494 +18 PR #229 → 6b011155  17 files
+               └─ codex/r28-4-8-qualification 5b47e90 +2 PR #230 → bd9a9649  2 files
+                  └─ arena/11e110cf-sornio 2c6d25a +24 PR #231 → codex/r28-4-8  327 files
+```
+
+Every link is `behind=0` against its base: the stack is linear and current.
+
+### 8.2 Unique changes
+
+`git diff main...arena/11e110cf-sornio` = **624 files**. Dominant groups:
+
+| Group | Files | Insertions | Note |
+| --- | --- | --- | --- |
+| `docs/reviews` | 291 | 4,060 | evidence and reports |
+| `.claude/skills` | 175 | 85,054 | installed tooling, not app code |
+| `apps/desktop` | 99 | 13,174 / 618 del | the product |
+| `packages/local-store` | 9 | 669 / 24 del | Rust store |
+
+### 8.3 Superseded / duplicate work
+
+- **PR #218 (`codex/r25-experience-foundation`)** — 3 files. Its
+  `report-localization.mjs` change is superseded by a later, more accurate note
+  already in the stack; `style.css` has since had 122 further insertions. Not
+  unique. Recorded as superseded, **not** merged or closed.
+- **PR #126 (`feature/windows-shop-lan`)** — `CONFLICTING` / `DIRTY`, and it has
+  **no merge base with `main`** (unrelated history). It cannot be merged by
+  ordinary means. Left untouched.
+- Files touched by more than one stacked PR are cumulative stack edits
+  (`check-native.py` 4×, `test_acceptance_contracts.py` 4×, `locales/{as,en}.json`
+  4×, `windows-local.yml` 3×, `workspace-browser.yml` 3×, `capture-previews.mjs`
+  3×, `check-checkout.cjs` 3×, `check-retail.cjs` 3×, `main.tsx` 3×,
+  `package.json` 3×). Each was reviewed as an incremental edit of the same file,
+  not as an independent patch; no duplicated implementation was found.
+
+### 8.4 Residual workflow-trigger gaps (re-verified at `ad1eab4`)
+
+| Workflow | PR base has `codex/*` | push trigger |
+| --- | --- | --- |
+| `windows-local.yml` | yes | `arena/*` |
+| `workspace-browser.yml` | yes | `arena/*` |
+| `replication-postgres.yml` | yes | none |
+| `ci.yml` | **no** | `main`, `arena/*` |
+| `r17-historical-sqlcipher.yml` | **no** | `main`, `arena/*` |
+| `r17-native-verify.yml` | **no** | `main`, `arena/*` |
+| `android-review.yml` | **no** | **none** |
+| `mobile.yml` | **no** | **none** |
+| `macos-desktop.yml` | **no** | **none** |
+
+Because PR #231's **base** is `codex/r28-4-8-qualification`, the three `ci`/`r17`
+workflows would not run on the PR itself — but they **do** run on push to
+`arena/*`, which is how their green results were obtained. The three
+mobile/macOS workflows never run for this stack. Recorded, not silently skipped.
+
+### 8.5 Proposed integration sequence
+
+1. Land the stack bottom-up: #225 → #226 → #228 → #229 → #230 → #231. Each is
+   `MERGEABLE`; each PR's diff is its own increment.
+2. `arena/6b011155-sornio` has no PR; it is an internal stack link and needs no
+   separate merge.
+3. Authoritative integration candidate: **`arena/11e110cf-sornio`** (the stack
+   tip). All qualification must be re-run on the **exact final candidate** (§9).
+4. Do **not** merge #218 (superseded) or #126 (conflicting, unrelated history).
+5. Keep every historical qualification artifact; do not rewrite R24–R28.5 reports.
+
+**No merge to `main` is proposed or performed.** No commercial distribution.
+
+---
+
+## 9. Native qualification matrix
+
+Legend: ✅ measured green · ❌ failed · ⏳ running · 🚫 not run / blocked.
+
+| Gate | `efaf0a3` (R28.5) | R29 candidate |
+| --- | --- | --- |
+| Lint | ✅ 0 err | ✅ 0 err, 9 pre-existing warnings |
+| TypeScript | ✅ | ✅ |
+| Production build | ✅ | ✅ |
+| `npm run verify` (16 + 164) | ✅ | ✅ |
+| Rust debug + release tests | ✅ (Windows runner) | ⏳ |
+| Historical SQLCipher | ✅ | ⏳ |
+| Browser acceptance | ✅ | ⏳ |
+| Accessibility / keyboard | ✅ (25 tab stops) | ✅ (+34 in the review env) |
+| Real PostgreSQL concurrency | ✅ `48988937667` | ⏳ |
+| Installed Windows acceptance | ✅ `48988937738` | ⏳ |
+| Installed nonzero GST + persisted audit | ✅ 15/15 | ⏳ |
+| Genuine 0.3.0 → 0.4.0 upgrade | ✅ | ⏳ |
+| Vault preservation | ✅ | ⏳ |
+| Offline install + WebView2 | ✅ | ⏳ |
+| 10k-product / 50k-invoice | ✅ | ⏳ |
+| Installed review gallery | n/a | ⏳ |
+
+R29 run table (filled from the GitHub API, never typed by hand):
+
+| Run | Commit | Workflow | Result |
+| --- | --- | --- | --- |
+| `48988937738` | `efaf0a3` | Windows local | ✅ success (52/52, 26/26, 15/15) |
+| `48988937667` | `efaf0a3` | Replication | ✅ success |
+| `48988933770` | `efaf0a3` | CI | ✅ success |
+| `49089264458` | `095df9a` | Replication | ✅ success |
+| `49089592474` | `2c6d25a` | Replication | ✅ success |
+| `49089587185` | `2c6d25a` | CI | ❌ lint (8 errors) |
+| `49089592450` | `2c6d25a` | Browser review | ✅ success |
+| `49089587198` | `2c6d25a` | Browser review | ✅ success |
+
+The `2c6d25a` CI failure was a **real regression R29 introduced** (8
+`no-require-imports` errors in the two new `.cjs` checks) and was fixed in
+`ad1eab4`. It is recorded rather than hidden.
+
+---
+
+## 10. Installer preservation
+
+Unchanged from R28.5 and still honest:
+
+- Artifact `Sornio-Local-Workspace-Review` (installer + `installer-manifest.json`
+  + `phase23-release-manifest.json`), retention **7 days**.
+- `Sornio-Local-Native-Captures` and `Sornio-Installed-GST-Evidence`, retention
+  **7 days**, `if-no-files-found: ignore` for captures.
+- **No installer checksum could be obtained from this sandbox**:
+  `*.blob.core.windows.net` returns `EOF`. The manifest's `installerSha256` is
+  recorded by the runner; this report does not restate a value it could not read.
+- Signing state is recorded by the runner as **unsigned / internal**. Commercial
+  distribution stays disabled.
+
+---
+
+## 11. Outstanding gates (explicit, not claimed)
+
+1. **Physical iPad / Safari** — the review environment is an emulation. No
+   physical-device acceptance.
+2. **125% / 150% Windows display scaling** — needs an interactive logon a hosted
+   runner cannot perform (§4.3).
+3. **Printer / scanner / cash drawer** — no hardware.
+4. **Durable protected hosting** — the review URL lives only as long as this
+   sandbox. Needs the founder's own host.
+5. **Commercial distribution / signing** — not authorised.
+6. **Installer long-term preservation** — 7-day artifact retention only.
+7. **Workflow trigger gaps** — §8.4.
+8. **No human usability study** — all rendered findings are programmatic.
+
+---
+
+## 12. Honest assessment
+
+**Engineering maturity.** The stack is linear, every link is current, and the
+Windows qualification is genuine and repeated. The R29 work added a review
+surface whose data layer is *provably* the same command surface the acceptance
+harness uses — a parity test, not an assertion. The lint gate caught a real R29
+regression. The native gallery classifier refuses to drop an unclassified
+capture. These are the right instincts.
+
+**Usability.** The review environment exposed one genuine defect (focus
+obscurement) that the existing rendered audit did not check, and it was fixed.
+The 11 px floor is a floor, not a target; the working sizes are 12 px and up. The
+synthetic bridge's credit-ledger fidelity gap is the largest known hole in the
+review demo and is stated plainly rather than papered over.
+
+**What is not done.** No physical device, no true display-scaling sweep, no
+durable hosting, no installer checksum readable from here, no commercial
+authorisation. `releaseReady` stays **false**.
