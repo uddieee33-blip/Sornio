@@ -13,7 +13,11 @@
     "tauri": "tauri",
     "desktop:dev": "tauri dev",
     "desktop:build": "tauri build --bundles nsis",
-    "desktop:build:macos": "tauri build --config src-tauri/tauri.macos.conf.json --bundles app,dmg"
+    "desktop:build:macos": "tauri build --config src-tauri/tauri.macos.conf.json --bundles app,dmg",
+    "test:review-bridge": "node --test test-review-bridge-parity.mjs",
+    "review:serve": "node review/serve.mjs",
+    "review:check": "node check-review-env.cjs http://127.0.0.1:1421",
+    "review:walkthrough": "node check-review-walkthrough.cjs http://127.0.0.1:1421"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.0.0",

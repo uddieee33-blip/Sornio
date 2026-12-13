@@ -1,0 +1,52 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sornio R29 remote review evidence</title>
+<style>body{font:16px/1.55 system-ui,sans-serif;max-width:1240px;margin:2rem auto;padding:0 1rem;color:#17231e;background:#f7f7f3}h1,h2,h3{line-height:1.2}a{color:#075c48}.pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:1rem}figure{margin:0 0 1.6rem}img{display:block;width:100%;height:auto;border:1px solid #aaa}figcaption{margin:.4rem 0}.note{max-width:92ch}table{border-collapse:collapse;margin:1rem 0 2rem;width:100%}th,td{border:1px solid #bbb;padding:6px 10px;text-align:left;font-size:14px;vertical-align:top}th{background:#eee}.tag{display:inline-block;padding:1px 7px;border-radius:999px;font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase}.sim{background:#4a2f10;color:#f0c48a}.native{background:#0f6b5c;color:#fff}.blocked{background:#7a2020;color:#ffd9d9}</style></head><body>
+<h1>Sornio R29 — remote product review evidence</h1>
+<p class="note"><strong>Every capture on this page is a browser simulation.</strong> They are genuine Chromium renders of the real shared desktop frontend mounted by the protected R29 review page, against a synthetic in-page review bridge. They are <em>not</em> installed-Windows evidence and they prove nothing about SQLCipher, encryption, native permissions, printers or durability. Genuine installed-Windows qualification is tracked separately in <code>docs/reviews/R28-5-DELIVERY.md</code> and the Windows workflow runs.</p>
+<h2>Evidence classification</h2>
+<table><tr><th>Class</th><th>What it is</th><th>Where</th></tr>
+<tr><td><span class="tag sim">Browser simulation</span></td><td>Real React components, synthetic data, in-page bridge. Design and usability evidence only.</td><td>This page, all <code>r29-*</code> captures</td></tr>
+<tr><td><span class="tag native">Genuine installed</span></td><td>Packaged Tauri app on a real Windows runner, Rust backend, encrypted local storage.</td><td>Windows workflow runs 48960400783, 48976155846, 48988937738</td></tr>
+<tr><td><span class="tag blocked">Not obtainable</span></td><td>Physical iPad, printer, scanner, founder PC, commercial signing.</td><td>Documented as outstanding gates</td></tr></table>
+<h2>Review environment</h2>
+<p class="note">The protected review page gates on a shared passphrase, then mounts the real application. The same page in two modes: <strong>desktop fidelity</strong> (1365×1000 and 1024×768) and <strong>tablet review</strong> (device frame). The production build is served by <code>apps/desktop/review/serve.mjs</code>; the bridge is generated from the acceptance stand-in by <code>apps/desktop/review/generate-bridge.mjs</code> and the two are proven command-for-command equal by <code>apps/desktop/test-review-bridge-parity.mjs</code>.</p>
+<div class="pair">
+<figure><img loading="lazy" src="r29-review-gate.png" alt="Review passphrase gate"><figcaption>Passphrase gate · browser simulation</figcaption></figure>
+<figure><img loading="lazy" src="r29-review-unlock.png" alt="Workspace unlock"><figcaption>Workspace unlock · browser simulation</figcaption></figure>
+<figure><img loading="lazy" src="r29-review-overview-desktop.png" alt="Overview desktop fidelity"><figcaption>Overview · desktop fidelity 1365×1000 · browser simulation</figcaption></figure>
+<figure><img loading="lazy" src="r29-review-stock-tablet.png" alt="Stock tablet mode"><figcaption>Stock · tablet review mode · browser simulation</figcaption></figure>
+</div>
+<h2>Walkthrough — a day of bicycle retail</h2>
+<p class="note">31 recorded steps: <code>r29-walkthrough-log.json</code>. Performed through the product's own controls, not scripted screenshots.</p>
+<h3>Counter</h3>
+<div class="pair">
+<figure><img loading="lazy" src="r29-walk-counter-empty.png" alt="Counter empty"><figcaption>Counter ready · browser simulation</figcaption></figure>
+<figure><img loading="lazy" src="r29-walk-counter-cart.png" alt="Counter cart"><figcaption>Cart with quantities · browser simulation</figcaption></figure>
+<figure><img loading="lazy" src="r29-walk-counter-discount.png" alt="Discount disclosure"><figcaption>Discount disclosed on request · browser simulation</figcaption></figure>
+<figure><img loading="lazy" src="r29-walk-counter-tender.png" alt="Cash tender"><figcaption>Cash tender and change · browser simulation</figcaption></figure>
+<figure><img loading="lazy" src="r29-walk-counter-saved.png" alt="Saved sale"><figcaption>Sale saved · browser simulation</figcaption></figure>
+<figure><img loading="lazy" src="r29-walk-counter-credit.png" alt="Credit sale"><figcaption>Credit sale to a customer · browser simulation</figcaption></figure>
+</div>
+<h3>Customers, suppliers, stock</h3>
+<div class="pair">
+<figure><img loading="lazy" src="r29-walk-customers.png" alt="Customers"><figcaption>Customer directory and ledger · browser simulation</figcaption></figure>
+<figure><img loading="lazy" src="r29-walk-customer-credit.png" alt="Customer credit entry"><figcaption>Opening due recorded, balance moves · browser simulation</figcaption></figure>
+<figure><img loading="lazy" src="r29-walk-suppliers.png" alt="Suppliers"><figcaption>Supplier record and purchase lifecycle · browser simulation</figcaption></figure>
+<figure><img loading="lazy" src="r29-walk-stock.png" alt="Stock"><figcaption>Items and stock · browser simulation</figcaption></figure>
+</div>
+<h3>Finance, settings, access</h3>
+<div class="pair">
+<figure><img loading="lazy" src="r29-walk-finance.png" alt="Finance"><figcaption>Finance reports · browser simulation</figcaption></figure>
+<figure><img loading="lazy" src="r29-walk-settings.png" alt="Settings"><figcaption>Settings categories · browser simulation</figcaption></figure>
+<figure><img loading="lazy" src="r29-walk-backup.png" alt="Backup"><figcaption>Encrypted backup controls · browser simulation</figcaption></figure>
+<figure><img loading="lazy" src="r29-walk-cashier-rail.png" alt="Cashier rail"><figcaption>Cashier session, restricted rail · browser simulation</figcaption></figure>
+</div>
+<h2>iPad review mode</h2>
+<p class="note">Emulated iPad Pro 11" (1024×1366, DPR 2, touch, Safari user agent). The gate, unlock and rail navigation all work under touch.</p>
+<div class="pair">
+<figure><img loading="lazy" src="r29-walk-ipad-overview.png" alt="iPad overview"><figcaption>iPad · tablet mode · browser simulation</figcaption></figure>
+<figure><img loading="lazy" src="r29-walk-ipad-counter.png" alt="iPad counter"><figcaption>iPad · counter navigation · browser simulation</figcaption></figure>
+<figure><img loading="lazy" src="r29-walk-overview-tablet.png" alt="Overview tablet frame"><figcaption>Overview in the device frame · browser simulation</figcaption></figure>
+</div>
+<h2>Known synthetic-surface limits</h2>
+<p class="note">Recorded, not hidden. The review bridge is generated from the acceptance stand-in, which does not model two things the native store does: a cash repayment does not reduce a customer's receivable balance (one sign is applied to every credit entry), and a counter credit sale does not create a receivable at all. The walkthrough therefore demonstrates the receivable ledger through the customer credit-entry flow that the surface does model, and states the limit in its log. These consequences are native-backed and are covered by Rust qualification, not by this review surface.</p>
+</body></html>

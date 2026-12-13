@@ -1,0 +1,157 @@
+[
+  {
+    "step": "unlocked",
+    "detail": "seeded bicycle shop mounted",
+    "at": "2026-12-13T08:38:33.785Z"
+  },
+  {
+    "step": "captured",
+    "detail": "r29-walk-overview.png",
+    "at": "2026-12-13T08:38:33.884Z"
+  },
+  {
+    "step": "captured",
+    "detail": "r29-walk-overview-tablet.png",
+    "at": "2026-12-13T08:38:34.022Z"
+  },
+  {
+    "step": "captured",
+    "detail": "r29-walk-ipad-overview.png",
+    "at": "2026-12-13T08:38:34.826Z"
+  },
+  {
+    "step": "captured",
+    "detail": "r29-walk-ipad-counter.png",
+    "at": "2026-12-13T08:38:35.179Z"
+  },
+  {
+    "step": "ipad review",
+    "detail": "1024x1366 touch Safari emulation, gate + navigation",
+    "at": "2026-12-13T08:38:35.179Z"
+  },
+  {
+    "step": "captured",
+    "detail": "r29-walk-counter-empty.png",
+    "at": "2026-12-13T08:38:35.365Z"
+  },
+  {
+    "step": "captured",
+    "detail": "r29-walk-counter-cart.png",
+    "at": "2026-12-13T08:38:35.610Z"
+  },
+  {
+    "step": "captured",
+    "detail": "r29-walk-counter-discount.png",
+    "at": "2026-12-13T08:38:35.834Z"
+  },
+  {
+    "step": "captured",
+    "detail": "r29-walk-counter-tender.png",
+    "at": "2026-12-13T08:38:35.950Z"
+  },
+  {
+    "step": "cash sale saved",
+    "detail": "2 tyres + 2 tubes, ₹25 discount, cash ₹2,000",
+    "at": "2026-12-13T08:38:36.093Z"
+  },
+  {
+    "step": "captured",
+    "detail": "r29-walk-counter-saved.png",
+    "at": "2026-12-13T08:38:36.193Z"
+  },
+  {
+    "step": "captured",
+    "detail": "r29-walk-counter-credit.png",
+    "at": "2026-12-13T08:38:36.904Z"
+  },
+  {
+    "step": "credit sale saved",
+    "detail": "Baljeet Singh, 1 bell on udhaar",
+    "at": "2026-12-13T08:38:37.023Z"
+  },
+  {
+    "step": "captured",
+    "detail": "r29-walk-customers.png",
+    "at": "2026-12-13T08:38:37.244Z"
+  },
+  {
+    "step": "customer ledger opened",
+    "detail": "Outstanding balance ₹0.00 Amount still owed",
+    "at": "2026-12-13T08:38:37.250Z"
+  },
+  {
+    "step": "captured",
+    "detail": "r29-walk-customer-credit.png",
+    "at": "2026-12-13T08:38:37.486Z"
+  },
+  {
+    "step": "opening due recorded",
+    "detail": "Outstanding balance ₹1,250.00 Amount still owed",
+    "at": "2026-12-13T08:38:37.486Z"
+  },
+  {
+    "step": "synthetic limit",
+    "detail": "repayment sign and credit-sale receivable not modelled by the review bridge",
+    "at": "2026-12-13T08:38:37.486Z"
+  },
+  {
+    "step": "captured",
+    "detail": "r29-walk-suppliers.png",
+    "at": "2026-12-13T08:38:37.703Z"
+  },
+  {
+    "step": "supplier record opened",
+    "detail": "purchase lifecycle visible",
+    "at": "2026-12-13T08:38:37.703Z"
+  },
+  {
+    "step": "captured",
+    "detail": "r29-walk-stock.png",
+    "at": "2026-12-13T08:38:37.844Z"
+  },
+  {
+    "step": "stock reviewed",
+    "detail": "bicycle catalogue visible",
+    "at": "2026-12-13T08:38:37.847Z"
+  },
+  {
+    "step": "captured",
+    "detail": "r29-walk-finance.png",
+    "at": "2026-12-13T08:38:37.988Z"
+  },
+  {
+    "step": "finance reviewed",
+    "detail": "report figures rendered",
+    "at": "2026-12-13T08:38:37.991Z"
+  },
+  {
+    "step": "captured",
+    "detail": "r29-walk-settings.png",
+    "at": "2026-12-13T08:38:38.129Z"
+  },
+  {
+    "step": "settings reviewed",
+    "detail": "8 categories",
+    "at": "2026-12-13T08:38:38.130Z"
+  },
+  {
+    "step": "captured",
+    "detail": "r29-walk-backup.png",
+    "at": "2026-12-13T08:38:38.327Z"
+  },
+  {
+    "step": "backup reviewed",
+    "detail": "encrypted backup control reachable",
+    "at": "2026-12-13T08:38:38.327Z"
+  },
+  {
+    "step": "restricted session",
+    "detail": "cashier signed in",
+    "at": "2026-12-13T08:38:38.525Z"
+  },
+  {
+    "step": "captured",
+    "detail": "r29-walk-cashier-rail.png",
+    "at": "2026-12-13T08:38:38.610Z"
+  }
+]
