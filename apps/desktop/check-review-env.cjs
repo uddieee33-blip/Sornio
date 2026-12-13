@@ -87,6 +87,23 @@ const PASSPHRASE = 'Sornio-R29-Review';
     await page.getByRole('button', { name: 'Unlock workspace', exact: true }).click();
     await page.locator('.rail').waitFor({ state: 'visible' });
 
+    // Re-seeding an already-seeded shop must be a no-op, not a duplicate-item
+    // failure. The button reloads the page after seeding, so unlock again and
+    // prove the catalogue is still exactly one bicycle shop.
+    await page.locator('#review-seed').click();
+    // UNLOCK_KEY survives the reload, so the gate is bypassed and the workspace
+    // password screen appears instead.
+    await page.getByLabel('Local password', { exact: true }).waitFor({ state: 'visible' });
+    await page.getByLabel('Local password', { exact: true }).fill(PASSPHRASE);
+    await page.getByRole('button', { name: 'Unlock workspace', exact: true }).click();
+    await page.locator('.rail').waitFor({ state: 'visible' });
+    await page.locator('.rail nav a[data-work-area="stock"]').click();
+    await page.locator('#area-stock').waitFor({ state: 'visible' });
+    const items = await page.evaluate(() => globalThis.__SORNIO_REVIEW__.invoke('list_local_products', {
+      scope: JSON.parse(globalThis.localStorage.getItem('__sornio_review_state_v1__')).scope,
+    }));
+    assert.equal(items.length, 12, `the catalogue must stay at 12 items after a re-seed, got ${items.length}`);
+
     // Reset returns the page to a clean, unseeded state.
     await page.locator('#review-reset').click();
     await page.locator('#review-gate').waitFor({ state: 'visible' });

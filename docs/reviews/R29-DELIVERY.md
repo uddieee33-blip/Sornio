@@ -191,6 +191,32 @@ full-day scenario: open business, purchases, receive, cash billing, split tender
 customer credit and repayment, sales return, supplier payment and return, day
 closing, backup/restore, restart and recovery, plus validation refusals.
 
+### 6.3 Scenario coverage map, and the gaps
+
+| Required operation | Genuine installed evidence | Notes |
+| --- | --- | --- |
+| Open business | `windows-first-setup.png`, `windows-local-saved.png` | fresh install + saved draft |
+| Supplier purchases | `windows-supplier-created.png`, `windows-purchasing-lifecycle.png` | order -> receive -> invoice -> pay |
+| Receive stock | `windows-local-stock.png`, `windows-purchasing-lifecycle.png` | incl. restart mid-purchase |
+| Search | native `check-native.py` counter search; browser walkthrough | |
+| Cash billing | `windows-local-cash-receipt.png` | |
+| Digital payments | `native_gst_scenario.py` split UPI tender | UPI amount posted and audited |
+| Split payments | `windows-thousand-split-sale.png`, `windows-mixed-cash-credit-sale.png` | allocation survives restart |
+| Customer credit | `windows-customer-credit-sale.png`, `windows-customer-ledger.png` | |
+| Repayments | `windows-customer-partial-repayment.png` | part repayment |
+| Discounts | `native_gst_scenario.py` bill-level fixed discount | collapsed disclosure opened |
+| Sales returns | `windows-retail-return-refund.png`, `windows-gst-sales-return.png` | |
+| Supplier payments | `windows-purchasing-settled.png` | |
+| Expenses | **not exercised on installed Windows** | Rust suite (274 expense refs) + browser `check-finance.cjs` only - recorded gap |
+| Financial reconciliation | `windows-retail-reconciliation.png`, `windows-gst-finance-reconciliation.png` | |
+| Backup | `windows-backup-preview.png`, `windows-backup-restored.png` | verify-then-restore |
+| Restart | `windows-local-reopened.png`, `windows-purchasing-reopened.png` | |
+| Recovery | `windows-installed-preserved.png`, `windows-purchasing-reinstalled.png` | genuine 0.3.0 -> 0.4.0 upgrade |
+
+**Explicitly incomplete:** no installed-Windows UI exercise of the expenses
+workflow. It is covered by the Rust financial tests and the browser acceptance,
+not by the packaged app. Recorded rather than claimed.
+
 ### 6.3 Persisted reconciliation
 
 `check-gst-store.py` and `check-purchasing-store.py` read the stopped workspace's

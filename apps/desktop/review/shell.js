@@ -69,7 +69,16 @@ const BICYCLE_CATALOGUE = [
 
 async function seedSampleShop() {
   const call = (command, args) => review.invoke(command, args);
+  // A seed that dies halfway would leave a partial catalogue, and the next
+  // attempt would fail on a duplicate item code. The caller clears the review
+  // storage on failure so a retry always starts from nothing.
   const status = await call('workspace_access_status');
+  // Already seeded? Then this is a re-run, not a first run. Adding the catalogue
+  // again would fail on a duplicate item code, so leave the existing shop alone.
+  if (status.configured) {
+    const existing = await call('list_local_products', { scope: (await call('read_local_session')).scope });
+    if (existing.length) return;
+  }
   if (!status.configured) {
     await call('setup_local_access', {
       setup: { businessName: 'Asha Cycles', businessType: 'general', displayName: 'Asha', username: 'owner' },
@@ -170,7 +179,13 @@ gateForm.addEventListener('submit', async (event) => {
       await seedSampleShop();
     }
   } catch (error) {
-    gateError.textContent = `Could not load the sample shop: ${error?.message ?? error}`;
+    // Leave nothing half-seeded behind: a retry must start from a clean shop.
+    try {
+      for (const key of Object.keys(globalThis.localStorage ?? {})) {
+        if (key.startsWith('__sornio_review_')) globalThis.localStorage.removeItem(key);
+      }
+    } catch { /* private mode */ }
+    gateError.textContent = `Could not load the sample shop (${error?.message ?? error}). The partial shop was cleared — try again.`;
     return;
   }
   try { globalThis.localStorage?.setItem(UNLOCK_KEY, '1'); } catch { /* private mode */ }
