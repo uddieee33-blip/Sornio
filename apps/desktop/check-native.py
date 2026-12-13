@@ -329,19 +329,34 @@ def open_overview_for_evidence():
     drive the same stable rail id directly instead of extending that guarded
     list. Do not convert this into an acceptance assertion.
     """
-    # Mirror activate_work_area's retry: a real click can be dropped while
-    # WebView re-renders, and the rail exposes the link as Hyperlink or Button.
+    # Mirror activate_work_area's gesture exactly: scroll into view, focus, then
+    # the real ENTER/SPACE activation. A bare `.click()` is not the same
+    # interaction, and the guarded helper's own retries are what make a dropped
+    # keystroke recoverable while WebView re-renders. `poll` is used rather than
+    # `wait_until` because wait_until raises on timeout, which would abort on the
+    # first attempt instead of retrying.
     for _ in range(3):
         for control_type in ("Hyperlink", "Button"):
-            link = window.child_window(auto_id="nav-overview",
-                                       control_type=control_type,
-                                       visible_only=False)
-            if link.exists(timeout=1):
-                link.click()
-                break
-        if wait_until(10, 0.25, lambda: window.child_window(
-                auto_id="area-overview", visible_only=True).exists(timeout=0.2)):
-            return
+            target = window.child_window(auto_id="nav-overview",
+                                         control_type=control_type,
+                                         visible_only=False)
+            if not target.exists(timeout=1.0):
+                continue
+            try:
+                control = target.wrapper_object()
+                try:
+                    control.iface_scroll_item.ScrollIntoView()
+                    control = target.wrapper_object()
+                except Exception:
+                    pass
+                control.set_focus()
+                send_keys("{ENTER}" if control_type == "Hyperlink" else "{SPACE}",
+                          pause=0.1)
+            except Exception:
+                pass
+            if poll(10, 0.25, lambda: window.child_window(
+                    auto_id="area-overview", visible_only=True).exists(timeout=0.2)):
+                return
     raise AssertionError(
         "The Overview rail link did not open the Overview panel. "
         f"Visible copy: {' | '.join(ui_texts()[:60])[:1200]}"

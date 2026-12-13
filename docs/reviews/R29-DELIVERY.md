@@ -400,11 +400,20 @@ Two **real regressions R29 introduced**, both recorded rather than hidden:
   fix landed; the remaining failure is in the **installed GUI lifecycle**, i.e.
   the packaged app itself under the firewall-blocked, offline fixture. The
   captured evidence the two steps need is **not produced** (§4), so the
-  captures were never uploaded and steps 44-47 were skipped. Root cause is not
-  yet confirmed — the runner's job logs are unreadable from this sandbox
-  (`*.blob.core.windows.net` → `EOF`, the same block as §10). A re-run at the
-  same commit was started; the outcome is recorded in §4 and §9. **No assertion
-  was weakened and no failure was suppressed.**
+  captures were never uploaded and steps 44-47 were skipped.
+  **Root cause (found by comparing the two runs):** at `ad1eab4` the Overview
+  evidence used the guarded `activate_work_area("overview")`, which retries a
+  dropped activation through try/except, and step 42 passed. `4de6a94` replaced
+  it with `open_overview_for_evidence()`, which called `.click()` once and used
+  bare `wait_until` — and `wait_until` **raises** on timeout, so the first
+  failed attempt aborted the whole installed lifecycle instead of retrying.
+  Fixed by making the evidence helper use the guarded helper's exact gesture
+  (ScrollIntoView + focus + ENTER/SPACE) and the non-raising `poll()`.
+  `test_acceptance_contracts.py` still passes 107/107 unchanged. The runner's
+  own job logs remain unreadable from this sandbox
+  (`*.blob.core.windows.net` → `EOF`, the same block as §10), so this is
+  derived from the source diff plus the step outcomes, not from a log.
+  **No assertion was weakened and no failure was suppressed.**
 
 ---
 
