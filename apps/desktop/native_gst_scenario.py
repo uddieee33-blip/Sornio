@@ -124,6 +124,47 @@ def run(ui):
             f"Visible copy: {' | '.join(ui.ui_texts()[:60])[:1200]}"
         )
 
+    def open_finance_tab(title):
+        """Open a Finance report tab and prove that tab's own report loaded.
+
+        Same discipline as open_gst_tab: the tab is driven by {SPACE} and the
+        proof is the status line only that tab writes ("<label> loaded for ..."),
+        so a dropped keystroke fails here rather than capturing the previous
+        tab under a new filename.
+        """
+        for _ in range(3):
+            for control_type in ("TabItem", "Button"):
+                if ui.window.child_window(title=title, control_type=control_type,
+                                          visible_only=False).exists(timeout=1):
+                    ui.focus_control(title, control_type)
+                    keys("{SPACE}", pause=0.15)
+                    break
+            if ui.poll(10, 0.4, lambda: ui.message_visible(f"{title} loaded for")):
+                return
+        raise AssertionError(
+            f"The Finance {title!r} tab did not load its report. "
+            f"Visible copy: {' | '.join(ui.ui_texts()[:60])[:1200]}"
+        )
+
+    def capture_financial_reports():
+        """Photograph the reporting surfaces with the scenario's real figures.
+
+        Captured at the end of the run, after sales, a return, a supplier
+        payment and a supplier return, so the reports show the day's actual
+        numbers rather than empty placeholders.
+        """
+        ui.activate_work_area("finance")
+        open_finance_tab("Profit & loss")
+        screenshot("finance-profit")
+        open_finance_tab("Cashbook")
+        screenshot("finance-cashbook")
+        open_finance_tab("Payables & credit")
+        screenshot("finance-parties")
+        open_finance_tab("Reconciliation")
+        screenshot("finance-reconciliation")
+        open_gst_tab()
+        screenshot("finance-gst-report")
+
     def select_goods_receipt():
         """Choose the first real goods receipt and prove its lines rendered.
 
@@ -566,6 +607,7 @@ def run(ui):
     activate("Record return")
     ui.assert_closing_balance(4850)
     screenshot("supplier-return")
+    capture_financial_reports()
     ui.stop()
     ui.launch()
     ui.activate_work_area("suppliers")

@@ -401,6 +401,28 @@ jobs:
           exit $LASTEXITCODE
       - name: Verify native screenshots, installer checksum and lifecycle evidence
         run: python apps/desktop/check-windows-evidence.py --installer-dir apps/desktop/src-tauri/target/release/bundle/nsis --evidence-dir dist/native-review
+      - name: Record the display metrics the captures were taken at
+        # 125% / 150% display scaling needs an interactive logon, which a hosted
+        # runner cannot perform. Record what was actually in effect so the
+        # gallery can state it, instead of implying a scale that never applied.
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          Add-Type -AssemblyName System.Windows.Forms -ErrorAction SilentlyContinue
+          $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $metrics = [ordered]@{
+            schema       = 'sornio-display-metrics/v1'
+            screenBounds = "$($bounds.Width)x$($bounds.Height)"
+            appliedDpi   = (Get-ItemProperty -Path 'HKCU:\Control Panel\Desktop\WindowMetrics' -Name AppliedDPI -ErrorAction SilentlyContinue).AppliedDpi
+            logPixels    = (Get-ItemProperty -Path 'HKCU:\Control Panel\Desktop' -Name LogPixels -ErrorAction SilentlyContinue).LogPixels
+            note         = 'Display scaling changes require an interactive logon; captures are taken at the scale the runner actually applies.'
+          }
+          $metrics | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath 'dist/native-review/display-metrics.json' -Encoding utf8
+      - name: Publish the classified native capture gallery
+        # Every capture is a genuine installed-Windows render. The index names
+        # each surface and lists anything it cannot classify rather than
+        # dropping it, so the gallery cannot silently mislabel a browser shot.
+        run: python apps/desktop/render-native-gallery.py --evidence dist/native-review --output dist/native-review --run "${{ github.run_id }}" --commit "${{ github.sha }}"
       - name: Upload engineering installer
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -712,6 +734,9 @@ jobs:
       - name: Run installed GST and audit the stopped workspace
         shell: pwsh
         run: ./apps/desktop/check-installer-gst.ps1 -Artifact artifacts/gst-installer -Bridge packages/local-store/target/release/examples/cashier_review_bridge.exe
+      - name: Publish the classified native capture gallery
+        if: always()
+        run: python apps/desktop/render-native-gallery.py --evidence dist/native-review --output dist/native-review --run "${{ github.run_id }}" --commit "${{ github.sha }}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

@@ -1902,6 +1902,12 @@ try:
     activate("Save local draft")
     wait_until(30, 0.5, lambda: message_visible("Saved to this PC. You can close and reopen Sornio."))
     window.capture_as_image().save(OUTPUT / "windows-local-saved.png")
+    # The empty workspace: a configured shop with no items, customers, sales or
+    # purchases yet. This is the state a new installer actually lands in, which
+    # the populated captures below cannot show.
+    activate_work_area("overview")
+    window.capture_as_image().save(OUTPUT / "windows-empty-overview.png")
+    activate_work_area("settings")
 
     fill("Workspace note", "A second saved draft to undo.")
     activate("Save local draft")
@@ -1934,6 +1940,26 @@ try:
     wait_until(30, 0.5, lambda: message_visible("4 pcs"))
     activate("Acknowledge item save")
     window.capture_as_image().save(OUTPUT / "windows-local-stock.png")
+    # The populated overview: the same screen a shop owner opens each morning
+    # once the day has sales, stock and customers behind it.
+    activate_work_area("overview")
+    window.capture_as_image().save(OUTPUT / "windows-overview.png")
+    # Representative window sizes. Windows display scaling itself (125% / 150%)
+    # cannot be changed on a hosted runner without an interactive logon, so this
+    # sweep varies the window and records the scale actually in effect rather
+    # than claiming a scale it did not apply. A resize that the runner refuses
+    # is reported and skipped; it never fails the acceptance.
+    for width, height, label in ((1365, 1000, "1365x1000"),
+                                 (1280, 800, "1280x800"),
+                                 (1920, 1080, "1920x1080")):
+        try:
+            window.move_window(0, 0, width, height)
+            time.sleep(0.6)
+            window.capture_as_image().save(OUTPUT / f"windows-overview-{label}.png")
+            print(f"captured windows-overview-{label}.png")
+        except Exception as error:  # evidence only; never fail acceptance on a resize
+            print(f"resolution sweep skipped {label}: {error}")
+    activate_work_area("stock")
     if "--phase23-retail-only" in sys.argv:
         run_phase23_retail_diagnostic()
         sys.exit(0)
