@@ -116,10 +116,17 @@ New **genuine installed** captures:
 - `windows-empty-overview.png` — a configured shop with no data, the state a fresh
   install actually lands in.
 - `windows-overview.png` — the populated morning overview.
-- `windows-empty-overview.png` / `windows-overview.png` — the same screen empty and
-  populated.
-- `windows-gst-finance-{profit,cashbook,parties,reconciliation,gst-report}.png` —
-  the reporting surfaces with the scenario's real figures.
+
+Both are pure screenshots; the Overview navigation used for them drives the rail's
+stable `auto_id` directly so the guarded acceptance navigation sequence asserted by
+`test_acceptance_contracts.py` is left exactly as it was.
+
+An attempt to add Finance report-tab captures to the installed GST scenario was
+**reverted**: it changed the exact work-area order that the contract pins and
+contributed to the `ad1eab4` Windows failure. The reporting surfaces that remain
+genuinely installed are `windows-gst-settings.png` (Finance → GST) and
+`windows-retail-reconciliation.png`; a fuller finance-report gallery is an open
+item (§11).
 
 The classifier lists unmatched files as **Unclassified** rather than dropping
 them, so a capture cannot be silently mislabelled.
@@ -359,9 +366,23 @@ R29 run table (filled from the GitHub API, never typed by hand):
 | `49089592450` | `2c6d25a` | Browser review | ✅ success |
 | `49089587198` | `2c6d25a` | Browser review | ✅ success |
 
-The `2c6d25a` CI failure was a **real regression R29 introduced** (8
-`no-require-imports` errors in the two new `.cjs` checks) and was fixed in
-`ad1eab4`. It is recorded rather than hidden.
+| `49095756950` | `ad1eab4` | Windows local | ❌ failure (2 steps) |
+| `49097723006` | `4de6a94` | Windows local | ⏳ running |
+
+Two **real regressions R29 introduced**, both recorded rather than hidden:
+
+- `2c6d25a` CI failed on 8 `no-require-imports` errors in the two new `.cjs`
+  checks. Fixed in `ad1eab4`; lint is now 0 errors / 9 pre-existing warnings.
+- `ad1eab4` Windows failed two steps. "Test source-only installed acceptance
+  contracts" broke because the new captures added `activate_work_area("overview")`
+  and an extra `finance` call, violating the exact navigation set/order the
+  contract pins. "Audit the persisted purchasing state" then failed because the
+  same change added a window-resolution sweep; resizing the packaged WebView2
+  window re-renders it and dropped input in a later retail stage, leaving stock
+  inconsistent with the audit's expectation. Fixed in `4de6a94` by reverting the
+  finance-report captures, moving the Overview evidence capture out of the
+  guarded navigation helper, and removing the resize sweep. `test_acceptance_contracts.py`
+  passes 107/107 **unchanged**.
 
 ---
 
@@ -394,6 +415,11 @@ Unchanged from R28.5 and still honest:
 6. **Installer long-term preservation** — 7-day artifact retention only.
 7. **Workflow trigger gaps** — §8.4.
 8. **No human usability study** — all rendered findings are programmatic.
+9. **Full finance-report gallery on installed Windows** — profit, cashbook,
+   payables/credit and reconciliation reports are not all captured from the
+   packaged app; the attempt was reverted (§4.1).
+10. **Installed-Windows resolution/scaling sweep** — resizing the packaged window
+   is disruptive and true display scaling needs an interactive logon (§4.3).
 
 ---
 
