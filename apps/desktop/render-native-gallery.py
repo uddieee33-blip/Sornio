@@ -112,8 +112,6 @@ TABLE = (
      "Receipt quantity copy in an Indian language."),
     ("windows-empty-overview", "Overview",
      "A configured workspace with no items, customers or sales yet — the state a fresh install lands in."),
-    ("windows-overview-", "Overview",
-     "The overview at a representative window size. Display scaling is recorded separately; it cannot be changed on a hosted runner without an interactive logon."),
     ("windows-overview", "Overview",
      "The morning overview with the day's sales, stock and customers behind it."),
     ("windows-gst-finance-profit", "Financial reporting",

@@ -319,6 +319,35 @@ def refresh_payment_register():
     )
 
 
+def open_overview_for_evidence():
+    """Evidence-only Overview navigation that leaves the guarded sequence alone.
+
+    `test_acceptance_contracts.py` pins the exact set of `activate_work_area`
+    calls in this file (and the exact order in native_gst_scenario.py) so a
+    WebView re-render cannot silently skip a work area the acceptance depends
+    on. These extra Overview captures are evidence, not acceptance, so they
+    drive the same stable rail id directly instead of extending that guarded
+    list. Do not convert this into an acceptance assertion.
+    """
+    # Mirror activate_work_area's retry: a real click can be dropped while
+    # WebView re-renders, and the rail exposes the link as Hyperlink or Button.
+    for _ in range(3):
+        for control_type in ("Hyperlink", "Button"):
+            link = window.child_window(auto_id="nav-overview",
+                                       control_type=control_type,
+                                       visible_only=False)
+            if link.exists(timeout=1):
+                link.click()
+                break
+        if wait_until(10, 0.25, lambda: window.child_window(
+                auto_id="area-overview", visible_only=True).exists(timeout=0.2)):
+            return
+    raise AssertionError(
+        "The Overview rail link did not open the Overview panel. "
+        f"Visible copy: {' | '.join(ui_texts()[:60])[:1200]}"
+    )
+
+
 def activate_work_area(area):
     """Navigate by the rail link's stable DOM id, then prove its panel is visible.
 
@@ -1905,7 +1934,7 @@ try:
     # The empty workspace: a configured shop with no items, customers, sales or
     # purchases yet. This is the state a new installer actually lands in, which
     # the populated captures below cannot show.
-    activate_work_area("overview")
+    open_overview_for_evidence()
     window.capture_as_image().save(OUTPUT / "windows-empty-overview.png")
     activate_work_area("settings")
 
@@ -1942,23 +1971,15 @@ try:
     window.capture_as_image().save(OUTPUT / "windows-local-stock.png")
     # The populated overview: the same screen a shop owner opens each morning
     # once the day has sales, stock and customers behind it.
-    activate_work_area("overview")
+    open_overview_for_evidence()
     window.capture_as_image().save(OUTPUT / "windows-overview.png")
-    # Representative window sizes. Windows display scaling itself (125% / 150%)
-    # cannot be changed on a hosted runner without an interactive logon, so this
-    # sweep varies the window and records the scale actually in effect rather
-    # than claiming a scale it did not apply. A resize that the runner refuses
-    # is reported and skipped; it never fails the acceptance.
-    for width, height, label in ((1365, 1000, "1365x1000"),
-                                 (1280, 800, "1280x800"),
-                                 (1920, 1080, "1920x1080")):
-        try:
-            window.move_window(0, 0, width, height)
-            time.sleep(0.6)
-            window.capture_as_image().save(OUTPUT / f"windows-overview-{label}.png")
-            print(f"captured windows-overview-{label}.png")
-        except Exception as error:  # evidence only; never fail acceptance on a resize
-            print(f"resolution sweep skipped {label}: {error}")
+    # Representative window sizes are deliberately NOT produced by resizing the
+    # packaged window. An earlier R29 attempt swept 1365x1000 / 1280x800 /
+    # 1920x1080 here; resizing a WebView2 window re-renders it and disrupted the
+    # later installed stages (the persisted purchasing audit failed on run
+    # 49095756950). The captures above are taken at the runner's native window,
+    # and display-metrics.json records that size. Browser-rendered evidence
+    # covers 1365x1000, 1024x768 and the iPad viewport.
     activate_work_area("stock")
     if "--phase23-retail-only" in sys.argv:
         run_phase23_retail_diagnostic()

@@ -116,8 +116,8 @@ New **genuine installed** captures:
 - `windows-empty-overview.png` — a configured shop with no data, the state a fresh
   install actually lands in.
 - `windows-overview.png` — the populated morning overview.
-- `windows-overview-{1365x1000,1280x800,1920x1080}.png` — representative window
-  sizes.
+- `windows-empty-overview.png` / `windows-overview.png` — the same screen empty and
+  populated.
 - `windows-gst-finance-{profit,cashbook,parties,reconciliation,gst-report}.png` —
   the reporting surfaces with the scenario's real figures.
 
@@ -140,7 +140,12 @@ therefore:
 
 - records the metrics that were actually in effect (`display-metrics.json`:
   screen bounds, `AppliedDPI`, `LogPixels`);
-- captures representative **window sizes** instead;
+- does **not** resize the packaged window. An R29 attempt to sweep
+  1365×1000 / 1280×800 / 1920×1080 was removed: resizing a WebView2 window
+  re-renders it and disrupted the later installed stages (the persisted
+  purchasing audit failed on run `49095756950`). Representative resolutions are
+  covered by the browser renders (1365×1000, 1024×768, iPad 1024×1366) and the
+  runner's native window size is recorded;
 - states the blocker in the gallery and here.
 
 **No 125% or 150% capture exists and none is claimed.** This is an outstanding
