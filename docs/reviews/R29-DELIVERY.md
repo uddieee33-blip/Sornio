@@ -131,12 +131,15 @@ item (§11).
 The classifier lists unmatched files as **Unclassified** rather than dropping
 them, so a capture cannot be silently mislabelled.
 
-**State at the time of writing.** The gallery tooling, its workflow steps and the
-two new Overview captures are in the source. On run `49097723006` the gallery
-steps (44-47) were **skipped** because the installed GUI lifecycle step failed
-first, so no R29 gallery has been published and no R29 native screenshot
-artifact has been produced. The 7-day artifact retention also means any earlier
-gallery expires. This is a recorded gap, not a published result.
+**Published at `5842d92`.** Run `49104262544` ran steps 42-48 green, including
+"Publish the classified native capture gallery" and "Upload engineering
+installer". The captures artifact grew from **244,594 B** (run `49097723006`,
+where the gallery steps were skipped) to **3,266,349 B**, which is the size
+increase the two new Overview captures and the gallery index account for.
+Artifact names, sizes, digests and expiry are recorded in §10.
+
+The earlier `4de6a94` run `49097723006` is kept in the record as a failure: its
+gallery steps were skipped and no gallery was published from it.
 
 ### 4.2 Classification rule
 
@@ -352,14 +355,14 @@ Legend: ✅ measured green · ❌ failed · ⏳ running · 🚫 not run / blocke
 | Browser acceptance | ✅ | ✅ `49097719032`, `49097722926` |
 | Accessibility / keyboard | ✅ (25 tab stops) | ✅ (+34 in the review env) |
 | Real PostgreSQL concurrency | ✅ `48988937667` | ✅ `49097723028` |
-| Installed Windows acceptance | ✅ `48988937738` | ❌ `49097723006` steps 42/43 |
-| Installed nonzero GST + persisted audit | ✅ 15/15 | ⏳ `49097719056` |
-| Genuine 0.3.0 → 0.4.0 upgrade | ✅ | ⏳ |
-| Vault preservation | ✅ | ⏳ |
-| Offline install + WebView2 | ✅ | ⏳ |
-| 10k-product / 50k-invoice | ✅ | ⏳ |
-| Installed review gallery | n/a | 🚫 steps 44-47 skipped |
-| CI (lint/types/build) | ✅ `48988933770` | ✅ `49097719014` |
+| Installed Windows acceptance | ✅ `48988937738` | ✅ `49104262544` (steps 42-48 green) |
+| Installed nonzero GST + persisted audit | ✅ 15/15 | ✅ `49104262544` |
+| Genuine 0.3.0 → 0.4.0 upgrade | ✅ | ⏳ Phase 23 job in `49104262544` |
+| Vault preservation | ✅ | ⏳ Phase 23 job |
+| Offline install + WebView2 | ✅ | ⏳ Phase 23 job |
+| 10k-product / 50k-invoice | ✅ | ⏳ Phase 23 job |
+| Installed review gallery | n/a | ✅ published, artifact §10 |
+| CI (lint/types/build) | ✅ `48988933770` | ✅ `49097719014`, `49104262553`, `49104528926` |
 
 R29 run table (filled from the GitHub API, never typed by hand):
 
@@ -379,6 +382,9 @@ R29 run table (filled from the GitHub API, never typed by hand):
 | `49097719032` / `49097722926` | `4de6a94` | Browser review | ✅ success |
 | `49097723028` | `4de6a94` | Replication | ✅ success |
 | `49097723006` | `4de6a94` | Windows local | ❌ failure (steps 42, 43) |
+| `49104262553` | `5842d92` | CI | ✅ success |
+| `49104268480` | `5842d92` | Replication | ✅ success |
+| `49104262544` | `5842d92` | Windows local | ✅ success (local-windows, GST; Phase 23 running) |
 
 Two **real regressions R29 introduced**, both recorded rather than hidden:
 
@@ -400,7 +406,8 @@ Two **real regressions R29 introduced**, both recorded rather than hidden:
   fix landed; the remaining failure is in the **installed GUI lifecycle**, i.e.
   the packaged app itself under the firewall-blocked, offline fixture. The
   captured evidence the two steps need is **not produced** (§4), so the
-  captures were never uploaded and steps 44-47 were skipped.
+  captures were never uploaded and steps 44-47 were skipped. **Fixed in
+  `5842d92`; run `49104262544` ran steps 42-48 green.**
   **Root cause (found by comparing the two runs):** at `ad1eab4` the Overview
   evidence used the guarded `activate_work_area("overview")`, which retries a
   dropped activation through try/except, and step 42 passed. `4de6a94` replaced
@@ -419,17 +426,31 @@ Two **real regressions R29 introduced**, both recorded rather than hidden:
 
 ## 10. Installer preservation
 
-Unchanged from R28.5 and still honest:
+Artifact **metadata** is readable through the GitHub API; artifact **contents**
+are not (the download redirects to `*.blob.core.windows.net`, which returns
+`EOF` from this sandbox — the same block as the job logs). So the table below
+records what is genuinely readable and says plainly what is not.
 
-- Artifact `Sornio-Local-Workspace-Review` (installer + `installer-manifest.json`
-  + `phase23-release-manifest.json`), retention **7 days**.
-- `Sornio-Local-Native-Captures` and `Sornio-Installed-GST-Evidence`, retention
-  **7 days**, `if-no-files-found: ignore` for captures.
-- **No installer checksum could be obtained from this sandbox**:
-  `*.blob.core.windows.net` returns `EOF`. The manifest's `installerSha256` is
-  recorded by the runner; this report does not restate a value it could not read.
+Run `49104262544` @ `5842d92` (Windows local, `success`):
+
+| Artifact | Bytes | SHA-256 (artifact archive) | Expires |
+| --- | --- | --- | --- |
+| `Sornio-Local-Workspace-Review` | 306,599,593 | `afcbaaf250c162cd1f04d3ec30629ffc21c9a788710152e0fc82ed5f0a4ca1b4` | 2026-12-20T12:58:05Z |
+| `Sornio-Local-Native-Captures` | 3,266,349 | `27e65025c95eb306c4f8d30e84ce713d791ea545bffe1fec0fe5ca08c353d147` | 2026-12-20T12:58:15Z |
+| `Sornio-Installed-GST-Evidence` | 1,506,281 | `6b5b55522a75a5aad54bd36e3a4524ccc6a2f5ad9a0dc97018a2f5ad7782ce69` | 2026-12-20T13:04:22Z |
+| `Sornio-GST-Unqualified-Installer-Input` | 306,598,726 | `7e89bf7fa18b122c41329dc708e58afbb9fcddb86ec719a8c0c148805cf424e6` | 2026-12-16T12:34:24Z |
+
+- `Sornio-Local-Workspace-Review` carries the installer executable,
+  `installer-manifest.json` and `phase23-release-manifest.json`. Retention
+  **7 days**; no long-term preservation is configured.
+- **The digest above is the SHA-256 of the artifact archive, not of the installer
+  executable.** The executable's own `installerSha256` is written into
+  `installer-manifest.json` by the runner; it cannot be read from here. This
+  report does not restate a value it could not observe.
 - Signing state is recorded by the runner as **unsigned / internal**. Commercial
   distribution stays disabled.
+- Preservation is by GitHub artifact only, and it expires. Keeping a candidate
+  beyond 7 days needs an approved mechanism the founder controls.
 
 ---
 
@@ -470,5 +491,14 @@ synthetic bridge's credit-ledger fidelity gap is the largest known hole in the
 review demo and is stated plainly rather than papered over.
 
 **What is not done.** No physical device, no true display-scaling sweep, no
-durable hosting, no installer checksum readable from here, no commercial
-authorisation. `releaseReady` stays **false**.
+durable hosting, no installer-executable checksum readable from here (the
+artifact archive digest is recorded in §10, and it is not the same value), no
+commercial authorisation. `releaseReady` stays **false**.
+
+**The R29 regression, stated plainly.** R29 broke the installed Windows
+acceptance twice and fixed both: first the guarded navigation contract, then an
+evidence-only helper that was *less* recoverable than the code it replaced. The
+second one is the more instructive failure — a new code path was added beside a
+hardened one instead of reusing it, and the difference only showed up on a
+hosted Windows runner. Both are recorded with their run ids rather than
+described as "pre-existing".
