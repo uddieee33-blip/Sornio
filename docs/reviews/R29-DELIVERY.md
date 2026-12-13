@@ -12,7 +12,7 @@ restart from `main`.
 | --- | --- |
 | Branch | `arena/11e110cf-sornio` (session branch; no other branch touched) |
 | R28.5 baseline | `f07fcfe` → `efaf0a3`, preserved; draft PR #231 `MERGEABLE` |
-| R29 commits | `110c76c`, `095df9a`, `2c6d25a`, `ad1eab4` |
+| R29 commits | `110c76c`, `095df9a`, `2c6d25a`, `ad1eab4`, `f0bbb96`, `2cb54d4`, `4de6a94`, `005ef8d`, `fc6f214`, `5842d92` |
 | Qualified Windows runs inherited | `48960400783` @ `aeeb346`, `48976155846` @ `8f966f9`, `48988937738` @ `efaf0a3` — all `success` |
 | Existing PRs / branches | Not merged, closed or deleted. No authorisation was sought or given for that. |
 
@@ -303,7 +303,7 @@ Every link is `behind=0` against its base: the stack is linear and current.
   `package.json` 3×). Each was reviewed as an incremental edit of the same file,
   not as an independent patch; no duplicated implementation was found.
 
-### 8.4 Residual workflow-trigger gaps (re-verified at `ad1eab4`)
+### 8.4 Residual workflow-trigger gaps (re-verified at `5842d92`)
 
 | Workflow | PR base has `codex/*` | push trigger |
 | --- | --- | --- |
