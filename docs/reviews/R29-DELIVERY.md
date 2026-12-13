@@ -131,6 +131,13 @@ item (§11).
 The classifier lists unmatched files as **Unclassified** rather than dropping
 them, so a capture cannot be silently mislabelled.
 
+**State at the time of writing.** The gallery tooling, its workflow steps and the
+two new Overview captures are in the source. On run `49097723006` the gallery
+steps (44-47) were **skipped** because the installed GUI lifecycle step failed
+first, so no R29 gallery has been published and no R29 native screenshot
+artifact has been produced. The 7-day artifact retention also means any earlier
+gallery expires. This is a recorded gap, not a published result.
+
 ### 4.2 Classification rule
 
 | Class | Meaning |
@@ -220,7 +227,7 @@ closing, backup/restore, restart and recovery, plus validation refusals.
 | Sales returns | `windows-retail-return-refund.png`, `windows-gst-sales-return.png` | |
 | Supplier payments | `windows-purchasing-settled.png` | |
 | Expenses | **not exercised on installed Windows** | Rust suite (274 expense refs) + browser `check-finance.cjs` only - recorded gap |
-| Financial reconciliation | `windows-retail-reconciliation.png`, `windows-gst-finance-reconciliation.png` | |
+| Financial reconciliation | `windows-retail-reconciliation.png` | the installed GST reconciliation capture was reverted (§4.1) |
 | Backup | `windows-backup-preview.png`, `windows-backup-restored.png` | verify-then-restore |
 | Restart | `windows-local-reopened.png`, `windows-purchasing-reopened.png` | |
 | Recovery | `windows-installed-preserved.png`, `windows-purchasing-reinstalled.png` | genuine 0.3.0 -> 0.4.0 upgrade |
@@ -340,18 +347,19 @@ Legend: ✅ measured green · ❌ failed · ⏳ running · 🚫 not run / blocke
 | TypeScript | ✅ | ✅ |
 | Production build | ✅ | ✅ |
 | `npm run verify` (16 + 164) | ✅ | ✅ |
-| Rust debug + release tests | ✅ (Windows runner) | ⏳ |
+| Rust debug + release tests | ✅ (Windows runner) | ⏳ `49097719056` |
 | Historical SQLCipher | ✅ | ⏳ |
-| Browser acceptance | ✅ | ⏳ |
+| Browser acceptance | ✅ | ✅ `49097719032`, `49097722926` |
 | Accessibility / keyboard | ✅ (25 tab stops) | ✅ (+34 in the review env) |
-| Real PostgreSQL concurrency | ✅ `48988937667` | ⏳ |
-| Installed Windows acceptance | ✅ `48988937738` | ⏳ |
-| Installed nonzero GST + persisted audit | ✅ 15/15 | ⏳ |
+| Real PostgreSQL concurrency | ✅ `48988937667` | ✅ `49097723028` |
+| Installed Windows acceptance | ✅ `48988937738` | ❌ `49097723006` steps 42/43 |
+| Installed nonzero GST + persisted audit | ✅ 15/15 | ⏳ `49097719056` |
 | Genuine 0.3.0 → 0.4.0 upgrade | ✅ | ⏳ |
 | Vault preservation | ✅ | ⏳ |
 | Offline install + WebView2 | ✅ | ⏳ |
 | 10k-product / 50k-invoice | ✅ | ⏳ |
-| Installed review gallery | n/a | ⏳ |
+| Installed review gallery | n/a | 🚫 steps 44-47 skipped |
+| CI (lint/types/build) | ✅ `48988933770` | ✅ `49097719014` |
 
 R29 run table (filled from the GitHub API, never typed by hand):
 
@@ -367,7 +375,10 @@ R29 run table (filled from the GitHub API, never typed by hand):
 | `49089587198` | `2c6d25a` | Browser review | ✅ success |
 
 | `49095756950` | `ad1eab4` | Windows local | ❌ failure (2 steps) |
-| `49097723006` | `4de6a94` | Windows local | ⏳ running |
+| `49097719014` | `4de6a94` | CI | ✅ success |
+| `49097719032` / `49097722926` | `4de6a94` | Browser review | ✅ success |
+| `49097723028` | `4de6a94` | Replication | ✅ success |
+| `49097723006` | `4de6a94` | Windows local | ❌ failure (steps 42, 43) |
 
 Two **real regressions R29 introduced**, both recorded rather than hidden:
 
@@ -383,6 +394,17 @@ Two **real regressions R29 introduced**, both recorded rather than hidden:
   finance-report captures, moving the Overview evidence capture out of the
   guarded navigation helper, and removing the resize sweep. `test_acceptance_contracts.py`
   passes 107/107 **unchanged**.
+- `4de6a94` Windows still failed steps 42 ("Verify installed offline app, recovery
+  and lifecycle preservation") and 43 ("Audit the persisted purchasing state the
+  installed app left behind"). The contract test passes, so the navigation-order
+  fix landed; the remaining failure is in the **installed GUI lifecycle**, i.e.
+  the packaged app itself under the firewall-blocked, offline fixture. The
+  captured evidence the two steps need is **not produced** (§4), so the
+  captures were never uploaded and steps 44-47 were skipped. Root cause is not
+  yet confirmed — the runner's job logs are unreadable from this sandbox
+  (`*.blob.core.windows.net` → `EOF`, the same block as §10). A re-run at the
+  same commit was started; the outcome is recorded in §4 and §9. **No assertion
+  was weakened and no failure was suppressed.**
 
 ---
 
