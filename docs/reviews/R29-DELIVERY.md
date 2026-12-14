@@ -13,7 +13,7 @@ restart from `main`.
 | Branch | `arena/11e110cf-sornio` (session branch; no other branch touched) |
 | R28.5 baseline | `f07fcfe` → `efaf0a3`, preserved; draft PR #231 `MERGEABLE` |
 | R29 commits | `110c76c`, `095df9a`, `2c6d25a`, `ad1eab4`, `f0bbb96`, `2cb54d4`, `4de6a94`, `005ef8d`, `fc6f214`, `5842d92`, `b64cbc8`, `7abaaec`, `e2eddc8` |
-| Final candidate | **`e2eddc8`** — Windows run `49157734212` `success` (§9) |
+| Final candidate | **`6872b5d`** — Windows run `49171309686` `success` (§9) |
 | Qualified Windows runs inherited | `48960400783` @ `aeeb346`, `48976155846` @ `8f966f9`, `48988937738` @ `efaf0a3` — all `success` |
 | Existing PRs / branches | Not merged, closed or deleted. No authorisation was sought or given for that. |
 
@@ -370,17 +370,18 @@ Legend: ✅ measured green · ❌ failed · ⏳ running · 🚫 not run / blocke
 | Installed review gallery | n/a | ✅ published, artifact §10 |
 | CI (lint/types/build) | ✅ `48988933770` | ✅ `49157734155` |
 
-**Final candidate: `e2eddc8`, run `49157734212` — `success`, no failed steps.**
+**Final candidate: `6872b5d`, run `49171309686` — `success`, no failed steps.**
 `local-windows` 54/54, `Installed nonzero GST and persisted financial audit`
 16/16, `Phase 23 upgrade (0.3.0 → 0.4.0), offline install & 10k/50k scale` 26/26.
 The two optional diagnostic jobs are `skipped` by design (they are bounded
 one-shot diagnostics, not gates).
 
-**Branch head vs qualified candidate.** The green run `49157734212` is at
-`e2eddc8`. Later heads differ only in `docs/reviews/**`; before relying on this
-report, check `git diff --name-only e2eddc8..HEAD` and confirm no path outside
-`docs/` appears. The Windows run at the then-current head is recorded in the
-table below, so the qualification is not silently detached from the branch.
+**Branch head vs qualified candidate.** The green run `49171309686` is at
+`6872b5d`, the branch head when this report was finalized. Any later head must
+differ only in `docs/reviews/**`; before relying on this report, run
+`git diff --name-only 6872b5d..HEAD` and confirm no path outside `docs/` appears.
+The Windows run at the then-current head is recorded in the table below, so the
+qualification is not silently detached from the branch.
 
 R29 run table (filled from the GitHub API, never typed by hand):
 
@@ -407,7 +408,8 @@ R29 run table (filled from the GitHub API, never typed by hand):
 | `49157734155` | `e2eddc8` | CI | ✅ success |
 | `49157734320` / `49157738254` | `e2eddc8` | Browser review | ✅ success |
 | `49157738291` | `e2eddc8` | Replication | ✅ success |
-| `49157734212` | `e2eddc8` | Windows local | ✅ **success** (final candidate) |
+| `49157734212` | `e2eddc8` | Windows local | ✅ success |
+| `49171309686` | `6872b5d` | Windows local | ✅ **success** (final candidate) |
 
 Two **real regressions R29 introduced**, both recorded rather than hidden:
 
@@ -473,21 +475,22 @@ are not (the download redirects to `*.blob.core.windows.net`, which returns
 `EOF` from this sandbox — the same block as the job logs). So the table below
 records what is genuinely readable and says plainly what is not.
 
-Final candidate `e2eddc8`, run `49157734212` (`success`):
+Final candidate `6872b5d`, run `49171309686` (`success`):
 
 | Artifact | Bytes | SHA-256 (artifact archive) | Expires |
 | --- | --- | --- | --- |
-| `Sornio-Local-Workspace-Review` | 306,607,435 | `8f3c9eb1d4b79cefa511fd16fce1d578b82eaaaf7c930b23ef6a950d0afd7996` | 2026-12-20T21:14:21Z |
-| `Sornio-Local-Native-Captures` | 3,195,806 | `7316112a3a56587673f4b86ac5200f31b8f593249cef06fc339ae787695d952b` | 2026-12-20T21:14:31Z |
-| `Sornio-Installed-GST-Evidence` | 1,505,423 | `2d1e91b99e0d4cd6449f7e6b4df87e15b94037e2f10f409bbcb3431204214e95` | 2026-12-20T21:20:33Z |
-| `Sornio-Phase23-Evidence` | 93,081 | `ab1ec3dbc5d9dd2bc3a447bd47adb070e44bb6f0e7e10727ebed7147d7c5069d` | 2026-12-20T22:06:06Z |
-| `Sornio-GST-Unqualified-Installer-Input` | 306,606,572 | `0620e830d8ffdef3a625e6184d9f15067ed2372f2b017e4e9bc4c5119ec66ff3` | 2026-12-16T20:50:06Z |
+| `Sornio-Local-Workspace-Review` | 306,600,461 | `5c91514f342039474efeb8dd021ae6733fb7b7185d9471666493ab655f8fc270` | 2026-12-20T23:05:04Z |
+| `Sornio-Local-Native-Captures` | 3,198,496 | `0ec3c38c76b1de0b1121f232d854bf8af01df909e49f4f331f26e00aa043bd49` | 2026-12-20T23:05:11Z |
+| `Sornio-Installed-GST-Evidence` | 1,505,175 | `3613c0cdcebdb0f96a12a373c5709004d2e72118a8daffec7b3a3b747467869e` | 2026-12-20T23:10:43Z |
+| `Sornio-Phase23-Evidence` | 92,869 | `939b250a0f0afed0c1d743914fc937285388c7a9e75150607b31ab526d1c7c53` | 2026-12-20T23:50:00Z |
+| `Sornio-GST-Unqualified-Installer-Input` | 306,599,591 | `e62b6e3b37c8cc350bbf15cf139eb90a98825ba9c478d7604715258700f09468` | 2026-12-16T22:47:21Z |
 
-For comparison, the earlier `5842d92` run `49104262544` (whose Phase 23 job
-failed) uploaded `Sornio-Local-Workspace-Review` at 306,599,593 B /
-`afcbaaf2…` and `Sornio-Local-Native-Captures` at 3,266,349 B / `27e65025…`.
-The sizes differ because the two runs captured a slightly different set of PNGs;
-both are recorded rather than one being preferred.
+Earlier candidates, recorded for comparison: `e2eddc8` run `49157734212`
+(`Sornio-Local-Workspace-Review` 306,607,435 B / `8f3c9eb1…`, captures 3,195,806 B
+/ `7316112a…`) and `5842d92` run `49104262544`, whose Phase 23 job failed
+(306,599,593 B / `afcbaaf2…`, captures 3,266,349 B / `27e65025…`). The byte
+counts differ because each run captured a slightly different set of PNGs; all
+three are recorded rather than one being preferred.
 
 - `Sornio-Local-Workspace-Review` carries the installer executable,
   `installer-manifest.json` and `phase23-release-manifest.json`. Retention
@@ -558,10 +561,10 @@ acceptance three times and fixed all three:
 The second and third are the instructive ones: a new code path was added beside a
 hardened one instead of reusing it, and the defects only showed up on a hosted
 Windows runner. All three are recorded with their run ids rather than described
-as "pre-existing", and the final candidate `e2eddc8` is green end to end
-(run `49157734212`).
+as "pre-existing", and the final candidate `6872b5d` is green end to end
+(run `49171309686`).
 
-**Verified locally at `e2eddc8`.** `npm run verify` (16 R28 + 164 replication),
+**Verified locally at `6872b5d`.** `npm run verify` (16 R28 + 164 replication),
 `npm run typecheck`, `npm run lint` (0 errors, 9 pre-existing warnings),
 `apps/desktop` production build, `test_acceptance_contracts.py` **108/108**,
 `test-commercial-workspaces.mjs` 8/8, `test:split-payments` 65/65,
