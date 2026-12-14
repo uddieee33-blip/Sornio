@@ -356,17 +356,17 @@ Legend: ✅ measured green · ❌ failed · ⏳ running · 🚫 not run / blocke
 | TypeScript | ✅ | ✅ |
 | Production build | ✅ | ✅ |
 | `npm run verify` (16 + 164) | ✅ | ✅ |
-| Rust debug + release tests | ✅ (Windows runner) | ✅ `49157734212` |
-| Historical SQLCipher | ✅ | ✅ `49157734212` (Phase 23 job) |
-| Browser acceptance | ✅ | ✅ `49157734320`, `49157738254` |
+| Rust debug + release tests | ✅ (Windows runner) | ✅ `49171309686` |
+| Historical SQLCipher | ✅ | ✅ `49171309686` (Phase 23 job) |
+| Browser acceptance | ✅ | ✅ `49171309729`, `49157738254` |
 | Accessibility / keyboard | ✅ (25 tab stops) | ✅ (+34 in the review env) |
-| Real PostgreSQL concurrency | ✅ `48988937667` | ✅ `49157738291` |
-| Installed Windows acceptance | ✅ `48988937738` | ✅ `49157734212` (54 steps) |
-| Installed nonzero GST + persisted audit | ✅ 15/15 | ✅ `49157734212` (16 steps) |
-| Genuine 0.3.0 → 0.4.0 upgrade | ✅ | ✅ `49157734212` step 17 |
-| Vault preservation | ✅ | ✅ `49157734212` |
-| Offline install + WebView2 | ✅ | ✅ `49157734212` |
-| 10k-product / 50k-invoice | ✅ | ✅ `49157734212` (26 steps) |
+| Real PostgreSQL concurrency | ✅ `48988937667` | ✅ `49171309734` |
+| Installed Windows acceptance | ✅ `48988937738` | ✅ `49171309686` (54 steps) |
+| Installed nonzero GST + persisted audit | ✅ 15/15 | ✅ `49171309686` (16 steps) |
+| Genuine 0.3.0 → 0.4.0 upgrade | ✅ | ✅ `49171309686` step 17 |
+| Vault preservation | ✅ | ✅ `49171309686` |
+| Offline install + WebView2 | ✅ | ✅ `49171309686` |
+| 10k-product / 50k-invoice | ✅ | ✅ `49171309686` (26 steps) |
 | Installed review gallery | n/a | ✅ published, artifact §10 |
 | CI (lint/types/build) | ✅ `48988933770` | ✅ `49157734155` |
 
