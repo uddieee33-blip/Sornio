@@ -432,11 +432,27 @@ flake rather than a product defect, and it is recorded here rather than used to
 imply the step is deterministic.
 
 **Branch head vs qualified candidate.** The green run `49171309686` is at
-`6872b5d`, the branch head when this report was finalized. Any later head must
-differ only in `docs/reviews/**`; before relying on this report, run
-`git diff --name-only 6872b5d..HEAD` and confirm no path outside `docs/` appears.
-The Windows run at the then-current head is recorded in the table below, so the
-qualification is not silently detached from the branch.
+`6872b5d`. Later heads have added only review-surface code and docs:
+`git diff --name-only 6872b5d..HEAD` is `docs/reviews/**`, the R29 evidence, and
+`apps/desktop` review tooling (`mock-review-bridge.cjs`, `review/**`,
+`check-review-walkthrough.cjs`, `test-review-*.mjs`) plus `.gitignore` /
+`eslint.config.mjs` / `apps/desktop/package.json`. **No `src/`, `packages/`,
+`src-tauri/` or `.github/workflows/` path differs**, so the native product code
+the qualification covers is unchanged. Before relying on this report, re-run
+that diff and confirm the same. The Windows runs at later heads are recorded in
+the table below, so the qualification is not silently detached from the branch.
+
+**Second intermittent occurrence, same class.** At `deb0d03` (run `49238633498`)
+the Phase 23 job failed at step 17, `check-native.py:1995`
+`wait_until(30, 0.5, lambda: message_visible("4 pcs"))` → `TimeoutError`, during
+"seed 0.3.0 installed workspace". `deb0d03` touches no `check-native.py`, no
+native code and no workflow file (the diff above), and the same job's
+`local-windows` and installed-GST siblings passed. It is the same UI-timing flake
+class as the `bdbb100` / `0848440` failures and is **not counted as a pass**. A
+re-run of the identical tree plus the middleware commit is in flight at `3ec5ad5`
+(run `49282850790`); its result is recorded in the table when it completes. If it
+fails at the same step again, that would no longer look like a flake and would be
+investigated as a defect.
 
 R29 run table (filled from the GitHub API, never typed by hand):
 
@@ -465,6 +481,16 @@ R29 run table (filled from the GitHub API, never typed by hand):
 | `49157738291` | `e2eddc8` | Replication | ✅ success |
 | `49157734212` | `e2eddc8` | Windows local | ✅ success |
 | `49171309686` | `6872b5d` | Windows local | ✅ **success** (final candidate) |
+| `49238633243` | `deb0d03` | Replication | ✅ success |
+| `49238625966` | `deb0d03` | CI | ✅ success |
+| `49238626014` / `49238633520` | `deb0d03` | Browser review | ✅ success |
+| `49238633498` | `deb0d03` | Windows local | ❌ Phase 23 step 17 (`message_visible("4 pcs")` timeout); GST + local-windows green |
+| `49282850800` | `3ec5ad5` | Replication | ✅ success |
+| `49282839772` / `49282850764` / `49282840381` | `3ec5ad5` | CI / browser | in flight |
+| `49282850790` | `3ec5ad5` | Windows local | in flight |
+| `49283277975` | `0dd13a5` | Replication | ✅ success |
+| `49283266216` | `0dd13a5` | CI | ✅ success |
+| `49283277954` | `0dd13a5` | Windows local | cancelled (superseded) |
 
 Two **real regressions R29 introduced**, both recorded rather than hidden:
 
