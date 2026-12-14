@@ -626,14 +626,22 @@ capture. These are the right instincts.
 
 **Usability.** The review environment exposed one genuine defect (focus
 obscurement) that the existing rendered audit did not check, and it was fixed.
-The 11 px floor is a floor, not a target; the working sizes are 12 px and up. The
-synthetic bridge's credit-ledger fidelity gap is the largest known hole in the
-review demo and is stated plainly rather than papered over.
+The 11 px floor is a floor, not a target; the working sizes are 12 px and up.
+
+**The credit-ledger hole is closed.** The review bridge had applied one sign to
+every customer credit entry and never created a receivable from a counter credit
+sale, so the demo could not show a repayment reducing a balance. It now mirrors
+`customers.rs` (signed entries, derived balance, FIFO overdue, dated credit-sale
+receivables, credit-limit and overpayment refusal), and the walkthrough plus a
+5-test contract suite prove the consequences. What remains synthetic is the
+storage: this is still browser state, not SQLCipher.
 
 **What is not done.** No physical device, no true display-scaling sweep, no
-durable hosting, no installer-executable checksum readable from here (the
-artifact archive digest is recorded in §10, and it is not the same value), no
-commercial authorisation. `releaseReady` stays **false**.
+durable hosting (the founder authorised it and then skipped it; the bundle and
+settings are ready), no real Safari verification, no installer-executable
+checksum readable from here (the artifact archive digest is recorded in §10, and
+it is not the same value), no commercial authorisation. `releaseReady` stays
+**false**.
 
 **The R29 regressions, stated plainly.** R29 broke the installed Windows
 acceptance three times and fixed all three:
@@ -650,9 +658,11 @@ Windows runner. All three are recorded with their run ids rather than described
 as "pre-existing", and the final candidate `6872b5d` is green end to end
 (run `49171309686`).
 
-**Verified locally at `6872b5d`.** `npm run verify` (16 R28 + 164 replication),
+**Verified locally at `2de852c`** (the same native tree as `6872b5d`; the delta
+is review tooling and docs). `npm run verify` (16 R28 + 164 replication),
 `npm run typecheck`, `npm run lint` (0 errors, 9 pre-existing warnings),
 `apps/desktop` production build, `test_acceptance_contracts.py` **108/108**,
 `test-commercial-workspaces.mjs` 8/8, `test:split-payments` 65/65,
-`test:review-bridge` 2/2, review env check PASS, 32-step walkthrough PASS, and
-all 21 evidence references resolve.
+`test:review-bridge` 2/2, `test:review-credit` 5/5, `test:review-middleware`
+4/4, review env check PASS, 38-step walkthrough PASS against both the served
+`dist` and the generated `review-dist`, and all 24 evidence references resolve.
