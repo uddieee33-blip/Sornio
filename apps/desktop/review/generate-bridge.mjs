@@ -25,13 +25,25 @@ const lines = readFileSync(source, 'utf8').split('\n');
 // 1-indexed regions of mock-review-bridge.cjs, verified by generate-bridge's own
 // assertions below so a reformat of the source fails loudly instead of silently
 // producing a truncated bridge.
-const BODY_START = 23; // first line after the two require() calls
-const PERSIST_START = 112; // "// The acceptance spawns two bridges..."
-const PERSIST_END = 171; // closing brace of saveState()
-const TRANSPORT_START = 1203; // "const OPEN_COMMANDS = ..."
+// These are located by content, not by a hardcoded line number: any reformat
+// of the stand-in shifts the line numbers and silently truncates the browser
+// bridge.
+const marker = (text, label) => {
+  const index = lines.findIndex(line => line.includes(text));
+  if (index === -1) throw new Error(`review bridge source marker not found: ${label}`);
+  return index + 1; // 1-indexed
+};
+const BODY_START = marker("const fail = code =>", 'fail helper');
+const PERSIST_START = marker('// The acceptance spawns two bridges', 'persist header');
+const PERSIST_END = marker('function saveState()', 'saveState');
+const TRANSPORT_START = marker('const OPEN_COMMANDS =', 'transport');
 
 const body = lines.slice(BODY_START - 1, PERSIST_START - 1).join('\n');
-const tail = lines.slice(PERSIST_END, TRANSPORT_START - 1).join('\n');
+// saveState() ends at the closing brace of its block: the first line at column
+// zero after the function's opening line.
+const saveEnd = lines.findIndex((line, index) => index > PERSIST_END - 1 && line === '}');
+if (saveEnd === -1) throw new Error('review bridge source marker not found: saveState end');
+const tail = lines.slice(saveEnd + 1, TRANSPORT_START - 1).join('\n');
 
 for (const [label, text] of [['body', body], ['tail', tail]]) {
   if (text.length < 1000) throw new Error(`review bridge source region "${label}" looks truncated (${text.length} bytes)`);

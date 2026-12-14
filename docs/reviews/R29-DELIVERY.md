@@ -46,8 +46,10 @@ obscured 9 of 39 focused controls. Fixed and re-measured (§5).
 | `apps/desktop/review/{sha256,storage,transport}.js` | Generator fragments |
 | `apps/desktop/review/serve.mjs` | Protected static server for the production build |
 | `apps/desktop/test-review-bridge-parity.mjs` | Proves the browser bridge matches the Node stand-in |
+| `apps/desktop/test-review-credit.mjs` | 5 tests pinning the customer-credit contracts in the stand-in |
 | `apps/desktop/check-review-env.cjs` | Gate, seed, unlock, both modes, reset, negative control |
-| `apps/desktop/check-review-walkthrough.cjs` | 32-step day-of-retail walkthrough incl. iPad/touch |
+| `apps/desktop/check-review-walkthrough.cjs` | 38-step day-of-retail walkthrough incl. iPad/touch |
+| `apps/desktop/review/build-static.mjs` | Builds the hosted review-only bundle (`review-dist`) |
 
 `vite.config.ts` gained a second build entry, so `/review.html` is served from the
 **production** bundle rather than a dev server.
@@ -66,16 +68,28 @@ itself is byte-identical (same SHA-256 implementation, verified against
 Result: **2/2 tests pass, 0 divergences.** The only difference is transport
 framing (`{ok,value}` on stdout vs a bare return), which the test unwraps.
 
+`test-review-credit.mjs` (5/5) pins the customer-credit contracts the generated
+bridge now implements: a credit sale creates a dated receivable, a cash repayment
+reduces the balance and bumps the revision, a write-off reduces it, an opening due
+requires a due date and increases it, a reversal mirrors the entry it names with
+amount 0, and both an overpayment and a credit-limit breach are refused.
+
 ### 3.3 Access control, and its honest limit
 
 - The page is gated by a shared review passphrase (`Sornio-R29-Review`). A wrong
   passphrase is refused and unlocks nothing (asserted).
 - The preview URL is unlisted. `review/serve.mjs` also supports HTTP Basic Auth
   via `SORNIO_REVIEW_USER` / `SORNIO_REVIEW_PASS`.
-- **This is a review access control, not a security boundary.** The URL is live
-  only while this session's sandbox runs; there is no durable authorized hosting.
-  A permanent deployment needs the founder's own host, which is not authorised
-  here. Recorded as an outstanding gate (§11).
+- **This is a review access control, not a security boundary.** The `:1421` URL is
+  live only while this session's sandbox runs. A durable deployment is prepared
+  but **not made**: `apps/desktop/review/build-static.mjs` produces a review-only
+  static bundle (the native shell is not published) with `noindex`, `DENY`
+  framing and a restrictive CSP, and `docs/reviews/R29-REVIEW-DEPLOY.md` records
+  the exact Vercel project settings, the protection layers and the post-deploy
+  verification. Publishing a public URL needs the founder's hosting
+  authorization; recorded as an outstanding gate (§11). The prepared bundle was
+  verified locally by serving `review-dist` statically and running both the
+  environment check and the 38-step walkthrough against it.
 - No privileged native bridge is exposed. The page is synthetic-only: no
   SQLCipher, no encryption, no native permissions, no printers.
 
@@ -89,17 +103,30 @@ framing (`{ok,value}` on stdout vs a bare return), which the test unwraps.
 ### 3.5 Simulated interactions, not screenshots
 
 `check-review-walkthrough.cjs` performs a day of bicycle retail through the
-product's own controls and records 32 steps in
+product's own controls and records 38 steps in
 `docs/reviews/r29-evidence/r29-walkthrough-log.json`: a cash sale with a disclosed
-discount and change, a credit sale, a customer ledger with an opening due,
-supplier record, stock, finance, settings, the owner-only encrypted backup
-controls, an iPad pass, and a restricted cashier session.
+discount and change, a credit sale that creates a dated receivable, a customer
+ledger where an opening due raises the balance and a cash repayment, a write-off
+and a reversal each move it by the native sign, supplier record, stock, finance,
+settings, the owner-only encrypted backup controls, an iPad pass, and a restricted
+cashier session.
 
 ### 3.6 Evidence
 
-`docs/reviews/r29-evidence/` — 24 files, 3.5 MB, `index.html` with 21 resolved
+`docs/reviews/r29-evidence/` — 27 files, 3.9 MB, `index.html` with 24 resolved
 references. **Every capture is labelled browser simulation.** None is presented
 as installed-Windows evidence.
+
+### 3.7 Safari compatibility — not verified
+
+No WebKit/Safari runtime exists in this environment: Playwright's browser
+download host is unreachable from the sandbox and there is no Apple device.
+Verified instead: the production bundle is ES2022 with no Node-only globals, the
+bridge is a self-contained browser module, and the page mounts and completes the
+walkthrough in Chromium at an iPad Pro 11" viewport with touch and a Safari user
+agent. **Real Safari layout, touch behaviour, font rendering and performance are
+unverified** and remain a physical-device gate (§11). No claim of Safari
+qualification is made.
 
 ---
 
@@ -190,13 +217,20 @@ redesigning workspaces that already perform.
    review chrome uses 13–19 px and does not restyle the product. No new product
    surface was redesigned in R29.
 
-**Known synthetic-surface limit, recorded rather than hidden:** the review bridge
-is generated from the acceptance stand-in, which applies one sign to every customer
-credit entry and does not create a receivable from a counter credit sale. So a
-cash repayment does not reduce the balance and a credit sale does not raise it in
-the browser review. The walkthrough demonstrates the ledger through the flow the
-surface does model (an opening due) and states the limit in its log. These
-consequences are native-backed and are covered by Rust qualification.
+**Customer credit in the browser review now follows the native contracts.** The
+review bridge is generated from the acceptance stand-in, which previously applied
+one sign to every credit entry and never created a receivable from a counter credit
+sale. It now mirrors `packages/local-store/src/customers.rs`: `post_credit` posts a
+signed entry (`opening_due` `+amount` with a mandatory due date, `repayment`
+`-amount`, `write_off` `-amount`, `reversal` `amount=0` naming the entry reversed),
+the balance is the sum of those signed entries, and overdue is the store's FIFO
+allocation of collections against dated charges. A credit sale posts through the
+`sale` entry (`+total`, dated `created + credit days`, subject to the credit limit),
+and a split tender posts only its credit part. The walkthrough now asserts those
+consequences in the browser: a credit sale creates a dated receivable, a cash
+repayment of ₹250 reduces the balance, a ₹100 write-off reduces it, and reversing
+the repayment restores it. The balance is still not SQLCipher, and this remains
+simulation evidence only.
 
 ---
 
@@ -204,8 +238,9 @@ consequences are native-backed and are covered by Rust qualification.
 
 ### 6.1 Browser-simulated day (review environment)
 
-32 recorded steps, `docs/reviews/r29-evidence/r29-walkthrough-log.json`. Covers
-counter cash sale, discount disclosure, credit sale, customer ledger, suppliers,
+38 recorded steps, `docs/reviews/r29-evidence/r29-walkthrough-log.json`. Covers
+counter cash sale, discount disclosure, credit sale creating a dated receivable,
+customer ledger with opening due / repayment / write-off / reversal, suppliers,
 stock, finance, settings, encrypted backup, iPad touch navigation and a restricted
 cashier session.
 
@@ -523,13 +558,16 @@ three are recorded rather than one being preferred.
 
 ## 11. Outstanding gates (explicit, not claimed)
 
-1. **Physical iPad / Safari** — the review environment is an emulation. No
-   physical-device acceptance.
+1. **Physical iPad / Safari** — the review environment is an emulation, and no
+   WebKit/Safari runtime is available here (§3.7). No physical-device acceptance
+   and no real Safari verification.
 2. **125% / 150% Windows display scaling** — needs an interactive logon a hosted
    runner cannot perform (§4.3).
 3. **Printer / scanner / cash drawer** — no hardware.
 4. **Durable protected hosting** — the review URL lives only as long as this
-   sandbox. Needs the founder's own host.
+   sandbox. A review-only static bundle and the exact Vercel settings are
+   prepared and locally verified (`docs/reviews/R29-REVIEW-DEPLOY.md`); publishing
+   needs the founder's hosting authorization.
 5. **Commercial distribution / signing** — not authorised.
 6. **Installer long-term preservation** — 7-day artifact retention only.
 7. **Workflow trigger gaps** — §8.4.

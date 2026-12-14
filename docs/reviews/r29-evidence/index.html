@@ -16,7 +16,7 @@
 <figure><img loading="lazy" src="r29-review-stock-tablet.png" alt="Stock tablet mode"><figcaption>Stock · tablet review mode · browser simulation</figcaption></figure>
 </div>
 <h2>Walkthrough — a day of bicycle retail</h2>
-<p class="note">31 recorded steps: <code>r29-walkthrough-log.json</code>. Performed through the product's own controls, not scripted screenshots.</p>
+<p class="note">38 recorded steps: <code>r29-walkthrough-log.json</code>. Performed through the product's own controls, not scripted screenshots.</p>
 <h3>Counter</h3>
 <div class="pair">
 <figure><img loading="lazy" src="r29-walk-counter-empty.png" alt="Counter empty"><figcaption>Counter ready · browser simulation</figcaption></figure>
@@ -29,7 +29,10 @@
 <h3>Customers, suppliers, stock</h3>
 <div class="pair">
 <figure><img loading="lazy" src="r29-walk-customers.png" alt="Customers"><figcaption>Customer directory and ledger · browser simulation</figcaption></figure>
-<figure><img loading="lazy" src="r29-walk-customer-credit.png" alt="Customer credit entry"><figcaption>Opening due recorded, balance moves · browser simulation</figcaption></figure>
+<figure><img loading="lazy" src="r29-walk-customer-credit-sale.png" alt="Credit sale receivable"><figcaption>Credit sale raises the receivable by its total · browser simulation</figcaption></figure>
+<figure><img loading="lazy" src="r29-walk-customer-credit.png" alt="Customer credit entry"><figcaption>Opening due increases the receivable · browser simulation</figcaption></figure>
+<figure><img loading="lazy" src="r29-walk-customer-repayment.png" alt="Cash repayment"><figcaption>Cash repayment reduces the receivable · browser simulation</figcaption></figure>
+<figure><img loading="lazy" src="r29-walk-customer-reversal.png" alt="Reversal"><figcaption>Reversal mirrors the entry it names · browser simulation</figcaption></figure>
 <figure><img loading="lazy" src="r29-walk-suppliers.png" alt="Suppliers"><figcaption>Supplier record and purchase lifecycle · browser simulation</figcaption></figure>
 <figure><img loading="lazy" src="r29-walk-stock.png" alt="Stock"><figcaption>Items and stock · browser simulation</figcaption></figure>
 </div>
@@ -47,6 +50,6 @@
 <figure><img loading="lazy" src="r29-walk-ipad-counter.png" alt="iPad counter"><figcaption>iPad · counter navigation · browser simulation</figcaption></figure>
 <figure><img loading="lazy" src="r29-walk-overview-tablet.png" alt="Overview tablet frame"><figcaption>Overview in the device frame · browser simulation</figcaption></figure>
 </div>
-<h2>Known synthetic-surface limits</h2>
-<p class="note">Recorded, not hidden. The review bridge is generated from the acceptance stand-in, which does not model two things the native store does: a cash repayment does not reduce a customer's receivable balance (one sign is applied to every credit entry), and a counter credit sale does not create a receivable at all. The walkthrough therefore demonstrates the receivable ledger through the customer credit-entry flow that the surface does model, and states the limit in its log. These consequences are native-backed and are covered by Rust qualification, not by this review surface.</p>
+<h2>Customer credit in the browser review</h2>
+<p class="note">The review bridge mirrors <code>packages/local-store/src/customers.rs</code>: credit entries are signed (<code>opening_due</code> up with a due date, <code>repayment</code> and <code>write_off</code> down, <code>reversal</code> mirrors the entry it names with amount 0), the balance is the sum of those entries, and overdue is the store's FIFO allocation of collections against dated charges. A counter credit sale posts a dated <code>sale</code> receivable subject to the credit limit; a split tender posts only its credit part. The walkthrough asserts each consequence on screen: the sale raises the balance, the ₹1,250 opening due raises it, the ₹250 cash repayment lowers it, the ₹100 write-off lowers it, and reversing the repayment restores it. This is still synthetic state in a browser — it is not SQLCipher and not native qualification.</p>
 </body></html>

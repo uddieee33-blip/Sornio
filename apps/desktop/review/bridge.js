@@ -314,6 +314,165 @@ function ensureOpenMock(actorId, day) {
   if (last && last.state !== 'reopened') throw fail('day_closed');
 }
 
+/* ------------------------------------------------------------------ *
+ * Customer credit ledger — mirrors packages/local-store/src/customers.rs.
+ *
+ * Signed deltas, exactly as the store records them:
+ *   opening_due  +amount   (receivable up; a due date is mandatory)
+ *   repayment    -amount   (cash in; receivable down)
+ *   write_off    -amount   (receivable down; a reason is mandatory)
+ *   reversal     -original (amount must be 0 and names the entry reversed)
+ *   sale         +amount   (a credit sale; due = created + credit days)
+ *   return       -amount   (a credit sale returned)
+ *
+ * `balance()` in the store is the sum of every entry's signed amount, so the
+ * balance here is derived from the entries rather than stored twice. `overdue()`
+ * is the store's FIFO allocation of collections against dated charges, summed
+ * only where the due date has passed.
+ * ------------------------------------------------------------------ */
+const MAX_CREDIT_PAISE = 9000000000000; // catalog::MAX_VALUE
+const CREDIT_KINDS = ['repayment', 'opening_due', 'write_off', 'reversal'];
+const CREDIT_CHARGE_KINDS = ['sale', 'link_in', 'opening_due'];
+const CREDIT_COLLECTION_KINDS = ['repayment', 'write_off', 'return'];
+
+function creditEntriesFor(customerId) {
+  return state.creditEntries.filter(e => e.customerId === customerId);
+}
+
+function creditOverduePaise(entries) {
+  const reversed = new Set(entries.filter(e => e.reverseOf).map(e => e.reverseOf));
+  const charges = [];
+  let unapplied = 0n;
+  for (const entry of entries) {
+    if (reversed.has(entry.operationId)) continue;
+    const amount = BigInt(entry.amountPaise);
+    if (CREDIT_COLLECTION_KINDS.includes(entry.kind)) {
+      let credit = -amount; // collections are stored as negative deltas
+      charges.sort((a, b) => (a.due < b.due ? -1 : a.due > b.due ? 1 : a.sequence - b.sequence));
+      for (const charge of charges) {
+        if (credit === 0n) break;
+        const paid = credit < charge.amount ? credit : charge.amount;
+        charge.amount -= paid;
+        credit -= paid;
+      }
+      unapplied += credit;
+    }
+    if (CREDIT_CHARGE_KINDS.includes(entry.kind)) {
+      const paid = unapplied < amount ? unapplied : amount;
+      unapplied -= paid;
+      if (entry.dueOn) charges.push({ due: entry.dueOn, sequence: entry.sequence, amount: amount - paid });
+    }
+  }
+  charges.sort((a, b) => (a.due < b.due ? -1 : a.due > b.due ? 1 : a.sequence - b.sequence));
+  const today = istDay();
+  let total = 0n;
+  for (const charge of charges) if (charge.due < today) total += charge.amount;
+  return total;
+}
+
+function recomputeCustomer(customer) {
+  let balance = 0n;
+  for (const entry of creditEntriesFor(customer.id)) balance += BigInt(entry.amountPaise);
+  customer.balancePaise = balance.toString();
+  customer.overduePaise = creditOverduePaise(creditEntriesFor(customer.id)).toString();
+  customer.availableCreditPaise = customer.creditLimitPaise === null
+    ? null
+    : String((BigInt(customer.creditLimitPaise) - balance) < 0n ? 0n : BigInt(customer.creditLimitPaise) - balance);
+  return customer;
+}
+
+function pushCreditEntry(customer, { operationId, kind, delta, reason, dueOn, invoiceId, reverseOf }) {
+  const running = BigInt(customer.balancePaise ?? '0') + delta;
+  const entry = {
+    sequence: state.creditEntries.length + 1,
+    customerId: customer.id,
+    operationId,
+    kind,
+    amountPaise: String(delta),
+    reason: reason ?? '',
+    dueOn: dueOn ?? null,
+    invoiceId: invoiceId ?? null,
+    reverseOf: reverseOf ?? null,
+    createdAt: new Date().toISOString(),
+    runningBalancePaise: running.toString(),
+  };
+  state.creditEntries.push(entry);
+  recomputeCustomer(customer);
+  return entry;
+}
+
+// A credit sale creates the receivable: post_sale / post_split_credit.
+function postSaleCredit(customerId, invoice, amountPaise) {
+  const customer = state.customers.find(c => c.id === customerId);
+  if (!customer) throw fail('customer_missing');
+  const amount = BigInt(amountPaise);
+  if (!(1n <= amount && amount <= BigInt(MAX_CREDIT_PAISE)) || amount > BigInt(invoice.totalPaise)) {
+    throw fail('invalid_credit');
+  }
+  const next = BigInt(customer.balancePaise ?? '0') + amount;
+  if (customer.creditLimitPaise !== null && next > BigInt(customer.creditLimitPaise)) throw fail('credit_limit');
+  const created = invoice.createdAt ?? new Date().toISOString();
+  const days = Number(customer.creditDays ?? 0);
+  const due = new Date(new Date(created).getTime() + (330 + days * 1440) * 60000).toISOString().slice(0, 10);
+  pushCreditEntry(customer, {
+    operationId: invoice.id, kind: 'sale', delta: amount,
+    reason: '', dueOn: due, invoiceId: invoice.id, reverseOf: null,
+  });
+  return customer;
+}
+
+// post_credit: the customer-facing credit entry with its native validations.
+function postCredit(customer, request) {
+  if (!customer) throw fail('customer_missing');
+  const kind = request.kind;
+  if (!CREDIT_KINDS.includes(kind)) throw fail('invalid_credit');
+  const reason = request.reason ?? '';
+  if (reason.length > 800 || /[\u0000-\u001f]/.test(reason)) throw fail('invalid_credit');
+  if (kind === 'reversal') {
+    if (request.amountPaise !== 0 || !request.reverseOf || request.dueOn) throw fail('invalid_credit');
+  } else if (!(1n <= BigInt(request.amountPaise) && BigInt(request.amountPaise) <= BigInt(MAX_CREDIT_PAISE)) || request.reverseOf) {
+    throw fail('invalid_credit');
+  }
+  if (kind === 'opening_due') {
+    if (!reason.trim() || !request.dueOn) throw fail('invalid_credit');
+  } else if (request.dueOn) {
+    throw fail('invalid_credit');
+  }
+  if (kind === 'write_off' && !reason.trim()) throw fail('invalid_credit');
+  if (request.expectedRevision !== undefined && Number(request.expectedRevision) !== Number(customer.revision)) {
+    throw fail('credit_conflict');
+  }
+
+  let delta;
+  let dueOn = null;
+  let reverseOf = null;
+  if (kind === 'reversal') {
+    const original = creditEntriesFor(customer.id).find(e => e.operationId === request.reverseOf);
+    if (!original || !['repayment', 'opening_due', 'write_off'].includes(original.kind)) throw fail('invalid_credit');
+    if (state.creditEntries.some(e => e.reverseOf === request.reverseOf)) throw fail('invalid_credit');
+    delta = -BigInt(original.amountPaise);
+    reverseOf = request.reverseOf;
+  } else {
+    const amount = BigInt(request.amountPaise);
+    delta = kind === 'opening_due' ? amount : -amount;
+    dueOn = kind === 'opening_due' ? request.dueOn : null;
+  }
+  const after = BigInt(customer.balancePaise ?? '0') + delta;
+  if (after < 0n) throw fail('overpayment');
+  const entry = pushCreditEntry(customer, {
+    operationId: request.operationId, kind, delta, reason, dueOn, invoiceId: null, reverseOf,
+  });
+  return {
+    operationId: request.operationId,
+    customerId: customer.id,
+    kind,
+    amountPaise: Number(delta < 0n ? -delta : delta),
+    balancePaise: customer.balancePaise,
+    revision: (customer.revision = Number(customer.revision) + 1),
+    createdAt: entry.createdAt,
+  };
+}
+
 function postInvoice(request) {
   const invoice = buildInvoice(request);
   const actorId = local.principal?.id ?? 'owner';
@@ -352,7 +511,12 @@ function postInvoice(request) {
   let cash = BigInt(state.balances.cashPaise);
   let credit = BigInt(state.balances.creditPaise);
   if (method === 'cash') cash += BigInt(invoice.totalPaise);
-  else credit += BigInt(invoice.totalPaise);
+  else {
+    credit += BigInt(invoice.totalPaise);
+    // Tender::Credit posts through customers::post_sale: the invoice total
+    // becomes a dated receivable on the customer's account.
+    postSaleCredit(invoice.customerId, invoice, invoice.totalPaise);
+  }
   state.balances = { cashPaise: String(cash), creditPaise: String(credit) };
   state.outbox.push({ operationId: request.operationId, invoiceId: invoice.id, createdAt: invoice.createdAt });
   return invoice;
@@ -476,6 +640,7 @@ function postRetail(request) {
     state.invoiceOwners[invoice.id] = local.principal?.username ?? 'owner';
     state.retailPayments[invoice.id] = payments;
     let saleCash = 0;
+    let saleCredit = 0;
     let cash = BigInt(state.balances.cashPaise);
     let credit = BigInt(state.balances.creditPaise);
     for (const payment of payments) {
@@ -483,7 +648,17 @@ function postRetail(request) {
         cash += BigInt(payment.amountPaise);
         saleCash += payment.amountPaise;
       }
-      if (payment.method === 'credit') credit += BigInt(payment.amountPaise);
+      if (payment.method === 'credit') {
+        credit += BigInt(payment.amountPaise);
+        saleCredit += payment.amountPaise;
+      }
+    }
+    // A split tender posts only its credit part through
+    // customers::post_split_credit; cash/UPI/card stay in receivables until
+    // matched, and the credit part becomes customer debt.
+    if (saleCredit > 0) {
+      if (!invoice.customerId) throw fail('invalid_payment');
+      postSaleCredit(invoice.customerId, invoice, saleCredit);
     }
     state.retailActivity.push({
       sequence: state.retailActivity.length + 1,
@@ -938,30 +1113,7 @@ const handlers = {
       || (phoneSearch && String(c.phone ?? '').replace(/\D/g, '').includes(phoneSearch))).map(c => ({ ...c }));
   },
   prepare_local_credit: () => null,
-  post_local_credit: args => {
-    const request = args.r;
-    const customer = state.customers.find(c => c.id === request.customerId);
-    if (!customer) throw fail('customer_missing');
-    const running = BigInt(customer.balancePaise ?? '0') + BigInt(request.amountPaise);
-    customer.balancePaise = String(running);
-    customer.overduePaise = request.dueOn ? String(running) : '0';
-    customer.availableCreditPaise = customer.creditLimitPaise === null ? null : String(customer.creditLimitPaise - Number(running));
-    customer.revision += 1;
-    state.creditEntries.push({
-      sequence: state.creditEntries.length + 1,
-      customerId: customer.id,
-      operationId: request.operationId,
-      kind: request.kind,
-      amountPaise: request.amountPaise,
-      reason: request.reason ?? '',
-      dueOn: request.dueOn ?? null,
-      invoiceId: null,
-      reverseOf: null,
-      createdAt: new Date().toISOString(),
-      runningBalancePaise: String(running),
-    });
-    return { operationId: request.operationId, customerId: customer.id, kind: request.kind, amountPaise: request.amountPaise, balancePaise: String(running), revision: customer.revision, createdAt: new Date().toISOString() };
-  },
+  post_local_credit: args => postCredit(state.customers.find(c => c.id === args.r.customerId), args.r),
   clear_local_credit: () => null,
   link_local_credit: () => { throw fail('invalid_credit'); },
   read_customer_statement: args => {
@@ -990,9 +1142,9 @@ const handlers = {
     const escape = value => String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     let html = `<article><h1>Customer statement</h1><p>${escape(state.businessName ?? 'Mock shop')}</p><h2>${escape(customer.name)}</h2><p>Account: ${escape(customer.id)} · Phone: ${escape(customer.phone ?? '—')}</p><p>Snapshot: ${entries.length} · Outstanding: ${escape(customer.balancePaise)}</p><table><thead><tr><th>Date (IST)</th><th>Entry / reference</th><th>Due</th><th>Change (₹)</th><th>Balance (₹)</th></tr></thead><tbody>`;
     for (const entry of entries) {
-      html += `<tr><td>${escape(entry.createdAt)}</td><td>${escape(entry.kind)}<br>${escape(entry.operationId)}<br>${escape(entry.reason)}<br>Invoice: — · Reverses: —</td><td>${escape(entry.dueOn ?? '—')}</td><td>${escape(entry.amountPaise)}</td><td>${escape(entry.runningBalancePaise)}</td></tr>`;
+      html += `<tr><td>${escape(entry.createdAt)}</td><td>${escape(entry.kind)}<br>${escape(entry.operationId)}<br>${escape(entry.reason)}<br>Invoice: ${escape(entry.invoiceId ?? '—')} · Reverses: ${escape(entry.reverseOf ?? '—')}</td><td>${escape(entry.dueOn ?? '—')}</td><td>${escape(entry.amountPaise)}</td><td>${escape(entry.runningBalancePaise)}</td></tr>`;
     }
-    html += '</tbody></table><p>Cash repayments only. Credit history is retained; corrections are separate entries.</p></article>';
+    html += '</tbody></table><p>Repayments, write-offs, opening dues and credit sales are separate entries; reversals retain the original.</p></article>';
     return html;
   },
   read_workstation_settings: () => ({ ...(state.workstationSettings ?? {

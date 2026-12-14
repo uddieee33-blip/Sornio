@@ -143,6 +143,21 @@ function record(step, detail = '') {
     await shot('r29-walk-counter-saved');
 
     /* ------------------------------------------------------ credit sale */
+    // The customer's receivable is derived from signed ledger entries, exactly
+    // as the native store derives it. Every assertion below is a delta against
+    // the balance actually on screen, so the seeded shop's own history does not
+    // change what is being proved.
+    const ledgerNow = () => page.evaluate(async () => {
+      const row = await globalThis.__SORNIO_REVIEW__.invoke('read_customer_statement', { customerId: 'customer-baljeet' });
+      return { entries: row.entries, closing: row.closingBalancePaise };
+    });
+    const rupees = value => `₹${value.toFixed(2)}`;
+    const ledgerBefore = await ledgerNow();
+    const balanceBefore = Number((await page.evaluate(async () => {
+      const row = await globalThis.__SORNIO_REVIEW__.invoke('read_local_customer', { customerId: 'customer-baljeet' });
+      return row.balancePaise;
+    }))) / 100;
+
     await button('Start next sale').click();
     await search.fill('BELL-STD');
     await search.press('Enter');
@@ -157,36 +172,85 @@ function record(step, detail = '') {
     await page.getByRole('heading', { name: 'Sale saved on this PC', exact: true }).waitFor();
     record('credit sale saved', 'Baljeet Singh, 1 bell on udhaar');
 
+    // A counter credit sale must create a dated receivable entry. The seeded
+    // shop already carries one sale, so compare the ledger before and after.
+    const ledgerAfterSale = await ledgerNow();
+    const newSale = ledgerAfterSale.entries.find(entry => entry.kind === 'sale' && !ledgerBefore.entries.some(old => old.operationId === entry.operationId));
+    assert.ok(newSale, 'a counter credit sale must create a customer ledger entry');
+    assert.ok(newSale.dueOn, 'a credit sale entry carries a due date');
+    const salePaise = Number(newSale.amountPaise);
+    record('credit sale creates receivable', `sale ${rupees(salePaise / 100)} due ${newSale.dueOn}`);
+
     /* --------------------------------------------------------- customers */
     await openArea('customers');
     await page.getByRole('list', { name: 'Customer accounts' }).waitFor();
     await page.getByRole('button', { name: 'Open customer Baljeet Singh', exact: true }).click();
     await page.locator('.financial-summary').waitFor();
     await shot('r29-walk-customers');
-    const outstandingBefore = await page.locator('.financial-summary div').first().innerText();
-    assert.match(outstandingBefore, /Outstanding/);
-    record('customer ledger opened', outstandingBefore.replace(/\s+/g, ' ').slice(0, 90));
+    // The customer's receivable is derived from signed ledger entries, exactly
+    // as the native store derives it. Every assertion below is a delta against
+    // the balance actually on screen, so the seeded shop's own history does not
+    // change what is being proved.
+    const balanceNow = async () => {
+      const text = await page.locator('.financial-summary div').first().innerText();
+      const match = text.match(/₹([\d,]+\.\d{2})/);
+      assert.ok(match, `the outstanding balance must be readable: ${text}`);
+      return Number(match[1].replace(/,/g, ''));
+    };
+    record('customer ledger opened', `outstanding ${rupees(await balanceNow())}`);
 
-    // The receivable ledger itself, exercised through the customer credit entry
-    // flow that the review surface models. An opening due must move the balance.
+    // The credit sale must have raised the receivable by its total.
+    const balanceAfterSale = await balanceNow();
+    assert.equal(balanceAfterSale, balanceBefore + salePaise / 100, 'the credit sale must raise the receivable by its total');
+    await shot('r29-walk-customer-credit-sale');
+
+    // An opening due increases the receivable and requires a due date.
+    const due = new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10);
     await page.locator('#credit-kind').selectOption('opening_due');
     await page.locator('#credit-amount').fill('1250');
+    await page.locator('#credit-due').fill(due);
     await page.locator('#credit-reason').fill('Opening due from previous ledger');
     await button('Review credit entry').click();
     await button('Confirm credit entry').click();
-    const outstandingAfter = await page.locator('.financial-summary div').first().innerText();
-    assert.match(outstandingAfter, /1,250\.00/, 'the opening due must reach the receivable balance');
+    const balanceAfterDue = await balanceNow();
+    assert.equal(balanceAfterDue, balanceAfterSale + 1250, 'an opening due must increase the receivable');
     await shot('r29-walk-customer-credit');
-    record('opening due recorded', outstandingAfter.replace(/\s+/g, ' ').slice(0, 90));
+    record('opening due increases receivable', `${rupees(balanceAfterSale)} → ${rupees(balanceAfterDue)}`);
 
-    // KNOWN SYNTHETIC-SURFACE LIMIT, recorded rather than hidden: the Node
-    // stand-in this review bridge is generated from applies one sign to every
-    // credit entry, so a cash repayment does not reduce the receivable balance
-    // and a counter credit sale does not create a receivable at all. The
-    // walkthrough therefore does not demonstrate those two consequences in the
-    // browser; they are native-backed and are covered by the Rust qualification,
-    // not by this review surface.
-    record('synthetic limit', 'repayment sign and credit-sale receivable not modelled by the review bridge');
+    // A cash repayment must reduce the receivable: the native sign is negative.
+    await page.locator('#credit-kind').selectOption('repayment');
+    await page.locator('#credit-amount').fill('250');
+    await page.locator('#credit-reason').fill('Part repayment in cash');
+    await button('Review credit entry').click();
+    await button('Confirm credit entry').click();
+    const balanceAfterRepayment = await balanceNow();
+    assert.equal(balanceAfterRepayment, balanceAfterDue - 250, 'a cash repayment must reduce the receivable by its amount');
+    await shot('r29-walk-customer-repayment');
+    record('repayment reduces receivable', `${rupees(balanceAfterDue)} → ${rupees(balanceAfterRepayment)} after ₹250 cash`);
+
+    // A write-off reduces the balance too.
+    await page.locator('#credit-kind').selectOption('write_off');
+    await page.locator('#credit-amount').fill('100');
+    await page.locator('#credit-reason').fill('Unrecoverable balance');
+    await button('Review credit entry').click();
+    await button('Confirm credit entry').click();
+    const afterWriteOff = await balanceNow();
+    assert.equal(afterWriteOff, balanceAfterRepayment - 100, 'a write-off must reduce the receivable');
+    record('write-off reduces receivable', `${rupees(balanceAfterRepayment)} → ${rupees(afterWriteOff)} after ₹100 write-off`);
+
+    // A reversal names an existing entry, carries amount 0 and mirrors it
+    // without deleting history.
+    const reversalId = (await ledgerNow()).entries.find(entry => entry.kind === 'repayment')?.operationId ?? null;
+    assert.ok(reversalId, 'the repayment entry must exist to be reversed');
+    await page.locator('#credit-kind').selectOption('reversal');
+    await page.locator('#credit-reverse').fill(reversalId);
+    await page.locator('#credit-reason').fill('Repayment reversed');
+    await button('Review credit entry').click();
+    await button('Confirm credit entry').click();
+    const afterReversal = await balanceNow();
+    assert.equal(afterReversal, afterWriteOff + 250, 'reversing a repayment must restore the receivable');
+    await shot('r29-walk-customer-reversal');
+    record('reversal mirrors entry', `${rupees(afterWriteOff)} → ${rupees(afterReversal)} after reversing the ₹250 repayment`);
 
     /* --------------------------------------------------------- suppliers */
     await openArea('suppliers');
