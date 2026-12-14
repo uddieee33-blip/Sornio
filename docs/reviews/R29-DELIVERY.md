@@ -376,6 +376,16 @@ Legend: ✅ measured green · ❌ failed · ⏳ running · 🚫 not run / blocke
 The two optional diagnostic jobs are `skipped` by design (they are bounded
 one-shot diagnostics, not gates).
 
+**One intermittent gate, recorded honestly.** At `bdbb100` (run `49182332266`)
+the `Installed nonzero GST and persisted financial audit` job failed inside
+`check-native.py`'s `wait_enabled("Review sale")` with a 30 s `TimeoutError` —
+the checkout's review action never enabled. The same job passed at `5842d92`,
+`7abaaec`, `e2eddc8` and `6872b5d`; `bdbb100` differs from `6872b5d` only in
+`docs/reviews/**`, and its `local-windows` and Phase 23 jobs both passed. This is
+a UI-timing flake on a hosted runner, not a wrong result: no assertion failed,
+the step wrote its own window-state diagnostic, and the remedy is a re-run.
+**It is not counted as a pass** and it is the only failed step in that run.
+
 **Branch head vs qualified candidate.** The green run `49171309686` is at
 `6872b5d`, the branch head when this report was finalized. Any later head must
 differ only in `docs/reviews/**`; before relying on this report, run
