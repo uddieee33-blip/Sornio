@@ -49,7 +49,7 @@ The review environment is a separate Vercel project from the marketing site.
 | Output directory | `review-dist` |
 | Install command | `npm ci` (at the root directory) |
 | Git repository | `uddieee33-blip/Sornio`, branch `arena/11e110cf-sornio` |
-| Environment | none required; `REVIEW_BASIC_AUTH` optional (see §5) |
+| Environment | `REVIEW_BASIC_AUTH=1`, `REVIEW_BASIC_USER`, `REVIEW_BASIC_PASS` (encrypted, production only; see §5) |
 
 `npm ci` in `apps/desktop` installs the frontend toolchain (Vite, React). It does
 not install a native runtime; the build is frontend-only.
@@ -70,14 +70,18 @@ not install a native runtime; the build is frontend-only.
 To unpublish: pause or delete the deployment, or remove the project. The local
 review server on `:1421` is unaffected.
 
-## 5. Optional edge Basic Auth
+## 5. Edge Basic Auth
 
-If Vercel Authentication is not enabled, the project can set
-`REVIEW_BASIC_AUTH=1` with `REVIEW_BASIC_USER` / `REVIEW_BASIC_PASS`. That requires
-an edge middleware file in the deployment root; it is **not** included in
-`review-dist` yet, because adding middleware changes the deployment shape and
-should be decided with the host configuration. Without either mechanism the only
-protection is the passphrase and the unguessable URL.
+`review-dist/middleware.js` (copied from `apps/desktop/review/middleware.js`) is
+an edge middleware that enforces HTTP Basic Auth when `REVIEW_BASIC_AUTH=1` and
+both `REVIEW_BASIC_USER` / `REVIEW_BASIC_PASS` are set. The comparison is
+constant-time, a malformed header is refused rather than thrown, and when the
+flag is absent the middleware passes through so the same bundle can be served
+without edge auth. The in-page passphrase remains a second layer.
+
+Verified locally: correct credentials pass, wrong credentials and a missing or
+malformed header get `401` with `WWW-Authenticate`, and `REVIEW_BASIC_AUTH=0`
+passes through.
 
 ## 6. Safari compatibility
 

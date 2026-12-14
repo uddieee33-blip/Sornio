@@ -60,10 +60,14 @@ for (const file of readdirSync(join(dist, 'fonts'))) {
 
 // A tiny manifest so a reviewer can see exactly what was published and that it
 // is simulation-only. It is also what a deployment check can assert against.
+// Optional edge Basic Auth, enabled by REVIEW_BASIC_AUTH at the host.
+cpSync(join(here, 'middleware.js'), join(outDir, 'middleware.js'));
+
 const manifest = {
   kind: 'sornio-r29-review-static',
   synthetic: true,
   entry: 'review.html',
+  edgeProtection: 'optional HTTP Basic Auth (REVIEW_BASIC_AUTH=1)',
   assets: [...assets].sort(),
   fonts: readdirSync(join(outDir, 'fonts')).sort(),
   note: 'Browser simulation of the shared desktop frontend. Not the installed Windows application, not SQLCipher, not native evidence.',
