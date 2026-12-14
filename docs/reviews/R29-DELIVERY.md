@@ -47,6 +47,7 @@ obscured 9 of 39 focused controls. Fixed and re-measured (§5).
 | `apps/desktop/review/serve.mjs` | Protected static server for the production build |
 | `apps/desktop/test-review-bridge-parity.mjs` | Proves the browser bridge matches the Node stand-in |
 | `apps/desktop/test-review-credit.mjs` | 5 tests pinning the customer-credit contracts in the stand-in |
+| `apps/desktop/review/middleware.js` | Optional edge Basic Auth for the hosted bundle (4 tests) |
 | `apps/desktop/check-review-env.cjs` | Gate, seed, unlock, both modes, reset, negative control |
 | `apps/desktop/check-review-walkthrough.cjs` | 38-step day-of-retail walkthrough incl. iPad/touch |
 | `apps/desktop/review/build-static.mjs` | Builds the hosted review-only bundle (`review-dist`) |

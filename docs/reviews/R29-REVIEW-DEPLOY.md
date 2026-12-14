@@ -118,6 +118,14 @@ What is not verified: real Safari/WebKit layout, touch behaviour, font rendering
 and performance. That remains an outstanding physical-device gate and must not be
 claimed as passing.
 
+A static audit of the built bundle sets a practical floor rather than a verdict:
+it uses `crypto.randomUUID` (32 sites), `structuredClone`, `Object.hasOwn`,
+`String.replaceAll`, logical-assignment operators and `navigator.clipboard`, and
+it does not use `matchAll`, `ResizeObserver`, `IntersectionObserver` or
+`showModal`. All of those are available in Safari 15.4 / iPadOS 15.4 and later,
+so a current iPad should run it — an inference from the feature set, not a Safari
+test.
+
 ## 7. Local verification of the prepared bundle
 
 ```
@@ -126,6 +134,7 @@ npm run build
 node review/build-static.mjs
 npm run test:review-bridge   # 2/2 parity
 npm run test:review-credit   # 5/5 credit contracts
+npm run test:review-middleware # 4/4 edge auth
 # serve review-dist statically, then:
 node apps/desktop/check-review-env.cjs      http://127.0.0.1:1422 /tmp/chromium <outdir>
 node apps/desktop/check-review-walkthrough.cjs http://127.0.0.1:1422 /tmp/chromium <outdir>
