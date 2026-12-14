@@ -87,9 +87,12 @@ amount 0, and both an overpayment and a credit-limit breach are refused.
   framing and a restrictive CSP, and `docs/reviews/R29-REVIEW-DEPLOY.md` records
   the exact Vercel project settings, the protection layers and the post-deploy
   verification. Publishing a public URL needs the founder's hosting
-  authorization; recorded as an outstanding gate (§11). The prepared bundle was
-  verified locally by serving `review-dist` statically and running both the
-  environment check and the 38-step walkthrough against it.
+  authorization. The founder authorized deployment with edge Basic Auth on
+  2026-12-14; the Vercel token available to this conversation is read-only
+  (`create_project` refused in both team and personal scope), so the deployment
+  is blocked on a permission grant — `docs/reviews/R29-REVIEW-DEPLOY.md` §0.
+  The prepared bundle was verified locally by serving `review-dist` statically
+  and running both the environment check and the 38-step walkthrough against it.
 - No privileged native bridge is exposed. The page is synthetic-only: no
   SQLCipher, no encryption, no native permissions, no printers.
 
@@ -565,9 +568,10 @@ three are recorded rather than one being preferred.
    runner cannot perform (§4.3).
 3. **Printer / scanner / cash drawer** — no hardware.
 4. **Durable protected hosting** — the review URL lives only as long as this
-   sandbox. A review-only static bundle and the exact Vercel settings are
-   prepared and locally verified (`docs/reviews/R29-REVIEW-DEPLOY.md`); publishing
-   needs the founder's hosting authorization.
+   sandbox. A review-only static bundle, optional edge Basic Auth and the exact
+   Vercel settings are prepared and locally verified
+   (`docs/reviews/R29-REVIEW-DEPLOY.md`). The founder authorized the deployment;
+   it is blocked because the Vercel token is read-only (§3.3).
 5. **Commercial distribution / signing** — not authorised.
 6. **Installer long-term preservation** — 7-day artifact retention only.
 7. **Workflow trigger gaps** — §8.4.

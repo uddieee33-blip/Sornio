@@ -1,8 +1,28 @@
 # R29 — hosted review deployment (prepared, not deployed)
 
-**Status: prepared and verified locally. No deployment has been made.** Deploying
-publishes a URL on a public host; that requires the founder's explicit hosting
-authorization. Nothing in this file has been executed against Vercel.
+**Status: prepared and verified locally; the founder authorized deployment with
+edge Basic Auth; the Vercel token in this conversation is read-only, so the
+deployment itself is blocked.** See §0.
+
+## 0. Deployment attempt and blocker
+
+The founder authorized the deployment (edge Basic Auth) on 2026-12-14. The
+connector's authenticated user is `uddieee33-8546` (default team
+`team_IeXqymi7AE2YIwk6vWqSUL9R`); `list_projects` and `list_deployments` return
+empty lists, and both `create_project` calls (team scope and personal scope)
+were refused with "Access denied … the account lacks permission for this
+action". The credential validates, so this is a scope problem, not a bad token.
+
+To finish the deployment, either:
+
+1. grant the Vercel integration write access to the account (or reconnect it
+   with a token that can create projects and deployments), then ask again; or
+2. create the project `sornio-r29-review` in the Vercel dashboard with the
+   settings in §3 and give me the project ID — `create_deployment` against an
+   existing project may then be permitted.
+
+The Basic Auth credential generated for the deployment is stored as the
+encrypted `REVIEW_BASIC_PASS` environment variable; it is not repeated here.
 
 ## 1. What would be published
 
