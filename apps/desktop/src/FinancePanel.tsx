@@ -414,13 +414,18 @@ export function FinancePanel({ activeTab, onTabChange, session, disabled, onLock
       <option value="pa">ਪੰਜਾਬੀ</option>
       <option value="as">অসমীয়া</option>
     </select>
-    <div className="finance-tabs" role="tablist" aria-label="Financial reports" onKeyDown={event => {
-      const index = TABS.indexOf(tab);
-      if (index >= 0) handleTabKeyDown(event, index);
-    }}>
-      {TABS.map((id, index) => <button key={id} id={`finance-tab-${id}`} ref={element => { tabButtons.current[index] = element; }} type="button" role="tab"
-        aria-selected={tab === id} aria-controls="finance-tabpanel" tabIndex={tab === id ? 0 : -1} className={tab === id ? 'selected' : undefined}
-        disabled={disabled || busy} onClick={() => { version.current += 1; onTabChange(id); setHistory([]); }}>{translate(TAB_LABELS[id])}</button>)}
+    {/* R28.5: nine reports are destinations, not nine equal primary buttons. An
+        underline tab strip reads as one list, keeps every label on one row at
+        desktop widths and gives the report itself the room to breathe. */}
+    <div className="workspace-tabs-bar">
+      <div className="finance-tabs" role="tablist" aria-label="Financial reports" onKeyDown={event => {
+        const index = TABS.indexOf(tab);
+        if (index >= 0) handleTabKeyDown(event, index);
+      }}>
+        {TABS.map((id, index) => <button key={id} id={`finance-tab-${id}`} ref={element => { tabButtons.current[index] = element; }} type="button" role="tab"
+          aria-selected={tab === id} aria-controls="finance-tabpanel" tabIndex={tab === id ? 0 : -1} className={tab === id ? 'selected' : undefined}
+          disabled={disabled || busy} onClick={() => { version.current += 1; onTabChange(id); setHistory([]); }}>{translate(TAB_LABELS[id])}</button>)}
+      </div>
     </div>
     <div id="finance-tabpanel" role="tabpanel" aria-labelledby={`finance-tab-${tab}`} tabIndex={0}>
     <fieldset disabled={disabled || busy}>

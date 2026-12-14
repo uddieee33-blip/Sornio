@@ -16,7 +16,7 @@ import typescript from 'eslint-config-next/typescript';
 
 /** Build output and dependencies are generated, never authored. */
 const ignores = {
-  ignores: ['.next/**', '.cache/**', 'out/**', 'build/**', 'dist/**', 'coverage/**', '**/node_modules/**', '**/dist/**', '**/target/**', 'next-env.d.ts', 'apps/mobile/**'],
+  ignores: ['.next/**', '.cache/**', 'out/**', 'build/**', 'dist/**', 'coverage/**', '**/node_modules/**', '**/dist/**', '**/review-dist/**', '**/target/**', 'next-env.d.ts', 'apps/mobile/**'],
 };
 
 const config = [
@@ -32,6 +32,14 @@ const config = [
     // The preset scopes its rules by glob; make sure our source extensions are
     // actually linted when ESLint is invoked as `eslint .`.
     files: ['**/*.{ts,tsx,js,jsx,mjs}'],
+  },
+  {
+    // `review/sha256.js` and `review/storage.js` are fragments that
+    // `review/generate-bridge.mjs` concatenates into `review/bridge.js`; each is
+    // deliberately incomplete on its own, so "unused" at fragment level is
+    // expected rather than a defect.
+    files: ['apps/desktop/review/*.js'],
+    rules: { '@typescript-eslint/no-unused-vars': 'off' },
   },
   {
     // Next.js loads `next.config.js` as CommonJS, and `postcss.config.js` /

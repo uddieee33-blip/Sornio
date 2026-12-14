@@ -108,6 +108,12 @@ export function CheckoutPanel({ active = true, openReceipts = 0, username, disab
   const [discountValue, setDiscountValue] = useState('');
   const [discountReason, setDiscountReason] = useState('');
   const [discountApprover, setDiscountApprover] = useState('');
+  /**
+   * R28.5 progressive disclosure: the optional discount form is collapsed until
+   * the cashier asks for it. A 350px form on every sale made the till look
+   * complicated; the common no-discount sale now shows one quiet action.
+   */
+  const [discountFormOpen, setDiscountFormOpen] = useState(false);
   const [clearCartPrompt, setClearCartPrompt] = useState(false);
   const [search, setSearch] = useState('');
   const [taxDraft, setTaxDraft] = useState<{ baseDefault: string; value: string } | null>(null);
@@ -221,6 +227,7 @@ export function CheckoutPanel({ active = true, openReceipts = 0, username, disab
     setClearCartPrompt(false); setCart([]); setTax(defaultTaxStr); setTender('cash'); setCustomer(''); setSearch(''); setCashReceived('');
     setPaymentAmounts({ cash: '', upi: '', card: '', credit: '' }); setPaymentReferences({ upi: '', card: '' });
     setCreditCustomer(null); setDiscounts([]); setDiscountApprover(''); setDiscountValue(''); setDiscountReason('');
+    setDiscountFormOpen(false);
     setFrozenReview(null); updatePendingReview(null); clearHeldContext();
   }, [clearHeldContext, defaultTaxStr, setTax, setFrozenReview, updatePendingReview]);
   const restoreHeld = useCallback((resumed: ResumedBill) => {
@@ -507,7 +514,7 @@ export function CheckoutPanel({ active = true, openReceipts = 0, username, disab
       if (!mounted.current) return;
       remember(null); setInvoice(null); setInvoicePayments([]); setFrozenReview(null); setRefused(false);
       pendingFocus.current = { kind: 'search', select: false };
-      if (saved) { clearHeldContext(); setCashReceived(''); setPaymentAmounts({ cash: '', upi: '', card: '', credit: '' }); setPaymentReferences({ upi: '', card: '' }); setCart([]); setTax(defaultTaxStr); setTender('cash'); setCustomer(''); setSearch(''); setDiscounts([]); setDiscountApprover(''); }
+      if (saved) { clearHeldContext(); setCashReceived(''); setPaymentAmounts({ cash: '', upi: '', card: '', credit: '' }); setPaymentReferences({ upi: '', card: '' }); setCart([]); setTax(defaultTaxStr); setTender('cash'); setCustomer(''); setSearch(''); setDiscounts([]); setDiscountApprover(''); setDiscountFormOpen(false); }
       const state = await invoke<CashierState>('read_cashier_state');
       if (mounted.current) {
         apply(state, { explicitRefresh: true }); setFailed(false);
@@ -601,7 +608,7 @@ export function CheckoutPanel({ active = true, openReceipts = 0, username, disab
     const reason = discountReason.trim();
     if (!reason) { setFailed(true); setMessage('Give the discount a reason.'); return; }
     setDiscounts(list => [...list, { lineIndex, kind: discountKind, basisPoints, amountPaise, reason }]);
-    setDiscountValue(''); setDiscountReason('');
+    setDiscountValue(''); setDiscountReason(''); setDiscountFormOpen(false);
   }, [discountKind, discountLine, discountValue, discountReason, cart.length]);
   const removeDiscount = useCallback((index: number) => setDiscounts(list => list.filter((_, i) => i !== index)), []);
 
@@ -1327,7 +1334,7 @@ export function CheckoutPanel({ active = true, openReceipts = 0, username, disab
               <button type="button" className="quiet-button" aria-label={`Remove discount ${index + 1}`} onClick={() => removeDiscount(index)}>Remove</button>
             </li>
           ))}</ul> : <p className="muted">No discounts on this sale.</p>}
-          <div className="discount-form">
+          {discountFormOpen ? <div className="discount-form">
             <label htmlFor="discount-kind">Discount type</label>
             <select id="discount-kind" value={discountKind} onChange={event => setDiscountKind(event.target.value as NativeDiscount['kind'])}>
               <option value="item_percent">Item · % off</option>
@@ -1341,8 +1348,11 @@ export function CheckoutPanel({ active = true, openReceipts = 0, username, disab
             <input id="sale-discount-value" inputMode="decimal" maxLength={24} value={discountValue} onChange={event => setDiscountValue(event.target.value)} placeholder={discountKind.endsWith('_percent') ? '0' : '0.00'}/>
             <label htmlFor="sale-discount-reason">Reason (required)</label>
             <input id="sale-discount-reason" maxLength={500} value={discountReason} onChange={event => setDiscountReason(event.target.value)} placeholder="e.g. Damaged packaging"/>
-            <button type="button" disabled={cart.length === 0} onClick={addDiscount}>Add discount</button>
-          </div>
+            <div className="discount-form-actions">
+              <button type="button" disabled={cart.length === 0} onClick={addDiscount}>Apply discount</button>
+              <button type="button" className="quiet-button" onClick={() => setDiscountFormOpen(false)}>Cancel</button>
+            </div>
+          </div> : <button type="button" className="quiet-button" onClick={() => setDiscountFormOpen(true)}>Add discount</button>}
           {!canApproveDiscounts ? <p className="field-hint">Only a signed-in owner or manager can complete a discounted sale. Remove the discount or ask them to sign in.</p> : <p className="field-hint">You can authorise this discount. It is recorded with the sale.</p>}
         </fieldset>
         </div>

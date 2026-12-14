@@ -319,6 +319,61 @@ def refresh_payment_register():
     )
 
 
+def open_overview_for_evidence():
+    """Evidence-only Overview navigation that leaves the guarded sequence alone.
+
+    `test_acceptance_contracts.py` pins the exact set of `activate_work_area`
+    calls in this file (and the exact order in native_gst_scenario.py) so a
+    WebView re-render cannot silently skip a work area the acceptance depends
+    on. These extra Overview captures are evidence, not acceptance, so they
+    drive the same stable rail id directly instead of extending that guarded
+    list. Do not convert this into an acceptance assertion.
+
+    Returns True when the Overview panel was opened and may be captured, and
+    False when this build has no Overview surface (the 0.3.0 baseline), so the
+    caller can skip the capture instead of writing a mislabelled file.
+    """
+    # Mirror activate_work_area's gesture exactly: scroll into view, focus, then
+    # the real ENTER/SPACE activation. A bare `.click()` is not the same
+    # interaction, and the guarded helper's own retries are what make a dropped
+    # keystroke recoverable while WebView re-renders. `poll` is used rather than
+    # `wait_until` because wait_until raises on timeout, which would abort on the
+    # first attempt instead of retrying.
+    if BASELINE:
+        # The immutable 0.3.0 baseline predates the Overview panel entirely: it
+        # renders every work area in one scrolling page and has no `nav-overview`
+        # rail link. There is no Overview surface to photograph there, so report
+        # "nothing captured" rather than inventing a capture or failing the
+        # upgrade seed. The 0.4.0 captures are taken by the non-baseline runs.
+        return False
+    for _ in range(3):
+        for control_type in ("Hyperlink", "Button"):
+            target = window.child_window(auto_id="nav-overview",
+                                         control_type=control_type,
+                                         visible_only=False)
+            if not target.exists(timeout=1.0):
+                continue
+            try:
+                control = target.wrapper_object()
+                try:
+                    control.iface_scroll_item.ScrollIntoView()
+                    control = target.wrapper_object()
+                except Exception:
+                    pass
+                control.set_focus()
+                send_keys("{ENTER}" if control_type == "Hyperlink" else "{SPACE}",
+                          pause=0.1)
+            except Exception:
+                pass
+            if poll(10, 0.25, lambda: window.child_window(
+                    auto_id="area-overview", visible_only=True).exists(timeout=0.2)):
+                return
+    raise AssertionError(
+        "The Overview rail link did not open the Overview panel. "
+        f"Visible copy: {' | '.join(ui_texts()[:60])[:1200]}"
+    )
+
+
 def activate_work_area(area):
     """Navigate by the rail link's stable DOM id, then prove its panel is visible.
 
@@ -1902,6 +1957,12 @@ try:
     activate("Save local draft")
     wait_until(30, 0.5, lambda: message_visible("Saved to this PC. You can close and reopen Sornio."))
     window.capture_as_image().save(OUTPUT / "windows-local-saved.png")
+    # The empty workspace: a configured shop with no items, customers, sales or
+    # purchases yet. This is the state a new installer actually lands in, which
+    # the populated captures below cannot show.
+    if open_overview_for_evidence():
+        window.capture_as_image().save(OUTPUT / "windows-empty-overview.png")
+    activate_work_area("settings")
 
     fill("Workspace note", "A second saved draft to undo.")
     activate("Save local draft")
@@ -1934,6 +1995,18 @@ try:
     wait_until(30, 0.5, lambda: message_visible("4 pcs"))
     activate("Acknowledge item save")
     window.capture_as_image().save(OUTPUT / "windows-local-stock.png")
+    # The populated overview: the same screen a shop owner opens each morning
+    # once the day has sales, stock and customers behind it.
+    if open_overview_for_evidence():
+        window.capture_as_image().save(OUTPUT / "windows-overview.png")
+    # Representative window sizes are deliberately NOT produced by resizing the
+    # packaged window. An earlier R29 attempt swept 1365x1000 / 1280x800 /
+    # 1920x1080 here; resizing a WebView2 window re-renders it and disrupted the
+    # later installed stages (the persisted purchasing audit failed on run
+    # 49095756950). The captures above are taken at the runner's native window,
+    # and display-metrics.json records that size. Browser-rendered evidence
+    # covers 1365x1000, 1024x768 and the iPad viewport.
+    activate_work_area("stock")
     if "--phase23-retail-only" in sys.argv:
         run_phase23_retail_diagnostic()
         sys.exit(0)

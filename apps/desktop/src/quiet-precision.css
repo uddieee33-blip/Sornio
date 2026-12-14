@@ -157,6 +157,61 @@ button:disabled { opacity: 0.55; }
   line-height: 1.45;
 }
 
+/*
+ * R28.5 readability floor. The legacy stylesheet carried 9–11px chrome text
+ * that a cashier had to lean in to read across a counter. These token-driven
+ * overrides make the floor explicit: no interface text below 11px, and no
+ * working content (hints, notes, status, table-adjacent copy) below 12px.
+ * `scripts/verify-type-floor.mjs` guards the contract.
+ */
+.eyebrow,
+.rail-group-label,
+.rail-bottom,
+.rail-bottom p,
+.revision,
+.review-label,
+.chip,
+.small-chip,
+.onboarding-badge,
+.form-footer p,
+.side-panel .footnote {
+  font-size: var(--text-3xs);
+}
+.eyebrow { letter-spacing: 0.1em; }
+.rail-group-label { letter-spacing: 0.08em; }
+.panel-note,
+.field-hint,
+.status-panel strong,
+.status-panel p,
+.workspace-name > span:last-child,
+.operator-context,
+.topbar-actions button,
+.topbar-search,
+.onboarding-jump-btn,
+.status-pill,
+.side-panel p,
+.side-panel li,
+.side-panel h3,
+.access-hint,
+.access-footnote,
+.history-notice,
+.role-matrix-sub,
+.csv-error-list,
+.compact-audit-list li {
+  font-size: var(--text-2xs);
+}
+.rail nav a,
+.rail nav a[href] { font-size: var(--text-2xs); }
+
+/* The optional discount form is disclosed on request; its actions stay inline. */
+.discount-form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  margin-top: 4px;
+}
+
 @media (max-width: 820px) {
   .panel, .side-panel { padding: 20px; }
   .customer-panel table, .supplier-panel table, .finance-panel table { min-width: 520px; }

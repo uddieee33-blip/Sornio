@@ -392,10 +392,13 @@ def run(ui):
     for sku in ("GST-P1", "GST-P2"):
         fill("Search items for sale", sku)
         keys("{ENTER}", pause=0.2)
+    # R28.5 progressive disclosure: the optional discount form is collapsed
+    # until the cashier asks for it. Open it before choosing the discount type.
+    activate("Add discount")
     select_discount_type()
     fill("Amount off (₹)", "3")
     fill("Reason (required)", "Synthetic GST acceptance discount")
-    activate("Add discount")
+    activate("Apply discount")
     select_split_tender()
     # For a retail/split tender the credit-customer lookup only renders once a
     # credit split amount is present (CheckoutPanel needsCreditCustomer requires

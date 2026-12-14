@@ -34,7 +34,7 @@ import { errorCode, errorMessage } from './access';
 import { I18nProvider, LanguagePicker, useI18n } from './i18n';
 import { AppearancePicker } from './AppearancePicker';
 import { getAppearance, type AppearanceMode } from './appearance';
-import { SettingsCategoryHeader, SettingsHub, settingsCategoriesFor, type SettingsCategory } from './SettingsHub';
+import { SettingsCategoryHeader, SettingsHub, settingsCategoriesFor, hasVisibleSettingsCategory, type SettingsCategory, type SettingsReadiness } from './SettingsHub';
 import {
   IconChevron, IconCounter, IconCustomers, IconFinance, IconPayments,
   IconOverview, IconSearch, IconSettings, IconStock, IconSuppliers, IconTables,
@@ -87,12 +87,12 @@ function App({ onLocked, session }: { onLocked: (detail?: string) => void; sessi
   const restoreFocusRef = useRef<HTMLElement | null>(null);
   useEffect(() => { if (lockPrompt) continueLockRef.current?.focus(); }, [lockPrompt]);
   useEffect(() => { if (reopenPrompt) keepEditingRef.current?.focus(); }, [reopenPrompt]);
+  // A staff session never reaches the owner-only categories, and the owner
+  // returning must not find the last staff selection still active.
   const [settingsOwner, setSettingsOwner] = useState(owner);
   if (settingsOwner !== owner) {
     setSettingsOwner(owner);
-    if (settingsCategory !== 'all' && !settingsCategoriesFor(owner).some(category => category.id === settingsCategory)) {
-      setSettingsCategory('all');
-    }
+    if (settingsCategory !== 'all') setSettingsCategory('all');
   }
   function dismissPrompt(kind: 'lock' | 'reopen') {
     if (kind === 'lock') setLockPrompt(false); else setReopenPrompt(false);
@@ -123,6 +123,25 @@ function App({ onLocked, session }: { onLocked: (detail?: string) => void; sessi
   const [workstationSettings, setWorkstationSettings] = useState<WorkstationSettings>(defaultWorkstationSettings);
   const [printers, setPrinters] = useState<LocalPrinterInfo[]>([]);
   const [shopProfile, setShopProfile] = useState<ShopProfile | null>(null);
+  // R28.5: only categories whose panel actually renders may be reachable. A
+  // store that has not finished onboarding must not see an empty "Billing and
+  // taxes" heading, and a category that becomes available later (first saved
+  // draft, completed shop profile) must return to the landing without a reload.
+  // The list is recomputed whenever readiness changes; `effectiveSettingsCategory`
+  // below is what keeps a stale selection from pointing at a hidden category.
+  const settingsReadiness: SettingsReadiness = {
+    snapshot: Boolean(native && snapshot),
+    shopProfile: Boolean(native && snapshot && shopProfile && (shopProfile.onboardingCompleted || !owner)),
+  };
+  const visibleSettingsCategories = settingsCategoriesFor(owner)
+    .filter(category => hasVisibleSettingsCategory(category.id, settingsReadiness));
+  // Derived during render rather than corrected in an effect: a selection that
+  // is no longer reachable simply reads as the full list, so no cascading
+  // setState is needed and the page can never show a hidden category.
+  const effectiveSettingsCategory = settingsCategory !== 'all'
+    && !visibleSettingsCategories.some(category => category.id === settingsCategory)
+    ? 'all'
+    : settingsCategory;
   const [backupConfig, setBackupConfig] = useState<BackupConfig | null>(null);
   const [staffCount, setStaffCount] = useState(1);
   const [productCount, setProductCount] = useState<number | null>(null);
@@ -498,7 +517,7 @@ function App({ onLocked, session }: { onLocked: (detail?: string) => void; sessi
         <button type="button" className="quiet-button topbar-search" disabled={busy} aria-keyshortcuts="Control+K Meta+K" onClick={() => setPaletteOpen(true)}><IconSearch/><span className="topbar-action-label">{t('Find a task')}</span><kbd aria-hidden="true">Ctrl K</kbd></button>
         <span className="chip"><span className="status-dot"/> {t('On this PC')}</span><button type="button" className="quiet-button" disabled={busy} onClick={() => void lock()}>{t('Lock workspace')}</button></div></header>
       <div className={workArea === 'counter' ? 'page counter-page' : 'page'}>
-        <div className="heading"><div><p className="eyebrow">{t('SORNIO FOR WINDOWS')}</p><h1 id="page-heading">{areaTitle}</h1><p className="intro">{areaDescription}</p></div><span className="review-label">{t('Use test data only')}</span></div>
+        <div className="heading"><div><h1 id="page-heading">{areaTitle}</h1><p className="intro">{areaDescription}</p></div><span className="review-label">{t('Use test data only')}</span></div>
         <section className="status-panel" aria-label="Local storage status"><span className="status-icon" aria-hidden="true">↳</span><div><strong>{status === 'opening' ? t('Opening local storage') : snapshot ? t('Your draft stays on this device') : native ? t('Local storage needs attention') : t('Installed app required')}</strong><p role={status === 'error' ? 'alert' : 'status'} aria-live="polite">{translate(message)}</p></div><span className="revision">{snapshot ? t('Revision {{0}}', [snapshot.revision]) : t('Local only')}</span></section>
         {lockPrompt ? <section className="panel lock-prompt" role="group" aria-label="Lock unsaved workspace" onKeyDown={event => { if (event.key === 'Escape' && !busy) { event.preventDefault(); dismissPrompt('lock'); } }}><p>{t('Locking will discard your unsaved edits. Save them first, or discard them to lock.')}</p><button ref={continueLockRef} className="quiet-button" type="button" disabled={busy} onClick={() => dismissPrompt('lock')}>{t('Continue editing')}</button><button type="button" disabled={busy} onClick={() => void lock(true)}>{t('Discard edits and lock')}</button></section> : null}
         <section id="area-overview" tabIndex={-1} aria-label="Overview" aria-labelledby="page-heading" hidden={workArea !== 'overview'}>
@@ -573,8 +592,8 @@ function App({ onLocked, session }: { onLocked: (detail?: string) => void; sessi
         <section id="area-operations" tabIndex={-1} aria-label="Payments and closing" aria-labelledby="page-heading" hidden={workArea !== 'operations'}>{native && snapshot ? <RetailPanel session={session} disabled={busy} refreshToken={retailRefresh} workstationSettings={workstationSettings} shopProfile={shopProfile} onChanged={retailChanged} onBusyChange={setRetailBusy} onDirtyChange={setRetailDirty}/> : null}</section>
         <section id="area-finance" tabIndex={-1} aria-label="Financial management" aria-labelledby="page-heading" hidden={workArea !== 'finance'}>{native && snapshot && canSeeFinance ? <FinancePanel activeTab={financeTab} onTabChange={setFinanceTab} session={session} disabled={busy} onLocked={onLocked} onBusyChange={setFinanceBusy} onDirtyChange={setFinanceDirty} onGstChanged={refreshCheckout}/> : null}</section>
         <section id="area-settings" tabIndex={-1} aria-label="Business and access" aria-labelledby="page-heading" hidden={workArea !== 'settings'}>
-        <SettingsHub active={settingsCategory} owner={owner} onSelect={setSettingsCategory}/>
-        <div className="settings-category" hidden={settingsCategory !== 'all' && settingsCategory !== 'my-business'}>
+        <SettingsHub active={effectiveSettingsCategory} owner={owner} onSelect={setSettingsCategory} visibleCategories={visibleSettingsCategories.map(category => category.id)}/>
+        <div className="settings-category" hidden={effectiveSettingsCategory !== 'all' && effectiveSettingsCategory !== 'my-business'}>
           <SettingsCategoryHeader category="my-business"/>
         <div className="workspace-grid">
           {owner ? <form className="panel" onSubmit={(event) => void save(event)}>
@@ -598,7 +617,7 @@ function App({ onLocked, session }: { onLocked: (detail?: string) => void; sessi
           <aside className="side-panel"><p className="eyebrow">{t("A STRONGER FOUNDATION")}</p><h2>{t("A home on")}<br/>{t("your desktop.")}</h2><p>{t("The app screens are included in the Windows package. Opening this workspace does not load the public website.")}</p><div className="divider"/><h3>{t("What this review includes")}</h3><ul><li>{t("Local draft save and reopen")}</li><li>{t("Encrypted device storage")}</li><li>{t("Password lock and unlock")}</li><li>{t("Local item and stock entry")}</li><li>{t("Cash and credit checkout")}</li></ul><p className="footnote">{t("Owner and staff access is enforced on this PC. LAN pairing and cloud backup are not enabled. This review does not replace your current business records.")}</p></aside>
         </div>
         </div>
-        <div className="settings-category" hidden={settingsCategory !== 'all' && settingsCategory !== 'billing-taxes'}>
+        <div className="settings-category" hidden={!(settingsReadiness.shopProfile && (effectiveSettingsCategory === 'all' || effectiveSettingsCategory === 'billing-taxes'))}>
           <SettingsCategoryHeader category="billing-taxes"/>
         {native && snapshot && shopProfile && (shopProfile.onboardingCompleted || !owner) ? (
           <ShopOnboardingPanel
@@ -614,31 +633,31 @@ function App({ onLocked, session }: { onLocked: (detail?: string) => void; sessi
           />
         ) : null}
         </div>
-        <div className="settings-category" hidden={settingsCategory !== 'all' && settingsCategory !== 'payments'}>
+        <div className="settings-category" hidden={effectiveSettingsCategory !== 'all' && effectiveSettingsCategory !== 'payments'}>
           <SettingsCategoryHeader category="payments"/>
           <div className="panel settings-shortcuts">
             <p className="muted">{t('Cash, UPI and card amounts are recorded at the counter and reviewed in Payments & closing.')}</p>
             <button type="button" className="quiet-button" disabled={busy} onClick={() => navigateTo('operations')}>{t('Open Payments & closing')}</button>
           </div>
         </div>
-        <div className="settings-category" hidden={settingsCategory !== 'all' && settingsCategory !== 'language-appearance'}>
+        <div className="settings-category" hidden={!(settingsReadiness.snapshot && (effectiveSettingsCategory === 'all' || effectiveSettingsCategory === 'language-appearance'))}>
           <SettingsCategoryHeader category="language-appearance"/>
         {native && snapshot ? <div className="panel"><LanguagePicker disabled={busy}/><AppearancePicker mode={appearance} disabled={busy} onSaved={setAppearance}/></div> : null}
         </div>
-        <div className="settings-category" hidden={settingsCategory !== 'all' && settingsCategory !== 'printing-devices'}>
+        <div className="settings-category" hidden={!(settingsReadiness.snapshot && (effectiveSettingsCategory === 'all' || effectiveSettingsCategory === 'printing-devices'))}>
           <SettingsCategoryHeader category="printing-devices"/>
         {native && snapshot ? <WorkstationSettingsPanel owner={owner} disabled={busy} settings={workstationSettings} printers={printers} onSaved={setWorkstationSettings} onPrintersChanged={setPrinters} onLocked={onLocked} onBusyChange={setWorkstationBusy} onDirtyChange={setWorkstationDirty}/> : null}
         </div>
-        {owner ? <div className="settings-category" hidden={settingsCategory !== 'all' && settingsCategory !== 'staff-permissions'}>
+        {owner ? <div className="settings-category" hidden={!(settingsReadiness.snapshot && (effectiveSettingsCategory === 'all' || effectiveSettingsCategory === 'staff-permissions'))}>
           <SettingsCategoryHeader category="staff-permissions"/>
         {native && snapshot ? <StaffPanel disabled={busy || credentialDirty} refreshToken={staffRefresh} onBusyChange={setStaffBusy} onDirtyChange={setStaffDirty} onStaffCountChange={setStaffCount}/> : null}
         </div> : null}
-        <div className="settings-category" hidden={settingsCategory !== 'all' && settingsCategory !== 'backup-security'}>
+        <div className="settings-category" hidden={!(settingsReadiness.snapshot && (effectiveSettingsCategory === 'all' || effectiveSettingsCategory === 'backup-security'))}>
           <SettingsCategoryHeader category="backup-security"/>
         {native && snapshot ? <CredentialsPanel owner={owner} disabled={busy} blockedByDraft={otherDirty} onLocked={onLocked} onBusyChange={setCredentialBusy} onDirtyChange={setCredentialDirty} onStaffChanged={staffChanged}/> : null}
         {native && snapshot && owner ? <BackupPanel configured canConfigureSchedule={owner} backupConfig={backupConfig} onBackupConfigChange={setBackupConfig} disabled={busy || staffDirty || catalogDirty || draftDirty || checkoutDirty || customerDirty || retailDirty || supplierDirty || credentialDirty} onBusyChange={setBackupBusy} onDirtyChange={setBackupDirty} onRestored={onLocked} onLocked={onLocked}/> : null}
         </div>
-        {owner ? <div className="settings-category" hidden={settingsCategory !== 'all' && settingsCategory !== 'advanced'}>
+        {owner ? <div className="settings-category" hidden={!(settingsReadiness.snapshot && (effectiveSettingsCategory === 'all' || effectiveSettingsCategory === 'advanced'))}>
           <SettingsCategoryHeader category="advanced"/>
         {native && snapshot ? <SavedCopies revision={snapshot.revision} disabled={busy} dirty={draftDirty} onLocked={onLocked} onRestore={(source) => void restore(source)}/> : null}
         </div> : null}</section>
