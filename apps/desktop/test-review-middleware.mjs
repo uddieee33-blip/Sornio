@@ -33,9 +33,9 @@ const basic = (user, pass) => `Basic ${btoa(`${user}:${pass}`)}`;
 test('correct credentials pass and wrong credentials are refused', async () => {
   process.env.REVIEW_BASIC_AUTH = '1';
   process.env.REVIEW_BASIC_USER = 'sornio';
-  process.env.REVIEW_BASIC_PASS = 'coW4mhXdtSp3acY72m';
+  process.env.REVIEW_BASIC_PASS = 'review-test-secret';
   const { default: middleware } = await load();
-  assert.equal(await middleware(request(basic('sornio', 'coW4mhXdtSp3acY72m'))), undefined);
+  assert.equal(await middleware(request(basic('sornio', 'review-test-secret'))), undefined);
   const refused = await middleware(request(basic('sornio', 'wrong')));
   assert.equal(refused.status, 401);
   assert.match(refused.headers.get('www-authenticate'), /Basic realm="Sornio R29 review"/);
@@ -44,7 +44,7 @@ test('correct credentials pass and wrong credentials are refused', async () => {
 test('a missing or malformed header is refused without throwing', async () => {
   process.env.REVIEW_BASIC_AUTH = '1';
   process.env.REVIEW_BASIC_USER = 'sornio';
-  process.env.REVIEW_BASIC_PASS = 'coW4mhXdtSp3acY72m';
+  process.env.REVIEW_BASIC_PASS = 'review-test-secret';
   const { default: middleware } = await load();
   assert.equal((await middleware(request(null))).status, 401);
   assert.equal((await middleware(request('Bearer token'))).status, 401);

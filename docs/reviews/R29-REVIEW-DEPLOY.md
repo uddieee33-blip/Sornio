@@ -1,8 +1,10 @@
 # R29 — hosted review deployment (prepared, not deployed)
 
-**Status: prepared and verified locally; the founder authorized deployment with
-edge Basic Auth; the Vercel token in this conversation is read-only, so the
-deployment itself is blocked.** See §0.
+**Status: prepared and verified locally. The founder authorized deployment with
+edge Basic Auth, then chose to skip the hosted deployment** — the Vercel token in
+this conversation is read-only, so nothing was published. The review runs on the
+sandboxed preview (`:1421`) and persistent hosting remains an outstanding gate.
+See §0.
 
 ## 0. Deployment attempt and blocker
 
@@ -13,16 +15,15 @@ empty lists, and both `create_project` calls (team scope and personal scope)
 were refused with "Access denied … the account lacks permission for this
 action". The credential validates, so this is a scope problem, not a bad token.
 
-To finish the deployment, either:
+The founder was offered two ways to finish the deployment — grant the
+integration write access, or create the `sornio-r29-review` project in the
+dashboard and share its ID — and chose to **skip the hosted deployment for now**.
+No Vercel project, deployment, domain or environment variable was created. The
+settings in §3 and the middleware in §5 remain ready for a later authorization.
 
-1. grant the Vercel integration write access to the account (or reconnect it
-   with a token that can create projects and deployments), then ask again; or
-2. create the project `sornio-r29-review` in the Vercel dashboard with the
-   settings in §3 and give me the project ID — `create_deployment` against an
-   existing project may then be permitted.
-
-The Basic Auth credential generated for the deployment is stored as the
-encrypted `REVIEW_BASIC_PASS` environment variable; it is not repeated here.
+A Basic Auth password was generated for the deployment and is **not** stored
+anywhere: no Vercel environment variable was written, and the value is discarded.
+If the deployment is authorized later, generate a fresh password then.
 
 ## 1. What would be published
 
