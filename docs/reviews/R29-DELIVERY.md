@@ -384,7 +384,12 @@ the checkout's review action never enabled. The same job passed at `5842d92`,
 `docs/reviews/**`, and its `local-windows` and Phase 23 jobs both passed. This is
 a UI-timing flake on a hosted runner, not a wrong result: no assertion failed,
 the step wrote its own window-state diagnostic, and the remedy is a re-run.
-**It is not counted as a pass** and it is the only failed step in that run.
+**It is not counted as a pass** and it is the only failed step in that run. The
+remedy was applied: run `49182534231` at `5fcda02` (which differs from `6872b5d`
+only in `docs/reviews/**`) completed **`success`** with the same GST job green —
+`local-windows`, installed GST and Phase 23 all passed. That confirms a timing
+flake rather than a product defect, and it is recorded here rather than used to
+imply the step is deterministic.
 
 **Branch head vs qualified candidate.** The green run `49171309686` is at
 `6872b5d`, the branch head when this report was finalized. Any later head must
