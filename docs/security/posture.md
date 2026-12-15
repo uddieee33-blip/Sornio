@@ -79,9 +79,11 @@ as a design judgement rather than a verified property.
   `test-*.py`, `verify:security`, `verify:replication`, `verify-appearance`,
   `verify-windows-release`, `verify-desktop-*`, `verify-purchasing-protocol`,
   typecheck, lint.
-- **Edited, parsed only (no Rust toolchain here):** `gst.rs`, `gst_tests.rs`,
-  `purchasing.rs`, `purchasing_tests.rs`, `recovery.rs`, `recovery/tests.rs`,
-  `gst-schema.sql`. The first compile is in CI; see `findings-register.md` F-14
-  and `R30-DELIVERY.md` §6.
+- **Compiled and executed by CI on `3b17151` (R30.1):** the Rust edits
+  (`gst.rs`, `gst_tests.rs`, `purchasing.rs`, `purchasing_tests.rs`,
+  `recovery.rs`, `recovery/tests.rs`, `gst-schema.sql`) passed debug + release
+  on Linux, macOS and Windows, `cargo fmt --check` included. The first compile
+  found one test-only regression, fixed in `3b17151` — `findings-register.md`
+  F-17; evidence in `R30-DELIVERY.md` §9.
 - **Configuration only (no gate added yet):** workflow SHA pins, dependabot
   entries, the mobile audit step in `ci.yml`.
