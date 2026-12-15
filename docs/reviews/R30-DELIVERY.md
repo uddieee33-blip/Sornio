@@ -260,6 +260,18 @@ product code the qualification covers is unchanged. Before relying on this
 record, re-run `git diff --name-only 3b17151..HEAD` and confirm it is
 documentation only.
 
+### 9.3b Docs-only follow-up heads
+
+Documentation commits made after `3b17151` (`c54a1ee`, `521b5f8`, `f2a9e8a`,
+`20663d4`) each trigger their own PR workflow set, because `pull_request` path
+filters match the whole PR diff against its base rather than the last commit.
+The `3b17151` runs in §9.3 remain the exact-candidate evidence; the
+documentation-head runs are supplementary. As of finalisation the `20663d4` set
+was in progress (Replication PostgreSQL `49554221472` already passed), and the
+`c54a1ee`/`f2a9e8a`/`521b5f8` sets were being superseded by the newer head.
+This is not claimed as a failure or a pass for the docs heads; it is recorded
+so a reader knows which runs to trust for the code.
+
 ### 9.4 Successful result comparison (historical vs new)
 
 | Check | `f0ae829` (historical) | `3b17151` (new evidence) |
