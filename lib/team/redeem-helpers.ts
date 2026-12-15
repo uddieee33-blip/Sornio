@@ -28,21 +28,28 @@ export function inviteLooksLive(row: unknown): row is TeamInviteRow {
   return true;
 }
 
-/** The teammate's arrival in the owner's audit trail. Best-effort by design. */
+/** One actor-attributed application note after the atomic redemption commits. */
 export async function auditLogsInsertNote(
   admin: SupabaseClient,
   entry: { tenantId: string; actorUserId: string; action: string; entityId?: string | null; details?: Record<string, unknown> },
 ): Promise<void> {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(entry.actorUserId)) {
+    console.error('[team-audit] redeem note refused', { code: 'invalid-actor' });
+    return;
+  }
   try {
-    await admin.from('audit_logs').insert({
+    const { error } = await admin.from('audit_logs').insert({
       business_id: entry.tenantId,
       actor_user_id: entry.actorUserId,
       entity_type: 'team',
       entity_id: entry.entityId ?? null,
       action: entry.action,
       details: entry.details ?? null,
+      source: 'application',
     });
+    if (error) console.error('[team-audit] redeem note insert failed', { code: error.code ?? 'unknown' });
   } catch {
     // The join succeeded; a missing audit line must never say otherwise.
+    console.error('[team-audit] redeem note insert failed', { code: 'unreachable' });
   }
 }

@@ -697,6 +697,9 @@ exports.getSessionUser = async () =>
 exports.requireUser = (user) => user;
 exports.apiError = (status, message) => new Response(JSON.stringify({ error: message }), { status });
 `);
+writeFileSync(join(stubDir, 'step-up-server.js'), `
+exports.hasFreshStepUp = async () => globalThis.__verifyProfileFake.stepUp();
+`);
 
 const SECRET = 'a'.repeat(32);
 const OWNER_ID = '0f6f1f7a-2b6c-4d55-9a10-5b0f1a2b3c4d';
@@ -706,11 +709,13 @@ process.env.DUKAANOS_SESSION_SECRET = SECRET;
 const tables = { businesses: [], business_members: [], owner_profiles: [] };
 const violations = [];
 const session = { uid: OWNER_ID, signedOut: false };
+let stepUpAllowed = true;
 let client = createFakeSupabase({ uid: session.uid, tables, violations });
 globalThis.__verifyProfileFake = {
   client: () => client,
   uid: () => session.uid,
   signedOut: () => session.signedOut,
+  stepUp: () => stepUpAllowed,
 };
 const actAs = (uid) => {
   session.uid = uid;
@@ -722,6 +727,7 @@ const actAs = (uid) => {
 nodeModule._resolveFilename = function aliased(request, ...rest) {
   if (request === 'next/headers') return resolveFilename.call(this, join(stubDir, 'headers.js'), ...rest);
   if (request === '@/lib/security/guard') return resolveFilename.call(this, join(stubDir, 'guard.js'), ...rest);
+  if (request === '@/lib/auth/step-up-server') return resolveFilename.call(this, join(stubDir, 'step-up-server.js'), ...rest);
   if (typeof request === 'string' && request.startsWith('@/')) {
     return resolveFilename.call(this, join(outDir, request.slice(2)), ...rest);
   }
@@ -777,15 +783,29 @@ await checkAsync('an anonymous request is refused before anything is read', asyn
 
 await signIn('owner');
 
-await checkAsync('a first save provisions the tenant and stores the profile', async () => {
-  const response = await save(PAYLOAD);
-  const body = await response.json();
+await checkAsync('first onboarding stores the profile without a step-up proof', async () => {
+  const savedProof = stepUpAllowed;
+  stepUpAllowed = false;
+  let response;
+  let body;
+  try {
+    response = await save(PAYLOAD);
+    body = await response.json();
+  } finally {
+    stepUpAllowed = savedProof;
+  }
   assertEqual(response.status, 200, `status (body: ${JSON.stringify(body)})`);
   assertEqual(tables.businesses.length, 1, 'one business row');
   assertEqual(tables.businesses[0].owner_id, OWNER_ID, 'owned by the signed-in user');
   assertEqual(tables.business_members.length, 1, 'one membership row');
   assertEqual(tables.business_members[0].role, 'owner', 'as owner');
   assertEqual(tables.owner_profiles.length, 1, 'one profile row');
+  const createdAudit = tables.audit_logs.find((row) => row.action === 'profile.created');
+  assert(createdAudit, 'first setup creates one audit event');
+  assertEqual(createdAudit.actor_user_id, OWNER_ID, 'audit actor is the signed-in provider user');
+  assertEqual(createdAudit.source, 'application', 'profile event carries application provenance');
+  assert(createdAudit.details.fieldsChanged.includes('upiId'), 'the audit names the changed field');
+  assert(!JSON.stringify(createdAudit.details).includes('cultfitness@okhdfcbank'), 'audit details do not disclose payment data');
   assertEqual(violations.length, 0, `no policy violations (${violations.join('; ')})`);
 });
 
@@ -814,6 +834,14 @@ await checkAsync('setup_complete is derived on the server, not copied from the c
   assertEqual(cash.status, 200, 'cash-only setup succeeds');
   assertEqual(tables.owner_profiles[0].upi_id, null, 'no collection QR destination');
   assertEqual(tables.owner_profiles[0].setup_complete, true, 'completion is derived from required owner and business details');
+  const savedProof = stepUpAllowed;
+  stepUpAllowed = false;
+  try {
+    const ordinary = await save({ ...PAYLOAD, upiId: '', bank: {}, description: 'A routine background refresh.' });
+    assertEqual(ordinary.status, 200, 'a non-sensitive profile refresh does not ask for provider proof');
+  } finally {
+    stepUpAllowed = savedProof;
+  }
 });
 
 await checkAsync('a failed business metadata update cannot report a saved profile', async () => {
@@ -838,6 +866,21 @@ await checkAsync('a silently filtered metadata update cannot report a saved prof
     assertEqual((await response.json()).ok, false, 'no false success without a saved row');
     assertEqual(JSON.stringify(tables), before, 'neither metadata nor profile changed');
   } finally { client = normal; }
+});
+
+await checkAsync('changing stored collection and bank details requires fresh provider proof', async () => {
+  const before = JSON.stringify(tables.owner_profiles[0]);
+  const savedProof = stepUpAllowed;
+  stepUpAllowed = false;
+  try {
+    const response = await save({ ...PAYLOAD, businessName: 'Must wait for confirmation' });
+    const body = await response.json();
+    assertEqual(response.status, 428, 'sensitive change is refused before writes');
+    assertEqual(body.code, 'step-up-required', 'machine-readable prompt signal');
+    assertEqual(JSON.stringify(tables.owner_profiles[0]), before, 'the server-stored profile remains unchanged');
+  } finally {
+    stepUpAllowed = savedProof;
+  }
 });
 
 await checkAsync('a second save updates the one row instead of adding another', async () => {

@@ -21,6 +21,56 @@ updates:
           - minor
           - patch
 
+  # The desktop and mobile companions have their own lockfiles and their own
+  # dependency trees; the root entry alone never saw them.
+  - package-ecosystem: npm
+    directory: '/apps/desktop'
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    labels:
+      - dependencies
+    groups:
+      minor-and-patch:
+        update-types:
+          - minor
+          - patch
+
+  - package-ecosystem: npm
+    directory: '/apps/mobile'
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    labels:
+      - dependencies
+    groups:
+      minor-and-patch:
+        update-types:
+          - minor
+          - patch
+
+  # The two Rust crates are audited by the CI security job; these entries let
+  # Dependabot open the bumps that resolve an advisory instead of only failing.
+  - package-ecosystem: cargo
+    directory: '/packages/local-store'
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    labels:
+      - dependencies
+
+  - package-ecosystem: cargo
+    directory: '/apps/desktop/src-tauri'
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    labels:
+      - dependencies
+
   - package-ecosystem: github-actions
     directory: '/'
     schedule:

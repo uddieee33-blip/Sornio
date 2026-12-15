@@ -41,6 +41,17 @@ function check(label, fn) {
   }
 }
 
+async function checkAsync(label, fn) {
+  try {
+    await fn();
+    passed += 1;
+    console.log(`  ok    ${label}`);
+  } catch (error) {
+    failed += 1;
+    console.error(`  FAIL  ${label}\n        ${error.message}`);
+  }
+}
+
 const assert = (condition, message) => {
   if (!condition) throw new Error(message);
 };
@@ -69,7 +80,7 @@ writeFileSync(
         rootDir: root,
         paths: { '@/*': [`${relative(outDir, root)}/*`] },
       },
-      files: [join(root, 'lib/business-data.ts'), join(root, 'lib/security/session.ts')],
+      files: [join(root, 'lib/business-data.ts'), join(root, 'lib/security/session.ts'), join(root, 'lib/auth/step-up.ts')],
     },
     null,
     2,
@@ -94,6 +105,7 @@ nodeModule._resolveFilename = function aliased(request, ...rest) {
 
 const money = require(join(outDir, 'lib/business-data.js'));
 const session = require(join(outDir, 'lib/security/session.js'));
+const stepUp = require(join(outDir, 'lib/auth/step-up.js'));
 
 // ---------------------------------------------------------------- financials
 const sale = (amount, account = 'revenue', paymentMethod = 'Cash') => ({
@@ -267,10 +279,11 @@ check('start-up classifies the secret and reports the shared error, without logg
   );
 });
 
-check('every session-minting door refuses the same way before it mints', () => {
+check('every session/proof-minting door refuses the same way before it mints', () => {
   const doors = [
     'app/api/auth/session/route.ts',
     'app/api/auth/password/route.ts',
+    'app/api/auth/step-up/route.ts',
     'app/api/team/redeem/route.ts',
     'app/api/team/route.ts',
     'app/api/subscription/route.ts',
@@ -297,6 +310,35 @@ check('/api/health reports the secret’s state without ever sending its value',
   const source = readFileSync(join(root, 'app', 'api', 'health', 'route.ts'), 'utf8');
   assert(source.includes('sessionSecretState'), 'health must classify with the runtime’s own rule');
   assert(!source.includes('${sessionSecret') && !source.includes('${activationSecret') && !source.includes('${trimmed}'), 'health must never interpolate a secret value');
+});
+
+console.log('\nStep-up proof');
+const stepUpSecret = 'step-up-test-secret-that-is-at-least-32-bytes';
+const stepUpUser = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+const stepUpSid = '0123456789abcdef01234567';
+const issuedAt = 1_800_000_000;
+const stepUpToken = await stepUp.createStepUpToken(stepUpUser, stepUpSid, stepUpSecret, issuedAt);
+const claims = JSON.parse(Buffer.from(stepUpToken.split('.')[0], 'base64url').toString('utf8'));
+await checkAsync('step-up proof carries only the user and live sid with a five-minute lifetime', async () => {
+  assertEqual(claims.sub, stepUpUser, 'subject is the verified user');
+  assertEqual(claims.sid, stepUpSid, 'proof binds to the current session id');
+  assertEqual(claims.iat, issuedAt, 'issued-at time');
+  assertEqual(claims.exp - claims.iat, 5 * 60, 'five-minute TTL');
+  assert(/^[a-f0-9]{24}$/.test(claims.nonce), 'fresh random nonce');
+  assertEqual(stepUp.STEP_UP_COOKIE, 'dukaan.stepup', 'separate proof cookie');
+  assert(await stepUp.verifyStepUpToken(stepUpToken, stepUpUser, stepUpSid, stepUpSecret, issuedAt + 299), 'valid just before expiry');
+});
+await checkAsync('step-up proof refuses another account, another sid, and expiry', async () => {
+  assert(!(await stepUp.verifyStepUpToken(stepUpToken, 'bbbbbbbb-cccc-4ddd-8eee-ffffffffffff', stepUpSid, stepUpSecret, issuedAt + 1)), 'wrong account refused');
+  assert(!(await stepUp.verifyStepUpToken(stepUpToken, stepUpUser, stepUpSid + 'x', stepUpSecret, issuedAt + 1)), 'wrong session refused');
+  assert(!(await stepUp.verifyStepUpToken(stepUpToken, stepUpUser, stepUpSid, stepUpSecret, issuedAt + 300)), 'expired at the five-minute boundary');
+});
+await checkAsync('step-up proof fails closed on tampering, a missing secret, and malformed input', async () => {
+  const [payload, signature] = stepUpToken.split('.');
+  assert(!(await stepUp.verifyStepUpToken(`${payload}.${'A'.repeat(signature.length)}`, stepUpUser, stepUpSid, stepUpSecret, issuedAt + 1)), 'tampered signature refused');
+  assert(!(await stepUp.verifyStepUpToken(`${payload.slice(0, -1)}A.${signature}`, stepUpUser, stepUpSid, stepUpSecret, issuedAt + 1)), 'tampered payload refused');
+  assert(!(await stepUp.verifyStepUpToken(stepUpToken, stepUpUser, stepUpSid, null, issuedAt + 1)), 'missing secret refused');
+  assert(!(await stepUp.verifyStepUpToken('malformed', stepUpUser, stepUpSid, stepUpSecret, issuedAt + 1)), 'malformed token refused');
 });
 
 // Restore the environment exactly as it was.

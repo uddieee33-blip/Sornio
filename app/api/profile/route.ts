@@ -35,7 +35,8 @@ import { NextResponse } from 'next/server';
 import { currentIdentity } from '@/lib/auth/identity';
 import { getGuardedServerClient, getSessionUser } from '@/lib/security/guard';
 import { isKnownTemplateId } from '@/lib/portals/registry';
-import { parseProfilePayload, rowFromSnapshot, type ProfileSnapshot } from '@/lib/sync/profile';
+import { parseProfilePayload, rowFromSnapshot, snapshotFromRow, type ProfileSnapshot } from '@/lib/sync/profile';
+import { hasFreshStepUp } from '@/lib/auth/step-up-server';
 import { readStoredProfile } from '@/lib/sync/profile-server';
 /** A profile is eleven short fields; anything larger is not a profile. */
 const MAX_BODY_BYTES = 8 * 1024;
@@ -164,6 +165,37 @@ export async function PUT(request: Request) {
     const business = await ensureBusiness(client, user.id, snapshot);
     if ('error' in business)
         return json({ ok: false, error: 'Could not save the profile.' }, 500);
+    const { data: previousRow, error: previousReadError } = await client
+        .from('owner_profiles')
+        .select('*')
+        .eq('business_id', business.id)
+        .maybeSingle();
+    if (previousReadError)
+        return json({ ok: false, error: 'Could not save the profile.' }, 500);
+    const previous = snapshotFromRow(previousRow);
+    const bankFingerprint = (value: ProfileSnapshot['bank']) => JSON.stringify([
+        value.upiId ?? '',
+        value.bankName ?? '',
+        value.accountHolder ?? '',
+        value.accountNumber ?? '',
+        value.ifsc ?? '',
+    ]);
+    const sensitiveChanged = Boolean(previousRow && (
+        !previous ||
+        previous.upiId !== snapshot.upiId ||
+        bankFingerprint(previous.bank) !== bankFingerprint(snapshot.bank) ||
+        (previous.gstin ?? '') !== (snapshot.gstin ?? '')
+    ));
+    // Compare against the account row, not a local vault timestamp. An empty
+    // first-onboarding row and writes that leave sensitive values untouched do
+    // not ask for another password.
+    if (sensitiveChanged && !(await hasFreshStepUp(user.id))) {
+        return json({
+            ok: false,
+            code: 'step-up-required',
+            error: 'Confirm it’s you before changing collection, bank, or tax details.',
+        }, 428);
+    }
     // Refuse success when tenant metadata fails. These are separate writes;
     // an atomic profile/business transaction still needs a database migration.
     const { data: updatedBusiness, error: businessUpdateError } = await client
@@ -189,6 +221,43 @@ export async function PUT(request: Request) {
     }, { onConflict: 'business_id' });
     if (error)
         return json({ ok: false, error: 'Could not save the profile.' }, 500);
+    const auditFields = (value: ProfileSnapshot) => ({
+        ownerName: value.ownerName,
+        ownerPhone: value.ownerPhone,
+        ownerEmail: value.ownerEmail,
+        gstin: value.gstin ?? '',
+        businessName: value.businessName,
+        description: value.description,
+        templateId: value.templateId,
+        currency: value.currency,
+        timezone: value.timezone,
+        upiId: value.upiId,
+        bank: bankFingerprint(value.bank),
+    });
+    const beforeFields = previous ? auditFields(previous) : null;
+    const afterFields = auditFields(snapshot);
+    const changedFields = beforeFields
+        ? Object.keys(afterFields).filter((field) => beforeFields[field as keyof typeof afterFields] !== afterFields[field as keyof typeof afterFields])
+        : Object.keys(afterFields);
+    if (changedFields.length > 0) {
+        const { error: auditError } = await client.from('audit_logs').insert({
+            business_id: business.id,
+            actor_user_id: user.id,
+            entity_type: 'owner_profile',
+            entity_id: business.id,
+            action: previousRow ? 'profile.updated' : 'profile.created',
+            details: { fieldsChanged: changedFields, sensitiveChanged },
+            source: 'application',
+        });
+        if (auditError) {
+            console.error('[profile-audit] insert failed', { code: auditError.code ?? 'unknown' });
+            return json({
+                ok: false,
+                code: 'audit-unavailable',
+                error: 'The profile changed, but its audit record could not be confirmed. Contact support before retrying.',
+            }, 503);
+        }
+    }
     return json({ ok: true, mode: 'supabase', businessId: business.id, profile: snapshot,
     });
 }

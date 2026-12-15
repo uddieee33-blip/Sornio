@@ -14,7 +14,7 @@ This branch fixes the failures reproduced in the first engineering review. It is
 
 ## Database migration
 
-Apply `supabase/migrations/20261021174000_operating_record_reliability.sql` to the verified DukaanOS database before releasing the new app. It requires the existing repository schema and the earlier team/recovery migrations. It backfills existing relational cloud records and retains those tables. Once a business writes through the new protocol, the old snapshot upload RPC refuses further writes for that business.
+Apply `supabase/migrations/20261021174000_operating_record_reliability.sql` to the verified Sornio database before releasing the new app. It requires the existing repository schema and the earlier team/recovery migrations. It backfills existing relational cloud records and retains those tables. Once a business writes through the new protocol, the old snapshot upload RPC refuses further writes for that business.
 
 Do **not** run the complete `schema.sql` over an arbitrary existing project to repair a mismatch. Confirm the project reference, inspect its schema and migration history, make a recoverable backup, and apply the incremental migration through the normal deployment process. The connected project inspected during this work had only `products`, `invoices`, `invoice_items`, and `shop_settings`, rather than the schema expected by this repository. No live database changes were made.
 
@@ -25,7 +25,7 @@ The migration has been executed in PGlite with role/RLS checks, idempotency, ato
 ## Validation
 
 - ESLint, both TypeScript compilers, and production build.
-- All 23 verification suites, including `verify:reliability` (14 operating scenarios), invoice arithmetic/rapid-command regression checks (48 assertions), and `verify:operating-database` (59 database assertions including complete fresh-schema installation and invitation access controls).
+- The verification chain in `package.json` (39 gates today), including `verify:reliability` (14 operating scenarios), invoice arithmetic/rapid-command regression checks (48 assertions), and `verify:operating-database` (59 database assertions including complete fresh-schema installation and invitation access controls).
 - Previous branch HTTP checks are historical; hosted acceptance must be rerun for the reconciled branch.
 - Hardware scans, real bank settlement, hosted login/onboarding and simultaneous browser flows remain staging acceptance checks.
 

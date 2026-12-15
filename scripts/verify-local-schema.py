@@ -191,6 +191,16 @@ def split_statements(blob: str) -> list[str]:
     i = 0
     while i < len(blob):
         ch = blob[i]
+        if not in_string and ch == "-" and blob[i : i + 2] == "--":
+            # A line comment is not DDL and cannot terminate a statement: a
+            # semicolon inside it used to split the batch and make the first
+            # statement start with `--`, so ddl_from_sql dropped it.
+            end = blob.find("\n", i)
+            if end == -1:
+                break
+            buffer.append("\n")
+            i = end + 1
+            continue
         buffer.append(ch)
         if in_string:
             if ch == "'":
@@ -255,8 +265,19 @@ def expand_loops(body: str, offset: int, literal: str) -> list[str]:
 
 
 def const_literals(source: str) -> dict[str, str]:
-    """Resolve `const NAME: &str = "...";` so execute_batch(NAME) is readable."""
+    """Resolve `const NAME: &str = "...";` so execute_batch(NAME) is readable.
+
+    A schema constant may also be an `include_str!("file.sql")` beside the
+    module. The GST migration stores its batch that way, and not resolving it
+    silently replayed zero GST tables.
+    """
     out = {}
+    for match in re.finditer(
+        r'const (\w+):\s*&str\s*=\s*include_str!\("([^"]+)"\);\n', source
+    ):
+        include = SRC / match.group(2)
+        if include.is_file():
+            out[match.group(1)] = include.read_text()
     for match in re.finditer(
         r'const (\w+):\s*&str\s*=\s*"(.*?)";\n', source, re.DOTALL
     ):
@@ -352,6 +373,15 @@ def build(statements: list[str]) -> sqlite3.Connection:
 # --------------------------------------------------------------------------
 # Attack suite: every one of these must be refused by the database itself
 # --------------------------------------------------------------------------
+def has_table(db: sqlite3.Connection, name: str) -> bool:
+    return (
+        db.execute(
+            "SELECT 1 FROM sqlite_schema WHERE type='table' AND name=?", (name,)
+        ).fetchone()
+        is not None
+    )
+
+
 def seed(db: sqlite3.Connection, include_purchasing: bool = True) -> None:
     """Mirror exactly what billing::post_into + payments::invoice_posted write.
 
@@ -455,7 +485,8 @@ def seed(db: sqlite3.Connection, include_purchasing: bool = True) -> None:
     )
     if include_purchasing:
         seed_purchasing(db)
-    seed_finance(db)
+    if has_table(db, "local_finance_ops"):
+        seed_finance(db)
     db.commit()
 
 
@@ -520,6 +551,10 @@ def seed_purchasing(db: sqlite3.Connection) -> None:
     db.execute(
         "INSERT INTO local_supplier_canceled VALUES('op-cx-1')"
     )
+    # The retail-operations half of this seed belongs to schema v25; a partial
+    # replay ending at v23 has the purchasing tables but not these singletons.
+    if not has_table(db, "local_shop_profile"):
+        return
     db.execute(
         "INSERT INTO local_shop_profile(singleton) VALUES(1)"
     )
@@ -595,6 +630,16 @@ APPEND_ONLY = [
     "local_cash_movements",
     "local_cost_journal",
     "local_cost_events",
+    # v27: gst-schema.sql. local_product_tax is DELETE-only (its rows are
+    # replaced by revision), and local_gst_sale_stage is a recovery staging
+    # table that must be cleared after a crash, so neither is listed here.
+    "local_gst_ops",
+    "local_gst_documents",
+    "local_gst_lines",
+    "local_gst_journal",
+    "local_discount_events",
+    "local_supplier_tax",
+    "local_backup_verifications",
 ]
 
 

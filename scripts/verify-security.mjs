@@ -398,7 +398,169 @@ const hostCheckAt = cookieCode.indexOf('isAlwaysTlsHost(hostnameOf(headers))');
 check(
   'the host decides HTTPS before the forwarded header does',
   hostCheckAt > 0 && hostCheckAt < cookieCode.indexOf('x-forwarded-proto'),
-  'lib/security/cookies.ts no longer checks the always-TLS host before reading x-forwarded-proto. Next.js fills that header in as `http` when the proxy in front of it says nothing, so a preview behind a silent TLS terminator would get `Lax` cookies again — the outage this guards.',
+  'lib/security/cookies.ts no longer checks the always-TLS host before reading x-forwarded-proto. Next.js fills that header in as `http` when the proxy in front of it says nothing, so a preview behind a TLS terminator would get `Lax` cookies again — the outage this guards.',
+);
+
+/* ------------------------------------ 6c. short-lived password step-up */
+
+const stepUpRoute = read('app', 'api', 'auth', 'step-up', 'route.ts');
+const stepUpProof = read('lib', 'auth', 'step-up.ts');
+const stepUpServer = read('lib', 'auth', 'step-up-server.ts');
+const stepUpProvider = read('components', 'security', 'step-up-provider.tsx');
+const sessionCookie = read('lib', 'auth', 'cookie.ts');
+
+check(
+  'nested step-up authentication inherits the existing 12-per-minute auth bucket',
+  exists('app', 'api', 'auth', 'step-up', 'route.ts') &&
+    /pathname\.startsWith\('\/api\/auth'\)/.test(rateLimit) &&
+    policy.rateLimits.auth?.limit === 12,
+  'the password-confirmation endpoint must remain under /api/auth so the existing auth bucket covers it; do not add a parallel branch for the nested route.',
+);
+
+check(
+  'the proof is HMAC-signed, user-bound and sid-bound',
+  /sornio-step-up-v1:\$\{payload\}/.test(stepUpProof) &&
+    /sub:\s*userId/.test(stepUpProof) && /sid:\s*sessionId/.test(stepUpProof) &&
+    /claims\.sub === userId/.test(stepUpProof) && /claims\.sid === sessionId/.test(stepUpProof),
+  'the proof must be authenticated under a distinct domain and verified against both the verified account id and this session’s sid.',
+);
+
+check(
+  'the proof expires within five minutes and uses a separate HttpOnly cookie',
+  /STEP_UP_TTL_SECONDS\s*=\s*5\s*\*\s*60/.test(stepUpProof) &&
+    /STEP_UP_COOKIE\s*=\s*'dukaan\.stepup'/.test(stepUpProof) &&
+    /response\.cookies\.set\(\s*STEP_UP_COOKIE/.test(stepUpRoute) &&
+    /httpOnly:\s*true/.test(sessionCookie) && /ownerSessionCookie\(transportForRequest\(request\)/.test(stepUpRoute),
+  'step-up needs a five-minute, request-transport cookie that scripts cannot read; it must not reuse the owner-session cookie.',
+);
+
+check(
+  'the server validator opens the current session before accepting its sid-bound proof',
+  /sessionVerificationSecret\(\)/.test(stepUpServer) &&
+    /openOwnerSession\(store\.get\(AUTH_COOKIE\)\?\.value\)/.test(stepUpServer) &&
+    /session\.userId !== userId/.test(stepUpServer) &&
+    /session\.sid/.test(stepUpServer) && /verifyStepUpToken/.test(stepUpServer),
+  'hasFreshStepUp must derive the account and sid from the verified owner session, not request input or a reusable browser claim.',
+);
+
+check(
+  'step-up never re-mints the main owner-session cookie',
+  !/sealOwnerSession/.test(stepUpRoute) &&
+    !/cookies\.set\(AUTH_COOKIE/.test(stepUpRoute) &&
+    /cookies\.set\(\s*STEP_UP_COOKIE/.test(stepUpRoute),
+  'the password confirmation may issue only the separate step-up cookie: sealOwnerSession creates a fresh sid and would invalidate the binding.',
+);
+
+const stepUpFailureMessages = [...stepUpRoute.matchAll(/error:\s*'([^']*)'/g)].map((match) => match[1]);
+check(
+  'step-up refusals cannot be mistaken for CSRF failures',
+  !/\},\s*403\)/.test(stepUpRoute) &&
+    !stepUpFailureMessages.some((message) => /token/i.test(message)) &&
+    stepUpRoute.includes("const PASSWORD_MISMATCH = 'That password did not match this account.'"),
+  'the confirmation route must not return HTTP 403 or mention a token in a refusal; existing clients treat those shapes as CSRF rotation signals.',
+);
+
+const secretCheckAt = stepUpRoute.indexOf('const secret = sessionVerificationSecret()');
+const guardedClientAt = stepUpRoute.indexOf('const guardedClient = await getGuardedServerClient()');
+const stepUpIdentityAt = stepUpRoute.indexOf('const identity = await currentIdentity()');
+check(
+  'the password-confirmation route fails closed in the required order',
+  /MAX_BODY_BYTES\s*=\s*4\s*\*\s*1024/.test(stepUpRoute) &&
+    /byteLength > MAX_BODY_BYTES/.test(stepUpRoute) && /\}, 413\)/.test(stepUpRoute) &&
+    /Expected a JSON body\./.test(stepUpRoute) && secretCheckAt > 0 &&
+    secretCheckAt < guardedClientAt && guardedClientAt < stepUpIdentityAt &&
+    /password\.length < LIMITS\.minPassword/.test(stepUpRoute) &&
+    /Password must be at least \$\{LIMITS\.minPassword\} characters/.test(stepUpRoute) &&
+    /\}, 422\)/.test(stepUpRoute) && /\}, 409\)/.test(stepUpRoute) &&
+    /!identity \|\| identity\.provider !== 'supabase'/.test(stepUpRoute) &&
+    /!user\?\.email/.test(stepUpRoute) && /\}, 401\)/.test(stepUpRoute) &&
+    /error: PASSWORD_MISMATCH \}, 401\)/.test(stepUpRoute),
+  'the route must cap the body, require the session secret before provider work, refuse short passwords at 422 and missing provider identity/email at 401, with a 409 local-provider response.',
+);
+
+const profileRoute = read('app', 'api', 'profile', 'route.ts');
+const teamRoute = read('app', 'api', 'team', 'route.ts');
+const subscriptionRoute = read('app', 'api', 'subscription', 'route.ts');
+const platformKeyRoute = read('app', 'api', 'platform', 'keys', 'route.ts');
+const syncRoute = read('app', 'api', 'sync', 'route.ts');
+const profileGateAt = profileRoute.indexOf('hasFreshStepUp(user.id)');
+check(
+  'profile step-up compares the server row and runs before either profile write',
+  profileGateAt > profileRoute.indexOf('const { data: previousRow') &&
+    profileGateAt < profileRoute.indexOf('const { data: updatedBusiness') &&
+    profileGateAt < profileRoute.indexOf('.upsert(', profileGateAt) &&
+    /Boolean\(previousRow &&/.test(profileRoute) &&
+    /previous\.upiId !== snapshot\.upiId/.test(profileRoute) &&
+    /previous\.gstin/.test(profileRoute),
+  'only server-stored UPI, bank or GSTIN changes should request password proof; first onboarding and routine saves must remain ungated, before metadata or profile writes.',
+);
+
+const teamGateAt = teamRoute.indexOf('hasFreshStepUp(identity.userId)');
+check(
+  'team seat mutations require proof before their action switch',
+  /new Set\(\['invite', 'revoke', 'remove', 'role'\]\)/.test(teamRoute) &&
+    teamGateAt > 0 && teamGateAt < teamRoute.indexOf('switch (body?.action)'),
+  'invite, revoke, remove and role changes must be stopped before any seat mutation; reads and unrelated actions do not prompt.',
+);
+
+const hostedPlanBlockAt = subscriptionRoute.indexOf("if (isSupabaseConfigured() && ['start-trial', 'choose-plan', 'activate'].includes(action))");
+const hostedPlanGateAt = subscriptionRoute.indexOf('hasFreshStepUp(user.id)', hostedPlanBlockAt);
+const changePlanRpcAt = subscriptionRoute.indexOf(".rpc('change_business_plan'", hostedPlanBlockAt);
+check(
+  'hosted activation is gated while local-first plan activation remains ungated',
+  hostedPlanBlockAt >= 0 && hostedPlanGateAt > hostedPlanBlockAt &&
+    hostedPlanGateAt < changePlanRpcAt && changePlanRpcAt > hostedPlanBlockAt,
+  'only the Supabase-hosted activate operation has an account password to confirm; local-first activation must not be blocked by the step-up cookie.',
+);
+
+const platformKeyGateAt = platformKeyRoute.indexOf('hasFreshStepUp(operator.id)');
+const platformKeyInsertAt = platformKeyRoute.indexOf(".from('plan_activation_keys').insert");
+check(
+  'platform activation-key issuance requires proof before key storage',
+  platformKeyGateAt > 0 && platformKeyGateAt < platformKeyInsertAt &&
+    /code: 'step-up-required'/.test(platformKeyRoute) && /\}, 428\)/.test(platformKeyRoute),
+  'a platform operator must confirm the account password before the one-time key is persisted or disclosed.',
+);
+
+const syncGateAt = syncRoute.indexOf('hasFreshStepUp(ctx.user.id)');
+const syncRpcAt = syncRoute.indexOf('ctx.client.rpc(', syncGateAt);
+check(
+  'cloud reset requires proof before the reset RPC, not for routine sync writes',
+  /if \(reset && !\(await hasFreshStepUp\(ctx\.user\.id\)\)\)/.test(syncRoute) &&
+    syncGateAt > 0 && syncGateAt < syncRpcAt && /reset_operating_records/.test(syncRoute),
+  'the irreversible DELETE reset is gated before the RPC while ordinary POST sync remains on its existing path.',
+);
+
+check(
+  'profile and platform-key changes write attributed application audit rows',
+  /from\('audit_logs'\)\.insert\(\{[\s\S]*?actor_user_id:\s*user\.id[\s\S]*?action:\s*previousRow \? 'profile\.updated' : 'profile\.created'[\s\S]*?details:\s*\{ fieldsChanged: changedFields, sensitiveChanged \}[\s\S]*?source:\s*'application'/.test(profileRoute) &&
+    /from\('audit_logs'\)\.insert\(\{[\s\S]*?actor_user_id:\s*operator\.id[\s\S]*?action:\s*'platform\.plan_key\.issued'[\s\S]*?source:\s*'application'/.test(platformKeyRoute) &&
+    /auditRecorded/.test(platformKeyRoute),
+  'profile and key-issuance audit events must name the verified actor, record only field/grant metadata, and identify application provenance.',
+);
+
+const teamRedeemHelper = read('lib', 'team', 'redeem-helpers.ts');
+check(
+  'team audit helpers reject null actors and check insert errors',
+  /if \(!UUID_RE\.test\(entry\.actorUserId\)\)/.test(teamRoute) &&
+    /const \{ error \} = await admin\.from\('audit_logs'\)\.insert/.test(teamRoute) &&
+    /if \(error\) console\.error\('\[team-audit\]/.test(teamRoute) &&
+    /if \(!\/\^\[0-9a-f\]/.test(teamRedeemHelper) &&
+    /const \{ error \} = await admin\.from\('audit_logs'\)\.insert/.test(teamRedeemHelper) &&
+    /if \(error\) console\.error\('\[team-audit\]/.test(teamRedeemHelper) &&
+    !/actor_user_id:\s*null/.test(teamRoute + teamRedeemHelper),
+  'team mutations and invite redemption must not silently drop PostgREST insert errors or write an unattributed/null actor.',
+);
+
+check(
+  'the shared prompt translates and retries exactly once on step-up-required',
+  /first\.code !== 'step-up-required'/.test(stepUpProvider) &&
+    /const confirmed = await askForConfirmation/.test(stepUpProvider) &&
+    /return operation\(\)/.test(stepUpProvider) &&
+    /translate\('Confirm it’s you'\)/.test(stepUpProvider) &&
+    /translate\('Unlock this change'\)/.test(stepUpProvider) &&
+    ['app/(console)/business/page.tsx', 'app/(console)/settings/page.tsx', 'app/onboarding/page.tsx', 'components/billing/plan-provider.tsx', 'components/billing/platform-key-console.tsx', 'components/team/team-manager.tsx'].every((file) => /runWithStepUp/.test(read(file))),
+  'profile, team, hosted-plan, platform-key and cloud-reset screens must share the translated prompt; non-step-up responses are not retried.',
 );
 
 /* ------------------------------------------------- 7. probes vs real routes */

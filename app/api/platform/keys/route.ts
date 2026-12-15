@@ -3,6 +3,7 @@ import { randomBytes, createHash } from 'node:crypto';
 import { platformOperator } from '@/lib/plans/platform-server';
 import { validateKeyRequest } from '@/lib/plans/platform-policy';
 import { getServiceRoleClient } from '@/lib/supabase/admin';
+import { hasFreshStepUp } from '@/lib/auth/step-up-server';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -45,6 +46,13 @@ export async function POST(request: Request) {
     const business = await client.from('businesses').select('id,name,status').eq('id', input.businessId).maybeSingle();
     if (business.error) return json({ error: 'Could not verify the business.' }, 503);
     if (!business.data || business.data.status !== 'active') return json({ error: 'Choose an active business.' }, 422);
+    if (!(await hasFreshStepUp(operator.id))) {
+      return json({
+        ok: false,
+        code: 'step-up-required',
+        error: 'Confirm it’s you before issuing an activation key.',
+      }, 428);
+    }
     const code = 'DKK1-' + randomBytes(32).toString('hex');
     const expiresAt = new Date(Date.now() + 30 * 86400000).toISOString();
     const result = await client.from('plan_activation_keys').insert({
@@ -55,7 +63,24 @@ export async function POST(request: Request) {
     if (result.error) return json({ error: result.error.code === '23505'
       ? 'That payment reference already has a key. Check its history; another key was not issued.'
       : 'The key was not issued. Check the business and server configuration before retrying.' }, result.error.code === '23505' ? 409 : 503);
-    // A code is returned only after its digest was saved; never log or store the raw code.
-    return json({ code, business: business.data, expiresAt, planId: input.planId, months: input.months, reference: input.reference }, 201);
+    let auditRecorded = false;
+    try {
+      const { error: auditError } = await client.from('audit_logs').insert({
+        business_id: input.businessId,
+        actor_user_id: operator.id,
+        entity_type: 'plan_activation_key',
+        entity_id: input.businessId,
+        action: 'platform.plan_key.issued',
+        details: { planId: input.planId, months: input.months, reference: input.reference, expiresAt },
+        source: 'application',
+      });
+      auditRecorded = !auditError;
+      if (auditError) console.error('[platform-key-audit] insert failed', { code: auditError.code ?? 'unknown' });
+    } catch {
+      console.error('[platform-key-audit] insert failed', { code: 'unreachable' });
+    }
+    // The raw key is returned only after its digest was saved. Never log or
+    // store it; surface an audit-storage failure without losing the delivered key.
+    return json({ code, business: business.data, expiresAt, planId: input.planId, months: input.months, reference: input.reference, auditRecorded }, 201);
   } catch { return json({ error: 'Key issuance could not be confirmed. Check history before retrying.' }, 503); }
 }

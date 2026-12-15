@@ -2747,5 +2747,19 @@
   "To keep your remaining access, stay on your current plan and let its period finish. Plans currently renew only when you pay again.": "गावनि आद्रा थानाय हाबनायखौ लाखिनो थाखाय, नोंथांनि आथिखालनि सानथांखिखौ लाखिना था आरो बेनि समफारिखौ फोजोबनो हो। सानथांखिफोरा आथिखालाव फिन फिन फिन खालामफिननाय समावल 'खालामफिनजायो।",
   "Trial ends": "बिजिरनाया जोबबाय।",
   "Windows 10/11 · 64-bit · WebView2 required. The preview needs internet and is unsigned. Fully offline working and LAN sync are in development.": "उइन्ड 'स 10/11 · 64-बिट · वेबव्यू2 नि गोनांथि। प्रीव्यूनि थाखाय इन्टारनेटनि गोनांथि जायो आरो बेयो साइन खालामै। आबुङै अफलाइन खामानि मावनाय आरो लेन सिङ्कआ जौगानायाव।",
-  "Windows desktop preview": "उइन्ड 'स डेस्कटप प्रीव्यू"
+  "Windows desktop preview": "उइन्ड 'स डेस्कटप प्रीव्यू",
+  "Confirm it’s you before activating this plan.": "Confirm it’s you before activating this plan.",
+  "Confirm it’s you before changing collection, bank, or tax details.": "Confirm it’s you before changing collection, bank, or tax details.",
+  "Confirm it’s you before changing team seats.": "Confirm it’s you before changing team seats.",
+  "Confirm it’s you before erasing business records.": "Confirm it’s you before erasing business records.",
+  "Confirm it’s you before issuing an activation key.": "Confirm it’s you before issuing an activation key.",
+  "Could not save the account profile.": "Could not save the account profile.",
+  "Erase connected records": "Erase connected records",
+  "Permanently clear operating records from the cloud. Your business profile, team seats, and audit history stay.": "Permanently clear operating records from the cloud. Your business profile, team seats, and audit history stay.",
+  "Reset connected business records": "Reset connected business records",
+  "Reset connected records": "Reset connected records",
+  "Resetting…": "Resetting…",
+  "The profile changed, but its audit record could not be confirmed. Contact support before retrying.": "The profile changed, but its audit record could not be confirmed. Contact support before retrying.",
+  "Type ERASE to confirm.": "Type ERASE to confirm.",
+  "Enter your account password to confirm this change.": "Enter your account password to confirm this change."
 }

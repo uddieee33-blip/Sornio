@@ -37,6 +37,7 @@ import {
   type TeamState,
 } from '@/lib/team/client';
 import { JoinBusiness } from './join-business';
+import { useStepUp } from '@/components/security/step-up-provider';
 
 const inputClass =
   'w-full rounded-xl border border-stone-200 bg-stone-50 px-3.5 py-2.5 text-sm text-stone-900 placeholder-stone-500 outline-hidden transition focus:border-portal/50 focus:ring-2 focus:ring-focus';
@@ -55,6 +56,7 @@ function formatInstant(iso: string | null): string {
 
 export function TeamManager() {
   const router = useRouter();
+  const { runWithStepUp } = useStepUp();
   const [state, setState] = useState<TeamState | null>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -84,11 +86,11 @@ export function TeamManager() {
     router.refresh();
   }, [state, router]);
 
-  const run = async (action: () => Promise<{ ok: boolean; error?: string }>, done: string) => {
+  const run = async (action: () => Promise<{ ok: boolean; code?: string; error?: string }>, done: string) => {
     setBusy(true);
     setFault(null);
     setNotice(null);
-    const result = await action();
+    const result = await runWithStepUp(action);
     setBusy(false);
     if (!result.ok) {
       setFault(result.error ?? 'Something went wrong. Please try again.');
@@ -103,7 +105,7 @@ export function TeamManager() {
     setBusy(true);
     setFault(null);
     setCopied(false);
-    const result = await createInvite({ role: inviteRole, label: inviteLabel.trim() });
+    const result = await runWithStepUp(() => createInvite({ role: inviteRole, label: inviteLabel.trim() }));
     setBusy(false);
     if (!result.ok || !result.invite) return setFault(result.error ?? 'Could not create the invite.');
     setMinted(result.invite);

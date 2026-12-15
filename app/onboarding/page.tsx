@@ -37,6 +37,7 @@ import { JoinBusiness } from '@/components/team/join-business';
 import { OwnerDetailsStep } from '@/components/onboarding/owner-details-step';
 import { BusinessDetailsStep } from '@/components/onboarding/business-details-step';
 import { BankDetailsStep } from '@/components/onboarding/bank-details-step';
+import { useStepUp } from '@/components/security/step-up-provider';
 
 const STEPS = [
   { id: 1, title: 'About you', icon: User },
@@ -47,6 +48,7 @@ const STEPS = [
 export default function OnboardingPage() {
   const router = useRouter();
   const { state, actions, hydrated } = useDukaanStore();
+  const { runWithStepUp } = useStepUp();
   const profile = state.profile;
   /*
    * One definition of "finished", and it is the server's.
@@ -267,9 +269,8 @@ export default function OnboardingPage() {
      * local vault or switching the business template.
      */
     if (accountBacked) {
-      const saved = await saveStoredProfile(
-        snapshotFromProfile({ ...profile, ...patch, templateId, updatedAt: new Date().toISOString() }),
-      );
+      const snapshot = snapshotFromProfile({ ...profile, ...patch, templateId, updatedAt: new Date().toISOString() });
+      const saved = await runWithStepUp(() => saveStoredProfile(snapshot));
       if (!saved.ok || saved.mode !== 'supabase') {
         setError(saved.error ?? 'Could not save your profile. Please retry.');
         setFinishing(false);

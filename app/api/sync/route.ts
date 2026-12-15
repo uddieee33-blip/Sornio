@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getGuardedServerClient, getSessionUser } from '@/lib/security/guard';
+import { hasFreshStepUp } from '@/lib/auth/step-up-server';
 import { COLLECTIONS, validRecord, type OperatingRecord } from '@/lib/sync/records';
 const MAX_BYTES = 8 * 1024 * 1024;
 function json(body: unknown, status = 200) {
@@ -94,6 +95,13 @@ async function mutate(request: Request, reset: boolean) {
       }))
   )
     return json({ ok: false, error: 'Invalid business records.' }, 422);
+  if (reset && !(await hasFreshStepUp(ctx.user.id))) {
+    return json({
+      ok: false,
+      code: 'step-up-required',
+      error: 'Confirm it’s you before erasing business records.',
+    }, 428);
+  }
   const { data, error } = await ctx.client.rpc(
     reset ? 'reset_operating_records' : 'sync_operating_records',
     reset ? { p_generation: p.generation } : { p_generation: p.generation, p_changes: p.changes },

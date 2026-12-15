@@ -34,6 +34,7 @@ import {
 } from '@/lib/auth';
 import { transportForRequest } from '@/lib/security/transport';
 import { sessionVerificationSecret } from '@/lib/security/session';
+import { hasFreshStepUp } from '@/lib/auth/step-up-server';
 import { cleanLine } from '@/lib/security/validation';
 import { getServiceRoleClient } from '@/lib/supabase/admin';
 import { mintInviteCode } from '@/lib/team/codes';
@@ -116,17 +117,24 @@ async function callerRoleIn(admin: SupabaseClient, tenantId: string, userId: str
 
 /** Best-effort audit note: the owner reads *who did what* on the Audit screen. */
 async function audit(admin: SupabaseClient, entry: { tenantId: string; actorUserId: string; action: string; entityId?: string | null; details?: Record<string, unknown> }) {
+  if (!UUID_RE.test(entry.actorUserId)) {
+    console.error('[team-audit] insert refused', { code: 'invalid-actor' });
+    return;
+  }
   try {
-    await admin.from('audit_logs').insert({
+    const { error } = await admin.from('audit_logs').insert({
       business_id: entry.tenantId,
-      actor_user_id: UUID_RE.test(entry.actorUserId) ? entry.actorUserId : null,
+      actor_user_id: entry.actorUserId,
       entity_type: 'team',
       entity_id: entry.entityId && UUID_RE.test(entry.entityId) ? entry.entityId : null,
       action: entry.action,
       details: entry.details ?? null,
+      source: 'application',
     });
+    if (error) console.error('[team-audit] insert failed', { code: error.code ?? 'unknown' });
   } catch {
     // The audit trail must never break the action it is describing.
+    console.error('[team-audit] insert failed', { code: 'unreachable' });
   }
 }
 
@@ -269,6 +277,15 @@ export async function POST(request: Request) {
   // The decision that matters: owner, per the database, in this business.
   const callerRole = await callerRoleIn(admin, identity.tenantId, identity.userId);
   if (callerRole !== 'owner') return respond({ ok: false, error: 'Only the owner can manage the team.' }, 403);
+
+  const seatActions = new Set(['invite', 'revoke', 'remove', 'role']);
+  if (typeof body?.action === 'string' && seatActions.has(body.action) && !(await hasFreshStepUp(identity.userId))) {
+    return respond({
+      ok: false,
+      code: 'step-up-required',
+      error: 'Confirm it’s you before changing team seats.',
+    }, 428);
+  }
 
   switch (body?.action) {
     case 'invite': {

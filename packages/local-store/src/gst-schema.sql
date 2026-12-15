@@ -241,3 +241,5 @@ CREATE TRIGGER IF NOT EXISTS local_backup_verifications_no_update
 CREATE TRIGGER IF NOT EXISTS local_backup_verifications_no_delete
     BEFORE DELETE ON local_backup_verifications
     BEGIN SELECT RAISE(ABORT, 'Backup verification history is append only'); END;
+
+PRAGMA user_version = 27;

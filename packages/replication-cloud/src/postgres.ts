@@ -17,8 +17,9 @@ export async function applyReplicationMigration(db: SqlDatabase, sql: string): P
 
 /** Transaction-scoped claims. Never session-sticky across pooled connections. */
 export async function setJwtClaimsLocal(db: SqlDatabase, claims: { business_id: string; role: string }): Promise<void> {
-  const json = JSON.stringify(claims).replace(/'/g, "''");
-  await db.exec(`SELECT set_config('request.jwt.claims', '${json}', true)`);
+  // Bound parameter, not string interpolation: the claims are tenant data and a
+  // quote in an id must never be able to end the SQL literal it sits in.
+  await db.query("SELECT set_config('request.jwt.claims', $1, true)", [JSON.stringify(claims)]);
 }
 
 export async function setJwtClaims(db: SqlDatabase, claims: { business_id: string; role: string }): Promise<void> {
