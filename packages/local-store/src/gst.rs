@@ -2259,9 +2259,6 @@ fn validate_supplier_tax(input: &SupplierTaxInput) -> Result<(), StoreError> {
             return Err(StoreError::InvalidGst);
         }
     }
-    if input.invoice_date.len() != 10 {
-        return Err(StoreError::InvalidGst);
-    }
     Ok(())
 }
 
@@ -2423,9 +2420,7 @@ impl Store {
         from: &str,
         to: &str,
     ) -> Result<GstReport, StoreError> {
-        if from.len() != 10 || to.len() != 10 || from > to {
-            return Err(StoreError::InvalidReport);
-        }
+        crate::finance::valid_range(&self.0, from, to)?;
         let tx = self.0.unchecked_transaction()?;
         identity::verify(&tx, session, Permission::FinanceRead)?;
         let mut stmt = tx.prepare(
@@ -2531,9 +2526,7 @@ pub(crate) fn gst_export_rows(
     from: &str,
     to: &str,
 ) -> Result<Vec<Vec<String>>, StoreError> {
-    if from.len() != 10 || to.len() != 10 || from > to {
-        return Err(StoreError::InvalidReport);
-    }
+    crate::finance::valid_range(db, from, to)?;
     let mut stmt = db.prepare(
         "SELECT d.document_id,d.kind,d.business_date,COALESCE(d.source_id,''),d.supply,
                 COALESCE(l.hsn_sac,''),COALESCE(l.classification,'unknown'),COALESCE(l.rate_bps,0),

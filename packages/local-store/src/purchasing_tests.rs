@@ -1146,3 +1146,22 @@ fn native_roles_gate_every_purchasing_capability() {
         Err(StoreError::Forbidden)
     ));
 }
+
+#[test]
+fn supplier_statement_refuses_an_impossible_due_date() {
+    let d = tempfile::tempdir().unwrap();
+    let s = store(&d.path().join("s.db"));
+    // The posting paths validate due dates. A row that reached the database by
+    // any other route (a restored archive, a manual repair) must not silently
+    // roll from "2026-02-31" into a real aging bucket.
+    s.0.execute(
+        "INSERT INTO local_supplier_entries(operation_id,supplier_id,kind,amount_paise,due_on,reason) VALUES('raw-bad-due','s1','adjustment',1000,'2026-02-31','raw')",
+        [],
+    )
+    .unwrap();
+    assert!(matches!(
+        s.supplier_statement("s1", 0, None),
+        Err(StoreError::InvalidPurchase)
+    ));
+    assert_eq!(s.find_suppliers("", true).unwrap().len(), 1);
+}

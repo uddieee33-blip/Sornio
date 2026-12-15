@@ -216,6 +216,60 @@ fn legacy_v24_archive_remains_verifiable_and_restorable_after_retail_operations_
     );
 }
 #[test]
+fn legacy_v25_archive_remains_verifiable_and_restores_onto_finance_schema() {
+    let d = tempfile::tempdir().unwrap();
+    let mut source = seeded(&d.path().join("live"));
+    let invoice = source.post_invoice(sale("v25-sale", 1)).unwrap();
+    let archive = d.path().join("v25-backup");
+    export(&mut source, &archive, SECRET).unwrap();
+    let db = crate::open_sqlite(&archive).unwrap();
+    db.pragma_update(None, "key", SECRET).unwrap();
+    crate::schema_rollback::drop_post_v25_tables(&db);
+    db.pragma_update(None, "user_version", 25).unwrap();
+    let payload: String = db
+        .query_row("SELECT payload FROM sornio_backup_manifest", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    let mut manifest: Manifest = serde_json::from_str(&payload).unwrap();
+    manifest.schema = 25;
+    manifest.digest = digest(&db).unwrap();
+    db.execute(
+        "UPDATE sornio_backup_manifest SET payload=?1",
+        [serde_json::to_string(&manifest).unwrap()],
+    )
+    .unwrap();
+    drop(db);
+    let p = preview(&mut source, &archive, SECRET, LOGIN).unwrap();
+    assert_eq!(p.schema_version, 25);
+    assert_eq!(
+        p.business_id,
+        crate::identity::scope(&source.0).unwrap().business_id
+    );
+    restore(
+        &mut source,
+        &archive,
+        d.path(),
+        SECRET,
+        LOGIN,
+        &p,
+        &p.confirmation,
+    )
+    .unwrap();
+    assert_eq!(source.list_invoices(0).unwrap()[0].invoice, invoice);
+    assert_eq!(count(&source.0, "local_shop_profile"), 1);
+    assert_eq!(count(&source.0, "local_backup_config"), 1);
+    assert_eq!(count(&source.0, "local_finance_ops"), 0);
+    assert_eq!(count(&source.0, "local_gst_config"), 1);
+    assert_eq!(
+        source
+            .0
+            .pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))
+            .unwrap(),
+        SCHEMA_VERSION
+    );
+}
+#[test]
 fn legacy_v26_archive_remains_verifiable_and_restores_onto_gst_schema() {
     let d = tempfile::tempdir().unwrap();
     let mut source = seeded(&d.path().join("live"));

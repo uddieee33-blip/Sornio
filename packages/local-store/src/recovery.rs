@@ -541,6 +541,8 @@ fn validate(db: &Connection) -> Result<Manifest, StoreError> {
         schema(&reference.0)?
     } else if version == 26 {
         serde_json::from_str(include_str!("../fixtures/recovery-v26-schema.json"))?
+    } else if version == 25 {
+        serde_json::from_str(include_str!("../fixtures/recovery-v25-schema.json"))?
     } else if version == 24 {
         serde_json::from_str(include_str!("../fixtures/recovery-v24-schema.json"))?
     } else if version == 23 {
