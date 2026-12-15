@@ -247,6 +247,19 @@ Workspace browser `49536039662`, macOS `49536039632`, Mobile companion
 at the time of writing. `git diff 3b17151 c54a1ee` is a single documentation line (the F-17 row in
 `docs/security/findings-register.md`); no gate reads that file.
 
+### 9.3a Branch head vs qualified candidate (R29 convention)
+
+The green workflows are at **`3b17151`**, the code candidate. Every later head
+in R30.1 has added only documentation: `f0ae829` → `3b17151` is the single test
+file `packages/local-store/src/purchasing_tests.rs`; `3b17151` → `c54a1ee` is
+one line of `docs/security/findings-register.md`; `c54a1ee` → `521b5f8` is
+`docs/reviews/R30-DELIVERY.md` §9–§10 and `docs/security/{posture,findings-
+register}.md`. **No `src/`, `packages/`, `apps/`, `.github/workflows/` or
+`supabase/` path differs** between `3b17151` and the branch head after this
+record, so the product code the qualification covers is unchanged. Before
+relying on this record, re-run `git diff --name-only 3b17151..HEAD` and
+confirm it is documentation only.
+
 ### 9.4 Successful result comparison (historical vs new)
 
 | Check | `f0ae829` (historical) | `3b17151` (new evidence) |
