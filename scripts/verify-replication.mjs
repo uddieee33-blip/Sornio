@@ -604,6 +604,11 @@ try {
   const postgresSrc = readFileSync(join(root, 'packages/replication-cloud/src/postgres.ts'), 'utf8');
   check(postgresSrc.includes("set_config('request.jwt.claims'"), 'JWT claims are set through set_config');
   check(postgresSrc.includes(', true)'), 'JWT claims are transaction-local');
+  check(
+    postgresSrc.includes("set_config('request.jwt.claims', $1, true)") &&
+      !/replace\(\/'\/g/.test(postgresSrc),
+    'JWT claims are bound as a parameter, never interpolated into the SQL text',
+  );
   check(postgresSrc.includes('hydrateFromPostgres'), 'projections hydrate from PostgreSQL');
   check(postgresSrc.includes('persistProjections'), 'all stream projections persist in the ingest transaction');
 
