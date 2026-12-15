@@ -19,7 +19,8 @@ that fails if the control regresses. The relevant gates in one place:
 
 ```bash
 npm run verify:security          # 53 invariants over the web security layer
-npm run verify                   # the full chain in package.json (38 gates today)
+npm run verify:audit-integrity   # actor binding, append-only cloud audit and atomic plan history
+npm run verify                   # the full chain in package.json (39 gates today)
 npm run verify:local-schema      # schema replay, append-only guards, money invariants
 npm run verify:replication       # RLS, JWT claims and tenant isolation against PGlite
 python3 scripts/verify-local-schema.py   # same as verify:local-schema, directly
