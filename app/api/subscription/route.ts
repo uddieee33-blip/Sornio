@@ -42,6 +42,7 @@ import { SESSION_IDLE_SECONDS } from '@/lib/security/session';
 import { getGuardedServerClient, getSessionUser } from '@/lib/security/guard';
 import { isSupabaseConfigured } from '@/lib/supabase/config';
 import { sessionSecretConfigError, sessionVerificationSecret } from '@/lib/security/session';
+import { hasFreshStepUp } from '@/lib/auth/step-up-server';
 import { transportForRequest } from '@/lib/security/transport';
 import type { CookieTransport } from '@/lib/security/cookies';
 import { sha256Hex, randomToken } from '@/lib/security/crypto';
@@ -195,6 +196,16 @@ export async function POST(request: Request) {
     const code = (payload as { code?: unknown }).code;
     if (action === 'activate' && (typeof code !== 'string' || !/^DKK1-[a-f0-9]{64}$/.test(code.trim())))
       return json({ error: 'That activation code is not valid. Check the code, or ask us to re-send it.' }, 422);
+    if (action === 'activate') {
+      const user = await getSessionUser();
+      if (!user || !(await hasFreshStepUp(user.id))) {
+        return json({
+          ok: false,
+          code: 'step-up-required',
+          error: 'Confirm it’s you before activating this plan.',
+        }, 428);
+      }
+    }
     const client = await getGuardedServerClient();
     const result = await client!.rpc('change_business_plan', {
       p_action: action,

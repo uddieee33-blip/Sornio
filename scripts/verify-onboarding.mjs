@@ -15,9 +15,10 @@ for (const role of ['manager', 'cashier', 'auditor']) equal(routes.hostedSignInD
 const source = fs.readFileSync(root + 'app/onboarding/page.tsx', 'utf8');
 const body = source.slice(source.indexOf('  const finish = async () => {') + '  const finish = async () => {'.length, source.indexOf('\n  };', source.indexOf('  const finish = async () => {')));
 async function finishTest(result, overrides = {}) {
-  const effects = { routes: [], errors: [], finishing: [], steps: [], saved: [], updates: 0 };
+  const effects = { routes: [], errors: [], finishing: [], steps: [], saved: [], updates: 0, stepUps: 0 };
   const context = {
     setError: x => effects.errors.push(x), setStep: x => effects.steps.push(x), setFinishing: x => effects.finishing.push(x), setSavedTo: x => effects.saved.push(x),
+    runWithStepUp: async operation => { effects.stepUps++; return operation(); },
     ownerName: 'Shop Owner', ownerPhone: '9876543210', ownerEmail: '', businessName: 'Test Shop', templateId: 'template-retail', description: '',
     gstin: '', isValidGstin: () => true, isEmail: value => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value), upiId: '', upiValid: false, ifsc: '', accountNumber: '', accountHolder: '', bankName: '', profile: {}, pinned: {current: false}, accountBacked: true,
     isValidIfsc: () => true, actions: { updateProfile: () => { effects.updates++; return { ok: true }; }, applyTemplate: () => ({ ok: true }) }, publishPortal: async () => ({ ok: true }),
@@ -27,7 +28,7 @@ async function finishTest(result, overrides = {}) {
   return effects;
 }
 let r = await finishTest({ ok: false, error: 'Save failed' });
-equal(r.routes, []); equal(r.errors.at(-1), 'Save failed'); equal(r.finishing.at(-1), false); equal(r.updates, 0);
+equal(r.routes, []); equal(r.errors.at(-1), 'Save failed'); equal(r.finishing.at(-1), false); equal(r.updates, 0); equal(r.stepUps, 1);
 r = await finishTest({ ok: true, mode: 'local' }); equal(r.routes, []); equal(r.updates, 0);
 r = await finishTest({ ok: true, mode: 'supabase' }); equal(r.routes, ['/home']); equal(r.saved, [{ account: true }]); equal(r.updates, 1);
 r = await finishTest({ ok: true, mode: 'supabase' }, { publishPortal: async () => ({ ok: false, error: 'Publication failed' }) });

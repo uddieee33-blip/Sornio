@@ -21,6 +21,7 @@ import { EverythingSwitch } from '@/components/portals/everything-switch';
 import { EnvSetup } from '@/components/settings/env-setup';
 import { OwnerPinModal, ROLE_META, useOwnerGate } from '@/components/settings/owner-gate';
 import { useCounterLock } from '@/components/security/counter-lock';
+import { useStepUp } from '@/components/security/step-up-provider';
 import { disabledModules } from '@/lib/portals/registry';
 import { PORTAL_ICONS } from '@/lib/portals/icons';
 import type { StaffRole } from '@/lib/models/business';
@@ -88,6 +89,7 @@ export default function SettingsPage() {
   const { portal, nav } = usePortal();
   const { role, modal: gateModal, requestOwner } = useOwnerGate();
   const lock = useCounterLock();
+  const { runWithStepUp } = useStepUp();
   const settings = state.settings;
   const PortalMark = PORTAL_ICONS[portal.icon] ?? PORTAL_ICONS.general;
   const notCarried = disabledModules(portal.id);
@@ -100,6 +102,10 @@ export default function SettingsPage() {
   } | null>(null);
   const [resetMessage, setResetMessage] = useState<string | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
+  const [confirmCloudReset, setConfirmCloudReset] = useState(false);
+  const [cloudResetPhrase, setCloudResetPhrase] = useState('');
+  const [cloudResetBusy, setCloudResetBusy] = useState(false);
+  const [cloudResetMessage, setCloudResetMessage] = useState<string | null>(null);
   const [roleUpgrade, setRoleUpgrade] = useState<StaffRole | null>(null);
 
   const flash = (tone: 'ok' | 'error', text: string) => {
@@ -162,6 +168,29 @@ export default function SettingsPage() {
       setResetMessage('Demo data restored to the seeded business.');
       setTimeout(() => setResetMessage(null), 3000);
     });
+  };
+
+  const doCloudReset = async () => {
+    if (cloudResetPhrase !== 'ERASE') {
+      setCloudResetMessage('Type ERASE to confirm.');
+      return;
+    }
+    setCloudResetBusy(true);
+    setCloudResetMessage(null);
+    try {
+      const result = await runWithStepUp(() => actions.startFreshBusiness());
+      if (!result.ok) {
+        setCloudResetMessage(result.error ?? 'Business records were not reset. Please try again.');
+        return;
+      }
+      setConfirmCloudReset(false);
+      setCloudResetPhrase('');
+      setCloudResetMessage('Business records reset. Your profile and team remain.');
+    } catch {
+      setCloudResetMessage('Business records were not reset. Please try again.');
+    } finally {
+      setCloudResetBusy(false);
+    }
   };
 
   const toggles: ToggleKey[] = [
@@ -577,6 +606,43 @@ export default function SettingsPage() {
                 </div>
               </div>
             )}
+            {role === 'owner' && state.cloud?.ready ? (
+              <div className="mt-4 rounded-2xl border border-red-500/25 bg-red-500/[0.04] p-4">
+                <p className="text-sm font-semibold text-stone-900">Reset connected business records</p>
+                <p className="mt-1 text-xs leading-relaxed text-stone-600">
+                  Permanently clear operating records from the cloud. Your business profile, team seats, and audit history stay.
+                </p>
+                {cloudResetMessage ? (
+                  <p role="status" className="mt-3 rounded-xl bg-white/80 px-3 py-2.5 text-sm text-stone-700 ring-1 ring-inset ring-stone-200">
+                    {cloudResetMessage}
+                  </p>
+                ) : null}
+                {!confirmCloudReset ? (
+                  <Button variant="danger" className="mt-3" onClick={() => { setConfirmCloudReset(true); setCloudResetMessage(null); }} disabled={syncStatus === 'syncing'}>
+                    <RotateCcw size={15} /> Reset connected records
+                  </Button>
+                ) : (
+                  <div className="mt-3 space-y-3">
+                    <label htmlFor="cloud-reset-phrase" className="block text-xs font-semibold text-stone-700">Type ERASE to confirm.</label>
+                    <input
+                      id="cloud-reset-phrase"
+                      value={cloudResetPhrase}
+                      onChange={(event) => setCloudResetPhrase(event.target.value)}
+                      autoComplete="off"
+                      className={inputClass}
+                    />
+                    <div className="flex flex-wrap gap-2">
+                      <Button variant="danger" onClick={() => void doCloudReset()} disabled={cloudResetBusy || cloudResetPhrase !== 'ERASE' || syncStatus === 'syncing'}>
+                        {cloudResetBusy ? 'Resetting…' : 'Erase connected records'}
+                      </Button>
+                      <Button variant="secondary" onClick={() => { setConfirmCloudReset(false); setCloudResetPhrase(''); }} disabled={cloudResetBusy}>
+                        Cancel
+                      </Button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            ) : null}
           </Card>
 
           {/* Server setup lives here, but folded away: it is for the person who

@@ -2747,5 +2747,19 @@
   "To keep your remaining access, stay on your current plan and let its period finish. Plans currently renew only when you pay again.": "आफ्नो बाँकी पहुँच राख्न, आफ्नो हालको योजनामा रहनुहोस् र यसको अवधि समाप्त हुन दिनुहोस्। तपाईँले फेरि भुक्तानी गर्दा मात्र योजनाहरू हाल नवीकरण गर्नुहोस्।",
   "Trial ends": "परीक्षण समाप्त भयो",
   "Windows 10/11 · 64-bit · WebView2 required. The preview needs internet and is unsigned. Fully offline working and LAN sync are in development.": "विन्डोज 10/11 · 64-बिट · वेबभ्यु2 आवश्यक छ। पूर्वावलोकनलाई इन्टरनेट चाहिन्छ र हस्ताक्षर गरिएको छैन। पूर्ण रूपमा अफलाइन काम गर्ने र ल्यान सिङ्क विकासमा छ।",
-  "Windows desktop preview": "विन्डोज डेस्कटप पूर्वावलोकन"
+  "Windows desktop preview": "विन्डोज डेस्कटप पूर्वावलोकन",
+  "Confirm it’s you before activating this plan.": "Confirm it’s you before activating this plan.",
+  "Confirm it’s you before changing collection, bank, or tax details.": "Confirm it’s you before changing collection, bank, or tax details.",
+  "Confirm it’s you before changing team seats.": "Confirm it’s you before changing team seats.",
+  "Confirm it’s you before erasing business records.": "Confirm it’s you before erasing business records.",
+  "Confirm it’s you before issuing an activation key.": "Confirm it’s you before issuing an activation key.",
+  "Could not save the account profile.": "Could not save the account profile.",
+  "Erase connected records": "Erase connected records",
+  "Permanently clear operating records from the cloud. Your business profile, team seats, and audit history stay.": "Permanently clear operating records from the cloud. Your business profile, team seats, and audit history stay.",
+  "Reset connected business records": "Reset connected business records",
+  "Reset connected records": "Reset connected records",
+  "Resetting…": "Resetting…",
+  "The profile changed, but its audit record could not be confirmed. Contact support before retrying.": "The profile changed, but its audit record could not be confirmed. Contact support before retrying.",
+  "Type ERASE to confirm.": "Type ERASE to confirm.",
+  "Enter your account password to confirm this change.": "Enter your account password to confirm this change."
 }

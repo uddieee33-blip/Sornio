@@ -247,7 +247,7 @@ export type ActionResult = {
      * instead of a dead-end sentence. `collection-limit` means the plan's free
      * UPI allowance ran out — cash still works, and the plan page removes it.
      */
-    code?: 'collection-limit';
+    code?: 'collection-limit' | 'step-up-required';
 };
 /**
  * What a recorded sale did to the shelves.

@@ -23,6 +23,16 @@ as a design judgement rather than a verified property.
 | Auth gate kept ahead of portal and plan policies; public paths enumerated | `proxy.ts`, `lib/auth/routes.ts` | `verify:auth` |
 | Plan/portal/Everything-On cookies: signed where they grant, unsigned only where they can merely hide | `lib/plans/cookie.ts`, `lib/portals/master.ts`, `lib/portals/*` | `verify:billing`, `verify:auth` |
 
+## Hosted account, sensitive actions, and cloud audit
+
+| Control | Source | Pinned by |
+| --- | --- | --- |
+| Recent account-password confirmation is a five-minute HMAC proof bound to the verified provider user and the current session `sid`; it lives in a separate HttpOnly, request-transport cookie and never re-mints the owner session | `app/api/auth/step-up/route.ts`, `lib/auth/step-up.ts`, `lib/auth/step-up-server.ts`, `lib/auth/cookie.ts` | `verify:security` §6c; `verify:recovery` proof runtime checks and session-door guard |
+| Server gates sensitive profile values against the stored row, team seat mutations, hosted subscription activation, platform-key issuance, and cloud `DELETE` reset; first onboarding and local-first activation remain ungated | `app/api/profile/route.ts`, `app/api/team/route.ts`, `app/api/subscription/route.ts`, `app/api/platform/keys/route.ts`, `app/api/sync/route.ts` | `verify:security` §6c; `verify:profile` (first setup, routine writes, sensitive change); `verify:key-console` |
+| Profile audit records identify the verified actor and changed field names (not bank/UPI values); hosted plan audit rows are transactional database events; platform-key audit is attributed and reports `auditRecorded`; team audit insert errors are checked and logged | `app/api/profile/route.ts`, `app/api/subscription/route.ts`, `app/api/platform/keys/route.ts`, `app/api/team/route.ts`, `lib/team/redeem-helpers.ts` | `verify:security` §6c; `verify:profile`; `verify:key-console`; `verify:audit-integrity` |
+| Cloud `audit_logs` is append-only even for privileged roles; authenticated actors/provenance are bound by trigger; invite redemption has one application-owned actor note, not a duplicate or null-actor RPC side effect | `supabase/migrations/20261215000000_audit_integrity.sql`, `supabase/migrations/20261215000100_team_redeem_audit_path.sql`, `supabase/schema.sql` | `verify:audit-integrity` applies both forward migrations and installs the full schema mirror |
+| The shared password prompt is translated and retries the refused operation once only for `step-up-required`; CSRF retry paths do not treat the 428 step-up response as a token refresh | `components/security/step-up-provider.tsx`, profile/team/plan/sync clients, onboarding and settings UI | `verify:security` §6c; `verify:i18n` (22 catalogues) |
+
 ## Native store (Rust + SQLite/SQLCipher)
 
 | Control | Source | Pinned by |
@@ -57,9 +67,10 @@ as a design judgement rather than a verified property.
 
 ## Known gaps in this gate coverage (stated, not hidden)
 
-- **`verify:security` counts** — the script prints its own pass count (53 after
-  R30). The README's prose count was stale (52) until R30; the gate never
-  asserted the README, which is why the drift survived.
+- **`verify:security` counts** — the script now reports 68 invariants after
+  R30.2 (15 added to the 53-check R30 baseline); the full `verify` chain remains
+  39 gates because this round extended existing gates. README and dossier counts
+  are updated manually; no invariant yet compares their prose with the script.
 - **`security.txt` brand** — `verify:security` checks existence, expiry and a
   `Contact:` field, but not the visible brand line. R30 fixed
   `public/.well-known/security.txt` to match `public/security.txt`; a future
@@ -73,8 +84,9 @@ as a design judgement rather than a verified property.
   printer/scanner/cash drawer) — see `docs/reviews/R30-DELIVERY.md` §5.
 - **No external penetration test** — the register is an internal audit.
 
-## Status of R30 changes in one line each
+## Status of R30 and R30.2 changes in one line each
 
+- **R30.2 hosted step-up and audit controls:** local full `npm run verify` (39 gates), `npm run build`, `npm run typecheck`, `npm run lint`, `verify:i18n` (22 catalogues), and the targeted profile/recovery/team/key/audit/database checks passed. No hosted migration was applied, no deployment or merge was performed, and `releaseReady=false`; see `docs/reviews/R30.2-DELIVERY.md` and open qualification F-21.
 - **Compiled, executed, green (Node/Python):** schema verifier, all 16
   `test-*.py`, `verify:security`, `verify:replication`, `verify-appearance`,
   `verify-windows-release`, `verify-desktop-*`, `verify-purchasing-protocol`,

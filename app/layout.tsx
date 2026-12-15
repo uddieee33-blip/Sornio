@@ -22,6 +22,7 @@ import './sornio-console.css';
 import './sornio-home.css';
 import './sornio-controls.css';
 import { InstallProvider } from '@/components/pwa/install-provider';
+import { StepUpProvider } from '@/components/security/step-up-provider';
 
 export const metadata: Metadata = {
   metadataBase: new URL(process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000'),
@@ -110,11 +111,13 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         <AppearanceProvider initial={appearance} transport={appearanceTransport}>
           <DukaanStoreProvider initialIdentity={renderable(await currentIdentity())}>
             <I18nProvider>
-              <ToastProvider>
-                <div className="relative min-h-screen">
-                  <InstallProvider><div className="relative">{children}</div></InstallProvider>
-                </div>
-              </ToastProvider>
+              <StepUpProvider>
+                <ToastProvider>
+                  <div className="relative min-h-screen">
+                    <InstallProvider><div className="relative">{children}</div></InstallProvider>
+                  </div>
+                </ToastProvider>
+              </StepUpProvider>
             </I18nProvider>
           </DukaanStoreProvider>
         </AppearanceProvider>

@@ -23,9 +23,15 @@ import { PGlite } from '@electric-sql/pglite';
 const root = fileURLToPath(new URL('..', import.meta.url));
 const schema = readFileSync(join(root, 'supabase/schema.sql'), 'utf8');
 const migration = readFileSync(join(root, 'supabase/migrations/20261215000000_audit_integrity.sql'), 'utf8');
+const teamRedeemMigration = readFileSync(join(root, 'supabase/migrations/20261215000100_team_redeem_audit_path.sql'), 'utf8');
 const mirrorMarker = '-- Mirrors supabase/migrations/20261215000000_audit_integrity.sql';
+const teamRedeemMarker = '-- Mirrors supabase/migrations/20261215000100_team_redeem_audit_path.sql';
 const mirrorAt = schema.indexOf(mirrorMarker);
+const teamRedeemMirrorAt = schema.indexOf(teamRedeemMarker);
 assert.notEqual(mirrorAt, -1, 'schema.sql must mirror the audit migration after the team migration');
+assert.notEqual(teamRedeemMirrorAt, -1, 'schema.sql must mirror the team/redeem audit correction');
+assert.ok(teamRedeemMirrorAt > mirrorAt, 'the team/redeem audit correction follows audit integrity');
+assert.equal(schema.slice(teamRedeemMirrorAt + teamRedeemMarker.length).trim(), teamRedeemMigration.trim(), 'the fresh schema mirrors the exact forward migration');
 assert.equal(schema.indexOf('-- Increment 11 (October 2026)'), schema.lastIndexOf('-- Increment 11 (October 2026)'), 'the Increment 11 marker remains a single, stable slice boundary');
 
 const SHIM = `
@@ -50,6 +56,10 @@ async function install(sql) {
   const db = new PGlite();
   await db.exec(SHIM);
   await db.exec(sql.replace(/CREATE EXTENSION[^;]*;/g, '-- extension skipped (PGlite)'));
+  // Supabase's service_role has the table grants needed by the active
+  // SECURITY INVOKER redemption RPC. PGlite does not apply Supabase default
+  // privileges automatically, so reproduce that role contract explicitly.
+  await db.exec('GRANT SELECT, INSERT, UPDATE, DELETE ON public.business_members TO service_role');
   return db;
 }
 
@@ -134,12 +144,35 @@ async function exercise(db, label) {
   const afterRetry = await db.query("SELECT count(*)::int AS n FROM public.audit_logs WHERE business_id=$1 AND action='plan.activate'", [business]);
   check(`${label}: idempotent activation retries do not duplicate audit events`,
     retry.ok && beforeRetry.rows[0].n === 1 && afterRetry.rows[0].n === 1);
+
+  const teammate = '00000000-0000-0000-0000-0000000000d4';
+  const inviteHash = 'b'.repeat(64);
+  await db.query('INSERT INTO auth.users(id) VALUES ($1)', [teammate]);
+  await db.query(`INSERT INTO public.team_invites(business_id,role,code_hash,expires_at)
+    VALUES ($1,'staff',$2,now()+interval '1 day')`, [business, inviteHash]);
+  const redeemed = await as(db, teammate,
+    'SELECT public.redeem_team_invite_atomic($1,$2) AS result', [inviteHash, teammate], 'service_role');
+  const beforeTeamNote = await db.query("SELECT count(*)::int AS n FROM public.audit_logs WHERE business_id=$1 AND action='team.member.joined'", [business]);
+  check(`${label}: atomic team redemption creates membership but no duplicate audit note`,
+    redeemed.ok && redeemed.rows[0]?.result?.status === 'joined' && beforeTeamNote.rows[0].n === 0);
+  await as(db, teammate, `INSERT INTO public.audit_logs(
+    business_id,actor_user_id,entity_type,action,details,source
+  ) VALUES ($1,$2,'team','team.member.joined','{"role":"staff"}'::jsonb,'application')`, [business, teammate], 'service_role');
+  const teamNote = await db.query(`SELECT actor_user_id,source FROM public.audit_logs
+    WHERE business_id=$1 AND action='team.member.joined'`, [business]);
+  check(`${label}: the application records exactly one join note with the verified actor`,
+    teamNote.rows.length === 1 && teamNote.rows[0].actor_user_id === teammate && teamNote.rows[0].source === 'application');
+  const legacyRedeem = await db.query(`SELECT prosrc FROM pg_proc
+    WHERE pronamespace='public'::regnamespace AND proname='redeem_team_invite'`);
+  check(`${label}: the retired redeem RPC no longer inserts an unattributed audit row`,
+    legacyRedeem.rows.length === 1 && !/audit_logs/i.test(legacyRedeem.rows[0].prosrc));
 }
 
 console.log('Forward migration path:');
 const historicalSchema = schema.slice(0, mirrorAt);
 const upgraded = await install(historicalSchema);
 await upgraded.exec(migration);
+await upgraded.exec(teamRedeemMigration);
 check('the forward migration adds source and both audit triggers',
   (await upgraded.query(`SELECT
     (SELECT count(*)=1 FROM information_schema.columns WHERE table_schema='public' AND table_name='audit_logs' AND column_name='source') AS source_column,

@@ -30,6 +30,8 @@ export type ProfileReadResult = {
 export type ProfileWriteResult = {
   ok: boolean;
   mode?: ProfileMode;
+  code?: string;
+  status?: number;
   error?: string;
 };
 
@@ -41,6 +43,7 @@ function readCookie(name: string): string | null {
 
 type WireResponse = {
   ok?: unknown;
+  code?: unknown;
   mode?: unknown;
   profile?: unknown;
   error?: unknown;
@@ -89,6 +92,8 @@ async function write(snapshot: ProfileSnapshot, token: string | null): Promise<P
     return {
       ok: false,
       mode: modeOf(payload),
+      code: typeof payload.code === 'string' ? payload.code : undefined,
+      status: response.status,
       error: typeof payload.error === 'string' ? payload.error : `Profile could not be saved (${response.status}).`,
     };
   }
@@ -128,11 +133,10 @@ export async function saveStoredProfile(snapshot: ProfileSnapshot): Promise<Prof
       token = readCookie(CSRF_COOKIE);
     }
     const result = await write(snapshot, token);
-    if (!result.ok) {
-      // Same single retry as `lib/portals/sync.ts`: the token rotates on any
-      // response, so the first attempt can fail on a stale token rather than on
-      // the profile. One retry costs a request; a false "could not save" costs
-      // the owner's trust in the save button.
+    if (!result.ok && result.status === 403 && !result.code) {
+      // The edge uses an un-coded 403 for a double-submit refusal. Refresh and
+      // retry only that case: a server refusal such as `step-up-required` is
+      // not a stale CSRF value and must reach the password-confirmation UI.
       await fetch('/api/profile', { credentials: 'same-origin', cache: 'no-store' }).catch(() => null);
       return write(snapshot, readCookie(CSRF_COOKIE));
     }

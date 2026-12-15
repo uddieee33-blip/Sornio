@@ -763,7 +763,7 @@ npm run verify:import        # a CSV migration that loses a khata is not a migra
 npm run verify:lock          # the counter PIN: hashing, lockout, storage
 npm run verify:theme         # contrast on all ten paints, and that the CSS is not stale
 npm run verify:motion        # the reveal contract, and that nothing escapes --motion-scale
-npm run verify:security      # 53 invariants the security layer is not allowed to lose
+npm run verify:security      # 68 invariants the security layer is not allowed to lose
 npm run verify:audit-integrity # cloud audit actor binding, immutability and atomic plan history
 npm run verify:auth          # the session lifecycle, the gate, and the public paths
 npm run verify:profile       # the remembered owner profile: round trip, merge, allow-list
@@ -1136,7 +1136,7 @@ still refuses to let regress:
 | `verify:lock` | The PIN, its hashing, and its lockout |
 | `verify:theme` | Contrast on all ten paints; staleness of the generated CSS |
 | `verify:motion` | The reveal contract, that every `animate-*` class exists, and that nothing escapes `--motion-scale` |
-| `verify:security` | 53 invariants: no `'unsafe-inline'`, no build-time nonce, penalty box before rate limiter, a bucket per mutating endpoint with reads budgeted above writes, prefetches budgeted apart from navigation, no strike earned by a read, every cookie shape decided from the request and the framed shape `Secure; SameSite=None; Partitioned`, the host trusted over `x-forwarded-proto`, the production build toolchain is one that can honour Trusted Types — and that the deployment host runs it, installs with `npm ci`, and builds on the Node version CI proves — `upgrade-insecure-requests` only in strict posture, the console never prefetches a module the plan does not open, one CSRF exemption, no probe shadowing a real route, security.txt unexpired, the report endpoint still storing nothing |
+| `verify:security` | 68 invariants: strict CSP and transport-bound cookies; penalty box, CSRF and per-route rate limits; deployment/build parity; plus the five-minute HMAC step-up proof bound to the verified user and current `sid`, no main-session rotation, safe refusal codes, server-stored profile comparison, gates for team seats, hosted plan activation, platform keys and cloud reset, and attributed profile/key plus checked team audit writes; no probe shadowing a real route, security.txt unexpired, the report endpoint still storing nothing |
 | `verify:audit-integrity` | Authenticated actors are database-bound; audit rows are append-only even for privileged writers; plan changes write their audit event in the same transaction |
 | `verify:auth` | The session lifecycle, the auth gate kept ahead of the portal and plan policies, and every public path still public |
 | `verify:pwa` | The install manifest parses, its icons match their declared sizes, the flattened ones carry no transparency, the splash colours track the default paint, and the gate leaves the manifest public |

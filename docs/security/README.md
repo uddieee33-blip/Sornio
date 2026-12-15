@@ -9,7 +9,8 @@ cannot be proved from the tree it says so.
 | --- | --- |
 | [`threat-model.md`](./threat-model.md) | What is being protected, from whom, and where the boundary actually sits |
 | [`posture.md`](./posture.md) | The controls that exist today, one per layer, with the source and the gate that pins each one |
-| [`findings-register.md`](./findings-register.md) | Open and closed findings from the R29→R30 audit, each with evidence and residual risk |
+| [`findings-register.md`](./findings-register.md) | Open and closed findings from the R29→R30 and R30.2 audits, each with evidence and residual risk |
+| [`../reviews/R30.2-DELIVERY.md`](../reviews/R30.2-DELIVERY.md) | R30.2 scope, verification evidence, and the no-deploy qualification boundary |
 | [`../security-release-gate.md`](../security-release-gate.md) | The pre-release checklist itself |
 
 ## How to re-check this dossier
@@ -18,8 +19,9 @@ Nothing here should be taken on trust; each row of `posture.md` names the gate
 that fails if the control regresses. The relevant gates in one place:
 
 ```bash
-npm run verify:security          # 53 invariants over the web security layer
-npm run verify:audit-integrity   # actor binding, append-only cloud audit and atomic plan history
+npm run verify:security          # 68 invariants over the web security layer
+npm run verify:audit-integrity   # append-only audit, actor binding, atomic plan history and invite-audit upgrade paths
+npm run verify:recovery          # session guards plus step-up HMAC binding, TTL and tamper checks
 npm run verify                   # the full chain in package.json (39 gates today)
 npm run verify:local-schema      # schema replay, append-only guards, money invariants
 npm run verify:replication       # RLS, JWT claims and tenant isolation against PGlite
