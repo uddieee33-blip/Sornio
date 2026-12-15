@@ -110,6 +110,8 @@ jobs:
         run: npm audit --audit-level=high
       - name: Audit desktop dependencies including build tooling
         run: npm audit --prefix apps/desktop --package-lock-only --audit-level=high
+      - name: Audit mobile companion dependencies including build tooling
+        run: npm audit --prefix apps/mobile --package-lock-only --audit-level=high
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
       - name: Install pinned Rust advisory scanner
         run: cargo install cargo-audit --version 0.22.2 --locked
