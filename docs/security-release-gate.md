@@ -1,4 +1,4 @@
-# DukaanOS security release gate
+# Sornio security release gate
 
 This is a release checklist, not a security certification. No feature is secure merely because it uses Python, REST, or a complex architecture.
 

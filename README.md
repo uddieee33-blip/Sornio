@@ -1,6 +1,6 @@
-# DukaanOS
+# Sornio
 
-An operating system for small Indian businesses — kirana stores, cafes, gyms, salons, boutiques, electronics shops and service studios. DukaanOS gives each of them **their own console**: the same engine underneath, shaped by the business type on top, built around a transaction-driven financial engine where every number is derived from recorded activity.
+An operating system for small Indian businesses — kirana stores, cafes, gyms, salons, boutiques, electronics shops and service studios. Sornio gives each of them **their own console**: the same engine underneath, shaped by the business type on top, built around a transaction-driven financial engine where every number is derived from recorded activity.
 
 A gym owner never sees a stock shelf. A kirana owner is never asked to chase memberships. A cafe owner never meets a stylist day-book. That is the whole point of a portal.
 
@@ -45,7 +45,7 @@ Each blueprint defines six things, and every screen reads them through `usePorta
 5. **Accent** — the console's colour, applied through CSS custom properties.
 6. **`excluded`** — a plain statement of what was left out and how to get it back. Shown in the UI, next to the modules that were dropped.
 
-**How it is enforced (security).** The portal is stored in an `httpOnly`, `SameSite=Lax` cookie (`dukaan.portal`) that only `POST /api/portal` can write. That endpoint accepts a template id from the shipped list (never a portal id), is CSRF-protected by the edge proxy's double-submit token, rate-limited on its own tight bucket, and requires an owner/manager role when a real session exists. The edge proxy (`proxy.ts`, step 5) refuses any safe request for a module the portal does not carry and redirects it to `/home?locked=<module>`, where the cockpit explains what happened; a client gate covers the same rule for the moment before a cookie is re-issued. A portal value can therefore only ever *hide* a module — it can never unlock one.
+**How it is enforced (security).** The portal is stored in an `httpOnly` cookie (`dukaan.portal`) that only `POST /api/portal` can write; its `SameSite`/`Secure`/`Partitioned` shape is decided per request by `lib/security/cookies.ts` — `Secure; SameSite=Lax` in a real deployment, `Secure; SameSite=None; Partitioned` in a framed preview, `SameSite=Lax` on plain-HTTP localhost. That endpoint accepts a template id from the shipped list (never a portal id), is CSRF-protected by the edge proxy's double-submit token, rate-limited on its own tight bucket, and requires an owner/manager role when a real session exists. The edge proxy (`proxy.ts`, step 5) refuses any safe request for a module the portal does not carry and redirects it to `/home?locked=<module>`, where the cockpit explains what happened; a client gate covers the same rule for the moment before a cookie is re-issued. A portal value can therefore only ever *hide* a module — it can never unlock one.
 
 ### Everything On — seeing the rest of the console
 
@@ -112,7 +112,7 @@ Every business gets a subset of these, labelled in its own words — see *Portal
 
 ### Move an existing catalogue across
 
-Products and customers can be imported from a CSV on their own pages. The header matcher understands common exports (`Item Name`, `MRP`, `Sale Price`, `Purchase Rate`, `EAN`, `Qty`, `GST`, `Party Name`, `Mobile`, and opening-balance variants), and the downloadable templates round-trip DukaanOS's own CSV headers. Every row is previewed before confirmation; duplicate barcodes, SKUs and customer phone numbers are skipped, and product opening stock becomes a stock-ledger movement. CSV/TSV/semicolon files up to 2 MB and 5,000 rows are read in the browser — nothing is uploaded. Excel workbooks must first be saved as CSV; this import does not migrate historical sales, expenses or messages from another system.
+Products and customers can be imported from a CSV on their own pages. The header matcher understands common exports (`Item Name`, `MRP`, `Sale Price`, `Purchase Rate`, `EAN`, `Qty`, `GST`, `Party Name`, `Mobile`, and opening-balance variants), and the downloadable templates round-trip Sornio's own CSV headers. Every row is previewed before confirmation; duplicate barcodes, SKUs and customer phone numbers are skipped, and product opening stock becomes a stock-ledger movement. CSV/TSV/semicolon files up to 2 MB and 5,000 rows are read in the browser — nothing is uploaded. Excel workbooks must first be saved as CSV; this import does not migrate historical sales, expenses or messages from another system.
 
 ## Scanning & capture — barcodes at the counter, fingers at the desk
 
@@ -142,7 +142,7 @@ A code gets in one of three ways, and all three end in the same resolver
    there is nothing to pair, no driver, and no browser permission to grant. The
    scanner bar detects the typing burst and commits on `Enter`.
 2. **Camera** — decoded **on the device** by the browser's own `BarcodeDetector`.
-   No frame is ever uploaded: DukaanOS has no server-side image pipeline.
+   No frame is ever uploaded: Sornio has no server-side image pipeline.
 3. **Typed** — the fallback that always works, and it is validated exactly like a
    scan. A GTIN whose check digit fails is refused with the reason shown, so a
    mistyped code never becomes a wrong bill.
@@ -161,7 +161,7 @@ A read resolves to exactly one of four answers, and the counter never guesses:
 ### Loose goods, house brands, and labels you can print
 
 Anything that will never carry a manufacturer barcode — loose grain, a house
-brand, stitched stock, spare parts — gets a **DukaanOS internal code**
+brand, stitched stock, spare parts — gets a **Sornio internal code**
 (`DK` + 8 digits + a Luhn check, printed as Code 128), minted on the device.
 A weigh-scale item also gets a **scale number**, and the label the shop prints
 for it is a real **in-store EAN-13** (`2` + unit + item + weight/price + check
@@ -178,7 +178,7 @@ two weights.
 
 The gym desk uses the sensor the device already has, through **WebAuthn
 (platform authenticator)**. The sensor matches the finger in hardware and returns
-a **credential id**; that id is the only thing DukaanOS stores. No fingerprint
+a **credential id**; that id is the only thing Sornio stores. No fingerprint
 image, no template, no hash of one, nothing to leak — and a finger can only ever
 record a visit, never move money. Enrolment is per member and per device, a
 member can be un-enrolled from the same screen, and if the device has no reader
@@ -200,7 +200,7 @@ deny-by-default list. The edge proxy (`buildPermissionsPolicy(pathname)`) and
 one of six things, and all six are answerable on the device in front of the
 owner instead of over a support call:
 
-1. **Test box.** Scan or type into it and DukaanOS times every keystroke, so it
+1. **Test box.** Scan or type into it and Sornio times every keystroke, so it
    can say whether the read came from a machine or a person
    (`classifyKeystrokes` in `lib/scanning/device.ts` — a wedge emits a whole code
    under 40 ms per character; a human never beats 60 ms for thirteen of them).
@@ -281,7 +281,7 @@ figure and the ledger cap.
 
 ## Languages — the whole product, not one tagline
 
-DukaanOS ships in **English plus all 22 languages in the Eighth Schedule of the
+Sornio ships in **English plus all 22 languages in the Eighth Schedule of the
 Constitution of India**: Assamese, Bengali, Bodo, Dogri, Gujarati, Hindi,
 Kannada, Kashmiri, Konkani, Maithili, Malayalam, Manipuri (Meitei), Marathi,
 Nepali, Odia, Punjabi, Sanskrit, Santali, Sindhi, Tamil, Telugu, and Urdu.
@@ -503,7 +503,7 @@ honoured without a second code path to keep in sync.
 
 ## Pricing & entitlements — what is paid, and how it is enforced
 
-DukaanOS is sold, and the sale is enforced like every other decision in this
+Sornio is sold, and the sale is enforced like every other decision in this
 product: once, as data, at the edge, before a page renders.
 
 ### The plans
@@ -563,15 +563,17 @@ the owner is looking at, reset by the calendar rather than by a job we run.
 ### The plan cookie, and what tampering buys
 
 The chosen plan reaches the edge as `dukaan.plan`: `base64url(payload).base64url(hmacSha256(payload))`,
-signed with `DUKAANOS_SESSION_SECRET`, `httpOnly`, `SameSite=Lax`. Anything that
-does not verify is treated as *no record*, which resolves to the free plan.
+signed with `DUKAANOS_SESSION_SECRET` and `httpOnly`; like every other cookie its
+`SameSite`/`Secure`/`Partitioned` shape comes from the request's transport in
+`lib/security/cookies.ts` (see the table below). Anything that does not verify
+is treated as *no record*, which resolves to the free plan.
 Tampering therefore cannot unlock a paid module — the worst it can do is drop a
 paying business to the free plan, which is why the server re-issues a verified
 record on every successful call.
 
 ### Turning a payment into a plan
 
-DukaanOS collects its own price the way it asks every business to collect: a
+Sornio collects its own price the way it asks every business to collect: a
 direct UPI payment, with a reference in the note. There is no gateway, no
 mandate and no card on file.
 
@@ -650,7 +652,7 @@ Server-only (never shipped to the browser):
 - `DUKAANOS_SESSION_SECRET` — signs session tokens **and the plan cookie**
 - `DUKAANOS_ACTIVATION_SECRET` — signs activation codes; with it unset, activation is disabled rather than guessable
 
-Selling DukaanOS to owners — **this is how the platform gets paid**:
+Selling Sornio to owners — **this is how the platform gets paid**:
 - `NEXT_PUBLIC_PLANS_UPI_ID` — the platform's own UPI id (VPA, e.g.
   `dukaanos@okhdfcbank`). It is read **server-side** and validated with the same
   NPCI VPA check the customer QRs use; if it is missing or malformed, the API
@@ -753,7 +755,7 @@ npm run dev                  # http://localhost:3000
 npm run typecheck            # no type errors — JavaScript-API compiler (TypeScript 6.x)
 npm run typecheck:native     # no type errors — native compiler (TypeScript 7.x, tsgo)
 npm run lint                 # no lint problems
-npm run verify               # all thirteen verification suites, below
+npm run verify               # every gate chained in package.json (38 today), below
 npm run verify:scanning      # the barcode engine, checked against published examples
 npm run verify:billing       # the plan lifecycle, the locks, and the money
 npm run verify:inventory     # 108 packets minus three really is 105
@@ -761,7 +763,7 @@ npm run verify:import        # a CSV migration that loses a khata is not a migra
 npm run verify:lock          # the counter PIN: hashing, lockout, storage
 npm run verify:theme         # contrast on all ten paints, and that the CSS is not stale
 npm run verify:motion        # the reveal contract, and that nothing escapes --motion-scale
-npm run verify:security      # 52 invariants the security layer is not allowed to lose
+npm run verify:security      # 53 invariants the security layer is not allowed to lose
 npm run verify:auth          # the session lifecycle, the gate, and the public paths
 npm run verify:profile       # the remembered owner profile: round trip, merge, allow-list
 npm run verify:pwa           # the install manifest, its icons, and the gate in front of them
@@ -813,12 +815,12 @@ plugin supports 10. `npm audit`'s suggested "fix" is a downgrade to
 
 - The live demo runs the full domain model client-side (`lib/store.tsx`) so every flow is exercisable without a live Supabase project; the schema is ready for server-side wiring.
 - Accounting is a general-purpose calculation layer, not jurisdiction-specific tax/legal advice.
-- DukaanOS's own billing is **shipped**, not deferred: a free plan that cannot lapse, a 7-day full trial, three paid plans, a signed plan cookie enforced at the edge, and activation codes minted from a verified payment. What is deliberately *not* built is an auto-debit mandate — there is no card on file anywhere in this product, by design.
+- Sornio's own billing is **shipped**, not deferred: a free plan that cannot lapse, a 7-day full trial, three paid plans, a signed plan cookie enforced at the edge, and activation codes minted from a verified payment. What is deliberately *not* built is an auto-debit mandate — there is no card on file anywhere in this product, by design.
 - On a local-first install (no Supabase), the console runs on the owner's own device, so the entitlement gate there is a commitment encoded in software, not DRM. That is said plainly rather than dressed up; the hosted path enforces it server-side, where it can be.
 
 ## Security architecture
 
-DukaanOS is local-first, which means the shop's ledger lives on the shop's
+Sornio is local-first, which means the shop's ledger lives on the shop's
 device. That promise is only worth making if the data is actually protected, so
 security is a first-class layer rather than a header or two.
 
@@ -1013,7 +1015,7 @@ got installed, and on which Node — are exactly what those pins exist to remove
 
 No PINs, OTPs, card numbers, or bank passwords — the app has no field for them
 and no code path that could store them. A customer's UPI ID is used solely to
-draw their collection QR; DukaanOS is not a payment gateway and never touches
+draw their collection QR; Sornio is not a payment gateway and never touches
 the money. Diagnostics are scrubbed through `redact()` first, so phone numbers,
 emails, UPI ids, tokens, and 13–19 digit sequences are masked before anything
 leaves a module.
@@ -1058,7 +1060,7 @@ the lock is told rather than deceived.
 
 The fingerprint pad is the one place where it is worth being unusually precise:
 
-- The finger is matched **inside the device's sensor**. DukaanOS calls the
+- The finger is matched **inside the device's sensor**. Sornio calls the
   browser's WebAuthn API and receives a credential id; it never receives an
   image, a template, or a hash of one, and there is no code path that could
   store any of them.
@@ -1103,7 +1105,7 @@ forty times a day in front of whoever is standing at the till. **Trust Centre
 → Unlock with this device** enrols a platform passkey, after which the
 tablet's own sensor opens the counter lock.
 
-DukaanOS stores one thing: a credential id. Not a fingerprint, not a face, not
+Sornio stores one thing: a credential id. Not a fingerprint, not a face, not
 a template of either — the match happens inside the device, exactly as it does
 for gym check-in. Three limits, stated in the UI as well as here:
 
@@ -1121,8 +1123,9 @@ an afternoon and costs an intruder nothing.
 
 ### Verify it yourself
 
-`npm run verify` runs all eleven suites and exits non-zero on the first
-disagreement:
+`npm run verify` runs every gate chained in `package.json` (38 today) and
+exits non-zero on the first disagreement. The original suites, and what each
+still refuses to let regress:
 
 | Suite | What it refuses to let regress |
 | --- | --- |
@@ -1132,7 +1135,7 @@ disagreement:
 | `verify:lock` | The PIN, its hashing, and its lockout |
 | `verify:theme` | Contrast on all ten paints; staleness of the generated CSS |
 | `verify:motion` | The reveal contract, that every `animate-*` class exists, and that nothing escapes `--motion-scale` |
-| `verify:security` | 52 invariants: no `'unsafe-inline'`, no build-time nonce, penalty box before rate limiter, a bucket per mutating endpoint with reads budgeted above writes, prefetches budgeted apart from navigation, no strike earned by a read, every cookie shape decided from the request and the framed shape `Secure; SameSite=None; Partitioned`, the host trusted over `x-forwarded-proto`, the production build toolchain is one that can honour Trusted Types — and that the deployment host runs it, installs with `npm ci`, and builds on the Node version CI proves — `upgrade-insecure-requests` only in strict posture, the console never prefetches a module the plan does not open, one CSRF exemption, no probe shadowing a real route, security.txt unexpired, the report endpoint still storing nothing |
+| `verify:security` | 53 invariants: no `'unsafe-inline'`, no build-time nonce, penalty box before rate limiter, a bucket per mutating endpoint with reads budgeted above writes, prefetches budgeted apart from navigation, no strike earned by a read, every cookie shape decided from the request and the framed shape `Secure; SameSite=None; Partitioned`, the host trusted over `x-forwarded-proto`, the production build toolchain is one that can honour Trusted Types — and that the deployment host runs it, installs with `npm ci`, and builds on the Node version CI proves — `upgrade-insecure-requests` only in strict posture, the console never prefetches a module the plan does not open, one CSRF exemption, no probe shadowing a real route, security.txt unexpired, the report endpoint still storing nothing |
 | `verify:auth` | The session lifecycle, the auth gate kept ahead of the portal and plan policies, and every public path still public |
 | `verify:pwa` | The install manifest parses, its icons match their declared sizes, the flattened ones carry no transparency, the splash colours track the default paint, and the gate leaves the manifest public |
 | `verify:i18n` | Exact key, slot, and coverage parity across all 22 languages |
