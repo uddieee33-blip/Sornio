@@ -77,3 +77,32 @@ the strongest role from one business to authorize another business.
 
 Provider reference: https://neon.com/docs/auth/reference/nextjs-server and
 https://neon.com/docs/auth/guides/plugins/email-otp.
+
+## R31.2: explicit re-enrollment transaction
+
+`0004_gated_re_enrollment.sql` adds a third separately-owned, NOLOGIN/NOBYPASSRLS
+enrollment definer. The server still cannot execute completion; the function is
+installed for qualification only. It independently checks the live provider
+session, verified email, non-banned and non-impersonated identity, password
+credential, exact old/new mapping and equality of the verified email to the
+original private identity snapshot. The original email is never returned.
+
+The pending identity-map and principal transitions are locked, atomic, and
+recorded in an append-only, forced-RLS private enrollment audit. A successful
+retry produces no duplicate audit. No role is assigned, no new tenant is
+created, and existing membership remains the authority.
+
+`neon/tests/0004_fixture_contract.sql` uses the actual enrollment-owner role
+with synthetic temporary fixtures and forced RLS (17 assertions, rollback).
+`neon/tests/0004_live_negative.sql` proves the live role and activation gate,
+forged-session rejection, restricted source snapshot visibility, immutable
+audit trigger and unchanged pending accounts without returning any private
+values. Run 0003's catalog verification before applying 0004, since 0004 adds
+an additional definer owned function and role.
+
+Before deliberately granting completion to a trusted server login or exposing
+an enrollment UI, verify the actual installed Neon SDK session shape, OTP email
+verification, password reset and sign-in, session revocation, a real authorized
+account's self-service activation, and concurrent retry behavior. Existing
+production and the migration accounts remain unchanged until then.
+
