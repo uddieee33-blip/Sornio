@@ -1,0 +1,79 @@
+# R31.1: Neon-only backend continuation — read gateway
+
+This is a **staged, deny-by-default security foundation**, not a production cutover.
+The previous 0001/0002 migrations preserved operational data and the native
+replication schema. This increment installs the separate `sornio_api` interface,
+which reads only through a verified managed Auth session, the explicit private
+identity map, active principal, and current database membership.
+
+## Boundary
+
+* `sornio_neon_gateway_owner`: NOLOGIN, NOBYPASSRLS. Owns the seven fixed-search-path
+  SECURITY DEFINER functions; selected-column grants and internal read-only RLS
+  policies provide only their execution context. This role is never assigned to
+  the application connection or user. The existing Neon owner is not repurposed.
+* `sornio_neon_server`: NOLOGIN, NOBYPASSRLS; executes five functions, has no direct
+  access to app, private or managed Auth tables. Do not grant it the gateway owner.
+* The database validates the **opaque session token and subject**, live expiry,
+  non-impersonation, non-banned user, verified email and password credential,
+  explicit mapping state, active principal, and membership. Even a valid signed
+  app cookie is insufficient by itself. Cached SDK sessions are rechecked in
+  the database; session removal/expiry rejects subsequent reads.
+* `enrollment_status` is read-only. A pending account with verified email and
+  a password remains `ready_for_review`, not active. No real reset/verification
+  email, credentials, session, or activation is created by these migrations.
+* Read plan: all active membership roles; read owner profile and entire operating
+  snapshot: owner/manager only in this initial stage (the full snapshot can contain
+  sensitive categories). Staff-specific projections need explicit authorization
+  before restoring those workflows. No hosted writes, financial posting, sync reset,
+  team mutation or native replication publisher access is permitted by this gateway.
+
+The provider-neutral `lib/neon/server-gateway.mjs` is Node-only. It consumes an
+injected **trusted server SDK** `getSession` and a bound-parameter query adapter
+executing as `sornio_neon_server` in a transaction. Results distinguish unavailable
+from denied; a privileged connection fails closed. The provider token is neither
+returned nor logged. Multiple memberships require explicit selection; never use
+the strongest role from one business to authorize another business.
+
+## Qualification
+
+* Apply 0003 only on the migration branch; privileges are intentionally not
+  attached to any new LOGIN.
+* Run `node --test lib/neon/server-gateway.test.mjs`.
+* Run `neon/tests/0003_fixture_contract.sql` on PostgreSQL 17; every synthetic
+  fixture is rolled back and no managed Auth tables are written.
+* Run `neon/tests/0003_live_negative.sql` on the isolated populated staged branch
+  with the original migration administrator. Inspect true/false checks and verify
+  zero public function grants, no role inheritance to gateway/admin, pending
+  principals unchanged and zero sessions.
+
+## Remaining gates (not implemented)
+
+1. Recover complete repository checkout and installed Next.js 16.4.6 bundled
+   docs per AGENTS.md; integrate supported `@neon/auth` server SDK and correct
+   server-only connection adapter with a separately provisioned restricted
+   PostgreSQL login (no owner credential in app, no browser database URL).
+   Confirm actual server `getSession()` includes opaque session token and matching
+   UUID/session fields; this adapter deliberately fails closed if SDK shape differs.
+   Preserve existing HTTP-only cookies, CSRF, route rate limits and local-only
+   identity semantics. Use documented Managed Better Auth email OTP verify/reset
+   flow, no automatic public sign-up, no mail until account holder initiates it.
+   Shared SMTP is for development; production delivery must be qualified without
+   violating the zero-additional-cost constraint.
+2. Implement activation after verified re-enrollment, with independent security
+   qualification. Keep the existing three principals pending until then.
+3. Port the R30.2 session-bound password step-up and audited atomic mutations
+   (profile, entitlement changes, team, operating sync/reset); no broad service
+   role or browser-facing RLS bypass. Test sensitive-field changes, session
+   revocation and reset conflict/idempotency.
+4. Port native publisher/reader authorization with separate least-privilege
+   roles and device enrollment/revocation. Preserve Rust/SQLCipher as the
+   authoritative financial ledger.
+5. Replace all Supabase server/browser/admin/SDK/env references and the legacy
+   insecure Edge Function with qualified server endpoints. No hybrid cutover.
+6. Build, lint, typecheck, browser/real-device and installed Windows lifecycle,
+   negative tenant tests, backups/rollback. Production remains unchanged until
+   founder approval and passing gates.
+
+Provider reference: https://neon.com/docs/auth/reference/nextjs-server and
+https://neon.com/docs/auth/guides/plugins/email-otp.
