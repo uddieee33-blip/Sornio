@@ -1214,8 +1214,13 @@ impl Workspace {
 
     /// Owner-only, consistent native evidence for restore candidate review.
     /// Does not expose payloads, change the generation or open a network socket.
-    pub fn restore_source_evidence(&self) -> Result<crate::replication::NativeRestoreEvidence, StoreError> {
-        self.read(Permission::Outbox, crate::replication::capture_restore_evidence)
+    pub fn restore_source_evidence(
+        &self,
+    ) -> Result<crate::replication::NativeRestoreEvidence, StoreError> {
+        self.read(
+            Permission::Outbox,
+            crate::replication::capture_restore_evidence,
+        )
     }
 
     pub fn restore_generation(&self) -> Result<String, StoreError> {
