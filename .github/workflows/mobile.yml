@@ -69,11 +69,11 @@ jobs:
       - name: Secret scan
         run: |
           set -euo pipefail
-          PATTERN='service_role|SUPABASE_SERVICE_ROLE|BEGIN RSA PRIVATE KEY|AIza[0-9A-Za-z_-]{20,}'
+          PATTERN='service_role|SERVICE_ROLE|NEON_DATABASE_URL|NEON_AUTH_COOKIE_SECRET|BEGIN RSA PRIVATE KEY|AIza[0-9A-Za-z_-]{20,}'
           GREP=(grep -R -nE "$PATTERN" --exclude-dir=node_modules --exclude-dir=.git --exclude-dir=android --exclude-dir=ios)
           CANARY=apps/mobile/.secret-scan-canary.ts
           trap 'rm -f "$CANARY"' EXIT
-          printf '%s\n' "export const canary = 'SUPABASE_SERVICE_ROLE=synthetic-scan-canary-not-a-real-key';" > "$CANARY"
+          printf '%s\n' "export const canary = 'NEON_DATABASE_URL=synthetic-scan-canary-not-a-real-key';" > "$CANARY"
           if ! "${GREP[@]}" "$CANARY" >/dev/null; then
             echo 'Secret scanner failed to detect a synthetic service-role leak.'
             exit 1

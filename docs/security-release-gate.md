@@ -1,5 +1,7 @@
 # Sornio security release gate
 
+> Historical baseline from before R31.5. The old provider paths and commands below are no longer active; use [the Neon staging guide](../neon/README.md) for current hosted setup. Native security requirements remain applicable.
+
 This is a release checklist, not a security certification. No feature is secure merely because it uses Python, REST, or a complex architecture.
 
 ## P0 — block production deployment

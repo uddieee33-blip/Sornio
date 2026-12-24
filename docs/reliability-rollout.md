@@ -1,5 +1,7 @@
 # Business-record reliability rollout
 
+> Historical baseline from before R31.5. The old provider paths and commands below are no longer active; use [the Neon staging guide](../neon/README.md) for current hosted setup. Native security requirements remain applicable.
+
 This branch fixes the failures reproduced in the first engineering review. It is not yet deployed to production.
 
 ## Changes

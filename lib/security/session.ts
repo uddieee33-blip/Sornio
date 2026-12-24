@@ -2,7 +2,7 @@
  * Session handling: signed, expiring, rotating.
  *
  * Two identities can exist in DukaanOS:
- *  - a **Supabase user** (when real credentials are configured), and
+ *  - a **Neon user** (when real credentials are configured), and
  *  - a **local owner session** for the local-first mode, which still deserves
  *    a tamper-proof cookie so that audit entries, roles, and tenant ids cannot
  *    be forged by editing storage in devtools.
@@ -24,7 +24,7 @@ export const SESSION_ABSOLUTE_SECONDS = 60 * 60 * 24 * 30; // hard ceiling
 export type SessionClaims = {
   /** Tenant (business) this session is scoped to. */
   tenantId: string;
-  /** Stable user id — Supabase uuid, or a local device-bound id. */
+  /** Stable user id — Neon uuid, or a local device-bound id. */
   userId: string;
   role: Role;
   displayName: string;

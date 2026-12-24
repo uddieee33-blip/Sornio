@@ -3,8 +3,7 @@
 /**
  * The browser's half of profile persistence — two calls, both to `/api/profile`.
  *
- * Deliberately *not* a direct Supabase call, even though `lib/supabase/client.ts`
- * is right there. The endpoint resolves the tenant from the session, validates
+ * The browser uses a same-origin API. The endpoint resolves the tenant from the session, validates
  * the payload with an allow-list, and derives `setup_complete` itself; a browser
  * that wrote the row directly would be trusted with all three, and the tenant id
  * would come from `localStorage` — a value any script on the page can rewrite.
@@ -18,7 +17,7 @@
 import { CSRF_COOKIE, CSRF_HEADER } from '@/lib/security/csrf';
 import { snapshotFromRow, type ProfileSnapshot } from './profile';
 
-export type ProfileMode = 'local' | 'supabase' | 'neon';
+export type ProfileMode = 'local' | 'neon';
 
 export type ProfileReadResult = {
   ok: boolean;
@@ -49,8 +48,8 @@ type WireResponse = {
   error?: unknown;
 };
 
-function modeOf(payload: WireResponse): ProfileMode {
-  return payload.mode === 'local' ? 'local' : payload.mode === 'neon' ? 'neon' : 'supabase';
+function modeOf(payload: WireResponse): ProfileMode | undefined {
+  return payload.mode === 'local' || payload.mode === 'neon' ? payload.mode : undefined;
 }
 
 /** GET, with no credentials of its own — the session cookie is the credential. */

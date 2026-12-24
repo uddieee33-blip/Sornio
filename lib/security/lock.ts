@@ -22,7 +22,7 @@
  *     PIN hash and salt live in the same browser storage as everything else. A
  *     determined person with the device and developer tools can overwrite the
  *     lock record and walk in. The defence against *that* is a real account —
- *     Supabase sign-in — not a PIN.
+ *     Neon sign-in — not a PIN.
  *   • **Nothing here is biometric and nothing is sent anywhere.** No PIN ever
  *     leaves the browser; there is no recovery email, because there is no
  *     account to hang one on.

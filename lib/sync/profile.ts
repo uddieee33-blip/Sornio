@@ -10,7 +10,7 @@
  * number.
  *
  * This module is the shape that travels. It is deliberately free of React, of
- * `next/*` and of any Supabase client so that:
+ * `next/*` and of any Neon client so that:
  *
  *   • the server can validate a payload with the *same* rules the browser used
  *     to build it (`parseProfilePayload`), rather than trusting the client;

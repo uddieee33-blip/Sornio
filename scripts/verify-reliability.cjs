@@ -43,28 +43,6 @@ global.window = {
   },
 };
 
-const client = {
-  auth: {
-    getUser: async () => ({
-      data: { user: { id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa' } },
-    }),
-  },
-  from: () => {
-    const q = {
-      select: () => q,
-      eq: () => q,
-      limit: () => q,
-      maybeSingle: async () => ({
-        data: {
-          id: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
-          business_id: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
-        },
-      }),
-    };
-    return q;
-  },
-  rpc: async () => ({ error: null }),
-};
 const originalLoad = Module._load;
 Module._load = function (spec, parent, isMain) {
   if (spec === 'react') return react;
@@ -73,7 +51,6 @@ Module._load = function (spec, parent, isMain) {
       jsx: (type, props) => ({ type, props }),
       jsxs: (type, props) => ({ type, props }),
     };
-  if (spec === '@/lib/supabase/client') return { getBrowserSupabaseClient: () => client };
   if (spec.startsWith('@/')) spec = path.join(root, spec.slice(2));
   return originalLoad.call(this, spec, parent, isMain);
 };

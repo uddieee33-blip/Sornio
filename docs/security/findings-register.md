@@ -1,5 +1,7 @@
 # Findings register — R29 → R30 and R30.2 audit
 
+> Historical baseline from before R31.5. The old provider paths and commands below are no longer active; use [the Neon staging guide](../../neon/README.md) for current hosted setup. Native security requirements remain applicable.
+
 F-01–F-17 record the R30/R30.1 review on `arena/da6fda89-sornio`, based on
 `main` at `6f65549`; those entries are historical. F-18 onward records the
 R30.2 follow-up on the same active branch, whose audited baseline is `43866ff`

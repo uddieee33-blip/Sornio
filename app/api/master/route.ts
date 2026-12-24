@@ -34,8 +34,6 @@ import { isNeonHosted } from '@/lib/neon/config';
 import { NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
 
-import { getSessionUser } from '@/lib/security/guard';
-import { isSupabaseConfigured } from '@/lib/supabase/config';
 import { sessionSecretConfigError, sessionVerificationSecret } from '@/lib/security/session';
 import { transportForRequest } from '@/lib/security/transport';
 import {
@@ -51,7 +49,6 @@ import {
 } from '@/lib/portals/master';
 
 /** Roles that may widen their own console. */
-const REVEAL_ROLES = new Set(['owner', 'manager']);
 
 function json(body: unknown, status = 200): NextResponse {
   const response = NextResponse.json(body, { status });
@@ -92,17 +89,7 @@ export async function POST(request: Request) {
     return json({ error: 'Expected { on: true } or { on: false }.' }, 422);
   }
 
-  let actor: MasterRecord['by'] = 'local';
-
-  if (isSupabaseConfigured()) {
-    const user = await getSessionUser();
-    if (!user) return json({ error: 'Sign-in required.' }, 401);
-    const role = await roleFor(user.id);
-    if (!role || !REVEAL_ROLES.has(role)) {
-      return json({ error: 'Your role cannot change which modules this console shows.' }, 403);
-    }
-    actor = role === 'manager' ? 'manager' : 'owner';
-  }
+  const actor: MasterRecord['by'] = 'local';
 
   // Switching *off* clears the cookie outright rather than writing a signed
   // "off" record: the absence of a cookie and an unverifiable one already mean
@@ -125,21 +112,6 @@ export async function POST(request: Request) {
   const response = json(describe(record));
   response.cookies.set(MASTER_COOKIE, sealed, masterCookieOptions(transportForRequest(request)));
   return response;
-}
-
-/** The caller's role, from `business_members`. Anything unresolved is "no role". */
-async function roleFor(userId: string): Promise<string | null> {
-  try {
-    const { getGuardedServerClient } = await import('@/lib/security/guard');
-    const client = await getGuardedServerClient();
-    if (!client) return null;
-    const { data, error } = await client.from('business_members').select('role').eq('user_id', userId).limit(5);
-    if (error || !data) return null;
-    const match = data.find((row: { role?: string }) => REVEAL_ROLES.has(String(row.role)));
-    return match ? String(match.role) : null;
-  } catch {
-    return null;
-  }
 }
 
 export const dynamic = 'force-dynamic';

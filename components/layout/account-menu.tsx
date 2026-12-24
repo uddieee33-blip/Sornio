@@ -50,7 +50,7 @@ export function AccountChip({ identity }: { identity: RenderedIdentity | null })
         void signOutAndLeave();
       }}
       title={`Signed in as ${identity.displayName} · ${
-        identity.provider === 'local' ? 'this device only' : 'Supabase'
+        identity.provider === 'local' ? 'this device only' : 'Neon'
       }`}
       aria-label="Sign out"
       className="touch-manipulation flex h-11 w-11 items-center justify-center gap-1.5 rounded-xl bg-stone-50 text-[11px] font-bold text-stone-700 ring-1 ring-inset ring-stone-200 transition hover:bg-red-500/10 hover:text-red-700 disabled:cursor-wait disabled:opacity-60 md:h-auto md:w-auto md:px-2.5 md:py-1.5"

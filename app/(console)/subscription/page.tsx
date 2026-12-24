@@ -1,8 +1,6 @@
 import { isNeonHosted } from '@/lib/neon/config';
 import { currentIdentity } from '@/lib/auth/identity';
 import { SubscriptionView } from '@/components/billing/subscription-view';
-import { getGuardedServerClient, getSessionUser } from '@/lib/security/guard';
-import { isPlatformOperator } from '@/lib/plans/platform-policy';
 import { isValidUpiId } from '@/lib/upi';
 
 /**
@@ -22,13 +20,10 @@ export default async function SubscriptionPage({
   const params = await searchParams;
   const locked = typeof params.locked === 'string' ? params.locked : null;
   const identity = isNeonHosted() ? await currentIdentity() : null;
-  const user = await getSessionUser();
-  const client = user ? await getGuardedServerClient() : null;
-  const membership = client && user ? await client.from('business_members').select('business_id').eq('user_id', user.id).limit(1).maybeSingle() : null;
-  return <SubscriptionView lockedModule={locked} businessId={identity?.tenantId ?? membership?.data?.business_id ?? null}
+  return <SubscriptionView lockedModule={locked} businessId={identity?.tenantId ?? null}
     initialPlan={typeof params.plan === 'string' ? params.plan : null}
     initialInterval={typeof params.interval === 'string' ? params.interval : null}
-    operator={isPlatformOperator(user?.id, process.env.DUKAANOS_PLATFORM_ADMIN_IDS ?? '')}
+    operator={false}
     checkoutReady={isValidUpiId((process.env.NEXT_PUBLIC_PLANS_UPI_ID ?? '').trim())} />;
 }
 

@@ -22,7 +22,7 @@
  *                            the paid automations; expiry drops a business to
  *                            the free plan, never to a locked door. This step
  *                            deliberately cannot see the Everything On value.
- *   9. Session refresh     → Supabase only when real credentials are present,
+ *   9. Session refresh     → Neon only when real credentials are present,
  *                            lazily imported, best-effort, never blocking.
  *  10. Security headers    → posture-aware CSP (nonce + strict-dynamic in
  *                            production), HSTS, framing, permissions, reporting.
@@ -62,7 +62,7 @@ import { PLAN_COOKIE, checkPlanAccess, openPlanRecord, resolveEntitlement } from
 // in `next/headers` through the identity module, which has no place in an Edge
 // bundle. The gate and the cookie policy are pure, so those two are what the
 // middleware is allowed to know about.
-import { checkAuthAccess, isPublicPath, isSupabaseAuthCookieName } from '@/lib/auth/routes';
+import { checkAuthAccess, isPublicPath } from '@/lib/auth/routes';
 import { AUTH_COOKIE, openOwnerSession } from '@/lib/auth/cookie';
 
 const REQUEST_ID_HEADER = 'x-request-id';
@@ -87,18 +87,6 @@ const RATE_TABLE = policy.rateLimits as unknown as Record<string, RateLimitRule>
 const ABUSE_RULE = policy.abuse as unknown as AbuseRule;
 
 import { isNeonHosted, neonApiAllowed } from '@/lib/neon/config';
-
-const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL ?? '';
-const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? '';
-
-/** Real Supabase credentials only — placeholders must never trigger network calls. */
-const supabaseConfigured =
-  !isNeonHosted() &&
-  supabaseUrl.startsWith('https://') &&
-  !supabaseUrl.includes('your-project') &&
-  supabaseKey.length >= 20 &&
-  !supabaseKey.includes('your-anon-key') &&
-  !supabaseKey.includes('your-publishable-key');
 
 function applyHeaders(response: NextResponse, pairs: HeaderPair[]): NextResponse {
   for (const { key, value } of pairs) response.headers.set(key, value);
@@ -298,14 +286,7 @@ export async function proxy(request: NextRequest) {
 
   // ---- 6. Session gate: a shop's records are not a public page. ----
   //
-  // Two arms, and neither one makes a network call. Either this request carries
-  // a DukaanOS session that verifies against this deployment's key — one HMAC,
-  // microseconds — or this is a hosted deployment and a Supabase auth cookie came
-  // with it, which the console layout then verifies properly before it renders a
-  // single number. Checking the provider here instead would put a round trip in
-  // front of every page the owner opens, which is the trade the ordering makes on
-  // purpose.
-  //
+  // Signed app claims are necessary; protected server routes independently verify live Neon sessions.
   // Read-only navigation only, exactly like the two policies after it: a write is
   // never redirected, so a refused action stays a refused action. And it runs
   // *before* them, because an anonymous request has no portal and no plan to be
@@ -313,14 +294,10 @@ export async function proxy(request: NextRequest) {
   // this business runs, and start a redirect chain that only ends at sign-in.
   if (isSafeMethod(method) && !isPublicPath(pathname)) {
     const claims = await openOwnerSession(request.cookies.get(AUTH_COOKIE)?.value);
-    const providerCookiePresent =
-      supabaseConfigured && request.cookies.getAll().some((cookie) => isSupabaseAuthCookieName(cookie.name));
     const verdict = checkAuthAccess({
       pathname,
       search: `${request.nextUrl.search ?? ''}`,
-      sessionValid: claims !== null && (!isNeonHosted() || Boolean(claims.providerSessionId)),
-      providerCookiePresent,
-      supabaseConfigured: isNeonHosted() || supabaseConfigured,
+      sessionValid: claims !== null && (isNeonHosted() ? Boolean(claims.providerSessionId) && !claims.userId.startsWith('local_') : claims.userId.startsWith('local_') && !claims.providerSessionId),
     });
     if (!verdict.allowed) {
       if (isNeonHosted() && pathname.startsWith('/api/')) {
@@ -346,7 +323,7 @@ export async function proxy(request: NextRequest) {
   if (isSafeMethod(method)) {
     const record = await openPlanRecord(request.cookies.get(PLAN_COOKIE)?.value);
     const account = await openOwnerSession(request.cookies.get(AUTH_COOKIE)?.value);
-    const scopedRecord = (isNeonHosted() || supabaseConfigured) && (!record?.businessId || record.businessId !== account?.tenantId) ? null : record;
+    const scopedRecord = isNeonHosted() && (!record?.businessId || record.businessId !== account?.tenantId) ? null : record;
     planEntitlement = resolveEntitlement(scopedRecord, Date.now());
   }
 
@@ -398,7 +375,7 @@ export async function proxy(request: NextRequest) {
     }
   }
 
-  // ---- 9. Session refresh (only with real credentials; never blocking). ----
+  // ---- 9. Response security headers and nonce propagation. ----
   //
   // The nonce is pushed onto the *request* headers as well as the response.
   // That is how Next.js learns about it: the framework reads the inbound CSP
@@ -412,37 +389,6 @@ export async function proxy(request: NextRequest) {
 
   const response = NextResponse.next({ request: { headers: requestHeaders } });
 
-  if (supabaseConfigured) {
-    try {
-      // Loaded lazily: the Supabase SDK is ~700 kB of Edge code and must not
-      // sit on the critical path for deployments that do not use it.
-      const { createServerClient } = await import('@supabase/ssr');
-      const supabase = createServerClient(supabaseUrl, supabaseKey, {
-        cookies: {
-          getAll() {
-            return request.cookies.getAll();
-          },
-          setAll(cookiesToSet: { name: string; value: string; options: Record<string, unknown> }[]) {
-            cookiesToSet.forEach(({ name, value, options }) => {
-              request.cookies.set({ name, value, ...options });
-              response.cookies.set({
-                name,
-                value,
-                ...options,
-                httpOnly: true,
-                sameSite: transport.sameSite,
-                secure: transport.secure,
-                partitioned: transport.partitioned,
-              });
-            });
-          },
-        },
-      });
-      await supabase.auth.getUser();
-    } catch {
-      // Auth refresh is best-effort — the page must always load.
-    }
-  }
 
   // ---- 10. Response hardening. ----
   applyHeaders(response, [

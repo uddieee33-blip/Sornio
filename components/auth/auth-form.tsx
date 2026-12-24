@@ -5,10 +5,10 @@
  *
  * One form, two modes, and one rule that outranks both: **the password is sent to
  * this origin and nowhere else in the app.** `POST /api/auth/session` performs the
- * exchange with a server-bound Supabase client, so the auth cookie is set by the
+ * exchange with a server-bound Neon Auth client, so the auth cookie is set by the
  * server with the server's attributes, the DukaanOS session is minted beside it,
  * and no token ever lands in a place page script can reach. The version of this
- * screen that called the browser Supabase client directly looked identical and was
+ * screen that called the browser Neon Auth client directly looked identical and was
  * not: the session lived in `localStorage`, the edge could not see it, and a reload
  * forgot who was at the counter.
  *
@@ -79,8 +79,8 @@ function endsAt(epochSeconds: number): string {
 }
 
 export type AuthFormProps = {
-  /** True when real Supabase credentials exist for this deployment. */
-  supabaseReady: boolean;
+  /** True when real Neon Auth credentials exist for this deployment. */
+  hostedReady: boolean;
   initialMode?: 'signin' | 'signup';
   /**
    * The destination the *caller* asked for — a bookmarked `?next=`, a price they
@@ -98,7 +98,7 @@ export type AuthFormProps = {
 /** What the "Welcome back" door is waiting for before it opens. */
 type Gate = 'closed' | 'password' | 'passcode';
 
-export default function AuthForm({ supabaseReady, requested, accountSetupComplete, notice, identity, initialMode = 'signin' }: AuthFormProps) {
+export default function AuthForm({ hostedReady, requested, accountSetupComplete, notice, identity, initialMode = 'signin' }: AuthFormProps) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -145,14 +145,14 @@ export default function AuthForm({ supabaseReady, requested, accountSetupComplet
    * the two answers cannot mean different things.
    */
   const deviceSetupComplete = useMemo(
-    () => !supabaseReady && hydrated && snapshotFromProfile(state.profile).setupComplete,
-    [supabaseReady, hydrated, state.profile],
+    () => !hostedReady && hydrated && snapshotFromProfile(state.profile).setupComplete,
+    [hostedReady, hydrated, state.profile],
   );
 
   // A device vault can belong to a different account that signed in earlier.
   // On hosted deployments the authenticated account's stored profile decides
   // whether setup is finished; only local-first mode may trust device state.
-  const doors = { requested, accountSetupComplete, deviceSetupComplete: !supabaseReady && deviceSetupComplete };
+  const doors = { requested, accountSetupComplete, deviceSetupComplete: !hostedReady && deviceSetupComplete };
   const destination = welcomeDestination(doors);
   /** `undefined` means "you decide" — the endpoint knows the account, this browser only knows the device. */
   const nextParam = signInNextParam(doors);
@@ -685,9 +685,9 @@ export default function AuthForm({ supabaseReady, requested, accountSetupComplet
         </div>
       ) : null}
 
-      {!supabaseReady ? (
+      {!hostedReady ? (
         <div className="sornio-auth-demo">
-          Demo mode — Supabase credentials are not set, so sign-in is simulated on this device.
+          Local development demo — sign-in is simulated on this device.
         </div>
       ) : null}
 
@@ -843,7 +843,7 @@ export default function AuthForm({ supabaseReady, requested, accountSetupComplet
               />
               Keep me signed in
             </label>
-            {supabaseReady ? (
+            {hostedReady ? (
               <button
                 type="button"
                 onClick={() => {
@@ -884,7 +884,7 @@ export default function AuthForm({ supabaseReady, requested, accountSetupComplet
           </button>
 
           <p className="mt-4 text-center text-xs text-stone-600">
-            {supabaseReady
+            {hostedReady
               ? 'Your account. Your business. One workspace.'
               : `Demo build — any valid email + a ${LIMITS.minPassword}-character password opens the console${remember ? ' and stays signed in on this device' : ''}.`}
           </p>

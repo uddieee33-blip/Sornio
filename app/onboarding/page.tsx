@@ -30,7 +30,7 @@ import { publishPortal } from '@/lib/portals/sync';
 import { isValidGstin, snapshotFromProfile } from '@/lib/sync/profile';
 import { isEmail } from '@/lib/security/validation';
 import { saveStoredProfile } from '@/lib/sync/profile-sync';
-import { currentSyncMode } from '@/lib/supabase/config';
+import { currentSyncMode } from '@/lib/neon/config';
 import { buildUpiDeepLink, isValidIfsc, isValidUpiId, maskAccountNumber } from '@/lib/upi';
 import { signOutAndLeave } from '@/lib/auth/client';
 import { JoinBusiness } from '@/components/team/join-business';
@@ -271,7 +271,7 @@ export default function OnboardingPage() {
     if (accountBacked) {
       const snapshot = snapshotFromProfile({ ...profile, ...patch, templateId, updatedAt: new Date().toISOString() });
       const saved = await runWithStepUp(() => saveStoredProfile(snapshot));
-      if (!saved.ok || saved.mode !== 'supabase') {
+      if (!saved.ok || saved.mode !== 'neon') {
         setError(saved.error ?? 'Could not save your profile. Please retry.');
         setFinishing(false);
         return;

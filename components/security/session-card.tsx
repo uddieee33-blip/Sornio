@@ -25,16 +25,12 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import { KeyRound, LogOut, ShieldCheck, UserRound } from 'lucide-react';
+import { LogOut, ShieldCheck, UserRound } from 'lucide-react';
 import { Card, CardTitle } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
-import { LIMITS } from '@/lib/security/validation';
-import { setNewPassword, signOutAndLeave } from '@/lib/auth/client';
+import { signOutAndLeave } from '@/lib/auth/client';
 import { useDukaanStore } from '@/lib/store';
-
-const inputClass =
-  'w-full rounded-xl border border-stone-200 bg-stone-50 px-3 py-2.5 text-sm text-stone-900 placeholder-stone-400 outline-hidden transition focus:border-portal/50 focus:ring-2 focus:ring-focus';
 
 function endsAt(epochSeconds: number): string {
   const date = new Date(epochSeconds * 1000);
@@ -42,44 +38,20 @@ function endsAt(epochSeconds: number): string {
   return date.toLocaleString(undefined, { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
 }
 
-export function SessionCard({ recovery = false }: { recovery?: boolean }) {
+export function SessionCard() {
   const { identity } = useDukaanStore();
-  const [password, setPassword] = useState('');
-  const [confirm, setConfirm] = useState('');
-  const [busy, setBusy] = useState(false);
   const [leaving, setLeaving] = useState(false);
-  const [message, setMessage] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
 
-  const hosted = identity?.provider === 'supabase' || identity?.provider === 'neon';
+  const hosted = identity?.provider === 'neon';
   const signedInAs = identity ? `Signed in as ${identity.displayName}` : 'Not signed in.';
 
-  const changePassword = async () => {
-    if (password.length < LIMITS.minPassword) {
-      setMessage({ tone: 'error', text: `Password must be at least ${LIMITS.minPassword} characters.` });
-      return;
-    }
-    if (password !== confirm) {
-      setMessage({ tone: 'error', text: 'The two passwords do not match.' });
-      return;
-    }
-    setBusy(true);
-    const result = await setNewPassword(password);
-    setBusy(false);
-    if (result.ok) {
-      setPassword('');
-      setConfirm('');
-      setMessage({ tone: 'ok', text: 'Your password is changed. This device stays signed in.' });
-    } else {
-      setMessage({ tone: 'error', text: result.error ?? 'The password could not be changed.' });
-    }
-  };
 
   return (
     <Card className="animate-fade-up mt-6">
       <div className="mb-3 flex items-center justify-between gap-3">
         <CardTitle icon={<UserRound size={17} />}>Your session</CardTitle>
         <Badge tone={hosted ? 'emerald' : 'amber'} dot>
-          {identity?.provider === 'neon' ? 'Neon (staged)' : hosted ? 'Supabase' : 'Local demo mode'}
+          {hosted ? 'Neon (staged)' : 'Local demo mode'}
         </Badge>
       </div>
 
@@ -112,62 +84,8 @@ export function SessionCard({ recovery = false }: { recovery?: boolean }) {
         </Button>
       </div>
 
-      {recovery || identity?.provider === 'supabase' ? (
-        <div className="mt-4">
-          <p className="mb-2 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.16em] text-stone-600">
-            <KeyRound size={12} /> Set a new password
-          </p>
-          {recovery ? (
-            <p className="mb-3 rounded-xl bg-brand-500/10 px-3 py-2.5 text-xs leading-relaxed text-stone-700 ring-1 ring-inset ring-brand-500/20">
-              Your reset link worked — this device is signed in. The old password still works until you replace it
-              here, so set the new one now.
-            </p>
-          ) : null}
-          <div className="grid gap-2 sm:grid-cols-2">
-            <input
-              type="password"
-              autoComplete="new-password"
-              placeholder={`New password (${LIMITS.minPassword}+ characters)`}
-              aria-label={`New password (${LIMITS.minPassword}+ characters)`}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              className={inputClass}
-            />
-            <input
-              type="password"
-              autoComplete="new-password"
-              placeholder="Repeat it"
-              aria-label="Repeat it"
-              value={confirm}
-              onChange={(e) => setConfirm(e.target.value)}
-              className={inputClass}
-            />
-          </div>
-          {message ? (
-            <p
-              role={message.tone === 'error' ? 'alert' : 'status'}
-              className={`mt-3 rounded-xl px-3 py-2.5 text-sm ring-1 ring-inset ${
-                message.tone === 'ok'
-                  ? 'bg-emerald-500/10 text-emerald-800 ring-emerald-500/20'
-                  : 'bg-red-500/10 text-red-700 ring-red-500/20'
-              }`}
-            >
-              {message.text}
-            </p>
-          ) : null}
-          <Button className="mt-3" disabled={busy || !password || !confirm} onClick={() => void changePassword()}>
-            {busy ? 'Checking…' : 'Change password'}
-          </Button>
-          {recovery && message?.tone === 'ok' ? (
-            <Link href="/onboarding" className="ml-4 text-sm font-semibold text-portal underline">Continue</Link>
-          ) : null}
-          <p className="mt-2 text-[11px] leading-relaxed text-stone-500">
-            {hosted
-              ? 'The change is made by Supabase — this app never stores a password, so it cannot show you the old one.'
-              : 'This build has no account to change: there is no auth provider configured. The secret on this device is the counter PIN above.'}
-          </p>
-        </div>
-      ) : null}
+      {hosted ? <div className="mt-4"><Link href="/auth/reset" className="text-sm font-semibold underline">Change or recover account password using an email code</Link></div> : null}
+
     </Card>
   );
 }

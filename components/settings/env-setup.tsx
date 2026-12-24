@@ -5,7 +5,7 @@
  *
  * Sornio has a handful of settings that are deliberately **not** editable in
  * the console: the platform's UPI id, the secrets that sign sessions and
- * activation codes, the Supabase keys. They live in the deployment's environment
+ * activation codes, the Neon credentials. They live in the deployment's environment
  * because they are the platform's own money and cryptography, and a value a
  * browser can rewrite is a value anybody can rewrite.
  *
@@ -263,8 +263,10 @@ DUKAANOS_ACTIVATION_SECRET=<paste the second random string>
 NEXT_PUBLIC_PLANS_UPI_ID=yourbusiness@okhdfcbank
 NEXT_PUBLIC_PLANS_PAYEE_NAME=Sornio
 NEXT_PUBLIC_SUPPORT_WHATSAPP=919876543210
-NEXT_PUBLIC_SUPABASE_URL=https://your-project.supabase.co
-NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=<your anon key>`}</pre>
+NEXT_PUBLIC_SORNIO_HOSTED_MODE=neon
+NEON_AUTH_BASE_URL=<Neon Auth URL>
+NEON_AUTH_COOKIE_SECRET=<server-only random secret>
+NEON_DATABASE_URL=<restricted runtime TLS connection URL>`}</pre>
             </span>
           </li>
           <li className="flex gap-3">
@@ -294,7 +296,7 @@ NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=<your anon key>`}</pre>
       <Card className="animate-fade-up">
         <CardTitle icon={<ShieldAlert size={16} />}>What we will never ask you for</CardTitle>
         <p className="mt-3 text-sm leading-relaxed text-stone-600">
-          Not your UPI PIN, not an OTP, not a card number, not a bank password, not your Supabase service-role key in a
+          Not your UPI PIN, not an OTP, not a card number, not a bank password, not your Neon database credential in a
           chat. A UPI id like <span className="font-mono text-xs">name@okhdfcbank</span> is an address, not a secret — it
           is printed on your shop&apos;s QR code for customers to see. Everything else on this page is a name and a
           format; if anyone asks you for a value, treat it as a red flag and check{' '}

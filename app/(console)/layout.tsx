@@ -19,7 +19,7 @@ import type { PortalId } from '@/lib/portals/types';
  *   1. **Whether this request may see a console at all.** `proxy.ts` already
  *      refused the anonymous case at the edge, cheaply, from the cookie alone.
  *      This is the second look, and the *authoritative* one: it verifies the app
- *      session against this deployment's key and, when real Supabase credentials
+ *      session against this deployment's key and, when real Neon credentials
  *      exist, asks the provider whether that session is still a session. A page
  *      whose cookies were valid at the edge and stale by the render — an expired
  *      provider token is the ordinary case — lands on "session ended" instead of

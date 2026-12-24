@@ -9,10 +9,10 @@
  *     the store, which is what decides whether sync may run and what name appears
  *     on every audit entry.
  *   • `submitCredentials()` — sign in or sign up. The password goes to *this
- *     origin*; the origin hands it to Supabase. A browser that talked to the
+ *     origin*; the origin hands it to Neon Auth. A browser that talked to the
  *     provider directly would hold the resulting tokens in reach of page script.
  *   • `signOut()` — clears the app session, then the provider session.
- *   • `requestPasswordReset()` / `setNewPassword()` — recovery, in two halves.
+ *   • `requestPasswordReset()` — recovery, in two halves.
  *
  * Each one carries the double-submit CSRF token the edge requires for a mutating
  * request, and retries exactly once after refreshing that token, because the
@@ -75,7 +75,7 @@ export async function fetchIdentity(): Promise<IdentityResponse | null> {
       mode?: unknown;
       identity?: RenderedIdentity | null;
     };
-    const mode: AuthMode = payload.mode === 'neon' ? 'neon' : payload.mode === 'supabase' ? 'supabase' : 'local';
+    const mode: AuthMode = payload.mode === 'neon' ? 'neon' : 'local';
     const identity = payload.identity && typeof payload.identity === 'object' ? payload.identity : null;
     return { identity, signedIn: Boolean(payload.signedIn) && identity !== null, mode };
   } catch {
@@ -209,9 +209,7 @@ export async function requestPasswordReset(email: string): Promise<ResetResult> 
   return submit<ResetResult>('/api/auth/reset', { email }, 'The reset link could not be sent. Try again in a minute.');
 }
 
-export async function setNewPassword(password: string): Promise<{ ok: boolean; error?: string }> {
-  return submit<{ ok: boolean }>('/api/auth/password', { password }, 'The password could not be changed. Try again.');
-}
+
 
 /** Same-origin OTP flow. No provider cookie, code or token is persisted in JS. */
 export async function requestNeonCode(email: string, purpose: 'request-password' | 'request-verification'): Promise<ResetResult> {

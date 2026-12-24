@@ -4,7 +4,7 @@ on:
     branches: ['fix/i18n-*', 'fix/enforce-owner-onboarding-20261023']
     paths:
       - .github/workflows/refresh-catalogues.yml
-      - supabase/schema.sql
+      - neon/migrations/**
       - app/auth/page.tsx
       - components/security/**
       - lib/security/posture.ts

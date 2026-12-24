@@ -168,3 +168,23 @@ port additional team/portal/plan-payment request/key endpoints, generation
 reset and native device enrollment/replication, remove legacy provider
 dependencies after successful cutover, complete installed Windows acceptance.
 Do not publish or cut over solely from these staging results.
+
+
+## R31.5: Neon-only source cleanup
+
+The legacy runtime, schema, provider environment keys, direct SDK dependencies
+and provider-specific verification scripts have been removed from the active
+tree; historical reports and Git history remain for provenance and rollback.
+Production always selects Neon. A development-local demo is available only
+outside production and without hosted selection. Missing hosted credentials
+never grant local authority. The pinned official Neon Auth SDK internally
+depends on an authentication library from the former provider; Sornio has no
+direct import, project connection or configuration for it.
+
+Run `npm run verify:neon` for the active gateway, permission and transaction
+contracts plus the source/dependency guard. Previous provider-specific tests
+documented functionality that has not all been ported: invitation redemption,
+platform key issuance, portal persistence, destructive reset and native
+replication remain blocked or unqualified. Keep both writes and enrollment
+switches unset until the live qualification succeeds. The old source database
+and production deployment are unchanged.

@@ -9,17 +9,17 @@ A gym owner never sees a stock shelf. A kirana owner is never asked to chase mem
 - **Next.js 16** (App Router) + **React 19**
 - **TypeScript**, twice: the 6.x JavaScript API that the lint rules and the build read, and the 7.x native compiler run beside it — [why](#two-type-checks-not-one), below
 - **Tailwind CSS 4**, still driven by `tailwind.config.ts` through `@config` so paints and motion tokens keep one source of truth
-- **Supabase** (Postgres + Auth) for persistence and multi-tenant row-level security
+- **Neon** (Postgres + Auth) for persistence and multi-tenant row-level security
 
 ## Getting started
 
 ```bash
 npm install
-cp .env.example .env.local   # then fill in your Supabase credentials
+cp .env.example .env.local   # then set Neon staging credentials
 npm run dev                  # http://localhost:3000
 ```
 
-Apply the database schema to your Supabase project with `supabase/schema.sql`.
+Use the staged migrations and qualification instructions in [neon/README.md](neon/README.md).
 
 ## Portals — one engine, one console per business type
 
@@ -270,7 +270,7 @@ ledger balance is compared with the on-hand figure, and any disagreement is name
 per item. Items written before the ledger shipped are listed as *unchecked*
 rather than quietly assumed to be fine.
 
-The ledger syncs to `inventory_movements` (see `supabase/schema.sql`), keyed by
+The local ledger records movements, keyed by
 the movement id the device minted, so a re-sync updates a line instead of writing
 a contradictory second one.
 
@@ -482,11 +482,11 @@ honoured without a second code path to keep in sync.
 - **`lib/security/passkey.ts`** — platform passkey enrolment and unlock; stores a credential id and nothing else
 - **`lib/perf/clock.ts`** — the wall clock as an external store (`useSyncExternalStore`), so plan countdowns never read time during render and hydration stays identical.
 - **`lib/business-data.ts`** — the financial engine: financial snapshots are calculated **only** from recorded transactions (revenue, COGS, operating expenses, cash flow, inventory value). No values are fabricated.
-- **`lib/store.tsx`** — the live store (`DukaanStoreProvider` + `useDukaanStore`). Owners can record sales and expenses, add products/customers/plans/members, enroll and renew subscriptions, raise/collect invoices, check members in and out, and run a booking day book; every action writes transactions into the ledger and the whole console recalculates. State persists locally (reset from Settings) and — when Supabase is configured — syncs to Postgres in the background.
-- **`lib/sync/supabase-sync.ts`** — the persistence adapter bridging the live store to the multi-tenant schema. It provisions the owner's `businesses` + `business_members` row, then pushes products, ledger entries, customers, campaigns, audit, and settings, all scoped by `business_id`.
+- **`lib/store.tsx`** — the live store (`DukaanStoreProvider` + `useDukaanStore`). Owners can record sales and expenses, add products/customers/plans/members, enroll and renew subscriptions, raise/collect invoices, check members in and out, and run a booking day book; every action writes transactions into the ledger and the whole console recalculates. State persists locally (reset from Settings) and — when staged Neon writes are qualified and enabled — syncs to Postgres in the background.
+- **`lib/sync/records.ts` + `app/api/sync/route.ts`** — staged operating-record sync with tenant-bound Neon gateway.
 - **`lib/sync/profile.ts`** + **`profile-sync.ts`** + **`profile-server.ts`** + **`app/api/profile/route.ts`** — the owner profile that outlives a device (see *The profile that outlives a device*, below). `profile.ts` is the pure half: the wire shape, the allow-list that validates a payload coming in from a browser, the derivation of `setup_complete`, and the one function (`remoteWins`) that decides whose copy is newer. `npm run verify:profile` runs all of it.
-- **`lib/supabase/`** — Supabase client + config guard (`isSupabaseConfigured`). With placeholder credentials the app stays fully local-first; with real credentials the same code paths sync to the database.
-- **`supabase/schema.sql`** — multi-tenant Postgres schema. Every tenant table carries `business_id` and is protected by row-level security policies scoped to `business_members`.
+- **`lib/neon/`** — server-only authentication, database gateway and qualification switches.
+- **`neon/migrations/`** — versioned tenant schema, grants and mutation contracts.
 
 ## Principles
 
@@ -602,52 +602,31 @@ activation codes are worth nothing, that the allowance counts UPI money and
 never cash, and that renewals stack, upgrades start today and the price lock is
 really twelve months.
 
-## Database foundation (Supabase Postgres)
+## Database foundation (Neon Postgres)
 
-`supabase/schema.sql` defines a multi-tenant relational schema — 30 tables, every business-owned record carrying `business_id`, with primary keys, foreign keys, indexes, constraints, and `created_at`/`updated_at` timestamps. Highlights: `businesses`, `business_members`, `customers`, `suppliers`, `categories`, `products`, `sales`, `sale_items`, `payment_methods`, `payments`, `expenses`, `inventory_movements`, `transactions`, `audit_logs`, `invoices`, `membership_plans`, `members`, `membership_subscriptions`, `marketing_campaigns`, and more.
+Neon is the sole hosted database and authentication provider. The staged schema is in
+`neon/migrations/`; follow [the migration and qualification guide](neon/README.md).
+Use the restricted server-side runtime role, verified TLS, tenant-bound sessions and
+row-level security. Never ship a database credential to a browser.
 
-**Capture records** (Increment 8 of the schema) extend the same multi-tenant model: `products` gains `barcode`, `internal_code`, `loose_mode`, and `scale_number` with per-business uniqueness on both codes, and two new tables record how a counter works — `scan_events` (what was read, where, and what came of it) and `biometric_credentials` (a member's WebAuthn credential id and use count — never a fingerprint).
+The Windows desktop keeps its independent encrypted local database and native
+financial authority. The web development demo is explicitly local-only. Production
+does not silently fall back to demo mode if hosted credentials are missing.
 
-**Platform billing** (Increment 9) is kept out of the tenant's own books, because mixing our revenue into a business's ledger would corrupt both: `platform_subscriptions` (which plan a business is on, when its period ends, how it was granted, and the payment reference it came from) and `platform_payment_requests` (what an owner asked to buy, and its UPI reference). A business may read its own plan and *request* a payment — RLS gives members `select` plus `insert`-as-`requested` and nothing else, so **activation is not reachable from a browser**, only from the operator side.
-
-**The remembered owner profile** (Increment 10) adds `owner_profiles` — one row per business (`business_id UNIQUE`), holding the owner's name, phone and address, the business name and trade, and the collection UPI id plus bank display details the QR is drawn from. Never a UPI PIN, an OTP, a card number or a password: the app collects none of those, so a leaked row gives away nothing the business did not already print on its own receipts. RLS lets every member *read* it (the desk needs the business name on a receipt and the UPI id on a collection panel) and only `owner`/`manager` *write* it, because that UPI id is where the shop's money lands. The same increment gives `businesses` an `owner_id` and rewrites its insert policy: the old one required a membership row that cannot exist before the business it points at, so a brand-new owner's very first sync died on a policy violation. Provisioning therefore mints the business id instead of reading it back from the insert, because Postgres serves a `RETURNING` row through the table's *select* policies — and the select policy on `businesses` asks for that same not-yet-existent membership row. `insert(…).select('id').single()` looks right and returns nothing, forever; `npm run verify:profile` runs the real route against a client that enforces these policies, so the trap cannot quietly come back.
-
-**Row Level Security** is enabled on every tenant table with policies scoped to `business_members` — one business can never read or write another business's rows.
-
-**Team accounts** (who is using the app, and as what) ride on the same model rather than a parallel one. The `owner_id` on `businesses` plus the `on_business_created` trigger seat the creator as owner the moment a business exists — there is no path to a business with no accountable owner, and no chicken-and-egg between "a member needs a business" and "a business needs a member". Everyone else arrives by **invite code**: the owner mints one on `/team` (`POST /api/team`, service-role, owner-only as re-read from the database — never the cookie), the table stores only its SHA-256 hash, and the teammate redeems it at `POST /api/team/redeem` after signing up with their own email. One code, one seat, 72-hour expiry; `owner` is never an invitable role. Every invite, join, role change and removal lands in `audit_logs`, so "who billed this" always has an answer. The redeem endpoint draws on the same tight rate-limit bucket as the sign-in form, because a code guess is a credential attempt.
-
-## Persistence & sync (local-first)
-
-The store is **local-first by design**, so the console works fully even before a Supabase project is connected:
-
-- **No Supabase credentials** → all data lives in `localStorage`; Settings shows **"Local demo mode"**, and `/auth` runs a clearly-labelled demo sign-in. Nothing touches the network.
-- **Real Supabase credentials + a signed-in owner** → the adapter in `lib/sync/supabase-sync.ts` provisions the tenant and **debounced-pushes** products (with their barcodes and internal codes), ledger transactions, customers, marketing campaigns, the audit trail, settings, the scan log, and fingerprint enrolments to Postgres. Settings shows the live sync status and a **Sync now** action, and `/auth` performs real Supabase sign-in / sign-up.
-
-Every failure is reported as a status, never as a crash — the app always keeps working on the local copy.
-
-### The profile that outlives a device
-
-Setup used to live in exactly one place: the encrypted vault of the browser that typed it. So the console could greet an owner by name — the session cookie knows who signed in — and then ask that person for their own phone number, business name, trade and UPI id, because none of it had ever left the first device. A second phone, a reinstalled PWA or a cleared browser started from nothing.
-
-Three changes, in the order an owner meets them:
-
-1. **The setup screen reads before it draws.** `app/onboarding/page.tsx` waits for the vault to hydrate, then mirrors the store into its fields until the owner starts typing. It used to seed its inputs on the first render — before anything had been read — which is why the form was blank on *every* login, even on the device that had every answer on it.
-2. **The profile is stored against the account.** `PUT /api/profile` upserts one `owner_profiles` row for the signed-in owner's business. The tenant is resolved from `business_members`, never from the request body; the payload passes an eleven-field allow-list; `setup_complete` is derived from the fields on the server rather than trusted from the client. Owner/manager only, CSRF-checked, on its own rate bucket.
-3. **Sign-in ends where the owner left off.** Every door asks `storedSetupComplete()` and sends a set-up owner to `/home` instead of back through the three steps: the sign-in endpoint, the callback that redeems a confirmation or recovery link, and the `/auth` page itself before it paints. The setup screen agrees — it shows what is already on file, bank details included, and keeps the form one tap away for anybody who wants to change something. On a device that has forgotten, `GET /api/profile` fills the store after hydration and the console reshapes itself around the remembered trade.
-4. **The door is earned.** `welcomeDestination` decides where "Continue" goes from three answers — what the caller asked for, what the account holds, what this device's vault holds — and `doorNeedsConfirmation` decides whether it opens on a tap. A console-bound door does not: a session cookie proves the *browser* was authenticated, not that the owner is the one standing at the counter, and behind that door are the day's takings, the customer list and the khata. So `POST /api/auth/session` with `action: 'confirm'` re-checks the account password against the provider — reading the address from the session the request arrived with, so no email ever has to reach the browser — and re-mints the cookie afterwards. A local-first build has no provider to ask, and says so (`confirm-unavailable`) rather than inventing a hash to compare in the browser; there the door asks for the same 6-digit owner password the counter lock uses, marks the tab unlocked, and the console does not ask twice. A door into *setup* opens on a tap: there is nothing behind it yet to guard, and asking a brand-new sign-up for the password they typed a minute ago is theatre.
-
-Which copy wins is one pure function, `remoteWins`: last write on the editing device's own clock, ties to the device, a local profile with no timestamp loses to anything the account holds, and a timestamp outside 2020–2100 is worth nothing — so a clock set to 2099 cannot win every merge forever, and a pull can never undo what an owner is typing.
-
-On a **local-first build** there is no account storage and the endpoint says so plainly (`mode: 'local'`, a `501` on write). The vault is still the record, the setup screen still prefills from it, and nothing pretends otherwise.
+Hosted reads, profile and operating-record writes, account enrollment and other
+mutations remain subject to the documented qualification gates. Hosted team
+invitations, platform key issuance, portal changes and destructive reset are unavailable
+until their Neon contracts are implemented and qualified. Do not deploy this branch
+to production merely because the old provider was removed.
 
 ## Environment variables
 
 Browser-safe:
-- `NEXT_PUBLIC_SUPABASE_URL`
-- `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`
+- `NEXT_PUBLIC_SORNIO_HOSTED_MODE=neon` (staging; production always uses Neon)
 
 Server-only (never shipped to the browser):
-- `SUPABASE_SERVICE_ROLE_KEY` (if used for admin operations)
+- `NEON_AUTH_BASE_URL`, `NEON_AUTH_COOKIE_SECRET`, `NEON_DATABASE_URL`
+- `SORNIO_NEON_WRITES_ENABLED`, `SORNIO_NEON_ENROLLMENT_ENABLED` — leave unset until separately qualified
 - `NEXT_PUBLIC_APP_URL`
 - `DUKAANOS_SESSION_SECRET` — signs session tokens **and the plan cookie**
 - `DUKAANOS_ACTIVATION_SECRET` — signs activation codes; with it unset, activation is disabled rather than guessable
@@ -740,16 +719,14 @@ switch their plan on.
 
 The endpoint never returns a secret's value — only whether it is set and how long
 it is — and it reports the same verdicts the runtime enforces, because it calls
-the same validators (`isValidUpiId`, `isSupabaseConfigured`,
-`isActivationConfigured`). One of its lines is not a fault but a fact worth
-stating: *"Supabase is not configured, so this console is running local-first:
-records stay on this device only, and there is no server-side backup."*
+the same validators (`isValidUpiId`, `isNeonHosted`,
+`isActivationConfigured`). Development demo is explicitly identified; production without credentials fails closed.
 
 ## Run it
 
 ```bash
 npm install
-cp .env.example .env.local   # add your Supabase URL + anon key
+cp .env.example .env.local   # set Neon staging credentials
 npm run dev                  # http://localhost:3000
 
 npm run typecheck            # no type errors — JavaScript-API compiler (TypeScript 6.x)
@@ -764,7 +741,6 @@ npm run verify:lock          # the counter PIN: hashing, lockout, storage
 npm run verify:theme         # contrast on all ten paints, and that the CSS is not stale
 npm run verify:motion        # the reveal contract, and that nothing escapes --motion-scale
 npm run verify:security      # 68 invariants the security layer is not allowed to lose
-npm run verify:audit-integrity # cloud audit actor binding, immutability and atomic plan history
 npm run verify:auth          # the session lifecycle, the gate, and the public paths
 npm run verify:profile       # the remembered owner profile: round trip, merge, allow-list
 npm run verify:pwa           # the install manifest, its icons, and the gate in front of them
@@ -777,7 +753,7 @@ npm run theme:build          # regenerate app/themes.css from lib/theme/palettes
 DUKAANOS_ACTIVATION_SECRET=… npm run mint:activation -- --plan growth --months 3 --reference UPI-482910
 ```
 
-Apply `supabase/schema.sql` in the Supabase SQL editor, enable Auth, then deploy to Vercel with the same environment variables — set for **Production and Preview** both (see *Setting `DUKAANOS_SESSION_SECRET` on Vercel* above).
+Follow [Neon staging qualification](neon/README.md). Do not deploy until the live gates pass.
 
 ### Two type checks, not one
 
@@ -814,10 +790,10 @@ plugin supports 10. `npm audit`'s suggested "fix" is a downgrade to
 
 ## Assumptions
 
-- The live demo runs the full domain model client-side (`lib/store.tsx`) so every flow is exercisable without a live Supabase project; the schema is ready for server-side wiring.
+- The live demo runs the full domain model client-side (`lib/store.tsx`) so every flow is exercisable without a live Neon project; the schema is ready for server-side wiring.
 - Accounting is a general-purpose calculation layer, not jurisdiction-specific tax/legal advice.
 - Sornio's own billing is **shipped**, not deferred: a free plan that cannot lapse, a 7-day full trial, three paid plans, a signed plan cookie enforced at the edge, and activation codes minted from a verified payment. What is deliberately *not* built is an auto-debit mandate — there is no card on file anywhere in this product, by design.
-- On a local-first install (no Supabase), the console runs on the owner's own device, so the entitlement gate there is a commitment encoded in software, not DRM. That is said plainly rather than dressed up; the hosted path enforces it server-side, where it can be.
+- On a local-first install (no Neon), the console runs on the owner's own device, so the entitlement gate there is a commitment encoded in software, not DRM. That is said plainly rather than dressed up; the hosted path enforces it server-side, where it can be.
 
 ## Security architecture
 
@@ -891,7 +867,7 @@ implementation detail.
    served. A module the plan does not carry is answered with a 307 to
    `/subscription?locked=<module>` and an `x-dukaan-plan-blocked` header.
    Everything On is **not** consulted here.
-8. **Session refresh** — Supabase only when real credentials exist, lazily
+8. **Session refresh** — Neon only when real credentials exist, lazily
    imported, never blocking a page load.
 9. **Headers** — a freshly minted per-request nonce, the posture-aware CSP,
    HSTS, framing, `Permissions-Policy`, `Reporting-Endpoints`, and `no-store`
@@ -1045,7 +1021,7 @@ while the owner serves a customer. So the console carries its own lock:
   day's takings are not sitting in the DOM behind a blur.
 - **Stated limits.** This stops a passer-by, not somebody who takes the device
   home and opens developer tools. The card says so, and points at the real
-  answer for that threat: a Supabase account, which lives on the server and
+  answer for that threat: a Neon account, which lives on the server and
   cannot be rewritten on the device. A forgotten PIN is not a dead end either —
   the honest way back in is to clear the lock on that device and say so, which
   the UI charges one typed word for.
@@ -1137,7 +1113,7 @@ still refuses to let regress:
 | `verify:theme` | Contrast on all ten paints; staleness of the generated CSS |
 | `verify:motion` | The reveal contract, that every `animate-*` class exists, and that nothing escapes `--motion-scale` |
 | `verify:security` | 68 invariants: strict CSP and transport-bound cookies; penalty box, CSRF and per-route rate limits; deployment/build parity; plus the five-minute HMAC step-up proof bound to the verified user and current `sid`, no main-session rotation, safe refusal codes, server-stored profile comparison, gates for team seats, hosted plan activation, platform keys and cloud reset, and attributed profile/key plus checked team audit writes; no probe shadowing a real route, security.txt unexpired, the report endpoint still storing nothing |
-| `verify:audit-integrity` | Authenticated actors are database-bound; audit rows are append-only even for privileged writers; plan changes write their audit event in the same transaction |
+| `verify:neon` | Tenant-bound gateway, exact staged SQL mutation contracts, and active source/dependency cleanup |
 | `verify:auth` | The session lifecycle, the auth gate kept ahead of the portal and plan policies, and every public path still public |
 | `verify:pwa` | The install manifest parses, its icons match their declared sizes, the flattened ones carry no transparency, the splash colours track the default paint, and the gate leaves the manifest public |
 | `verify:i18n` | Exact key, slot, and coverage parity across all 22 languages |
@@ -1178,7 +1154,7 @@ content rather than copy.
 
 ### Performance notes
 
-The same layer is built to stay out of the way: the Supabase SDK is lazily
+The same layer is built to stay out of the way: the Neon SDK is lazily
 imported so the edge proxy stays at ~89 kB instead of ~789 kB, and
 hydration/telemetry work is scheduled through `lib/perf/idle.ts` so nothing runs
 mid-interaction.

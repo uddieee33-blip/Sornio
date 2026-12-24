@@ -1,5 +1,7 @@
 # Security posture — controls and the gates that pin them
 
+> Historical baseline from before R31.5. The old provider paths and commands below are no longer active; use [the Neon staging guide](../../neon/README.md) for current hosted setup. Native security requirements remain applicable.
+
 One row per control. "Pinned by" names the check that fails if the control
 regresses; "Source" is where the control lives. A row without a gate is marked
 as a design judgement rather than a verified property.

@@ -163,7 +163,6 @@ const origin = require(join(outDir, 'lib/auth/origin.js'));
 const session = require(join(outDir, 'lib/security/session.js'));
 
 const read = (...parts) => fs.readFileSync(path.join(root, ...parts), 'utf8');
-const exists = (...parts) => fs.existsSync(path.join(root, ...parts));
 
 const SECRET = 'a'.repeat(32);
 const OTHER = 'b'.repeat(32);
@@ -301,7 +300,7 @@ check('a display name is truncated to what a top bar can show', () => {
 // ---------------------------------------------------------------------------
 
 check('public things stay public to an anonymous request', () => {
-  const anonymous = { sessionValid: false, providerCookiePresent: false, supabaseConfigured: false };
+  const anonymous = { sessionValid: false };
   for (const pathname of [
     '/',
     '/auth',
@@ -328,7 +327,7 @@ check('every console route is closed to an anonymous request', () => {
     .map((entry) => `/${entry.name}`);
   assert(routes.length >= 20, `only ${routes.length} console routes found — the check would pass vacuously`);
   for (const pathname of routes) {
-    const verdict = gate.checkAuthAccess({ pathname, sessionValid: false, providerCookiePresent: false, supabaseConfigured: false });
+    const verdict = gate.checkAuthAccess({ pathname, sessionValid: false });
     assertEqual(verdict.allowed, false, `${pathname} was served to an anonymous request`);
     assert(
       verdict.redirectTo.startsWith('/auth'),
@@ -342,30 +341,19 @@ check('a refused deep link comes back with the path attached', () => {
     pathname: '/audit',
     search: '?from=2026-10-01',
     sessionValid: false,
-    supabaseConfigured: false,
   });
   assertEqual(verdict.allowed, false, 'refused');
   assertEqual(verdict.redirectTo, `/auth?next=${encodeURIComponent('/audit?from=2026-10-01')}`, 'and the deep link survives');
 });
 
 check('a verified session opens everything, including the console', () => {
-  const verdict = gate.checkAuthAccess({ pathname: '/sales', sessionValid: true, supabaseConfigured: false });
+  const verdict = gate.checkAuthAccess({ pathname: '/sales', sessionValid: true });
   assertEqual(verdict.allowed, true, 'a good session is a signed-in request');
 });
 
-check('a provider cookie counts only when there is a provider', () => {
-  const hosted = gate.checkAuthAccess({ pathname: '/sales', sessionValid: false, providerCookiePresent: true, supabaseConfigured: true });
-  assertEqual(hosted.allowed, true, 'a hosted deployment lets the layout do the authoritative check');
-  const local = gate.checkAuthAccess({ pathname: '/sales', sessionValid: false, providerCookiePresent: true, supabaseConfigured: false });
-  assertEqual(local.allowed, false, 'and a local-first build does not treat a stray cookie as an identity');
-});
-
-check('only Supabase auth cookies are read as a provider session', () => {
-  assertEqual(gate.isSupabaseAuthCookieName('sb-abcdefghijklmnopqrstuvwx-auth-token'), true, 'the chunk Supabase writes');
-  assertEqual(gate.isSupabaseAuthCookieName('sb-abcdefghijklmnopqrstuvwx-auth-token.1'), true, 'and its continuation chunks');
-  assertEqual(gate.isSupabaseAuthCookieName('sb-abcdefghijklmnopqrstuvwx-auth-token-counter'), false, 'not its counter');
-  assertEqual(gate.isSupabaseAuthCookieName('dukaan.session'), false, 'never the app session');
-  assertEqual(gate.isSupabaseAuthCookieName('sb-short'), false, 'and never anything else');
+check('stray provider cookies never grant console access', () => {
+  const verdict = gate.checkAuthAccess({ pathname: '/sales', sessionValid: false, providerCookiePresent: true });
+  assertEqual(verdict.allowed, false, 'only signed app sessions count');
 });
 
 // ---------------------------------------------------------------------------
@@ -417,7 +405,7 @@ check('hosted owner setup outranks bookmarks and stale device destinations', () 
 
 check('hosted sign-in ignores device completion and console bookmarks enforce setup', () => {
   const form = read('components', 'auth', 'auth-form.tsx');
-  assert(/!supabaseReady && hydrated && snapshotFromProfile/.test(form), 'a prior device profile cannot mark a hosted account finished');
+  assert(/!hostedReady && hydrated && snapshotFromProfile/.test(form), 'a prior device profile cannot mark a hosted account finished');
   const layout = read('app', '(console)', 'layout.tsx');
   assert(/identity\.role === 'owner' && !\(await storedSetupComplete\(identity\.userId\)\)/.test(layout), 'owner bookmarks check the account profile');
   assert(/redirect\('\/onboarding'\)/.test(layout), 'incomplete owners return to setup');
@@ -458,7 +446,7 @@ check('a door into the console is earned, a door into setup is not', () => {
 check('hosted sign-in does not trust an earlier account\'s device profile', () => {
   const form = read('components', 'auth', 'auth-form.tsx');
   assert(
-    /deviceSetupComplete:\s*!supabaseReady\s*&&\s*deviceSetupComplete/.test(form),
+    /deviceSetupComplete:\s*!hostedReady\s*&&\s*deviceSetupComplete/.test(form),
     'only the local-first build may use a device vault to skip onboarding; a hosted account is decided after authentication',
   );
 });
@@ -471,7 +459,7 @@ check('hosted and local sign-in route correctly with a previously completed devi
   const form = read('components', 'auth', 'auth-form.tsx');
   const expression = form.match(/const doors = (\{[^;]+\});/);
   assert(expression, 'AuthForm destination input must be present');
-  const buildDoors = new Function('supabaseReady', 'requested', 'accountSetupComplete', 'deviceSetupComplete', 'return (' + expression[1] + ');');
+  const buildDoors = new Function('hostedReady', 'requested', 'accountSetupComplete', 'deviceSetupComplete', 'return (' + expression[1] + ');');
   const incomplete = buildDoors(true, null, false, true);
   assertEqual(gate.welcomeDestination(incomplete), gate.DEFAULT_NEXT, 'cached data must not skip incomplete hosted setup');
   assertEqual(gate.signInNextParam(incomplete), undefined, 'the server must decide after authenticating the new account');
@@ -501,8 +489,7 @@ check('the confirmation sends a password and nothing that identifies anybody', (
   assert(!/action: 'confirm'[\s\S]{0,140}email/.test(client), 'no address travels with it: the endpoint reads the session it arrived with');
   const source = read('app', 'api', 'auth', 'session', 'route.ts');
   assert(/action !== 'confirm'/.test(source), 'and the endpoint answers it');
-  assert(/getSessionUser\(\)/.test(source), 'the address is resolved server-side');
-  assert(/signInWithPassword\(\{ email: user\.email, password \}\)/.test(source), 'then checked by the provider, not by this app');
+  assert(source.includes("if (action === 'confirm') return json({ ok: false"), 'legacy confirmation stays unavailable; sign in again');
   assert(/code: 'confirm-session-ended'/.test(source), 'a session with nothing behind it says so instead of pretending to verify');
   assert(/code: 'confirm-unavailable'/.test(source), 'and a build with no provider says that too, rather than inventing a hash to compare');
 });
@@ -512,7 +499,7 @@ check('no landing walks a finished owner back through setup', () => {
   assert(!/safeNext\(params\.next, '\/onboarding'\)/.test(page), "the door's default is decided from the account, not hardcoded");
   assert(/storedSetupComplete\(\)/.test(page), 'the page asks the stored profile before the first paint');
   const callback = read('app', 'api', 'auth', 'callback', 'route.ts');
-  assert(/hostedCallbackDestination\(requested, await storedSetupComplete\(/.test(callback), 'a recovery or confirmation link lands where the account says the owner belongs');
+  assert(callback.includes("new URL('/auth/reset', appOrigin(request))"), 'legacy callback redirects only to recovery');
   assert(!/get\('next'\), '\/onboarding'\)/.test(callback), 'and the hardcoded setup default is gone from the callback too');
   const setup = read('app', 'onboarding', 'page.tsx');
   assert(/snapshotFromProfile\(profile\)\.setupComplete/.test(setup), 'one definition of "finished", the same one the endpoint derives');
@@ -527,38 +514,28 @@ check('the callback url is built on the canonical origin, never a placeholder', 
   const saved = process.env.NEXT_PUBLIC_APP_URL;
   process.env.NEXT_PUBLIC_APP_URL = 'https://shop.example';
   assertEqual(origin.appOrigin(), 'https://shop.example', 'the configured origin wins');
-  assertEqual(origin.callbackUrl('/onboarding'), 'https://shop.example/api/auth/callback?next=%2Fonboarding', 'and the code lands on the callback');
-  process.env.NEXT_PUBLIC_APP_URL = 'https://your-project.supabase.co';
+  process.env.NEXT_PUBLIC_APP_URL = 'https://your-project.neon.tech';
   assertEqual(origin.appOrigin({ url: 'https://preview.example/http://x:3000/' }), 'https://preview.example', 'a placeholder config falls back to the request origin');
   if (saved === undefined) delete process.env.NEXT_PUBLIC_APP_URL;
   else process.env.NEXT_PUBLIC_APP_URL = saved;
 });
 
-check('recovery reaches a password form before or after business setup', () => {
-  for (const complete of [false, true]) {
-    for (const role of ['owner', 'manager', 'cashier', 'auditor']) {
-      for (const target of ['/auth/reset', '/security?reset=1']) {
-        assertEqual(gate.hostedCallbackDestination(target, complete, role), '/auth/reset', 'old and new email links reach recovery');
-      }
-    }
-  }
-  for (const target of ['/auth/reset?next=//evil.example', '/auth/reset/extra', '//evil.example', 'https://evil.example', '/api/auth/session', '/home']) {
-    assertEqual(gate.hostedCallbackDestination(target, false), '/onboarding', 'only the exact recovery path bypasses setup');
-  }
-  assertEqual(gate.hostedCallbackDestination('/audit?locked=1', true), '/audit?locked=1', 'confirmation keeps its normal destination');
+check('recovery callbacks cannot bypass normal hosted owner setup', () => {
   assertEqual(gate.hostedSignInDestination('/auth/reset', false), '/onboarding', 'ordinary sign-in cannot bypass setup');
+  const callback = read('app','api','auth','callback','route.ts');
+  assert(callback.includes("new URL('/auth/reset', appOrigin(request))"), 'fixed recovery path');
+  assert(!callback.includes('searchParams') && !callback.includes('sealOwnerSession'), 'no legacy token or next is accepted');
 });
 
-check('recovery page validates the provider without entering the console layout', () => {
+check('recovery uses Neon OTP outside the console and never issues a session', () => {
   const page = read('app', 'auth', 'reset', 'page.tsx');
-  assert(/await getSessionUser\(\)/.test(page), 'the provider is revalidated on the server');
-  assert(/redirect\('\/auth\?error=link'\)/.test(page), 'expired or absent provider sessions return to sign-in');
-  assert(/<SessionCard recovery/.test(page), 'the shared password form is reachable outside the setup-gated console');
+  assert(page.includes('<NeonRecovery'), 'standalone recovery UI');
+  assert(page.includes('!isNeonHosted()'), 'local demo refuses recovery');
   const reset = read('app', 'api', 'auth', 'reset', 'route.ts');
-  assert(/callbackUrl\(PASSWORD_RESET_PATH, request\)/.test(reset), 'new reset emails target the standalone recovery page');
-  const card = read('components', 'security', 'session-card.tsx');
-  assert(/recovery && message\?\.tone === 'ok'/.test(card), 'continue appears after a successful password change');
-  assert(!card.includes('every other one must sign in again'), 'the form does not claim unimplemented session revocation');
+  assert(reset.includes('sendVerificationOtp'), 'OTP request');
+  const password = read('app', 'api', 'auth', 'password', 'route.ts');
+  assert(password.includes('emailOtp.resetPassword') && password.includes('emailOtp.verifyEmail'), 'provider validates code');
+  assert(!password.includes('sealOwnerSession') && password.includes('clearedOwnerSession'), 'reset requires fresh sign-in');
 });
 
 check('malformed or credential-bearing origins cannot break or hijack an email callback', () => {
@@ -566,10 +543,10 @@ check('malformed or credential-bearing origins cannot break or hijack an email c
   try {
     for (const value of ['https://', 'https://user:pass@evil.example', 'https://shop.example/path', 'https://shop.example?next=evil', 'https://shop.example#fragment', 'https://shop.example\\@evil.example', 'javascript:alert(1)', 'https://shop. example']) {
       process.env.NEXT_PUBLIC_APP_URL = value;
-      const callback = new URL(origin.callbackUrl('/auth/reset', { url: 'https://preview.example/api/auth/reset' }));
+      const callback = new URL('/auth/reset', origin.appOrigin({ url: 'https://preview.example/api/auth/reset' }));
       assertEqual(callback.origin, 'https://preview.example', 'invalid config uses the request origin');
-      assertEqual(callback.pathname, '/api/auth/callback', 'the callback path stays fixed');
-      assertEqual(callback.searchParams.get('next'), '/auth/reset', 'the recovery destination survives encoding');
+      assertEqual(callback.pathname, '/auth/reset', 'recovery path stays fixed');
+      assertEqual(callback.search, '', 'untrusted query never reaches recovery');
     }
     process.env.NEXT_PUBLIC_APP_URL = ' HTTPS://SHOP.EXAMPLE:443/ ';
     assertEqual(origin.appOrigin(), 'https://shop.example', 'valid origins are normalized');
@@ -620,14 +597,14 @@ check('the sign-in route mints a session in both modes', () => {
 check('the recovery endpoint cannot tell anybody whether an account exists', () => {
   const source = read('app', 'api', 'auth', 'reset', 'route.ts');
   assert(!/const \{ error \} = await client\.auth\.resetPasswordForEmail/.test(source), 'the provider answer must be discarded, not returned');
-  assert(/resetPasswordForEmail/.test(source), 'and the mail still has to be sent');
+  assert(/sendVerificationOtp/.test(source), 'and the mail still has to be sent');
   assert(/clientFingerprint\(/.test(source), 'per-client, so one address cannot be mailed repeatedly');
 });
 
 check('the callback redeems the code and never trusts `next` blindly', () => {
   const source = read('app', 'api', 'auth', 'callback', 'route.ts');
-  assert(/exchangeCodeForSession\(/.test(source), 'the single-use code is spent on the server');
-  assert(/hostedCallbackDestination\(/.test(source), 'the destination goes through the setup and safe redirect policy');
+  assert(!/exchangeCodeForSession\(/.test(source), 'obsolete callbacks cannot mint sessions');
+  assert(source.includes("new URL('/auth/reset', appOrigin(request))"), 'old links have a fixed safe destination');
   assert(!/console\./.test(source), 'nothing is logged from a URL query');
 });
 
@@ -646,9 +623,10 @@ check('the gate runs before the portal and plan policies', () => {
   assert(at('Portal policy') < at('Plan policy'), 'the rest of the ordering is unchanged');
 });
 
-check('the unguarded Supabase clients stay deleted', () => {
-  assert(!exists('lib', 'supabase', 'user.ts'), 'lib/supabase/user.ts built a client from placeholder credentials and hung every page on it');
-  assert(!exists('lib', 'supabase', 'server.ts'), 'lib/supabase/server.ts was the same bug with a different name; lib/security/guard.ts is the guarded path');
+check('only exact provider-bound app claims select hosted authority', () => {
+  assertEqual(cookie.providerForClaims({userId:'owner',providerSessionId:undefined}),null,'unbound claims rejected');
+  assertEqual(cookie.providerForClaims({userId:'owner',providerSessionId:'session'}),'neon','hosted claims need provider binding');
+  assertEqual(cookie.providerForClaims({userId:'local_owner',providerSessionId:'session'}),null,'mixed authority rejected');
 });
 
 check('sign-in has a rate-limit bucket and it is tight', () => {
@@ -659,9 +637,9 @@ check('sign-in has a rate-limit bucket and it is tight', () => {
 
 check('the demo path is still labelled as a demo', () => {
   const form = read('components', 'auth', 'auth-form.tsx');
-  assert(/Demo mode — Supabase credentials are not set/.test(form), 'a sign-in screen that looks real when it is not teaches an owner to trust the wrong thing');
+  assert(/Local development demo/.test(form), 'a sign-in screen that looks real when it is not teaches an owner to trust the wrong thing');
   const layout = read('app', 'auth', 'page.tsx');
-  assert(/isSupabaseConfigured\(\)/.test(layout), 'and the label has to come from the same check the server uses');
+  assert(/isNeonHosted\(\)/.test(layout), 'and the label has to come from the same check the server uses');
 });
 
 rmSync(outDir, { recursive: true, force: true });

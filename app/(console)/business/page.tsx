@@ -18,7 +18,7 @@ import { buildUpiDeepLink, isValidUpiId } from '@/lib/upi';
 import { useStepUp } from '@/components/security/step-up-provider';
 import { saveStoredProfile } from '@/lib/sync/profile-sync';
 import { snapshotFromProfile } from '@/lib/sync/profile';
-import { currentSyncMode } from '@/lib/supabase/config';
+import { currentSyncMode } from '@/lib/neon/config';
 
 const inputClass = 'w-full rounded-xl border border-stone-200 bg-stone-50 px-3 py-2.5 text-sm text-stone-900 placeholder-stone-500 outline-hidden transition focus:border-portal/50 focus:ring-2 focus:ring-focus';
 
@@ -81,7 +81,7 @@ export default function BusinessPage() {
         if (currentSyncMode() !== 'local') {
           const snapshot = snapshotFromProfile({ ...profile, ...patch, updatedAt: new Date().toISOString() });
           const saved = await runWithStepUp(() => saveStoredProfile(snapshot));
-          if (!saved.ok || saved.mode !== 'supabase') {
+          if (!saved.ok || saved.mode !== 'neon') {
             flash('error', saved.error ?? 'Could not save the account profile.');
             setSaving(false);
             return;

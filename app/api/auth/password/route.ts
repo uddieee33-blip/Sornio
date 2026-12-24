@@ -34,22 +34,16 @@ import { isNeonHosted } from '@/lib/neon/config';
 
 import { NextResponse } from 'next/server';
 
-import { getGuardedServerClient } from '@/lib/security/guard';
 import { sessionSecretConfigError, sessionVerificationSecret } from '@/lib/security/session';
 import { transportForRequest } from '@/lib/security/transport';
 import { LIMITS, passwordStrength } from '@/lib/security/validation';
 import {
   AUTH_COOKIE,
-  actorNameFor,
-  ownerSessionCookie,
-  resolveMembership,
-  sealOwnerSession,
 } from '@/lib/auth';
 
 const MAX_BODY_BYTES = 4 * 1024;
 
 /** A changed password should not inherit the session that came in with it. */
-const NEW_SESSION_TTL_REMEMBER = true;
 
 function json(body: unknown, status = 200): NextResponse {
   const response = NextResponse.json(body, { status });
@@ -104,50 +98,5 @@ export async function POST(request: Request) {
     } catch { return json({ ok: false, error: 'Account recovery is temporarily unavailable.' }, 503); }
   }
 
-  const password = typeof (payload as { password?: unknown } | null)?.password === 'string'
-    ? String((payload as { password: string }).password)
-    : '';
-
-  // The same bar as the sign-up form, checked here too — a client that skips the
-  // form must not be able to set `password123` on a business's account.
-  if (password.length < LIMITS.minPassword) {
-    return json({ ok: false, error: `Password must be at least ${LIMITS.minPassword} characters.` }, 422);
-  }
-  if (passwordStrength(password).score < 2) {
-    return json({ ok: false, error: 'Choose something stronger. Mix upper case, a number, and a symbol.' }, 422);
-  }
-
-  const client = await getGuardedServerClient();
-  if (!client) {
-    return json({
-      ok: false,
-      code: 'no-provider',
-      error: 'This build has no account to change. The secret on this device is the counter PIN, which is set below.',
-    }, 409);
-  }
-
-  try {
-    const { data, error } = await client.auth.updateUser({ password });
-    if (error) {
-      return json({ ok: false, error: 'The password could not be changed. Request a fresh reset link and try again.' }, 400);
-    }
-
-    const userId = data.user?.id;
-    if (!userId) return json({ ok: false, error: 'The password could not be changed. Request a fresh reset link and try again.' }, 400);
-
-    const membership = await resolveMembership(userId);
-    const issued = await sealOwnerSession({
-      userId,
-      tenantId: membership?.tenantId ?? '',
-      role: membership?.role ?? 'owner',
-      displayName: actorNameFor(data.user?.email),
-      remember: NEW_SESSION_TTL_REMEMBER,
-    });
-
-    const response = json({ ok: true, changed: true });
-    response.cookies.set(AUTH_COOKIE, issued.value, ownerSessionCookie(transportForRequest(request), issued.maxAge));
-    return response;
-  } catch {
-    return json({ ok: false, code: 'unreachable', error: 'Could not reach the authentication service. Please try again.' }, 503);
-  }
+  return json({ ok: false, code: 'no-provider', error: 'This device has no hosted account password. Use its console passcode.' }, 409);
 }

@@ -589,10 +589,10 @@ export default function SettingsPage() {
             ) : (
               <div className="rounded-xl bg-stone-50 p-4 ring-1 ring-inset ring-stone-200">
                 <div className="mb-1.5 flex items-center gap-2 text-sm font-semibold text-stone-800">
-                  <Cloud size={16} className="text-emerald-700" /> Connected to Supabase
+                  <Cloud size={16} className="text-emerald-700" /> Connected to Neon
                 </div>
                 <p className="text-sm leading-relaxed text-stone-600">
-                  Products, ledger entries, customers, and settings sync to your Supabase project automatically. Use the
+                  Products, ledger entries, customers, and settings sync to your Neon project when hosted writes are qualified and enabled. Use the
                   button below to force an immediate sync.
                 </p>
                 <div className="mt-4">

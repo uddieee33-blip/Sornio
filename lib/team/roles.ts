@@ -5,7 +5,7 @@
  * Two vocabularies describe the same seat at the counter, and they differ on
  * purpose:
  *
- *   • **Membership roles** are what `supabase/schema.sql` allows in
+ *   • **Membership roles** are what the hosted database schema allows in
  *     `business_members.role` — its CHECK constraint is a database contract,
  *     and widening it is a migration, not an edit.
  *   • **App roles** are the four the permission matrix in

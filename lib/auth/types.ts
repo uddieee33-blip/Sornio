@@ -9,7 +9,7 @@
  */
 
 /** Where identity comes from on this deployment. */
-export type AuthMode = 'supabase' | 'neon' | 'local';
+export type AuthMode = 'neon' | 'local';
 
 /**
  * The fixed codes `/auth` knows how to phrase. `config` is the deployment's own

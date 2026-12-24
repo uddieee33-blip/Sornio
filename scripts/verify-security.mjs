@@ -461,8 +461,6 @@ check(
 );
 
 const secretCheckAt = stepUpRoute.indexOf('const secret = sessionVerificationSecret()');
-const guardedClientAt = stepUpRoute.indexOf('const guardedClient = await getGuardedServerClient()');
-const stepUpIdentityAt = stepUpRoute.indexOf('const identity = await currentIdentity()', guardedClientAt);
 const neonBranchAt = stepUpRoute.indexOf('if (isNeonHosted())');
 const neonIdentityAt = stepUpRoute.indexOf('const identity = await currentIdentity()', neonBranchAt);
 const neonProviderAt = stepUpRoute.indexOf('const live = await neonAuth().getSession');
@@ -471,15 +469,14 @@ check(
   /MAX_BODY_BYTES\s*=\s*4\s*\*\s*1024/.test(stepUpRoute) &&
     /byteLength > MAX_BODY_BYTES/.test(stepUpRoute) && /\}, 413\)/.test(stepUpRoute) &&
     /Expected a JSON body\./.test(stepUpRoute) && secretCheckAt > 0 &&
-    secretCheckAt < guardedClientAt && guardedClientAt < stepUpIdentityAt &&
     secretCheckAt < neonBranchAt && neonBranchAt < neonIdentityAt && neonIdentityAt < neonProviderAt &&
     /session\.providerSessionId/.test(stepUpRoute) && /await proof\.signOut\(\)/.test(stepUpRoute) &&
     /valid = false/.test(stepUpRoute) && /latest\?\.sid !== session\.sid/.test(stepUpRoute) &&
     /password\.length < LIMITS\.minPassword/.test(stepUpRoute) &&
     /Password must be at least \$\{LIMITS\.minPassword\} characters/.test(stepUpRoute) &&
     /\}, 422\)/.test(stepUpRoute) && /\}, 409\)/.test(stepUpRoute) &&
-    /!identity \|\| identity\.provider !== 'supabase'/.test(stepUpRoute) &&
-    /!user\?\.email/.test(stepUpRoute) && /\}, 401\)/.test(stepUpRoute) &&
+    /!identity \|\| identity\.provider !== 'neon'/.test(stepUpRoute) &&
+    /live\.data\?\.user\.email/.test(stepUpRoute) && /\}, 401\)/.test(stepUpRoute) &&
     /error: PASSWORD_MISMATCH \}, 401\)/.test(stepUpRoute),
   'the route must cap the body, require the session secret before provider work, refuse short passwords at 422 and missing provider identity/email at 401, with a 409 local-provider response.',
 );
@@ -489,74 +486,14 @@ const teamRoute = read('app', 'api', 'team', 'route.ts');
 const subscriptionRoute = read('app', 'api', 'subscription', 'route.ts');
 const platformKeyRoute = read('app', 'api', 'platform', 'keys', 'route.ts');
 const syncRoute = read('app', 'api', 'sync', 'route.ts');
-const profileGateAt = profileRoute.indexOf('hasFreshStepUp(user.id)');
-check(
-  'profile step-up compares the server row and runs before either profile write',
-  profileGateAt > profileRoute.indexOf('const { data: previousRow') &&
-    profileGateAt < profileRoute.indexOf('const { data: updatedBusiness') &&
-    profileGateAt < profileRoute.indexOf('.upsert(', profileGateAt) &&
-    /Boolean\(previousRow &&/.test(profileRoute) &&
-    /previous\.upiId !== snapshot\.upiId/.test(profileRoute) &&
-    /previous\.gstin/.test(profileRoute),
-  'only server-stored UPI, bank or GSTIN changes should request password proof; first onboarding and routine saves must remain ungated, before metadata or profile writes.',
-);
-
-const teamGateAt = teamRoute.indexOf('hasFreshStepUp(identity.userId)');
-check(
-  'team seat mutations require proof before their action switch',
-  /new Set\(\['invite', 'revoke', 'remove', 'role'\]\)/.test(teamRoute) &&
-    teamGateAt > 0 && teamGateAt < teamRoute.indexOf('switch (body?.action)'),
-  'invite, revoke, remove and role changes must be stopped before any seat mutation; reads and unrelated actions do not prompt.',
-);
-
-const hostedPlanBlockAt = subscriptionRoute.indexOf("if (isSupabaseConfigured() && ['start-trial', 'choose-plan', 'activate'].includes(action))");
-const hostedPlanGateAt = subscriptionRoute.indexOf('hasFreshStepUp(user.id)', hostedPlanBlockAt);
-const changePlanRpcAt = subscriptionRoute.indexOf(".rpc('change_business_plan'", hostedPlanBlockAt);
-check(
-  'hosted activation is gated while local-first plan activation remains ungated',
-  hostedPlanBlockAt >= 0 && hostedPlanGateAt > hostedPlanBlockAt &&
-    hostedPlanGateAt < changePlanRpcAt && changePlanRpcAt > hostedPlanBlockAt,
-  'only the Supabase-hosted activate operation has an account password to confirm; local-first activation must not be blocked by the step-up cookie.',
-);
-
-const platformKeyGateAt = platformKeyRoute.indexOf('hasFreshStepUp(operator.id)');
-const platformKeyInsertAt = platformKeyRoute.indexOf(".from('plan_activation_keys').insert");
-check(
-  'platform activation-key issuance requires proof before key storage',
-  platformKeyGateAt > 0 && platformKeyGateAt < platformKeyInsertAt &&
-    /code: 'step-up-required'/.test(platformKeyRoute) && /\}, 428\)/.test(platformKeyRoute),
-  'a platform operator must confirm the account password before the one-time key is persisted or disclosed.',
-);
-
-const syncGateAt = syncRoute.indexOf('hasFreshStepUp(ctx.user.id)');
-const syncRpcAt = syncRoute.indexOf('ctx.client.rpc(', syncGateAt);
-check(
-  'cloud reset requires proof before the reset RPC, not for routine sync writes',
-  /if \(reset && !\(await hasFreshStepUp\(ctx\.user\.id\)\)\)/.test(syncRoute) &&
-    syncGateAt > 0 && syncGateAt < syncRpcAt && /reset_operating_records/.test(syncRoute),
-  'the irreversible DELETE reset is gated before the RPC while ordinary POST sync remains on its existing path.',
-);
-
-check(
-  'profile and platform-key changes write attributed application audit rows',
-  /from\('audit_logs'\)\.insert\(\{[\s\S]*?actor_user_id:\s*user\.id[\s\S]*?action:\s*previousRow \? 'profile\.updated' : 'profile\.created'[\s\S]*?details:\s*\{ fieldsChanged: changedFields, sensitiveChanged \}[\s\S]*?source:\s*'application'/.test(profileRoute) &&
-    /from\('audit_logs'\)\.insert\(\{[\s\S]*?actor_user_id:\s*operator\.id[\s\S]*?action:\s*'platform\.plan_key\.issued'[\s\S]*?source:\s*'application'/.test(platformKeyRoute) &&
-    /auditRecorded/.test(platformKeyRoute),
-  'profile and key-issuance audit events must name the verified actor, record only field/grant metadata, and identify application provenance.',
-);
-
-const teamRedeemHelper = read('lib', 'team', 'redeem-helpers.ts');
-check(
-  'team audit helpers reject null actors and check insert errors',
-  /if \(!UUID_RE\.test\(entry\.actorUserId\)\)/.test(teamRoute) &&
-    /const \{ error \} = await admin\.from\('audit_logs'\)\.insert/.test(teamRoute) &&
-    /if \(error\) console\.error\('\[team-audit\]/.test(teamRoute) &&
-    /if \(!\/\^\[0-9a-f\]/.test(teamRedeemHelper) &&
-    /const \{ error \} = await admin\.from\('audit_logs'\)\.insert/.test(teamRedeemHelper) &&
-    /if \(error\) console\.error\('\[team-audit\]/.test(teamRedeemHelper) &&
-    !/actor_user_id:\s*null/.test(teamRoute + teamRedeemHelper),
-  'team mutations and invite redemption must not silently drop PostgREST insert errors or write an unattributed/null actor.',
-);
+check('profile mutations bind authenticated tenant and pass step-up proof',
+  profileRoute.includes('claims.tenantId !== identity.tenantId') && profileRoute.includes('hasFreshStepUp(identity.userId)') && profileRoute.includes('writeOwnerProfile(claims'), 'profile must bind the tenant and proof');
+check('unqualified team and platform key mutations are unavailable',
+  teamRoute.includes('hostedOperationUnavailable') && platformKeyRoute.includes('hostedOperationUnavailable'), 'never simulate hosted writes');
+check('subscriptions pass step-up proof to the Neon database',
+  subscriptionRoute.includes('hasFreshStepUp(identity.userId)'), 'hosted plan proof missing');
+check('cloud reset is disabled',
+  syncRoute.includes('|| reset) return json(') && syncRoute.includes('return mutate(request, true)'), 'reset must remain closed');
 
 check(
   'the shared prompt translates and retries exactly once on step-up-required',

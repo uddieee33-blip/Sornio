@@ -20,9 +20,7 @@ import { isNeonHosted } from '@/lib/neon/config';
  *   • Validation — only a template id from the shipped list is accepted. The
  *     client never sends a portal id, and the server never echoes user input
  *     into the cookie: the value written is our own constant.
- *   • Authorisation — when this deployment has a real session (Supabase
- *     credentials configured and a signed-in user), the user must hold an
- *     owner/manager role. In local-first mode there is no session to consult;
+ *   • Authorisation — hosted changes remain gated until separately qualified. In local-first mode
  *     the cookie carries no data and grants no access, so the worst a forged
  *     value can do is show a module that business already has.
  */
@@ -30,8 +28,6 @@ import { isNeonHosted } from '@/lib/neon/config';
 import { NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
 
-import { getSessionUser } from '@/lib/security/guard';
-import { isSupabaseConfigured } from '@/lib/supabase/config';
 import { transportForRequest } from '@/lib/security/transport';
 import { isKnownTemplateId, isPortalId, portalById, portalIdForTemplate } from '@/lib/portals/registry';
 import { PORTAL_COOKIE } from '@/lib/portals/routes';
@@ -40,7 +36,6 @@ import type { PortalId } from '@/lib/portals/types';
 const ONE_YEAR_SECONDS = 60 * 60 * 24 * 365;
 
 /** Role names that may reshape the business console. */
-const PORTAL_SWITCH_ROLES = new Set(['owner', 'manager']);
 
 function json(body: unknown, status = 200): NextResponse {
   const response = NextResponse.json(body, { status });
@@ -88,39 +83,10 @@ export async function POST(request: Request) {
     return json({ error: 'Unknown business type.' }, 422);
   }
 
-  if (isSupabaseConfigured()) {
-    const user = await getSessionUser();
-    if (!user) return json({ error: 'Sign-in required.' }, 401);
-    const allowed = await maySwitchPortal(user.id);
-    if (!allowed) return json({ error: 'Your role cannot change the business type.' }, 403);
-  }
-
   const portalId = portalIdForTemplate(templateId);
   const response = json({ ok: true, portalId, portal: portalById(portalId).name });
   response.cookies.set(PORTAL_COOKIE, portalId, cookieOptions(request));
   return response;
-}
-
-/**
- * Authorisation when a real session exists. The role lives in `business_members`
- * (see supabase/schema.sql); anything we cannot resolve is treated as "not an
- * owner" rather than assumed.
- */
-async function maySwitchPortal(userId: string): Promise<boolean> {
-  try {
-    const { getGuardedServerClient } = await import('@/lib/security/guard');
-    const client = await getGuardedServerClient();
-    if (!client) return false;
-    const { data, error } = await client
-      .from('business_members')
-      .select('role')
-      .eq('user_id', userId)
-      .limit(5);
-    if (error || !data) return false;
-    return data.some((row: { role?: string }) => PORTAL_SWITCH_ROLES.has(String(row.role)));
-  } catch {
-    return false;
-  }
 }
 
 /** The portal must reflect the cookie on every request — never a cached body. */

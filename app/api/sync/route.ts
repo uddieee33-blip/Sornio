@@ -3,8 +3,6 @@ import { isNeonHosted, neonWritesEnabled } from '@/lib/neon/config';
 import { NeonMutationRejected } from '@/lib/neon/server-gateway.mjs';
 import { neonGateway, neonBoundClaims } from '@/lib/neon/hosted';
 import { currentIdentity } from '@/lib/auth/identity';
-import { getGuardedServerClient, getSessionUser } from '@/lib/security/guard';
-import { hasFreshStepUp } from '@/lib/auth/step-up-server';
 import { COLLECTIONS, validRecord, type OperatingRecord } from '@/lib/sync/records';
 const MAX_BYTES = 8 * 1024 * 1024;
 function json(body: unknown, status = 200) {
@@ -12,11 +10,6 @@ function json(body: unknown, status = 200) {
     status,
     headers: { 'cache-control': 'no-store' },
   });
-}
-async function context() {
-  const client = await getGuardedServerClient();
-  const user = await getSessionUser();
-  return client && user ? { client, user } : null;
 }
 async function boundedBody(request: Request): Promise<unknown> {
   const reader = request.body?.getReader();
@@ -54,21 +47,10 @@ export async function GET() {
       return snapshot ? json({ ok: true, snapshot }) : json({ ok: false, error: 'Business records access denied.' }, 403);
     } catch { return json({ ok: false, error: 'Hosted records are temporarily unavailable.' }, 503); }
   }
-  const ctx = await context();
-  if (!ctx) return json({ ok: false, error: 'Sign in required.' }, 401);
-  const { data, error } = await ctx.client.rpc('read_operating_snapshot');
-  if (error)
-    return json(
-      {
-        ok: false,
-        error: 'Cloud storage is not ready. Apply the Sornio reliability migration before syncing.',
-      },
-      503,
-    );
-  return json({ ok: true, snapshot: data });
+  return json({ ok: false, error: 'No hosted storage configured. Local records are preserved.' }, 501);
 }
 async function mutate(request: Request, reset: boolean) {
-  if (isNeonHosted() && (!neonWritesEnabled() || reset)) return json({ ok: false, error: 'Hosted changes are not yet available. Local records are preserved.' }, 503);
+  if (!isNeonHosted() || !neonWritesEnabled() || reset) return json({ ok: false, error: 'Hosted changes are not yet available. Local records are preserved.' }, 503);
   let payload: unknown;
   try {
     payload = await boundedBody(request);
@@ -123,35 +105,7 @@ async function mutate(request: Request, reset: boolean) {
           : 'The cloud refused these records. Your local records are preserved.' }, status);
     }
   }
-  const ctx = await context();
-  if (!ctx) return json({ ok: false, error: 'Sign in required.' }, 401);
-  if (reset && !(await hasFreshStepUp(ctx.user.id))) {
-    return json({
-      ok: false,
-      code: 'step-up-required',
-      error: 'Confirm it’s you before erasing business records.',
-    }, 428);
-  }
-  const { data, error } = await ctx.client.rpc(
-    reset ? 'reset_operating_records' : 'sync_operating_records',
-    reset ? { p_generation: p.generation } : { p_generation: p.generation, p_changes: p.changes },
-  );
-  if (error) {
-    const status = error.code === '42501' ? 403 : error.code === '40001' ? 409 : 422;
-    return json(
-      {
-        ok: false,
-        error:
-          status === 403
-            ? 'Your current role cannot change these records.'
-            : status === 409
-              ? 'This business changed on another device. Your local records are preserved; export them before resolving the conflict.'
-              : 'The cloud refused these records. Your local records are preserved.',
-      },
-      status,
-    );
-  }
-  return json({ ok: true, snapshot: data });
+  return json({ ok: false, error: 'No hosted storage configured.' }, 501);
 }
 export async function POST(request: Request) {
   return mutate(request, false);
