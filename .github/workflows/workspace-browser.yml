@@ -2,7 +2,7 @@ name: Workspace browser review
 on:
   push:
     branches: ['arena/*']
-    paths: ['app/**', 'components/**', 'apps/desktop/**', 'packages/business-domain/**', 'packages/local-store/**', 'scripts/verify-workspace-browser.cjs', 'scripts/test-ci-logged-wrappers.py', '.github/workflows/windows-local.yml', '.github/workflows/workspace-browser.yml']
+    paths: ['app/**', 'components/**', 'lib/auth/**', 'lib/neon/**', 'proxy.ts', 'apps/desktop/**', 'packages/business-domain/**', 'packages/local-store/**', 'scripts/verify-workspace-browser.cjs', 'scripts/test-ci-logged-wrappers.py', '.github/workflows/windows-local.yml', '.github/workflows/workspace-browser.yml']
   pull_request:
     # Stacked Phase 13-18 draft PRs use another `feature/` branch as their base,
     # so a `[main]`-only filter meant they produced no Windows or browser result.
@@ -10,7 +10,7 @@ on:
     # draft (#231) changes apps/desktop, so without it the browser suite would
     # silently produce no result for that draft.
     branches: [main, 'recovery/windows-r16-integration', 'integration/windows-finance-recovery', 'hardening/financial-recovery-audit-2026-10-31', 'test/windows-evidence-verification-2026-11-01', 'feature/windows-native-authorization', 'feature/windows-customer-credit', 'feature/*phase1*', 'feature/*lane*', 'repair/*', 'arena/*', 'codex/*']
-    paths: ['app/**', 'components/**', 'apps/desktop/**', 'packages/business-domain/**', 'packages/local-store/**', 'scripts/verify-workspace-browser.cjs', 'scripts/test-ci-logged-wrappers.py', '.github/workflows/windows-local.yml', '.github/workflows/workspace-browser.yml']
+    paths: ['app/**', 'components/**', 'lib/auth/**', 'lib/neon/**', 'proxy.ts', 'apps/desktop/**', 'packages/business-domain/**', 'packages/local-store/**', 'scripts/verify-workspace-browser.cjs', 'scripts/test-ci-logged-wrappers.py', '.github/workflows/windows-local.yml', '.github/workflows/workspace-browser.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -26,8 +26,6 @@ jobs:
       CARGO_BUILD_JOBS: '2'
       NEXT_TELEMETRY_DISABLED: '1'
       NEXT_PUBLIC_APP_URL: http://127.0.0.1:3000
-      # Isolated CI-only identity, never used by a hosted deployment.
-      DUKAANOS_SESSION_SECRET: sornio-local-browser-review-only-2026
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -196,41 +194,60 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          npm run start > /tmp/sornio-server.log 2>&1 &
-          server_pid=$!
-          trap 'kill "$server_pid" || true' EXIT
-          # Wait for the server to answer, and fail with its log when it does
-          # not. The old loop fell through silently after sixty seconds, so a
-          # server that never started was reported as a page-load timeout
-          # inside the acceptance script.
-          server_ready=0
-          for attempt in $(seq 1 60); do
-            if curl -fsS http://127.0.0.1:3000/api/health > /dev/null; then server_ready=1; break; fi
-            if ! kill -0 "$server_pid" 2>/dev/null; then break; fi
-            sleep 1
-          done
-          if [ "$server_ready" -ne 1 ]; then
-            echo "::error::the local server never became ready on port 3000."
-            tail -40 /tmp/sornio-server.log || true
-            exit 1
-          fi
-          log=/tmp/sornio-browser-acceptance.log
-          set +e
-          NODE_PATH="$RUNNER_TEMP/sornio-browser/node_modules" node scripts/verify-workspace-browser.cjs 2>&1 | tee "$log"
-          statuses=("${PIPESTATUS[@]}")
-          set -e
-          code=${statuses[0]}
-          if [ "${statuses[1]}" -ne 0 ]; then
-            echo "::error::Browser acceptance log write failed (command exit ${statuses[0]}, tee exit ${statuses[1]})."
-            if [ "$code" -eq 0 ]; then code=${statuses[1]}; fi
-          fi
-          if [ "$code" -ne 0 ]; then
-            echo "::error::Browser acceptance or logging failed (command exit ${statuses[0]}, tee exit ${statuses[1]})."
-            { tail -40 "$log"; echo '--- server log tail ---'; tail -20 /tmp/sornio-server.log; } \
-              | sed -e 's/%/%25/g' -e 's/\r/%0D/g' -e 's/$/%0A/' | tr -d '\n' \
-              | sed 's/^/::error::browser acceptance failure: /' || true
-          fi
-          exit "$code"
+          # Only this loopback job knows the disposable signing secret. Both
+          # modes see the same signed demo fixture but must decide differently.
+          export DUKAANOS_SESSION_SECRET="$(openssl rand -hex 32)"
+          export NODE_PATH="$RUNNER_TEMP/sornio-browser/node_modules"
+          unset NODE_ENV
+          export NEXT_PUBLIC_SORNIO_HOSTED_MODE= NEON_AUTH_BASE_URL= NEON_AUTH_COOKIE_SECRET= NEON_DATABASE_URL=
+          export SORNIO_NEON_WRITES_ENABLED= SORNIO_NEON_ENROLLMENT_ENABLED= SORNIO_NEON_TEAM_ENABLED=
+          server_pid=
+          stop_server() {
+            if [ -n "$server_pid" ]; then
+              kill "$server_pid" 2>/dev/null || true
+              wait "$server_pid" 2>/dev/null || true
+              server_pid=
+            fi
+          }
+          trap stop_server EXIT
+          run_browser() {
+            local mode="$1"; shift
+            local server_log="/tmp/sornio-server-$mode.log"
+            local log="/tmp/sornio-browser-$mode.log"
+            node node_modules/next/dist/bin/next "$@" --hostname 127.0.0.1 > "$server_log" 2>&1 &
+            server_pid=$!
+            local ready=0
+            for attempt in $(seq 1 60); do
+              if curl -fsS http://127.0.0.1:3000/api/health > /dev/null; then ready=1; break; fi
+              if ! kill -0 "$server_pid" 2>/dev/null; then break; fi
+              sleep 1
+            done
+            if [ "$ready" -ne 1 ]; then
+              echo "::error::$mode server did not become ready on port 3000."
+              tail -40 "$server_log" || true
+              return 1
+            fi
+            local -a statuses
+            set +e
+            node scripts/verify-workspace-browser.cjs "--$mode" 2>&1 | tee "$log"
+            statuses=("${PIPESTATUS[@]}")
+            set -e
+            local code=${statuses[0]}
+            if [ "${statuses[1]}" -ne 0 ]; then
+              echo "::error::Browser acceptance log write failed ($mode; command exit ${statuses[0]}, tee exit ${statuses[1]})."
+              if [ "$code" -eq 0 ]; then code=${statuses[1]}; fi
+            fi
+            if [ "$code" -ne 0 ]; then
+              echo "::error::Browser acceptance or logging failed ($mode; command exit ${statuses[0]}, tee exit ${statuses[1]})."
+              { tail -40 "$log"; echo '--- server log tail ---'; tail -20 "$server_log"; } \
+                | sed -e 's/%/%25/g' -e 's/\r/%0D/g' -e 's/$/%0A/' | tr -d '\n' \
+                | sed "s/^/::error::browser acceptance failure ($mode): /" || true
+            fi
+            stop_server
+            return "$code"
+          }
+          run_browser production-denial start || exit $?
+          run_browser local-workspace dev --webpack || exit $?
       - name: Build and review local desktop access UI
         # Same failure-annotation treatment as the browser acceptance step.
         shell: bash
@@ -327,7 +344,8 @@ jobs:
           name: Sornio-workspace-review
           path: |
             /tmp/sornio-screenshots/
-            /tmp/sornio-server.log
+            /tmp/sornio-server-*.log
+            /tmp/sornio-browser-*.log
             /tmp/sornio-desktop-server.log
             /tmp/sornio-desktop-checks.log
             /tmp/sornio-desktop-check-*.log
