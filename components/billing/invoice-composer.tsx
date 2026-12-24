@@ -4,14 +4,16 @@ import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { FilePlus2, Plus, Trash2 } from 'lucide-react';
 import { Card, CardTitle } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
+import { Field, FieldLabel } from '@/components/ui/Field';
+import { Message } from '@/components/ui/Message';
+import { Select } from '@/components/ui/Select';
+import { TextInput } from '@/components/ui/TextInput';
 import { calculateInvoice, formatInvoiceAmount, type InvoiceLine } from '@/lib/invoices';
 import { useDukaanStore } from '@/lib/store';
 import type { PaymentMethod } from '@/lib/models/billing';
 import styles from './invoice-composer.module.css';
 
 const METHODS: PaymentMethod[] = ['Cash', 'UPI', 'Card', 'Bank Transfer'];
-const inputClass = 'min-h-11 w-full min-w-0 rounded-xl border border-stone-200 bg-stone-50 px-3 py-2.5 text-sm text-stone-900 outline-hidden transition focus:border-brand-500 focus:ring-2 focus:ring-focus';
-const labelClass = 'mb-1.5 block text-xs font-semibold text-stone-700';
 const emptyLine: InvoiceLine = { name: '', category: 'General', quantity: 1, unitPrice: 0 };
 type DraftLine = InvoiceLine & { key: number };
 
@@ -74,43 +76,52 @@ export function InvoiceComposer({ onCreated }: { onCreated: (invoiceId: string, 
             }}><Plus size={15} /> Add line</Button>
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
-            <label className="min-w-0"><span className={labelClass}>Customer (optional)</span>
-              <input value={form.customerName} onChange={(e) => setForm({ ...form, customerName: e.target.value })} placeholder="Walk-in customer" autoComplete="off" className={inputClass} />
-            </label>
-            <label className="min-w-0"><span className={labelClass}>Phone (optional)</span>
-              <input type="tel" inputMode="tel" value={form.customerPhone} onChange={(e) => setForm({ ...form, customerPhone: e.target.value })} placeholder="Customer phone" autoComplete="off" className={inputClass} />
-            </label>
+            <Field>
+              <FieldLabel htmlFor={`${id}-customer-name`}>Customer (optional)</FieldLabel>
+              <TextInput id={`${id}-customer-name`} value={form.customerName} onChange={(e) => setForm({ ...form, customerName: e.target.value })} placeholder="Walk-in customer" autoComplete="off" />
+            </Field>
+            <Field>
+              <FieldLabel htmlFor={`${id}-customer-phone`}>Phone (optional)</FieldLabel>
+              <TextInput id={`${id}-customer-phone`} type="tel" inputMode="tel" value={form.customerPhone} onChange={(e) => setForm({ ...form, customerPhone: e.target.value })} placeholder="Customer phone" autoComplete="off" />
+            </Field>
           </div>
 
           <div className="mt-5 space-y-3">
             {lines.map((line, index) => (
               <fieldset key={line.key} className={`${styles.line} min-w-0 rounded-2xl border border-stone-200 p-4`}>
                 <legend className="px-1 text-xs font-bold text-stone-600">Item {index + 1}</legend>
-                <div className="mb-3"><label htmlFor={`${id}-product-${line.key}`} className={labelClass}>Choose an item</label>
-                  <select id={`${id}-product-${line.key}`} value={line.productId ?? ''} onChange={event => {
+                <Field className="mb-3">
+                  <FieldLabel htmlFor={`${id}-product-${line.key}`}>Choose an item</FieldLabel>
+                  <Select id={`${id}-product-${line.key}`} value={line.productId ?? ''} onChange={event => {
                     const product = products.find(item => item.id === event.target.value);
                     updateLine(line.key, product ? { productId: product.id, name: product.name, category: product.category, unitPrice: product.sellingPrice } : { ...emptyLine, productId: undefined, quantity: line.quantity });
-                  }} className={inputClass}>
+                  }}>
                     <option value="">Custom item or service</option>
                     {products.map(product => <option key={product.id} value={product.id}>{product.name}{product.itemType === 'product' ? ` — ${product.stock} in stock` : ' — service'}</option>)}
-                  </select>
-                </div>
+                  </Select>
+                </Field>
                 {line.productId && !products.some(product => product.id === line.productId) ? <p className="mb-3 text-xs text-red-700">This item is no longer available. Choose another item.</p> : null}
                 <div className="grid gap-3 sm:grid-cols-2">
-                  <label className="min-w-0 sm:col-span-2"><span className={labelClass}>Item name</span>
-                    <input required readOnly={Boolean(line.productId)} value={line.name} onChange={(e) => updateLine(line.key, { name: e.target.value })} placeholder="Item or service" className={inputClass} />
-                  </label>
-                  <label className="min-w-0"><span className={labelClass}>Quantity</span>
-                    <input required type="number" inputMode="decimal" min="0.001" step="any" value={line.quantity} onChange={(e) => updateLine(line.key, { quantity: Number(e.target.value) })} className={inputClass} />
-                  </label>
-                  <label className="min-w-0"><span className={labelClass}>Price per item (₹)</span>
-                    <input required type="number" inputMode="decimal" min="0" step="0.01" value={line.unitPrice} onChange={(e) => updateLine(line.key, { unitPrice: Number(e.target.value) })} className={inputClass} />
-                  </label>
+                  <Field className="sm:col-span-2">
+                    <FieldLabel htmlFor={`${id}-item-name-${line.key}`}>Item name</FieldLabel>
+                    <TextInput id={`${id}-item-name-${line.key}`} required readOnly={Boolean(line.productId)} value={line.name} onChange={(e) => updateLine(line.key, { name: e.target.value })} placeholder="Item or service" />
+                  </Field>
+                  <Field>
+                    <FieldLabel htmlFor={`${id}-quantity-${line.key}`}>Quantity</FieldLabel>
+                    <TextInput id={`${id}-quantity-${line.key}`} required type="number" inputMode="decimal" min="0.001" step="any" value={line.quantity} onChange={(e) => updateLine(line.key, { quantity: Number(e.target.value) })} />
+                  </Field>
+                  <Field>
+                    <FieldLabel htmlFor={`${id}-price-${line.key}`}>Price per item (₹)</FieldLabel>
+                    <TextInput id={`${id}-price-${line.key}`} required type="number" inputMode="decimal" min="0" step="0.01" value={line.unitPrice} onChange={(e) => updateLine(line.key, { unitPrice: Number(e.target.value) })} />
+                  </Field>
                 </div>
                 <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
                   <details className="min-w-0 flex-1">
                     <summary className="w-fit cursor-pointer rounded-md py-2 text-xs font-medium text-stone-600">Category (optional)</summary>
-                    <label><span className={labelClass}>Category</span><input value={line.category} onChange={(e) => updateLine(line.key, { category: e.target.value })} className={inputClass} /></label>
+                    <Field>
+                      <FieldLabel htmlFor={`${id}-category-${line.key}`}>Category</FieldLabel>
+                      <TextInput id={`${id}-category-${line.key}`} value={line.category} onChange={(e) => updateLine(line.key, { category: e.target.value })} />
+                    </Field>
                   </details>
                   <Button type="button" variant="ghost" disabled={lines.length === 1} aria-label={`Remove item ${index + 1}`} onClick={() => {
                     setLines((current) => current.filter((item) => item.key !== line.key));
@@ -124,14 +135,16 @@ export function InvoiceComposer({ onCreated }: { onCreated: (invoiceId: string, 
         <Card className={styles.summary}>
           <div className={styles.summaryHeading}><CardTitle>Total</CardTitle></div>
           <div className={`${styles.paymentFields} grid gap-3 sm:grid-cols-2`}>
-            <label className="min-w-0"><span className={labelClass}>Expected payment method</span>
-              <select value={form.method} onChange={(e) => setForm({ ...form, method: e.target.value as PaymentMethod })} className={inputClass}>
+            <Field>
+              <FieldLabel htmlFor={`${id}-method`}>Expected payment method</FieldLabel>
+              <Select id={`${id}-method`} value={form.method} onChange={(e) => setForm({ ...form, method: e.target.value as PaymentMethod })}>
                 {METHODS.map((method) => <option key={method}>{method}</option>)}
-              </select>
-            </label>
-            <label className="min-w-0"><span className={labelClass}>Tax rate (%)</span>
-              <input required type="number" inputMode="decimal" min="0" max="100" step="0.01" value={form.taxRate} onChange={(e) => { setForm({ ...form, taxRate: e.target.value }); setError(null); }} className={inputClass} />
-            </label>
+              </Select>
+            </Field>
+            <Field>
+              <FieldLabel htmlFor={`${id}-tax-rate`}>Tax rate (%)</FieldLabel>
+              <TextInput id={`${id}-tax-rate`} required type="number" inputMode="decimal" min="0" max="100" step="0.01" value={form.taxRate} onChange={(e) => { setForm({ ...form, taxRate: e.target.value }); setError(null); }} />
+            </Field>
           </div>
 
           <div className={`${styles.totals} mt-5 rounded-2xl bg-stone-50 p-4 ring-1 ring-inset ring-stone-200`} aria-live="polite" aria-atomic="true">
@@ -143,7 +156,11 @@ export function InvoiceComposer({ onCreated }: { onCreated: (invoiceId: string, 
               </dl>
             ) : <p className="text-sm text-stone-600">Add the item details to see the bill total.</p>}
           </div>
-          {error ? <p ref={errorRef} tabIndex={-1} role="alert" className="mt-4 rounded-xl bg-red-500/10 p-3 text-sm text-red-700">{error}</p> : null}
+          {error ? (
+            <div ref={errorRef} tabIndex={-1} className="mt-4">
+              <Message tone="error">{error}</Message>
+            </div>
+          ) : null}
           <p className="mt-4 text-xs leading-relaxed text-stone-600">This saves an unpaid bill. Catalogue items update stock when you save; custom items do not change stock. Confirm payment after the money arrives.</p>
           <Button type="submit" disabled={!hydrated} className="mt-4 w-full"><FilePlus2 size={16} /> Save bill</Button>
         </Card>

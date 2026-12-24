@@ -8,6 +8,7 @@ import { PageHeader } from '@/components/ui/PageHeader';
 import { Card, CardTitle } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { DataTable, type DataTableColumn } from '@/components/ui/DataTable';
 import { HBarList } from '@/components/charts/HBarList';
 import { formatCurrency, summarizeFinancials } from '@/lib/business-data';
 import { useDukaanStore } from '@/lib/store';
@@ -46,6 +47,35 @@ export default function ProfitabilityPage() {
     }
     return Array.from(map.entries()).map(([name, value]) => ({ name, value: Math.max(value.revenue - value.cogs, 0) })).sort((a, b) => b.value - a.value);
   }, [productRows]);
+
+  const tableRows = productRows.map((row) => {
+    const profit = row.revenue - row.cogs;
+    const margin = row.revenue > 0 ? (profit / row.revenue) * 100 : 0;
+    return { ...row, profit, margin };
+  });
+  const productColumns: DataTableColumn<(typeof tableRows)[number]>[] = [
+    {
+      header: <>Item</>,
+      cell: (row) => (
+        <>
+          <p className="font-medium text-stone-800">{row.name}</p>
+          <p className="text-xs text-stone-600">{row.units} unit(s) · {row.category || 'Uncategorised'}</p>
+        </>
+      ),
+    },
+    { header: <>Revenue</>, align: 'right', cell: (row) => <span className="text-stone-700 tabular-nums">{formatCurrency(row.revenue)}</span> },
+    { header: <>COGS</>, align: 'right', cell: (row) => <span className="text-stone-600 tabular-nums">{formatCurrency(row.cogs)}</span> },
+    {
+      header: <>Profit</>,
+      align: 'right',
+      cell: (row) => <span className={`font-semibold tabular-nums ${row.profit >= 0 ? 'text-emerald-700' : 'text-red-700'}`}>{formatCurrency(row.profit)}</span>,
+    },
+    {
+      header: <>Margin</>,
+      align: 'right',
+      cell: (row) => <span className={`font-semibold tabular-nums ${row.margin >= 40 ? 'text-emerald-700' : row.margin >= 15 ? 'text-amber-700' : 'text-red-700'}`}>{row.margin.toFixed(1)}%</span>,
+    },
+  ];
 
   const operatingMargin = financials.revenue > 0 ? (financials.operatingProfit / financials.revenue) * 100 : 0;
   const netMargin = financials.revenue > 0 ? (financials.netProfit / financials.revenue) * 100 : 0;
@@ -106,37 +136,12 @@ export default function ProfitabilityPage() {
               {productRows.length === 0 ? (
                 <p className="rounded-2xl bg-stone-50 p-6 text-sm text-stone-600">No itemised sales recorded yet. Sales made from here on record their exact items, so per-product profit appears automatically.</p>
               ) : (
-                <div className="overflow-x-auto rounded-2xl border border-stone-200">
-                  <table className="min-w-full text-left text-sm">
-                    <thead className="bg-stone-50 text-[11px] uppercase tracking-wide text-stone-600">
-                      <tr>
-                        <th className="px-4 py-3 font-semibold">Item</th>
-                        <th className="px-4 py-3 text-right font-semibold">Revenue</th>
-                        <th className="px-4 py-3 text-right font-semibold">COGS</th>
-                        <th className="px-4 py-3 text-right font-semibold">Profit</th>
-                        <th className="px-4 py-3 text-right font-semibold">Margin</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {productRows.map((row) => {
-                        const profit = row.revenue - row.cogs;
-                        const margin = row.revenue > 0 ? (profit / row.revenue) * 100 : 0;
-                        return (
-                          <tr key={row.name} className="border-t border-stone-200">
-                            <td className="px-4 py-3">
-                              <p className="font-medium text-stone-800">{row.name}</p>
-                              <p className="text-xs text-stone-600">{row.units} unit(s) · {row.category || 'Uncategorised'}</p>
-                            </td>
-                            <td className="px-4 py-3 text-right text-stone-700 tabular-nums">{formatCurrency(row.revenue)}</td>
-                            <td className="px-4 py-3 text-right text-stone-600 tabular-nums">{formatCurrency(row.cogs)}</td>
-                            <td className={`px-4 py-3 text-right font-semibold tabular-nums ${profit >= 0 ? 'text-emerald-700' : 'text-red-700'}`}>{formatCurrency(profit)}</td>
-                            <td className={`px-4 py-3 text-right font-semibold tabular-nums ${margin >= 40 ? 'text-emerald-700' : margin >= 15 ? 'text-amber-700' : 'text-red-700'}`}>{margin.toFixed(1)}%</td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
+                <DataTable
+                  caption={<>Product profitability</>}
+                  columns={productColumns}
+                  rows={tableRows}
+                  rowKey={(row) => row.name}
+                />
               )}
             </Card>
 

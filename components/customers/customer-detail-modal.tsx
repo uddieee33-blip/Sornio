@@ -5,12 +5,12 @@ import { QRCodeCanvas } from 'qrcode.react';
 import { Banknote, Building2, Check, Copy, Download, Landmark, QrCode, Wallet, X } from 'lucide-react';
 import { WorkspaceDialog } from '@/components/ui/WorkspaceDialog';
 import { Badge } from '@/components/ui/Badge';
+import { Field, FieldLabel } from '@/components/ui/Field';
+import { TextInput } from '@/components/ui/TextInput';
 import { buildUpiDeepLink, isValidUpiId, maskAccountNumber, paymentReference, upiAccentColor } from '@/lib/upi';
 import { useDukaanStore, type Customer } from '@/lib/store';
 import { customerBalance } from '@/lib/accounting';
 import { useI18n } from '@/lib/i18n';
-
-const inputClass = 'w-full rounded-xl border border-stone-200 bg-stone-50 px-3 py-2.5 text-sm text-stone-900 placeholder-stone-500 outline-hidden transition focus:border-portal/50 focus:ring-2 focus:ring-focus';
 
 export function CustomerDetailModal({ customer, onClose }: { customer: Customer; onClose: () => void }) {
   const { locale } = useI18n();
@@ -113,21 +113,20 @@ export function CustomerDetailModal({ customer, onClose }: { customer: Customer;
                 </div>
                 <p className="mt-3 text-center text-xs font-semibold tracking-wide text-stone-600">{upiId}</p>
 
-                <div className="mt-5">
-                  <label className="mb-2 block text-[11px] font-bold uppercase tracking-[0.18em] text-stone-600">
-                    Request an amount (optional)
-                  </label>
+                <Field className="mt-5">
+                  <FieldLabel htmlFor="customer-request-amount">Request an amount (optional)</FieldLabel>
                   <div className="relative">
-                    <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm font-bold text-stone-600">
+                    <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm font-bold text-stone-600" aria-hidden="true">
                       ₹
                     </span>
-                    <input
+                    <TextInput
+                      id="customer-request-amount"
                       type="number"
                       min={0}
                       value={amount}
                       onChange={(e) => setAmount(e.target.value)}
                       placeholder="0 — payer chooses"
-                      className={`${inputClass} pl-8`}
+                      className="pl-8"
                     />
                   </div>
                   {amountValue > 0 ? (
@@ -139,7 +138,7 @@ export function CustomerDetailModal({ customer, onClose }: { customer: Customer;
                       })}
                     </p>
                   ) : null}
-                </div>
+                </Field>
 
                 <div className="mt-5 grid grid-cols-2 gap-2.5">
                   <button

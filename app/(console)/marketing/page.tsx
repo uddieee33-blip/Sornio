@@ -9,11 +9,12 @@ import { Card, CardTitle } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { Field, FieldLabel } from '@/components/ui/Field';
+import { Message } from '@/components/ui/Message';
+import { Select } from '@/components/ui/Select';
+import { TextInput } from '@/components/ui/TextInput';
 import { formatCurrency } from '@/lib/business-data';
 import { useDukaanStore, type MarketingCampaign } from '@/lib/store';
-
-const inputClass = 'w-full rounded-xl border border-stone-200 bg-stone-50 px-3 py-2.5 text-sm text-stone-900 placeholder-stone-500 outline-hidden transition focus:border-portal/50 focus:ring-2 focus:ring-focus';
-const labelClass = 'mb-2 block text-xs font-semibold uppercase tracking-wide text-stone-600';
 
 const CHANNELS: MarketingCampaign['channel'][] = ['Social Media', 'Google Ads', 'Print', 'Radio', 'Events', 'Referrals', 'Other'];
 
@@ -73,26 +74,28 @@ export default function MarketingPage() {
         <Card className="animate-fade-up h-fit">
           <div className="mb-5"><CardTitle icon={<Plus size={17} />}>Add campaign</CardTitle></div>
           <div className="space-y-4">
-            <div><span className={labelClass}>Campaign name *</span>
-              <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} className={inputClass} placeholder="e.g. Diwali Offers" />
-            </div>
+            <Field>
+              <FieldLabel htmlFor="campaign-name">Campaign name *</FieldLabel>
+              <TextInput id="campaign-name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="e.g. Diwali Offers" />
+            </Field>
             <div className="grid grid-cols-2 gap-3">
-              <div><span className={labelClass}>Channel</span>
-                <select value={form.channel} onChange={(e) => setForm({ ...form, channel: e.target.value as MarketingCampaign['channel'] })} className={inputClass}>
+              <Field>
+                <FieldLabel htmlFor="campaign-channel">Channel</FieldLabel>
+                <Select id="campaign-channel" value={form.channel} onChange={(e) => setForm({ ...form, channel: e.target.value as MarketingCampaign['channel'] })}>
                   {CHANNELS.map((channel) => <option key={channel}>{channel}</option>)}
-                </select>
-              </div>
-              <div><span className={labelClass}>Spend (₹)</span>
-                <input type="number" min={0} value={form.spend} onChange={(e) => setForm({ ...form, spend: e.target.value })} className={inputClass} placeholder="0" />
-              </div>
+                </Select>
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="campaign-spend">Spend (₹)</FieldLabel>
+                <TextInput id="campaign-spend" type="number" min={0} value={form.spend} onChange={(e) => setForm({ ...form, spend: e.target.value })} placeholder="0" />
+              </Field>
             </div>
-            <div><span className={labelClass}>Notes</span>
-              <input value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} className={inputClass} placeholder="What did you run?" />
-            </div>
+            <Field>
+              <FieldLabel htmlFor="campaign-notes">Notes</FieldLabel>
+              <TextInput id="campaign-notes" value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} placeholder="What did you run?" />
+            </Field>
           </div>
-          {message ? (
-            <p className={`mt-4 rounded-xl px-3 py-2.5 text-sm ${message.tone === 'ok' ? 'bg-emerald-500/10 text-emerald-700 ring-1 ring-inset ring-emerald-500/20' : 'bg-red-500/10 text-red-700 ring-1 ring-inset ring-red-500/20'}`}>{message.text}</p>
-          ) : null}
+          {message ? <Message tone={message.tone} className="mt-4">{message.text}</Message> : null}
           <div className="mt-5 flex justify-end">
             <Button onClick={handleSubmit}><Plus size={16} /> Record campaign</Button>
           </div>

@@ -3,12 +3,18 @@
 import { useLocaleRefresh } from '@/lib/i18n';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Archive, ArchiveRestore, Package, PackagePlus, Pencil, Search, Tag, Upload, X } from 'lucide-react';
+import { Archive, ArchiveRestore, Package, PackagePlus, Pencil, Tag, Upload, X } from 'lucide-react';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { Card, CardTitle } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { DataTable, type DataTableColumn } from '@/components/ui/DataTable';
+import { Field, FieldLabel } from '@/components/ui/Field';
+import { Message } from '@/components/ui/Message';
+import { SearchInput } from '@/components/ui/SearchInput';
+import { Select } from '@/components/ui/Select';
+import { TextInput } from '@/components/ui/TextInput';
 import { ImportDialog } from '@/components/import/import-dialog';
 import { BarcodeScanner } from '@/components/scanning/barcode-scanner';
 import { formatCurrency, type Product } from '@/lib/business-data';
@@ -16,9 +22,6 @@ import { useDukaanStore } from '@/lib/store';
 import { usePortal } from '@/lib/portals/portal-provider';
 import { describeCode, isValidGtin, looksLikeCode } from '@/lib/scanning';
 import { useSearchParams } from 'next/navigation';
-
-const inputClass = 'w-full rounded-xl border border-stone-200 bg-stone-50 px-3 py-2.5 text-sm text-stone-900 placeholder-stone-500 outline-hidden transition focus:border-portal/50 focus:ring-2 focus:ring-focus';
-const labelClass = 'mb-2 block text-xs font-semibold uppercase tracking-wide text-stone-600';
 
 type SortKey = 'name' | 'sellingPrice' | 'stock' | 'margin';
 
@@ -203,6 +206,45 @@ export default function ProductsPage() {
   }, [selected]);
 
   const selectedStats = selected ? productStats.get(selected.id) : undefined;
+  const productTableRows = visible.map((product) => ({ ...product, margin: marginPct(product) }));
+  const productColumns: DataTableColumn<(typeof productTableRows)[number]>[] = [
+    {
+      header: <>Item</>,
+      cell: (product) => (
+        <>
+          <button
+            type="button"
+            onClick={(event) => { event.stopPropagation(); detailTriggerRef.current = event.currentTarget; setSelected(product); }}
+            className="min-h-11 w-full rounded-lg text-left font-medium text-stone-800 underline-offset-2 hover:text-brand-700 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500"
+          >
+            {product.name}
+          </button>
+          <p className="text-xs text-stone-600">
+            {product.itemType === 'service' ? 'Service' : 'Product'}
+            {product.sku ? ` · ${product.sku}` : ''}
+          </p>
+          {product.barcode || product.internalCode ? (
+            <p className="mt-0.5 font-mono text-[10px] text-stone-500">
+              {product.barcode ?? product.internalCode}
+              {product.looseMode && product.looseMode !== 'none' ? ' · loose by weight' : ''}
+            </p>
+          ) : (
+            <p className="mt-0.5 text-[10px] font-semibold text-amber-700">no code — cannot be scanned yet</p>
+          )}
+        </>
+      ),
+    },
+    { header: <>Category</>, cell: (product) => <span className="text-stone-600">{product.category}</span> },
+    { header: <>Price</>, align: 'right', cell: (product) => <span className="font-semibold text-stone-900 tabular-nums">{formatCurrency(product.sellingPrice)}</span> },
+    { header: <>Cost</>, align: 'right', cell: (product) => <span className="text-stone-600 tabular-nums">{formatCurrency(product.cost)}</span> },
+    {
+      header: <>Margin</>,
+      align: 'right',
+      cell: (product) => <span className={`font-semibold tabular-nums ${product.margin >= 40 ? 'text-emerald-700' : product.margin >= 15 ? 'text-amber-700' : 'text-red-700'}`}>{product.margin.toFixed(1)}%</span>,
+    },
+    { header: <>Stock</>, align: 'right', cell: (product) => <span className="text-stone-700 tabular-nums">{product.itemType === 'service' ? '—' : product.stock}</span> },
+    { header: <>Status</>, cell: (product) => <Badge tone={product.status === 'Active' ? 'emerald' : 'slate'} dot>{product.status}</Badge> },
+  ];
 
   return (
     <div className="p-4 sm:p-6 md:p-8">
@@ -235,34 +277,65 @@ export default function ProductsPage() {
         <Card className="animate-fade-up h-fit">
           <div className="mb-5"><CardTitle icon={<PackagePlus size={17} />}>Add Item</CardTitle></div>
           <div className="grid gap-4 md:grid-cols-2">
-            <div className="md:col-span-2"><label className={labelClass} htmlFor="new-item-name">Item Name *</label><input id="new-item-name" required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} className={inputClass} placeholder="e.g. Handmade Soap" /></div>
-            <div><label className={labelClass} htmlFor="new-item-type">Item Type</label>
-              <select id="new-item-type" value={form.itemType} onChange={(e) => setForm({ ...form, itemType: e.target.value })} className={inputClass}>
+            <Field className="md:col-span-2">
+              <FieldLabel htmlFor="new-item-name">Item Name *</FieldLabel>
+              <TextInput id="new-item-name" required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="e.g. Handmade Soap" />
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="new-item-type">Item Type</FieldLabel>
+              <Select id="new-item-type" value={form.itemType} onChange={(e) => setForm({ ...form, itemType: e.target.value })}>
                 <option value="product">Product</option><option value="service">Service</option>
-              </select>
-            </div>
-            <div><label className={labelClass} htmlFor="new-item-category">Category</label><input id="new-item-category" value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} className={inputClass} placeholder="e.g. Personal Care" /></div>
-            <div className="md:col-span-2"><label className={labelClass} htmlFor="new-item-description">Description</label><input id="new-item-description" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} className={inputClass} placeholder="Optional description" /></div>
-            <div><label className={labelClass} htmlFor="new-item-price">Selling Price (₹)</label><input id="new-item-price" type="number" min={0} value={form.sellingPrice} onChange={(e) => setForm({ ...form, sellingPrice: e.target.value })} className={inputClass} /></div>
-            <div><label className={labelClass} htmlFor="new-item-cost">Cost Price (₹)</label><input id="new-item-cost" type="number" min={0} value={form.cost} onChange={(e) => setForm({ ...form, cost: e.target.value })} className={inputClass} /></div>
-            <div><label className={labelClass} htmlFor="new-item-tax">Tax % (if applicable)</label><input id="new-item-tax" type="number" min={0} max={100} value={form.taxRate} onChange={(e) => setForm({ ...form, taxRate: e.target.value })} className={inputClass} /></div>
-            <div><label className={labelClass} htmlFor="new-item-unit">Unit</label><input id="new-item-unit" value={form.unit} onChange={(e) => setForm({ ...form, unit: e.target.value })} className={inputClass} placeholder="pcs / kg / hour" /></div>
+              </Select>
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="new-item-category">Category</FieldLabel>
+              <TextInput id="new-item-category" value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} placeholder="e.g. Personal Care" />
+            </Field>
+            <Field className="md:col-span-2">
+              <FieldLabel htmlFor="new-item-description">Description</FieldLabel>
+              <TextInput id="new-item-description" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} placeholder="Optional description" />
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="new-item-price">Selling Price (₹)</FieldLabel>
+              <TextInput id="new-item-price" type="number" min={0} value={form.sellingPrice} onChange={(e) => setForm({ ...form, sellingPrice: e.target.value })} />
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="new-item-cost">Cost Price (₹)</FieldLabel>
+              <TextInput id="new-item-cost" type="number" min={0} value={form.cost} onChange={(e) => setForm({ ...form, cost: e.target.value })} />
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="new-item-tax">Tax % (if applicable)</FieldLabel>
+              <TextInput id="new-item-tax" type="number" min={0} max={100} value={form.taxRate} onChange={(e) => setForm({ ...form, taxRate: e.target.value })} />
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="new-item-unit">Unit</FieldLabel>
+              <TextInput id="new-item-unit" value={form.unit} onChange={(e) => setForm({ ...form, unit: e.target.value })} placeholder="pcs / kg / hour" />
+            </Field>
             {form.itemType === 'product' ? (
               <>
-                <div><label className={labelClass} htmlFor="new-item-stock">Opening Stock</label><input id="new-item-stock" type="number" min={0} value={form.stock} onChange={(e) => setForm({ ...form, stock: e.target.value })} className={inputClass} /></div>
-                <div><label className={labelClass} htmlFor="new-item-reorder">Reorder Level</label><input id="new-item-reorder" type="number" min={0} value={form.reorderLevel} onChange={(e) => setForm({ ...form, reorderLevel: e.target.value })} className={inputClass} /></div>
+                <Field>
+                  <FieldLabel htmlFor="new-item-stock">Opening Stock</FieldLabel>
+                  <TextInput id="new-item-stock" type="number" min={0} value={form.stock} onChange={(e) => setForm({ ...form, stock: e.target.value })} />
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor="new-item-reorder">Reorder Level</FieldLabel>
+                  <TextInput id="new-item-reorder" type="number" min={0} value={form.reorderLevel} onChange={(e) => setForm({ ...form, reorderLevel: e.target.value })} />
+                </Field>
               </>
             ) : null}
-            <div><label className={labelClass} htmlFor="new-item-sku">SKU / Item Code (optional)</label><input id="new-item-sku" value={form.sku} onChange={(e) => setForm({ ...form, sku: e.target.value.toUpperCase() })} className={inputClass} placeholder="SOAP-001" /></div>
-            <div className="md:col-span-2">
-              <label className={labelClass} htmlFor="new-item-barcode">Barcode (scan the packet, or type it)</label>
+            <Field>
+              <FieldLabel htmlFor="new-item-sku">SKU / Item Code (optional)</FieldLabel>
+              <TextInput id="new-item-sku" value={form.sku} onChange={(e) => setForm({ ...form, sku: e.target.value.toUpperCase() })} placeholder="SOAP-001" />
+            </Field>
+            <Field className="md:col-span-2">
+              <FieldLabel htmlFor="new-item-barcode">Barcode (scan the packet, or type it)</FieldLabel>
               <div className="relative">
-                <Tag size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-stone-500" />
-                <input
+                <Tag size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-stone-500" aria-hidden="true" />
+                <TextInput
                   id="new-item-barcode"
                   value={form.barcode}
                   onChange={(e) => setForm({ ...form, barcode: e.target.value })}
-                  className={`${inputClass} pl-9 font-mono`}
+                  className="pl-9 font-mono"
                   placeholder="8901234567890 — or a Sornio code like DK000000018"
                 />
               </div>
@@ -270,27 +343,29 @@ export default function ProductsPage() {
                 A retail code is checked before it is saved. No barcode on the packet? Save the item, then mint an internal code and print the
                 label from the Scan Station — every scanner in the shop will read it.
               </p>
-            </div>
+            </Field>
             {form.itemType === 'product' ? (
-              <div>
-                <label className={labelClass} htmlFor="new-item-loose">Sold loose?</label>
-                <select id="new-item-loose" value={form.looseMode} onChange={(e) => setForm({ ...form, looseMode: e.target.value })} className={inputClass}>
+              <Field>
+                <FieldLabel htmlFor="new-item-loose">Sold loose?</FieldLabel>
+                <Select id="new-item-loose" value={form.looseMode} onChange={(e) => setForm({ ...form, looseMode: e.target.value })}>
                   <option value="none">No — packets and pieces</option>
                   <option value="weight">Yes — the scale prints the weight</option>
                   <option value="price">Yes — the scale prints the price</option>
-                </select>
-              </div>
+                </Select>
+              </Field>
             ) : null}
-            <div><label className={labelClass} htmlFor="new-item-supplier">Supplier (optional)</label><input id="new-item-supplier" value={form.supplier} onChange={(e) => setForm({ ...form, supplier: e.target.value })} className={inputClass} placeholder="Urban Goods Co." /></div>
-            <div><label className={labelClass} htmlFor="new-item-status">Status</label>
-              <select id="new-item-status" value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })} className={inputClass}>
+            <Field>
+              <FieldLabel htmlFor="new-item-supplier">Supplier (optional)</FieldLabel>
+              <TextInput id="new-item-supplier" value={form.supplier} onChange={(e) => setForm({ ...form, supplier: e.target.value })} placeholder="Urban Goods Co." />
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="new-item-status">Status</FieldLabel>
+              <Select id="new-item-status" value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })}>
                 <option value="Active">Active</option><option value="Inactive">Inactive (archived)</option>
-              </select>
-            </div>
+              </Select>
+            </Field>
           </div>
-          {message ? (
-            <p role={message.tone === 'error' ? 'alert' : 'status'} className={`mt-4 rounded-xl px-3 py-2.5 text-sm ${message.tone === 'ok' ? 'bg-emerald-500/10 text-emerald-700 ring-1 ring-inset ring-emerald-500/20' : 'bg-red-500/10 text-red-700 ring-1 ring-inset ring-red-500/20'}`}>{message.text}</p>
-          ) : null}
+          {message ? <Message tone={message.tone} className="mt-4">{message.text}</Message> : null}
           <div className="mt-5 flex justify-end">
             <Button onClick={handleSubmit}><PackagePlus size={16} /> Save item</Button>
           </div>
@@ -309,27 +384,31 @@ export default function ProductsPage() {
               >
                 <Upload size={14} /> Import CSV
               </button>
-              <div className="relative">
-                <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-stone-600" />
-                <input type="search" aria-label="Search name, SKU, supplier…" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search name, SKU, supplier…" className="w-full sm:w-56 rounded-xl border border-stone-200 bg-stone-50 py-2 pl-9 pr-3 text-sm text-stone-900 placeholder-stone-500 outline-hidden transition focus:border-portal/50 focus:ring-2 focus:ring-focus" />
-              </div>
+              <SearchInput
+                aria-label="Search name, SKU, supplier…"
+                value={query}
+                onChange={setQuery}
+                placeholder="Search name, SKU, supplier…"
+                className="w-full sm:w-56"
+                compact
+              />
             </div>
           </div>
 
           <div className="mb-4 flex flex-wrap items-center gap-2 text-xs">
-            <select aria-label="Category" value={categoryFilter} onChange={(e) => setCategoryFilter(e.target.value)} className="rounded-lg border border-stone-200 bg-stone-50 px-2.5 py-1.5 font-semibold text-stone-700 outline-hidden focus:border-portal/50">
+            <Select aria-label="Category" value={categoryFilter} onChange={(e) => setCategoryFilter(e.target.value)} compact className="w-auto min-w-32 px-2.5 py-1.5 text-xs font-semibold text-stone-700">
               <option value="all">All categories</option>
               {categories.map((category) => <option key={category} value={category}>{category}</option>)}
-            </select>
-            <select aria-label="Status" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="rounded-lg border border-stone-200 bg-stone-50 px-2.5 py-1.5 font-semibold text-stone-700 outline-hidden focus:border-portal/50">
+            </Select>
+            <Select aria-label="Status" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} compact className="w-auto min-w-28 px-2.5 py-1.5 text-xs font-semibold text-stone-700">
               <option value="all">Any status</option><option value="Active">Active</option><option value="Inactive">Inactive</option>
-            </select>
-            <select aria-label={sortKey === 'name' ? 'Sort: Name' : sortKey === 'sellingPrice' ? 'Sort: Price' : sortKey === 'stock' ? 'Sort: Stock' : 'Sort: Margin'} value={sortKey} onChange={(e) => setSortKey(e.target.value as SortKey)} className="rounded-lg border border-stone-200 bg-stone-50 px-2.5 py-1.5 font-semibold text-stone-700 outline-hidden focus:border-portal/50">
+            </Select>
+            <Select aria-label={sortKey === 'name' ? 'Sort: Name' : sortKey === 'sellingPrice' ? 'Sort: Price' : sortKey === 'stock' ? 'Sort: Stock' : 'Sort: Margin'} value={sortKey} onChange={(e) => setSortKey(e.target.value as SortKey)} compact className="w-auto min-w-32 px-2.5 py-1.5 text-xs font-semibold text-stone-700">
               <option value="name">Sort: Name</option>
               <option value="sellingPrice">Sort: Price</option>
               <option value="stock">Sort: Stock</option>
               <option value="margin">Sort: Margin</option>
-            </select>
+            </Select>
             <span className="ml-auto text-stone-600">{visible.length} shown</span>
           </div>
 
@@ -346,51 +425,14 @@ export default function ProductsPage() {
           ) : visible.length === 0 ? (
             <p className="rounded-2xl bg-stone-50 p-6 text-sm text-stone-600">No items match the current search/filter.</p>
           ) : (
-            <div className="overflow-x-auto rounded-2xl border border-stone-200">
-              <table className="min-w-full text-left text-sm">
-                <thead className="bg-stone-50 text-[11px] uppercase tracking-wide text-stone-600">
-                  <tr>
-                    <th className="px-4 py-3 font-semibold">Item</th>
-                    <th className="px-4 py-3 font-semibold">Category</th>
-                    <th className="px-4 py-3 text-right font-semibold">Price</th>
-                    <th className="px-4 py-3 text-right font-semibold">Cost</th>
-                    <th className="px-4 py-3 text-right font-semibold">Margin</th>
-                    <th className="px-4 py-3 text-right font-semibold">Stock</th>
-                    <th className="px-4 py-3 font-semibold">Status</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {visible.map((product) => {
-                    const margin = marginPct(product);
-                    return (
-                      <tr key={product.id} onClick={() => { detailTriggerRef.current = null; setSelected(product); }} className="cursor-pointer border-t border-stone-200 transition hover:bg-brand-500/[0.06]">
-                        <td className="px-4 py-3">
-                          <button type="button" onClick={(event) => { event.stopPropagation(); detailTriggerRef.current = event.currentTarget; setSelected(product); }} className="min-h-11 w-full rounded-lg text-left font-medium text-stone-800 underline-offset-2 hover:text-brand-700 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500">{product.name}</button>
-                          <p className="text-xs text-stone-600">
-                            {product.itemType === 'service' ? 'Service' : 'Product'}
-                            {product.sku ? ` · ${product.sku}` : ''}
-                          </p>
-                          {product.barcode || product.internalCode ? (
-                            <p className="mt-0.5 font-mono text-[10px] text-stone-500">
-                              {product.barcode ?? product.internalCode}
-                              {product.looseMode && product.looseMode !== 'none' ? ' · loose by weight' : ''}
-                            </p>
-                          ) : (
-                            <p className="mt-0.5 text-[10px] font-semibold text-amber-700">no code — cannot be scanned yet</p>
-                          )}
-                        </td>
-                        <td className="px-4 py-3 text-stone-600">{product.category}</td>
-                        <td className="px-4 py-3 text-right font-semibold text-stone-900 tabular-nums">{formatCurrency(product.sellingPrice)}</td>
-                        <td className="px-4 py-3 text-right text-stone-600 tabular-nums">{formatCurrency(product.cost)}</td>
-                        <td className={`px-4 py-3 text-right font-semibold tabular-nums ${margin >= 40 ? 'text-emerald-700' : margin >= 15 ? 'text-amber-700' : 'text-red-700'}`}>{margin.toFixed(1)}%</td>
-                        <td className="px-4 py-3 text-right text-stone-700 tabular-nums">{product.itemType === 'service' ? '—' : product.stock}</td>
-                        <td className="px-4 py-3"><Badge tone={product.status === 'Active' ? 'emerald' : 'slate'} dot>{product.status}</Badge></td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+            <DataTable
+              caption={<>Product list</>}
+              columns={productColumns}
+              rows={productTableRows}
+              rowKey={(product) => product.id}
+              rowClassName={() => 'cursor-pointer transition hover:bg-brand-500/[0.06]'}
+              onRowClick={(product) => { detailTriggerRef.current = null; setSelected(product); }}
+            />
           )}
         </Card>
       </div>
@@ -519,24 +561,22 @@ function ProductEditor({ product }: { product: Product }) {
     setTimeout(() => setSaved(null), 2500);
   };
 
-  const small = 'w-full rounded-lg border border-stone-200 bg-stone-50 px-2.5 py-2 text-sm text-stone-900 placeholder-stone-500 outline-hidden transition focus:border-portal/50';
-
   return (
     <div className="mt-6 rounded-2xl border border-stone-200 bg-stone-50 p-4">
       <p className="mb-3 flex items-center gap-2 text-sm font-semibold text-stone-800"><Pencil size={14} className="text-brand-600" /> Edit item</p>
       <div className="grid grid-cols-2 gap-3">
-        <label className="text-xs text-stone-600">Selling price<input type="number" min={0} value={draft.sellingPrice} onChange={(e) => setDraft({ ...draft, sellingPrice: e.target.value })} className={`mt-1 ${small}`} /></label>
-        <label className="text-xs text-stone-600">Cost price<input type="number" min={0} value={draft.cost} onChange={(e) => setDraft({ ...draft, cost: e.target.value })} className={`mt-1 ${small}`} /></label>
-        <label className="text-xs text-stone-600">Category<input value={draft.category} onChange={(e) => setDraft({ ...draft, category: e.target.value })} className={`mt-1 ${small}`} /></label>
-        <label className="text-xs text-stone-600">Tax %<input type="number" min={0} max={100} value={draft.taxRate} onChange={(e) => setDraft({ ...draft, taxRate: e.target.value })} className={`mt-1 ${small}`} /></label>
+        <label className="text-xs text-stone-600">Selling price<TextInput compact type="number" min={0} value={draft.sellingPrice} onChange={(e) => setDraft({ ...draft, sellingPrice: e.target.value })} className="mt-1" /></label>
+        <label className="text-xs text-stone-600">Cost price<TextInput compact type="number" min={0} value={draft.cost} onChange={(e) => setDraft({ ...draft, cost: e.target.value })} className="mt-1" /></label>
+        <label className="text-xs text-stone-600">Category<TextInput compact value={draft.category} onChange={(e) => setDraft({ ...draft, category: e.target.value })} className="mt-1" /></label>
+        <label className="text-xs text-stone-600">Tax %<TextInput compact type="number" min={0} max={100} value={draft.taxRate} onChange={(e) => setDraft({ ...draft, taxRate: e.target.value })} className="mt-1" /></label>
         {product.itemType === 'product' ? (
           <>
-            <label className="text-xs text-stone-600">Stock<input type="number" min={0} value={draft.stock} onChange={(e) => setDraft({ ...draft, stock: e.target.value })} className={`mt-1 ${small}`} /></label>
-            <label className="text-xs text-stone-600">Reorder level<input type="number" min={0} value={draft.reorderLevel} onChange={(e) => setDraft({ ...draft, reorderLevel: e.target.value })} className={`mt-1 ${small}`} /></label>
+            <label className="text-xs text-stone-600">Stock<TextInput compact type="number" min={0} value={draft.stock} onChange={(e) => setDraft({ ...draft, stock: e.target.value })} className="mt-1" /></label>
+            <label className="text-xs text-stone-600">Reorder level<TextInput compact type="number" min={0} value={draft.reorderLevel} onChange={(e) => setDraft({ ...draft, reorderLevel: e.target.value })} className="mt-1" /></label>
           </>
         ) : null}
-        <label className="text-xs text-stone-600">Supplier<input value={draft.supplier} onChange={(e) => setDraft({ ...draft, supplier: e.target.value })} className={`mt-1 ${small}`} /></label>
-        <label className="text-xs text-stone-600">Unit<input value={draft.unit} onChange={(e) => setDraft({ ...draft, unit: e.target.value })} className={`mt-1 ${small}`} /></label>
+        <label className="text-xs text-stone-600">Supplier<TextInput compact value={draft.supplier} onChange={(e) => setDraft({ ...draft, supplier: e.target.value })} className="mt-1" /></label>
+        <label className="text-xs text-stone-600">Unit<TextInput compact value={draft.unit} onChange={(e) => setDraft({ ...draft, unit: e.target.value })} className="mt-1" /></label>
       </div>
       <div className="mt-3 flex items-center justify-between">
         {saved ? <span className="text-xs font-semibold text-emerald-700">{saved}</span> : <span className="text-xs text-stone-600">Archiving is used instead of deletion.</span>}

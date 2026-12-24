@@ -313,9 +313,9 @@ export function TrustCenter() {
             <table className="w-full min-w-[520px] border-collapse text-left text-xs">
               <thead>
                 <tr className="text-[10px] uppercase tracking-wider text-stone-600">
-                  <th className="pb-2 pr-3 font-bold">Capability</th>
+                  <th scope="col" className="pb-2 pr-3 font-bold">Capability</th>
                   {ROLES.map((role) => (
-                    <th key={role} className="pb-2 px-2 text-center font-bold">
+                    <th key={role} scope="col" className="pb-2 px-2 text-center font-bold">
                       {ROLE_LABELS[role]}
                     </th>
                   ))}

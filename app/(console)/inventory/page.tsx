@@ -25,11 +25,12 @@ import { useLocaleRefresh } from '@/lib/i18n';
 
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
-import { ArrowDownRight, ArrowUpRight, Boxes, ClipboardList, History, Package, Search, ShieldCheck, TriangleAlert } from 'lucide-react';
+import { ArrowDownRight, ArrowUpRight, Boxes, ClipboardList, History, Package, ShieldCheck, TriangleAlert } from 'lucide-react';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { Badge } from '@/components/ui/Badge';
 import { Card, CardTitle } from '@/components/ui/Card';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { SearchInput } from '@/components/ui/SearchInput';
 import { formatCurrency } from '@/lib/business-data';
 import { useDukaanStore } from '@/lib/store';
 import {
@@ -173,18 +174,14 @@ export default function InventoryPage() {
 
       {products.length > 0 ? (
         <div className="mb-4 flex flex-wrap items-center gap-3">
-          <div className="relative min-w-0 flex-1 sm:max-w-sm">
-            <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-stone-500" />
-            <input
-              type="search"
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder="Search name, SKU, supplier…"
-              aria-label="Search name, SKU, supplier…"
-              aria-controls="inventory-items"
-              className="w-full rounded-xl border border-stone-200 bg-stone-50 py-2.5 pl-10 pr-3 text-sm text-stone-900 placeholder-stone-500 outline-hidden focus:border-portal/50 focus:ring-2 focus:ring-focus"
-            />
-          </div>
+          <SearchInput
+            value={query}
+            onChange={setQuery}
+            aria-label="Search name, SKU, supplier…"
+            placeholder="Search name, SKU, supplier…"
+            controlsId="inventory-items"
+            className="min-w-0 flex-1 sm:max-w-sm"
+          />
           <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border border-stone-200 bg-stone-50 px-3 text-sm font-medium text-stone-800">
             <input
               type="checkbox"

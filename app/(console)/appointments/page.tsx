@@ -22,13 +22,12 @@ import { Card, CardTitle } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Button } from '@/components/ui/Button';
+import { Field, FieldLabel } from '@/components/ui/Field';
+import { Message } from '@/components/ui/Message';
+import { TextInput } from '@/components/ui/TextInput';
 import { formatCurrency } from '@/lib/business-data';
 import { useDukaanStore, type Appointment } from '@/lib/store';
 import { usePortal } from '@/lib/portals/portal-provider';
-
-const inputClass =
-  'w-full rounded-xl border border-stone-200 bg-stone-50 px-3 py-2.5 text-sm text-stone-900 placeholder-stone-500 outline-hidden transition focus:border-portal/50 focus:ring-2 focus:ring-focus';
-const labelClass = 'mb-1.5 block text-[11px] font-semibold uppercase tracking-wide text-stone-600';
 
 const todayKey = () => new Date().toISOString().slice(0, 10);
 const timeOf = (iso: string) => new Date(iso).toLocaleTimeString(getActiveFormattingLocale(), { hour: 'numeric', minute: '2-digit' });
@@ -104,7 +103,9 @@ export default function AppointmentsPage() {
         subtitle={`Every slot in one place, with the three states that matter: booked, arrived, completed. Marking a slot done with an amount records the ${terms.saleOne.toLowerCase()} once — the ledger follows the book.`}
         actions={
           <div className="flex items-center gap-2">
-            <input type="date" value={date} onChange={(event) => setDate(event.target.value)} className={`${inputClass} w-auto`} aria-label="Choose a date" />
+            <div className="w-40">
+              <TextInput type="date" value={date} onChange={(event) => setDate(event.target.value)} aria-label="Choose a date" />
+            </div>
             <Button onClick={() => setShowForm((open) => !open)}>
               <CalendarPlus size={16} /> {showForm ? 'Close' : 'New booking'}
             </Button>
@@ -112,15 +113,7 @@ export default function AppointmentsPage() {
         }
       />
 
-      {flash ? (
-        <div
-          className={`mb-6 rounded-xl px-3.5 py-2.5 text-sm ring-1 ring-inset animate-fade-in ${
-            flash.tone === 'ok' ? 'bg-emerald-500/10 text-emerald-700 ring-emerald-500/20' : 'bg-red-500/10 text-red-700 ring-red-500/20'
-          }`}
-        >
-          {flash.text}
-        </div>
-      ) : null}
+      {flash ? <Message tone={flash.tone} className="mb-6">{flash.text}</Message> : null}
 
       <div className="mb-6 grid gap-4 sm:grid-cols-3">
         <div className="rounded-2xl bg-portal/[0.07] p-5 ring-1 ring-inset ring-portal/20">
@@ -146,18 +139,18 @@ export default function AppointmentsPage() {
         <Card className="mb-6 animate-fade-up">
           <CardTitle icon={<CalendarPlus size={17} />}>Add a booking</CardTitle>
           <div className="mt-4 grid gap-4 md:grid-cols-3">
-            <div>
-              <span className={labelClass}>Name</span>
-              <input className={inputClass} value={form.customerName} onChange={(e) => setForm({ ...form, customerName: e.target.value })} placeholder="Client name" />
-            </div>
-            <div>
-              <span className={labelClass}>Phone (optional)</span>
-              <input className={inputClass} value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} placeholder="+91 …" />
-            </div>
-            <div>
-              <span className={labelClass}>Service</span>
-              <input
-                className={inputClass}
+            <Field>
+              <FieldLabel htmlFor="appointment-name">Name</FieldLabel>
+              <TextInput id="appointment-name" value={form.customerName} onChange={(e) => setForm({ ...form, customerName: e.target.value })} placeholder="Client name" />
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="appointment-phone">Phone (optional)</FieldLabel>
+              <TextInput id="appointment-phone" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} placeholder="+91 …" />
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="appointment-service">Service</FieldLabel>
+              <TextInput
+                id="appointment-service"
                 list="service-options"
                 value={form.service}
                 onChange={(e) => setForm({ ...form, service: e.target.value })}
@@ -168,26 +161,26 @@ export default function AppointmentsPage() {
                   <option key={service.id} value={service.name} />
                 ))}
               </datalist>
-            </div>
-            <div>
-              <span className={labelClass}>With (optional)</span>
-              <input className={inputClass} value={form.staff} onChange={(e) => setForm({ ...form, staff: e.target.value })} placeholder={terms.staff} />
-            </div>
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="appointment-staff">With (optional)</FieldLabel>
+              <TextInput id="appointment-staff" value={form.staff} onChange={(e) => setForm({ ...form, staff: e.target.value })} placeholder={terms.staff} />
+            </Field>
             <div className="grid grid-cols-2 gap-3">
-              <div>
-                <span className={labelClass}>Time</span>
-                <input type="time" className={inputClass} value={form.time} onChange={(e) => setForm({ ...form, time: e.target.value })} />
-              </div>
-              <div>
-                <span className={labelClass}>Minutes</span>
-                <input type="number" min={5} max={720} className={inputClass} value={form.minutes} onChange={(e) => setForm({ ...form, minutes: e.target.value })} />
-              </div>
+              <Field>
+                <FieldLabel htmlFor="appointment-time">Time</FieldLabel>
+                <TextInput id="appointment-time" type="time" value={form.time} onChange={(e) => setForm({ ...form, time: e.target.value })} />
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="appointment-minutes">Minutes</FieldLabel>
+                <TextInput id="appointment-minutes" type="number" min={5} max={720} value={form.minutes} onChange={(e) => setForm({ ...form, minutes: e.target.value })} />
+              </Field>
             </div>
-            <div>
-              <span className={labelClass}>Amount (optional)</span>
-              <input type="number" min={0} className={inputClass} value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} placeholder="0" />
+            <Field>
+              <FieldLabel htmlFor="appointment-amount">Amount (optional)</FieldLabel>
+              <TextInput id="appointment-amount" type="number" min={0} value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} placeholder="0" />
               <p className="mt-1.5 text-[11px] text-stone-500">Recorded as revenue only when you mark the slot completed.</p>
-            </div>
+            </Field>
           </div>
           <div className="mt-5">
             <Button onClick={submit}>Save booking</Button>

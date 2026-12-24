@@ -7,6 +7,7 @@ import { Activity, AlertTriangle, Banknote, CheckCircle2, Coins, PiggyBank, Tren
 import { StatCard } from '@/components/ui/stat-card';
 import { Card, CardTitle } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
+import { Message } from '@/components/ui/Message';
 import { DualAreaChart } from '@/components/charts/RevenueAreaChart';
 import { HBarList } from '@/components/charts/HBarList';
 import { formatCurrency, getAlerts } from '@/lib/business-data';
@@ -109,22 +110,22 @@ export default function DashboardPage() {
           </div>
           <div className="space-y-3">
             {alerts.map((alert) => (
-              <div
+              <Message
                 key={alert.type}
-                className={`rounded-2xl border p-3.5 text-sm ${
-                  alert.tone === 'amber' ? 'border-amber-500/20 bg-amber-500/[0.07] text-amber-700' :
-                  alert.tone === 'red' ? 'border-red-500/20 bg-red-500/[0.07] text-red-700' :
-                  'border-sky-500/20 bg-sky-500/[0.07] text-sky-700'
-                }`}
+                tone={alert.tone === 'red' ? 'error' : alert.tone === 'amber' ? 'warning' : 'info'}
+                variant="card"
+                className="p-3.5"
               >
                 {alert.message}
-              </div>
+              </Message>
             ))}
             {alerts.length === 0 ? (
-              <div className="flex items-center gap-3 rounded-2xl border border-emerald-500/20 bg-emerald-500/[0.07] p-4 text-sm text-emerald-700">
-                <CheckCircle2 size={18} className="shrink-0 text-emerald-700" />
-                Nothing needs attention right now.
-              </div>
+              <Message tone="ok" variant="card" className="p-4">
+                <span className="flex items-center gap-3">
+                  <CheckCircle2 size={18} className="shrink-0 text-emerald-700" />
+                  Nothing needs attention right now.
+                </span>
+              </Message>
             ) : null}
           </div>
         </Card>

@@ -16,17 +16,16 @@ import { getActiveFormattingLocale } from '@/lib/locale';
  */
 
 import { useMemo, useState } from 'react';
-import { CalendarCheck, DoorOpen, LogOut, Search, UserCheck, Users } from 'lucide-react';
+import { CalendarCheck, DoorOpen, LogOut, UserCheck, Users } from 'lucide-react';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { Card, CardTitle } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { Message } from '@/components/ui/Message';
+import { SearchInput } from '@/components/ui/SearchInput';
 import { FingerprintPad } from '@/components/scanning/fingerprint-pad';
 import { useDukaanStore } from '@/lib/store';
 import { usePortal } from '@/lib/portals/portal-provider';
-
-const inputClass =
-  'w-full rounded-xl border border-stone-200 bg-stone-50 px-3.5 py-2.5 text-sm text-stone-900 placeholder-stone-500 outline-hidden transition focus:border-portal/50 focus:ring-2 focus:ring-focus';
 
 const timeOf = (iso: string) => new Date(iso).toLocaleTimeString(getActiveFormattingLocale(), { hour: 'numeric', minute: '2-digit' });
 const todayKey = () => new Date().toISOString().slice(0, 10);
@@ -80,15 +79,7 @@ export default function CheckInsPage() {
         }
       />
 
-      {flash ? (
-        <div
-          className={`mb-6 rounded-xl px-3.5 py-2.5 text-sm ring-1 ring-inset animate-fade-in ${
-            flash.tone === 'ok' ? 'bg-emerald-500/10 text-emerald-700 ring-emerald-500/20' : 'bg-red-500/10 text-red-700 ring-red-500/20'
-          }`}
-        >
-          {flash.text}
-        </div>
-      ) : null}
+      {flash ? <Message tone={flash.tone} className="mb-6">{flash.text}</Message> : null}
 
       <div className="mb-6 grid gap-4 md:grid-cols-3">
         <div className="rounded-2xl bg-portal/[0.07] p-5 ring-1 ring-inset ring-portal/20">
@@ -127,16 +118,13 @@ export default function CheckInsPage() {
             <Badge tone="slate">{notIn.length} shown</Badge>
           </div>
 
-          <div className="relative mb-3">
-            <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-stone-500" />
-            <input
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder={`Search ${terms.customers.toLowerCase()} by name or phone…`}
-              className={`${inputClass} pl-9`}
-              aria-label={`Search ${terms.customers}`}
-            />
-          </div>
+          <SearchInput
+            value={query}
+            onChange={setQuery}
+            placeholder={`Search ${terms.customers.toLowerCase()} by name or phone…`}
+            className="mb-3"
+            aria-label={`Search ${terms.customers}`}
+          />
 
           {state.members.length === 0 ? (
             <p className="rounded-xl bg-stone-50 p-4 text-xs leading-relaxed text-stone-600 ring-1 ring-inset ring-stone-200">

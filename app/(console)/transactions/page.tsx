@@ -7,6 +7,8 @@ import { ArrowDownRight, ArrowLeftRight, ArrowUpRight, Layers, Package, Receipt,
 import { PageHeader } from '@/components/ui/PageHeader';
 import { Card } from '@/components/ui/Card';
 import { Badge, type BadgeTone } from '@/components/ui/Badge';
+import { DataTable, type DataTableColumn } from '@/components/ui/DataTable';
+import { Select } from '@/components/ui/Select';
 import { formatCurrency } from '@/lib/business-data';
 import { useDukaanStore } from '@/lib/store';
 import { usePortal } from '@/lib/portals/portal-provider';
@@ -64,6 +66,44 @@ export default function TransactionsPage() {
     return true;
   });
 
+  const transactionColumns: DataTableColumn<(typeof visible)[number]>[] = [
+    {
+      header: <>Date</>,
+      cell: (tx) => <span className="whitespace-nowrap text-stone-600 tabular-nums">{tx.date}</span>,
+    },
+    {
+      header: <>Description</>,
+      cell: (tx) => (
+        <div className="flex items-center gap-2.5">
+          <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${tx.direction === 'in' ? 'bg-emerald-500/10 text-emerald-700' : 'bg-red-500/10 text-red-700'}`}>
+            {tx.type === 'payment' ? <Wallet size={13} /> : tx.type === 'sale' ? <Receipt size={13} /> : tx.type.startsWith('membership') ? <Layers size={13} /> : tx.type === 'transfer' ? <ArrowLeftRight size={13} /> : <Package size={13} />}
+          </span>
+          <span className="max-w-[280px] truncate font-medium text-stone-700">{tx.description}</span>
+        </div>
+      ),
+    },
+    {
+      header: <>Type</>,
+      cell: (tx) => {
+        const meta = typeMeta[tx.type] ?? { label: tx.type, tone: 'slate' as BadgeTone };
+        return <Badge tone={meta.tone}>{meta.label}</Badge>;
+      },
+    },
+    {
+      header: <>Account</>,
+      cell: (tx) => <span className="text-stone-600">{accountLabels[tx.account] ?? tx.account}</span>,
+    },
+    {
+      header: <>Amount</>,
+      align: 'right',
+      cell: (tx) => (
+        <span className={`whitespace-nowrap font-semibold tabular-nums ${tx.direction === 'in' ? 'text-emerald-700' : 'text-red-700'}`}>
+          {tx.direction === 'in' ? '+' : '−'}{formatCurrency(tx.amount)}
+        </span>
+      ),
+    },
+  ];
+
   return (
     <div className="p-4 sm:p-6 md:p-8">
       <PageHeader
@@ -83,53 +123,26 @@ export default function TransactionsPage() {
             {filterLabels[item]}
           </button>
         ))}
-        <select
-          value={account}
-          onChange={(e) => setAccount(e.target.value)}
-          className="ml-auto rounded-xl border border-stone-200 bg-stone-50 px-3 py-2 text-xs font-semibold text-stone-700 outline-hidden focus:border-portal/50"
-        >
-          <option value="all">All accounts</option>
-          {Object.entries(accountLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-        </select>
+        <div className="ml-auto w-full sm:w-48">
+          <Select
+            aria-label="Account"
+            value={account}
+            onChange={(e) => setAccount(e.target.value)}
+          >
+            <option value="all">All accounts</option>
+            {Object.entries(accountLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          </Select>
+        </div>
       </div>
 
       <Card className="animate-fade-up overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="min-w-full text-left text-sm">
-            <thead className="border-b border-stone-200 bg-stone-50 text-[11px] uppercase tracking-wide text-stone-600">
-              <tr>
-                <th className="px-5 py-3.5 font-semibold">Date</th>
-                <th className="px-5 py-3.5 font-semibold">Description</th>
-                <th className="px-5 py-3.5 font-semibold">Type</th>
-                <th className="px-5 py-3.5 font-semibold">Account</th>
-                <th className="px-5 py-3.5 text-right font-semibold">Amount</th>
-              </tr>
-            </thead>
-            <tbody>
-              {visible.slice(0, 60).map((tx) => {
-                const meta = typeMeta[tx.type] ?? { label: tx.type, tone: 'slate' as BadgeTone };
-                return (
-                  <tr key={tx.id} className="border-b border-stone-100 transition hover:bg-stone-50">
-                    <td className="whitespace-nowrap px-5 py-3.5 text-stone-600 tabular-nums">{tx.date}</td>
-                    <td className="px-5 py-3.5">
-                      <div className="flex items-center gap-2.5">
-                        <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${tx.direction === 'in' ? 'bg-emerald-500/10 text-emerald-700' : 'bg-red-500/10 text-red-700'}`}>
-                          {tx.type === 'payment' ? <Wallet size={13} /> : tx.type === 'sale' ? <Receipt size={13} /> : tx.type.startsWith('membership') ? <Layers size={13} /> : tx.type === 'transfer' ? <ArrowLeftRight size={13} /> : <Package size={13} />}
-                        </span>
-                        <span className="max-w-[280px] truncate font-medium text-stone-700">{tx.description}</span>
-                      </div>
-                    </td>
-                    <td className="px-5 py-3.5"><Badge tone={meta.tone}>{meta.label}</Badge></td>
-                    <td className="px-5 py-3.5 text-stone-600">{accountLabels[tx.account] ?? tx.account}</td>
-                    <td className={`whitespace-nowrap px-5 py-3.5 text-right font-semibold tabular-nums ${tx.direction === 'in' ? 'text-emerald-700' : 'text-red-700'}`}>
-                      {tx.direction === 'in' ? '+' : '−'}{formatCurrency(tx.amount)}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+        <DataTable
+          caption={<>Transactions</>}
+          columns={transactionColumns}
+          rows={visible.slice(0, 60)}
+          rowKey={(tx) => tx.id}
+          rowClassName={() => 'transition hover:bg-stone-50'}
+        />
         {visible.length === 0 ? (
           <div className="p-8 text-center text-sm text-stone-600">No transactions match the current filter.</div>
         ) : null}

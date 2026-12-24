@@ -2,12 +2,17 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import { AlertCircle, Building2, Check, Fingerprint, Lock, QrCode, Save, ScanBarcode, Sparkles } from 'lucide-react';
+import { Building2, Fingerprint, Lock, QrCode, Save, ScanBarcode, Sparkles } from 'lucide-react';
 import { QRCodeCanvas } from 'qrcode.react';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { Card, CardTitle } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
+import { Field, FieldLabel } from '@/components/ui/Field';
+import { Message } from '@/components/ui/Message';
+import { Select } from '@/components/ui/Select';
+import { TextInput } from '@/components/ui/TextInput';
+import { Textarea } from '@/components/ui/Textarea';
 import { useOwnerGate } from '@/components/settings/owner-gate';
 import { useDukaanStore } from '@/lib/store';
 import { businessTemplates } from '@/lib/models/business';
@@ -16,8 +21,6 @@ import { disabledModules, portalForTemplate } from '@/lib/portals/registry';
 import { usePortal } from '@/lib/portals/portal-provider';
 import { buildUpiDeepLink, isValidUpiId } from '@/lib/upi';
 
-const inputClass = 'w-full rounded-xl border border-stone-200 bg-stone-50 px-3 py-2.5 text-sm text-stone-900 placeholder-stone-500 outline-hidden transition focus:border-portal/50 focus:ring-2 focus:ring-focus';
-
 /** The words an owner uses for each capture channel, not the API's words. */
 const CHANNEL_LABELS: Record<'barcode' | 'qr' | 'keypad' | 'fingerprint', string> = {
   barcode: 'Barcode scanner',
@@ -25,8 +28,6 @@ const CHANNEL_LABELS: Record<'barcode' | 'qr' | 'keypad' | 'fingerprint', string
   keypad: 'Typed entry',
   fingerprint: 'Fingerprint pad',
 };
-const labelClass = 'mb-2 block text-xs font-semibold uppercase tracking-wide text-stone-600';
-
 export default function BusinessPage() {
   const { state, actions } = useDukaanStore();
   const { portal, nav } = usePortal();
@@ -101,11 +102,7 @@ export default function BusinessPage() {
         actions={profile.templateId ? <Badge tone="violet" dot>{businessTemplates.find((t) => t.id === profile.templateId)?.name ?? 'Custom'}</Badge> : undefined}
       />
 
-      {message ? (
-        <div role={message.tone === 'error' ? 'alert' : 'status'} className={`mb-6 flex items-center gap-2 rounded-xl px-3.5 py-2.5 text-sm ring-1 ring-inset animate-fade-in ${message.tone === 'ok' ? 'bg-emerald-500/10 text-emerald-700 ring-emerald-500/20' : 'bg-red-500/10 text-red-700 ring-red-500/20'}`}>
-          {message.tone === 'error' ? <AlertCircle size={15} aria-hidden="true" /> : <Check size={15} aria-hidden="true" />} {message.text}
-        </div>
-      ) : null}
+      {message ? <Message tone={message.tone} className="mb-6">{message.text}</Message> : null}
 
       <div className="grid gap-6 xl:grid-cols-[1.2fr_0.8fr]">
         <Card className="animate-fade-up h-fit">
@@ -114,17 +111,30 @@ export default function BusinessPage() {
             <Button variant="secondary" onClick={saveProfile}>{gated ? <Lock size={15} /> : <Save size={15} />} Save</Button>
           </div>
           <div className="grid gap-4 md:grid-cols-2">
-            <div><label htmlFor="business-name" className={labelClass}>Business name</label><input id="business-name" className={inputClass} placeholder="Cult Fitness" value={name} onChange={(e) => setName(e.target.value)} /></div>
-            <div><label htmlFor="business-gstin" className={labelClass}>GSTIN (registered businesses only)</label><input id="business-gstin" className={inputClass} placeholder="15-character GSTIN" maxLength={15} autoCapitalize="characters" value={gstin} onChange={(e) => setGstin(e.target.value.toUpperCase())} /><p className="mt-1 text-xs text-stone-600">Leave blank if your shop is not GST registered. Entering a GSTIN does not verify registration.</p></div>
-            <div>
-              <label htmlFor="business-type" className={labelClass}>Business type</label>
-              <select id="business-type" className={inputClass} value={profile.templateId} onChange={(e) => applyTemplate(e.target.value)}>
+            <Field>
+              <FieldLabel htmlFor="business-name">Business name</FieldLabel>
+              <TextInput id="business-name" placeholder="Cult Fitness" value={name} onChange={(e) => setName(e.target.value)} />
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="business-gstin">GSTIN (registered businesses only)</FieldLabel>
+              <TextInput id="business-gstin" placeholder="15-character GSTIN" maxLength={15} autoCapitalize="characters" value={gstin} onChange={(e) => setGstin(e.target.value.toUpperCase())} />
+              <p className="mt-1 text-xs text-stone-600">Leave blank if your shop is not GST registered. Entering a GSTIN does not verify registration.</p>
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="business-type">Business type</FieldLabel>
+              <Select id="business-type" value={profile.templateId} onChange={(e) => applyTemplate(e.target.value)}>
                 <option value="">Select a template…</option>
                 {businessTemplates.map((template) => <option key={template.id} value={template.id}>{template.name}</option>)}
-              </select>
-            </div>
-            <div><label htmlFor="business-currency" className={labelClass}>Currency</label><input id="business-currency" className={inputClass} value={currency} onChange={(e) => setCurrency(e.target.value)} /></div>
-            <div><label htmlFor="business-timezone" className={labelClass}>Time zone</label><input id="business-timezone" className={inputClass} value={timezone} onChange={(e) => setTimezone(e.target.value)} /></div>
+              </Select>
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="business-currency">Currency</FieldLabel>
+              <TextInput id="business-currency" value={currency} onChange={(e) => setCurrency(e.target.value)} />
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="business-timezone">Time zone</FieldLabel>
+              <TextInput id="business-timezone" value={timezone} onChange={(e) => setTimezone(e.target.value)} />
+            </Field>
           </div>
 
           <div className="mt-5 rounded-2xl border border-brand-500/20 bg-brand-500/[0.06] p-4">
@@ -132,18 +142,30 @@ export default function BusinessPage() {
             <p className="mb-3 text-xs text-stone-600">Your own bank&apos;s UPI ID and account — payments land directly in your account, no middleman. The desk shows the QR for UPI and these account details for bank transfers.</p>
             <div className="grid items-start gap-4 md:grid-cols-[1fr_auto]">
               <div className="space-y-3">
-                <div><label htmlFor="business-upi" className={labelClass}>UPI ID</label><input id="business-upi" className={inputClass} placeholder="businessname@okhdfcbank" value={upiId} onChange={(e) => setUpiId(e.target.value)} /></div>
+                <Field>
+                  <FieldLabel htmlFor="business-upi">UPI ID</FieldLabel>
+                  <TextInput id="business-upi" placeholder="businessname@okhdfcbank" value={upiId} onChange={(e) => setUpiId(e.target.value)} />
+                </Field>
                 <div className="grid gap-3 sm:grid-cols-2">
-                  <div><label htmlFor="business-bank-name" className={labelClass}>Bank name</label><input id="business-bank-name" className={inputClass} placeholder="HDFC Bank" value={bankName} onChange={(e) => setBankName(e.target.value)} /></div>
-                  <div><label htmlFor="business-bank-holder" className={labelClass}>Account holder</label><input id="business-bank-holder" className={inputClass} placeholder="As printed on the passbook" value={accountHolder} onChange={(e) => setAccountHolder(e.target.value)} /></div>
-                  <div>
-                    <label htmlFor="business-bank-account" className={labelClass}>Account number</label>
+                  <Field>
+                    <FieldLabel htmlFor="business-bank-name">Bank name</FieldLabel>
+                    <TextInput id="business-bank-name" placeholder="HDFC Bank" value={bankName} onChange={(e) => setBankName(e.target.value)} />
+                  </Field>
+                  <Field>
+                    <FieldLabel htmlFor="business-bank-holder">Account holder</FieldLabel>
+                    <TextInput id="business-bank-holder" placeholder="As printed on the passbook" value={accountHolder} onChange={(e) => setAccountHolder(e.target.value)} />
+                  </Field>
+                  <Field>
+                    <FieldLabel htmlFor="business-bank-account">Account number</FieldLabel>
                     <div className="relative">
-                      <input id="business-bank-account" className={inputClass + ' pr-20'} type={showAccountNumber ? 'text' : 'password'} placeholder="Digits only" inputMode="numeric" autoComplete="off" maxLength={24} value={accountNumber} onChange={(e) => setAccountNumber(e.target.value)} />
+                      <TextInput id="business-bank-account" className="pr-20" type={showAccountNumber ? 'text' : 'password'} placeholder="Digits only" inputMode="numeric" autoComplete="off" maxLength={24} value={accountNumber} onChange={(e) => setAccountNumber(e.target.value)} />
                       <button type="button" aria-controls="business-bank-account" aria-pressed={showAccountNumber} onClick={() => setShowAccountNumber(current => !current)} className="absolute inset-y-0 right-2 px-2 text-xs font-semibold text-stone-600">{showAccountNumber ? 'Hide' : 'Show'}</button>
                     </div>
-                  </div>
-                  <div><label htmlFor="business-ifsc" className={labelClass}>IFSC</label><input id="business-ifsc" className={inputClass} placeholder="HDFC0001234" value={ifsc} onChange={(e) => setIfsc(e.target.value.toUpperCase())} /></div>
+                  </Field>
+                  <Field>
+                    <FieldLabel htmlFor="business-ifsc">IFSC</FieldLabel>
+                    <TextInput id="business-ifsc" placeholder="HDFC0001234" value={ifsc} onChange={(e) => setIfsc(e.target.value.toUpperCase())} />
+                  </Field>
                 </div>
               </div>
               {upiValid ? (
@@ -166,18 +188,14 @@ export default function BusinessPage() {
             </div>
           </div>
 
-          <div className="mt-5">
-            <label htmlFor="business-description" className={labelClass}>Business description</label>
-            <textarea id="business-description" className="min-h-[110px] w-full rounded-xl border border-stone-200 bg-stone-50 px-3 py-2.5 text-sm text-stone-900 placeholder-stone-500 outline-hidden transition focus:border-portal/50 focus:ring-2 focus:ring-focus" placeholder="Describe your business, customers, and service model." value={description} onChange={(e) => setDescription(e.target.value)} />
-          </div>
+          <Field className="mt-5">
+            <FieldLabel htmlFor="business-description">Business description</FieldLabel>
+            <Textarea id="business-description" className="min-h-[110px]" placeholder="Describe your business, customers, and service model." value={description} onChange={(e) => setDescription(e.target.value)} />
+          </Field>
         </Card>
 
         <div className="space-y-6">
-          {templateFlash ? (
-            <div className="rounded-xl bg-emerald-500/10 px-3.5 py-2.5 text-sm text-emerald-700 ring-1 ring-inset ring-emerald-500/20 animate-fade-in">
-              <Check size={14} className="mr-1.5 inline" /> {templateFlash}
-            </div>
-          ) : null}
+          {templateFlash ? <Message tone="ok" className="animate-fade-in">{templateFlash}</Message> : null}
 
           {/* Which console does this business run? Not a label — the shape
               of the whole app, and the reason a gym never sees a stock shelf. */}

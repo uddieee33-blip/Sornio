@@ -11,6 +11,10 @@ import { PageHeader } from '@/components/ui/PageHeader';
 import { Card, CardTitle } from '@/components/ui/Card';
 import { Badge, type BadgeTone } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
+import { Field, FieldLabel } from '@/components/ui/Field';
+import { Message } from '@/components/ui/Message';
+import { Select } from '@/components/ui/Select';
+import { TextInput } from '@/components/ui/TextInput';
 import { usePlan } from '@/components/billing/plan-provider';
 import { daysUntil } from '@/lib/models/membership';
 import type { PaymentMethod } from '@/lib/models/billing';
@@ -25,9 +29,6 @@ const statusMeta: Record<string, { tone: BadgeTone; label: string }> = {
 
 const channelLabels: Record<string, string> = { sms: 'SMS', whatsapp: 'WhatsApp', both: 'SMS + WhatsApp' };
 const METHODS: PaymentMethod[] = ['Cash', 'UPI', 'Card', 'Bank Transfer'];
-
-const inputClass = 'w-full rounded-xl border border-stone-200 bg-stone-50 px-3 py-2.5 text-sm text-stone-900 placeholder-stone-500 outline-hidden transition focus:border-portal/50 focus:ring-2 focus:ring-focus';
-const labelClass = 'mb-2 block text-xs font-semibold uppercase tracking-wide text-stone-600';
 
 function formatDate(iso: string) {
   return new Date(iso).toLocaleDateString(getActiveFormattingLocale(), { day: 'numeric', month: 'short', year: 'numeric' });
@@ -149,9 +150,7 @@ export default function MembershipsPage() {
         subtitle={`${activeCount} active member${activeCount === 1 ? '' : 's'} · ${state.plans.filter((plan) => plan.isActive).length} plans on sale`}
       />
 
-      {message ? (
-        <p className={`mb-4 rounded-xl px-3 py-2.5 text-sm ${message.tone === 'ok' ? 'bg-emerald-500/10 text-emerald-700 ring-1 ring-inset ring-emerald-500/20' : 'bg-red-500/10 text-red-700 ring-1 ring-inset ring-red-500/20'}`}>{message.text}</p>
-      ) : null}
+      {message ? <Message tone={message.tone} className="mb-4">{message.text}</Message> : null}
 
       {gateOffer ? (
         <div className="animate-collect-panel mb-6 flex flex-col gap-3 rounded-2xl border border-amber-500/30 bg-amber-500/[0.07] p-4 sm:flex-row sm:items-center sm:justify-between">
@@ -216,13 +215,25 @@ export default function MembershipsPage() {
             <div className="mt-5 rounded-2xl border border-dashed border-stone-300 p-4">
               <p className="mb-3 flex items-center gap-2 text-sm font-semibold text-stone-800"><Plus size={15} className="text-brand-600" /> Add plan</p>
               <div className="grid gap-3 md:grid-cols-4">
-                <input value={planForm.name} onChange={(e) => setPlanForm({ ...planForm, name: e.target.value })} placeholder="Plan name" className={inputClass} />
-                <select value={planForm.type} onChange={(e) => setPlanForm({ ...planForm, type: e.target.value })} className={inputClass}>
-                  <option value="monthly">Monthly</option><option value="quarterly">Quarterly</option>
-                  <option value="half_yearly">Half yearly</option><option value="annual">Annual</option>
-                </select>
-                <input type="number" min={1} value={planForm.durationMonths} onChange={(e) => setPlanForm({ ...planForm, durationMonths: e.target.value })} placeholder="Months" className={inputClass} />
-                <input type="number" min={0} value={planForm.price} onChange={(e) => setPlanForm({ ...planForm, price: e.target.value })} placeholder="Price ₹" className={inputClass} />
+                <Field>
+                  <FieldLabel htmlFor="plan-name">Plan name</FieldLabel>
+                  <TextInput id="plan-name" value={planForm.name} onChange={(e) => setPlanForm({ ...planForm, name: e.target.value })} placeholder="Plan name" />
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor="plan-type">Plan</FieldLabel>
+                  <Select id="plan-type" value={planForm.type} onChange={(e) => setPlanForm({ ...planForm, type: e.target.value })}>
+                    <option value="monthly">Monthly</option><option value="quarterly">Quarterly</option>
+                    <option value="half_yearly">Half yearly</option><option value="annual">Annual</option>
+                  </Select>
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor="plan-duration">Months</FieldLabel>
+                  <TextInput id="plan-duration" type="number" min={1} value={planForm.durationMonths} onChange={(e) => setPlanForm({ ...planForm, durationMonths: e.target.value })} placeholder="Months" />
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor="plan-price">Price ₹</FieldLabel>
+                  <TextInput id="plan-price" type="number" min={0} value={planForm.price} onChange={(e) => setPlanForm({ ...planForm, price: e.target.value })} placeholder="Price ₹" />
+                </Field>
               </div>
               <div className="mt-3 flex justify-end">
                 <Button onClick={handleAddPlan}><Plus size={15} /> Add plan</Button>
@@ -235,14 +246,17 @@ export default function MembershipsPage() {
               <CardTitle icon={<Dumbbell size={17} />}>Subscriptions</CardTitle>
               <div className="flex items-center gap-2">
                 <Badge tone="violet" dot>{state.subscriptions.length}</Badge>
-                <select
-                  value={renewMethod}
-                  onChange={(e) => setRenewMethod(e.target.value as PaymentMethod)}
-                  title="How renewal payments arrive"
-                  className="rounded-xl border border-stone-200 bg-stone-50 px-2.5 py-1.5 text-xs font-semibold text-stone-700 outline-hidden transition focus:border-portal/50 focus:ring-2 focus:ring-focus"
-                >
-                  {METHODS.map((option) => <option key={option} value={option}>Renew via {option}</option>)}
-                </select>
+                <div className="w-40">
+                  <Select
+                    aria-label="Payment method"
+                    value={renewMethod}
+                    onChange={(e) => setRenewMethod(e.target.value as PaymentMethod)}
+                    title="How renewal payments arrive"
+                    compact
+                  >
+                    {METHODS.map((option) => <option key={option} value={option}>Renew via {option}</option>)}
+                  </Select>
+                </div>
               </div>
             </div>
             <div className="space-y-3">
@@ -282,34 +296,46 @@ export default function MembershipsPage() {
           <Card className="animate-fade-up">
             <div className="mb-5"><CardTitle icon={<UserPlus size={17} />}>Enroll a member</CardTitle></div>
             <div className="space-y-3">
-              <div><span className={labelClass}>Member</span>
-                <select value={enroll.memberId} onChange={(e) => setEnroll({ ...enroll, memberId: e.target.value })} className={inputClass}>
+              <Field>
+                <FieldLabel htmlFor="enroll-member">Member</FieldLabel>
+                <Select id="enroll-member" value={enroll.memberId} onChange={(e) => setEnroll({ ...enroll, memberId: e.target.value })}>
                   <option value="">Choose member…</option>
                   {state.members.map((member) => <option key={member.id} value={member.id}>{member.name} · {member.phone}</option>)}
-                </select>
-              </div>
-              <div><span className={labelClass}>Plan</span>
-                <select value={enroll.planId} onChange={(e) => setEnroll({ ...enroll, planId: e.target.value })} className={inputClass}>
+                </Select>
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="enroll-plan">Plan</FieldLabel>
+                <Select id="enroll-plan" value={enroll.planId} onChange={(e) => setEnroll({ ...enroll, planId: e.target.value })}>
                   <option value="">Choose plan…</option>
                   {state.plans.map((plan) => <option key={plan.id} value={plan.id}>{plan.name} · ₹{plan.price.toLocaleString(getActiveFormattingLocale())}</option>)}
-                </select>
-              </div>
-              <div><span className={labelClass}>Payment method</span>
-                <select value={enroll.method} onChange={(e) => setEnroll({ ...enroll, method: e.target.value as PaymentMethod })} className={inputClass}>
+                </Select>
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="enroll-method">Payment method</FieldLabel>
+                <Select id="enroll-method" value={enroll.method} onChange={(e) => setEnroll({ ...enroll, method: e.target.value as PaymentMethod })}>
                   {METHODS.map((option) => <option key={option} value={option}>{option}</option>)}
-                </select>
-              </div>
+                </Select>
+              </Field>
               <Button className="w-full" onClick={() => handleEnroll()}><CreditCard size={16} /> Enroll & collect payment</Button>
             </div>
 
             <div className="mt-6 border-t border-stone-200 pt-5">
               <p className="mb-3 flex items-center gap-2 text-sm font-semibold text-stone-800"><Users size={15} className="text-brand-600" /> Add member</p>
               <div className="space-y-3">
-                <input value={memberForm.name} onChange={(e) => setMemberForm({ ...memberForm, name: e.target.value })} placeholder="Full name" className={inputClass} />
-                <input value={memberForm.phone} onChange={(e) => setMemberForm({ ...memberForm, phone: e.target.value })} placeholder="Phone" className={inputClass} />
-                <select value={memberForm.preferredChannel} onChange={(e) => setMemberForm({ ...memberForm, preferredChannel: e.target.value })} className={inputClass}>
-                  <option value="both">SMS + WhatsApp</option><option value="whatsapp">WhatsApp only</option><option value="sms">SMS only</option>
-                </select>
+                <Field>
+                  <FieldLabel htmlFor="member-name">Full name</FieldLabel>
+                  <TextInput id="member-name" value={memberForm.name} onChange={(e) => setMemberForm({ ...memberForm, name: e.target.value })} placeholder="Full name" />
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor="member-phone">Phone</FieldLabel>
+                  <TextInput id="member-phone" value={memberForm.phone} onChange={(e) => setMemberForm({ ...memberForm, phone: e.target.value })} placeholder="Phone" />
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor="member-channel">Channel</FieldLabel>
+                  <Select id="member-channel" value={memberForm.preferredChannel} onChange={(e) => setMemberForm({ ...memberForm, preferredChannel: e.target.value })}>
+                    <option value="both">SMS + WhatsApp</option><option value="whatsapp">WhatsApp only</option><option value="sms">SMS only</option>
+                  </Select>
+                </Field>
                 <Button variant="secondary" className="w-full" onClick={handleAddMember}><UserPlus size={15} /> Add member</Button>
               </div>
             </div>

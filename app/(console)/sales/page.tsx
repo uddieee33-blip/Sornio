@@ -9,6 +9,10 @@ import { PageHeader } from '@/components/ui/PageHeader';
 import { Card, CardTitle } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
+import { Field, FieldLabel } from '@/components/ui/Field';
+import { Message } from '@/components/ui/Message';
+import { Select } from '@/components/ui/Select';
+import { TextInput } from '@/components/ui/TextInput';
 import { BarcodeScanner, type ScannerRead } from '@/components/scanning/barcode-scanner';
 import { formatCurrency } from '@/lib/business-data';
 import { useDukaanStore, type SaleLine } from '@/lib/store';
@@ -18,8 +22,6 @@ import { resolveScan, ticketTotal } from '@/lib/scanning';
 import type { PaymentMethod } from '@/lib/models/billing';
 
 const METHODS: PaymentMethod[] = ['Cash', 'UPI', 'Card', 'Bank Transfer', 'Other'];
-const inputClass = 'rounded-xl border border-stone-200 bg-stone-50 px-3 py-2.5 text-sm text-stone-900 placeholder-stone-500 outline-hidden transition focus:border-portal/50 focus:ring-2 focus:ring-focus';
-
 export default function SalesPage() {
   useLocaleRefresh();
   const { state, actions } = useDukaanStore();
@@ -147,24 +149,24 @@ export default function SalesPage() {
               return (
                 <div key={index} className="rounded-2xl border border-stone-200 bg-stone-50 p-3.5">
                   <div className="grid gap-3 md:grid-cols-[1.5fr_0.5fr_0.8fr_auto] md:items-end">
-                    <label className="block text-xs font-semibold text-stone-700">
-                      <span className="mb-1.5 block">Item</span>
-                      <select aria-label={`Item ${index + 1}`} value={line.productId} onChange={(e) => handleProductChange(index, e.target.value)} className={inputClass}>
+                    <Field>
+                      <FieldLabel htmlFor={`sale-item-${index}`}>Item</FieldLabel>
+                      <Select id={`sale-item-${index}`} aria-label={`Item ${index + 1}`} value={line.productId} onChange={(e) => handleProductChange(index, e.target.value)}>
                         {sellableProducts.map((item) => (
                           <option key={item.id} value={item.id}>
                             {item.name}{item.itemType === 'product' ? ` (${item.stock} in stock)` : ''}
                           </option>
                         ))}
-                      </select>
-                    </label>
-                    <label className="block text-xs font-semibold text-stone-700">
-                      <span className="mb-1.5 block">Quantity</span>
-                      <input aria-label={`Quantity for item ${index + 1}`} type="number" min={1} step="any" value={line.quantity} onChange={(e) => updateLine(index, { quantity: Number(e.target.value || 0) })} className={inputClass} />
-                    </label>
-                    <label className="block text-xs font-semibold text-stone-700">
-                      <span className="mb-1.5 block">Selling price</span>
-                      <input aria-label={`Selling price for item ${index + 1}`} type="number" min={0} step="0.01" value={line.rate} onChange={(e) => updateLine(index, { rate: Number(e.target.value || 0) })} className={inputClass} />
-                    </label>
+                      </Select>
+                    </Field>
+                    <Field>
+                      <FieldLabel htmlFor={`sale-quantity-${index}`}>Quantity</FieldLabel>
+                      <TextInput id={`sale-quantity-${index}`} aria-label={`Quantity for item ${index + 1}`} type="number" min={1} step="any" value={line.quantity} onChange={(e) => updateLine(index, { quantity: Number(e.target.value || 0) })} />
+                    </Field>
+                    <Field>
+                      <FieldLabel htmlFor={`sale-rate-${index}`}>Selling price</FieldLabel>
+                      <TextInput id={`sale-rate-${index}`} aria-label={`Selling price for item ${index + 1}`} type="number" min={0} step="0.01" value={line.rate} onChange={(e) => updateLine(index, { rate: Number(e.target.value || 0) })} />
+                    </Field>
                     <div className="flex items-center justify-between gap-3 md:justify-end">
                       <span className="font-display text-sm font-bold text-stone-900 tabular-nums">{formatCurrency(line.quantity * line.rate)}</span>
                       <button type="button" aria-label={`Remove item ${index + 1}`} onClick={() => removeLine(index)} className="rounded-lg p-2 text-stone-600 transition hover:bg-red-500/10 hover:text-red-700"><Trash2 size={16} /></button>
@@ -179,10 +181,10 @@ export default function SalesPage() {
           </div>
 
           <div className="mt-5 space-y-4 rounded-2xl bg-stone-50 p-4 ring-1 ring-inset ring-stone-200">
-            <div>
-              <label htmlFor="sale-customer" className="mb-2 block text-xs font-semibold uppercase tracking-wide text-stone-600">Customer (optional)</label>
-              <input id="sale-customer" value={customerName} onChange={(e) => setCustomerName(e.target.value)} placeholder="Walk-in customer" className={`${inputClass} w-full`} />
-            </div>
+            <Field>
+              <FieldLabel htmlFor="sale-customer">Customer (optional)</FieldLabel>
+              <TextInput id="sale-customer" value={customerName} onChange={(e) => setCustomerName(e.target.value)} placeholder="Walk-in customer" />
+            </Field>
             <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
               <div>
                 <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-stone-600">Payment method</p>
@@ -202,10 +204,11 @@ export default function SalesPage() {
           </div>
 
           {message ? (
-            <div role={message.tone === 'error' ? 'alert' : 'status'} className={`mt-4 rounded-xl px-3 py-2.5 text-sm ${message.tone === 'ok' ? 'bg-emerald-500/10 text-emerald-700 ring-1 ring-inset ring-emerald-500/20' : 'bg-red-500/10 text-red-700 ring-1 ring-inset ring-red-500/20'}`}>
-              <p>{message.text}</p>
-              {message.tone === 'error' && limitHit && method !== 'Cash' ? (
-                <div className="mt-2.5 flex flex-wrap gap-2">
+            <Message
+              tone={message.tone}
+              className="mt-4"
+              actions={message.tone === 'error' && limitHit && method !== 'Cash' ? (
+                <>
                   <button
                     onClick={() => {
                       setMethod('Cash');
@@ -221,9 +224,11 @@ export default function SalesPage() {
                   >
                     Remove the limit <ArrowRight size={12} />
                   </Link>
-                </div>
-              ) : null}
-            </div>
+                </>
+              ) : undefined}
+            >
+              {message.text}
+            </Message>
           ) : null}
 
           <div className="mt-5 flex justify-end">

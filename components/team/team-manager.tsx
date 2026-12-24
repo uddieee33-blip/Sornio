@@ -24,6 +24,10 @@ import { Check, Copy, Crown, KeyRound, Mail, RefreshCw, Shield, Trash2, UserMinu
 
 import { Badge } from '@/components/ui/Badge';
 import { Card, CardTitle } from '@/components/ui/Card';
+import { Field, FieldLabel } from '@/components/ui/Field';
+import { Message } from '@/components/ui/Message';
+import { Select } from '@/components/ui/Select';
+import { TextInput } from '@/components/ui/TextInput';
 import { ROLE_LABELS, type Role } from '@/lib/security/rbac';
 import { INVITABLE_ROLES } from '@/lib/team/roles';
 import {
@@ -37,10 +41,6 @@ import {
   type TeamState,
 } from '@/lib/team/client';
 import { JoinBusiness } from './join-business';
-
-const inputClass =
-  'w-full rounded-xl border border-stone-200 bg-stone-50 px-3.5 py-2.5 text-sm text-stone-900 placeholder-stone-500 outline-hidden transition focus:border-portal/50 focus:ring-2 focus:ring-focus';
-const labelClass = 'mb-1.5 block text-xs font-semibold uppercase tracking-wide text-stone-600';
 
 function roleTone(role: Role): 'brand' | 'emerald' | 'sky' | 'slate' {
   return role === 'owner' ? 'brand' : role === 'manager' ? 'emerald' : role === 'cashier' ? 'sky' : 'slate';
@@ -198,16 +198,7 @@ export function TeamManager() {
 
   return (
     <div className="mb-6 space-y-4">
-      {(notice || fault) && (
-        <p
-          role={fault ? 'alert' : 'status'}
-          className={`rounded-2xl px-4 py-3 text-xs font-semibold animate-fade-in ${
-            fault ? 'bg-red-500/10 text-red-700 ring-1 ring-inset ring-red-500/20' : 'bg-emerald-500/10 text-emerald-700 ring-1 ring-inset ring-emerald-500/20'
-          }`}
-        >
-          {fault ?? notice}
-        </p>
-      )}
+      {(notice || fault) ? <Message tone={fault ? 'error' : 'ok'}>{fault ?? notice}</Message> : null}
 
       {/* ---- Invite ---- */}
       <Card>
@@ -218,20 +209,20 @@ export function TeamManager() {
           </Badge>
         </div>
         <div className="grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
-          <div>
-            <span className={labelClass}>Their role</span>
-            <select value={inviteRole} onChange={(event) => setInviteRole(event.target.value as Role)} className={inputClass}>
+          <Field>
+            <FieldLabel htmlFor="invite-role">Their role</FieldLabel>
+            <Select id="invite-role" value={inviteRole} onChange={(event) => setInviteRole(event.target.value as Role)}>
               {INVITABLE_ROLES.map((role) => (
                 <option key={role} value={role}>
                   {ROLE_LABELS[role]}
                 </option>
               ))}
-            </select>
-          </div>
-          <div>
-            <span className={labelClass}>Who is it for? (optional)</span>
-            <input value={inviteLabel} onChange={(event) => setInviteLabel(event.target.value)} maxLength={60} placeholder="Cashier — Ravi" className={inputClass} />
-          </div>
+            </Select>
+          </Field>
+          <Field>
+            <FieldLabel htmlFor="invite-label">Who is it for? (optional)</FieldLabel>
+            <TextInput id="invite-label" value={inviteLabel} onChange={(event) => setInviteLabel(event.target.value)} maxLength={60} placeholder="Cashier — Ravi" />
+          </Field>
           <button
             type="button"
             onClick={() => void mintInvite()}
@@ -319,21 +310,21 @@ export function TeamManager() {
                   </Badge>
                 ) : (
                   <>
-                    <select
+                    <Select
                       aria-label={`Role for ${member.email ?? 'teammate'}`}
                       value={member.role}
                       disabled={busy}
                       onChange={(event) =>
                         void run(() => changeMemberRole(member.userId, event.target.value as Role), `Role updated to ${ROLE_LABELS[event.target.value as Role]}.`)
                       }
-                      className="rounded-xl border border-stone-200 bg-stone-50 px-3 py-2 text-xs font-semibold text-stone-800 outline-hidden transition focus:border-portal/50 focus:ring-2 focus:ring-focus disabled:opacity-50"
+                      compact
                     >
                       {INVITABLE_ROLES.map((role) => (
                         <option key={role} value={role}>
                           {ROLE_LABELS[role]}
                         </option>
                       ))}
-                    </select>
+                    </Select>
                     {confirmRemove?.userId === member.userId ? (
                       <span className="flex items-center gap-1.5">
                         <button

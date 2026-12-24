@@ -13,6 +13,10 @@ import { PageHeader } from '@/components/ui/PageHeader';
 import { Card, CardTitle } from '@/components/ui/Card';
 import { Badge, type BadgeTone } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
+import { Field, FieldLabel } from '@/components/ui/Field';
+import { Message } from '@/components/ui/Message';
+import { Select } from '@/components/ui/Select';
+import { TextInput } from '@/components/ui/TextInput';
 import Link from 'next/link';
 import { useDukaanStore } from '@/lib/store';
 import { usePortal } from '@/lib/portals/portal-provider';
@@ -24,8 +28,6 @@ import { useCounterLock } from '@/components/security/counter-lock';
 import { disabledModules } from '@/lib/portals/registry';
 import { PORTAL_ICONS } from '@/lib/portals/icons';
 import type { StaffRole } from '@/lib/models/business';
-
-const inputClass = 'w-full rounded-xl border border-stone-200 bg-stone-50 px-3 py-2.5 text-sm text-stone-900 outline-hidden transition focus:border-portal/50 focus:ring-2 focus:ring-focus';
 
 const auditTones: Record<string, BadgeTone> = {
   sale: 'emerald', expense: 'red', product: 'brand', customer: 'sky', membership: 'violet', invoice: 'amber', marketing: 'violet', settings: 'slate', system: 'slate',
@@ -224,13 +226,7 @@ export default function SettingsPage() {
         }
       />
 
-      {message ? (
-        <div
-          className={`mb-6 flex items-center gap-2 rounded-xl px-3.5 py-2.5 text-sm ring-1 ring-inset animate-fade-in ${message.tone === 'ok' ? 'bg-emerald-500/10 text-emerald-700 ring-emerald-500/20' : 'bg-red-500/10 text-red-700 ring-red-500/20'}`}
-        >
-          {message.tone === 'ok' ? <Check size={15} /> : <RotateCcw size={15} />} {message.text}
-        </div>
-      ) : null}
+      {message ? <Message tone={message.tone} className="mb-6">{message.text}</Message> : null}
 
       {gated && !lock.enabled ? (
         <div className="animate-fade-in mb-6 flex items-start gap-2.5 rounded-2xl border border-amber-500/30 bg-amber-500/[0.08] p-4 text-sm text-amber-900">
@@ -311,34 +307,30 @@ export default function SettingsPage() {
               </Button>
             </div>
             <div className="grid gap-4 md:grid-cols-2">
-              <label className="text-sm">
-                <span className="mb-2 block text-xs font-semibold uppercase tracking-wide text-stone-600">
-                  Receipt mode
-                </span>
-                <select
+              <Field>
+                <FieldLabel htmlFor="settings-receipt-mode">Receipt mode</FieldLabel>
+                <Select
+                  id="settings-receipt-mode"
                   value={receiptMode}
                   onChange={(e) => setReceiptMode(e.target.value as typeof receiptMode)}
-                  className={inputClass}
                 >
                   <option value="digital">Digital</option>
                   <option value="physical">Physical</option>
                   <option value="both">Both</option>
-                </select>
-              </label>
-              <label className="text-sm">
-                <span className="mb-2 block text-xs font-semibold uppercase tracking-wide text-stone-600">
-                  Default tax rate (%)
-                </span>
-                <input
+                </Select>
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="settings-tax-rate">Default tax rate (%)</FieldLabel>
+                <TextInput
+                  id="settings-tax-rate"
                   type="number"
                   min={0}
                   max={100}
                   step={0.5}
                   value={taxRate}
                   onChange={(e) => setTaxRate(e.target.value)}
-                  className={inputClass}
                 />
-              </label>
+              </Field>
             </div>
             <p className="mt-3 text-xs text-stone-600">
               Current: <span className="font-semibold text-stone-700 capitalize">{settings.receiptMode}</span> receipts
@@ -495,11 +487,7 @@ export default function SettingsPage() {
               <p className="text-sm text-stone-600">
                 All recorded activity lives in your browser. Reset returns the business to its seeded demo state.
               </p>
-              {resetMessage ? (
-                <p className="mt-3 rounded-xl bg-emerald-500/10 px-3 py-2.5 text-sm text-emerald-700 ring-1 ring-inset ring-emerald-500/20">
-                  {resetMessage}
-                </p>
-              ) : null}
+              {resetMessage ? <Message tone="ok" className="mt-3">{resetMessage}</Message> : null}
               <div className="mt-4 flex flex-wrap items-center gap-3">
                 {!confirmReset ? (
                   <Button variant="danger" onClick={() => setConfirmReset(true)}>
