@@ -104,3 +104,61 @@ Local production build, headless Chromium, warm assets, time from navigation sta
 2. **GitHub qualification of this head** (browser/native/Windows/macOS) is pending CI after push; macOS may again hit runner capacity — re-run only when capacity changes.
 3. **Native-speaker review** of the new Punjabi (priority) and 11 other translations, and a maintainer run of `i18n:generate` with network access for the 10 fallback catalogues.
 4. No financial, RBAC, plan-gate, offline/SQLCipher, or R31/Neon code was modified; `git diff` against `5bb8062` touches only the files in §4–§5 plus the browser harness and this record.
+
+---
+
+## 11. Qualification closure addendum — exact-head `49e860f` (later on 2026-12-24)
+
+This addendum supersedes the "in progress" rows in §2 and §10 for the R32.3 head. It adds **no product code change**; the only committed change accompanying it is this record. Skills posture is unchanged from §1 (verified guidance already applied; no new installation is supported or justified).
+
+**Identity re-verified:** branch `arena/9bb81606-sornio`, head `49e860fbdd4667a7f2181880bf0b42391d7f1d68`, draft PR #241 → `main`. PR #240 remains open/draft at `5bb8062…`; PR #239 (R31) untouched.
+
+### 11.1 Exact-head workflow results for `49e860f` (all inspected live)
+
+| Workflow | Run(s) on `49e860f` | Conclusion | Classification |
+|---|---|---|---|
+| CI (Node 24: lint/types/build, dependency audit, SQLCipher 4.6.1→4.20.0) | PR [51660947377](https://github.com/uddieee33-blip/Sornio/actions/runs/51660947377), push `51660931108` | ✅ success (both) | Node 24 compatibility proven by CI (`setup-node` 24), closing the sandbox Node-22 caveat |
+| Replication PostgreSQL | PR `51660947360` | ✅ success | — |
+| Historical SQLCipher (standalone) | PR `51660947376` | ✅ success | — |
+| Native local-store verification | PR `51660947369` | ✅ success (20:44Z) | — |
+| Workspace browser review | push `51660931179` ✅ (20:46Z), PR `51660947438` ✅ (21:01Z, incl. steps *"Run browser acceptance"* and *"Build and review local desktop access UI"*) | ✅ success (both events) | Duplicate push+PR triggers on the same SHA both passed — the extended harness (§3–§4) passes in CI with real Playwright Chromium, not only locally |
+| macOS desktop workspace | PR `51660947348` | ✅ success (20:52Z, attempt 1, runner acquired immediately) | — |
+| Windows local workspace | PR `51660947391`, push `51660931139` | ⏳ in progress at addendum time, progressing (PR job reached *"Build independent Windows installer"*; push job running in parallel) | **Environmental pending, not a failure.** No failed/cancelled Windows job exists on this head |
+| Supabase Preview | — | ⏭ skipped by design | Not applicable (no hosted preview in this workflow) |
+| Mobile (Android/iOS) workflows | — | Not triggered | No mobile paths changed in the R32 delta |
+| **Every failed/cancelled job in the R32.1–R32.3 history reviewed** | Only one: PR #240 macOS attempt 1 on `5bb8062` — cancelled, 0 steps, runner-capacity annotation (§2) | **Infrastructure limitation**, resolved by maintainer re-run (attempt 2, `51656271587`, ✅ success 20:51Z). PR #240's Windows job also ✅ succeeded (20:44Z). No application or test defect was found in any workflow failure; no passing check was re-run by the agent |
+
+### 11.2 Regression review (preservation checklist)
+
+Re-confirmed against `git diff 5bb8062..49e860f` (30 files): no `proxy.ts`, `lib/plans/*`, `lib/security/*`, money/financial, SQLCipher/native, or R31 files are touched; the only `lib/store.tsx` delta is `toggleProductStatus`/`loadDemoBusiness` returning `ActionResult` (plus a not-found guard) with the permission wrapper unchanged.
+
+- Starter/Growth boundaries, auditor denials with unchanged persisted state, appointment + check-in journeys, Product archive/reactivate + mint feedback, live panel synchronisation, modal stacking (`z-[70]`), 44px targets: **verified** by the CI browser runs in §11.1 (same harness code, both events) in addition to the local run in §8.
+- Hydration/focus/recoverable-error behaviour from R32.2 (`5bb8062`): preserved by ancestry; CI browser focus/modal steps pass on this head.
+
+### 11.3 Localization closure
+
+- **Punjabi (`pa`), terminology reviewed:** *"Preparing your workspace…"* → `ਤੁਹਾਡਾ ਵਰਕਸਪੀਸ ਤਿਆਰ ਕੀਤਾ ਜਾ ਰਿਹਾ ਹੈ…` (ਵਰਕਸਪੀਸ transliterated, as the existing catalogue leaves "workspace" untranslated; possessive/passive agreement correct). Mint phrase → `ਅੰਦਰੂਨੀ ਕੋਡ ਮਿੰਟ ਕੀਤਾ ਗਿਆ — Scan Station ਤੋਂ ਇਸਦਾ ਲੇਬਲ ਪ੍ਰਿੰਟ ਕਰੋ।` (verb choice matches the pre-existing Punjabi mint-code entry). No interpolation slots exist in either phrase.
+- **Rendering:** with `dukaanos-language=pa`, the persistent console UI renders Punjabi (verified in a local browser capture; layout, wrapping and controls unaffected). Two honest caveats: (1) this sandbox's Chromium lacks a Gurmukhi font, so glyphs appear as boxes in captures here — user devices (Windows/Android Noto fonts) render them; glyph-level sign-off still needs a real device or a native-speaker review. (2) The pre-hydration status string can briefly show English before the catalogue fetch/walker applies — the same transient race affects every translated string in this architecture, the catalogue value itself is served correctly (verified by direct fetch), and the string unmounts at hydration. Classified as a pre-existing cosmetic limitation, not an R32.3 regression; fixing it (SSR/preload of catalogues) is out of this closure's minimal scope.
+- **Other status strings:** the 11 additional translations and the 10 English fallbacks (`as, brx, doi, kok, ks, mai, mni, sa, sat, sd`) are exactly as documented in §5; no pre-existing verified translation was altered. `verify:i18n`: 22 × 2751 ✅.
+
+### 11.4 PR integration decision (recommendation only — founder approval required)
+
+**Ancestry proof:** `git merge-base 5bb8062 49e860f` = `5bb80621…` exactly, and `5bb8062` is an ancestor of `49e860f`. **PR #241 is a strict descendant of PR #240** (6 commits vs main: `a9d05a2, 2872105, 0febee9, 1bc3fe0, 5bb8062, 49e860f`). Neither PR has any comments or reviews (verified), so no review discussion is lost by choosing either thread.
+
+Duplicate consequences already incurred: both PRs are open against `main` with overlapping diffs (#240: 81 files; #241: 83), and branch pushes trigger duplicate push+PR workflow pairs (observed on `49e860f`: duplicate CI, browser and Windows runs; the browser pair cost ~25 min of runner time each). Keeping both open indefinitely repeats that cost on every push to either branch.
+
+**Recommended sequence (founder-approved, executed by a maintainer — not done here):**
+
+1. Wait for (or explicitly accept the evidence in §11.5 for) the Windows exact-head run to conclude.
+2. Mark **#241 ready for review**; review #241 only (it contains the full R32.1+R32.2+R32.3 history and evidence).
+3. Merge #241 with a **merge commit** (preserves all six R32 commits individually; squash only if the founder prefers a single R32 commit and accepts losing per-release history).
+4. Close **#240 as superseded by #241 without merging it**, linking #241 (its head is already contained in #241, so nothing is lost).
+5. Maintainer deletes both R32 branches after merge. R31/PR #239 and its stack remain completely independent throughout.
+
+Explicitly **not** recommended: merging both PRs, rebasing either branch, or fast-forwarding #240's branch to `49e860f` (that would re-trigger a full duplicate workflow cycle for an identical SHA to gain only a thread that currently contains no comments/reviews — kept here as the acceptable alternative if the founder prefers the #240 thread).
+
+### 11.5 GO / NO-GO
+
+- **Engineering review: GO.** Exact-head CI (Node 24), PostgreSQL, historical SQLCipher, native, browser (both events, including the new entitlement/panel/target assertions) and macOS all pass on `49e860f`; the sole historical failure was runner capacity, since resolved by re-run. Local gates in §8 agree.
+- **Merge readiness: conditional.** The only exact-head evidence class still outstanding is Windows (in progress, step-level healthy; PR #240's Windows job on the parent commit passed, and the R32.3 delta touches zero native/Rust/installer files). Recommendation: merge only after a Windows run on this tree concludes, or with the founder explicitly accepting the parent-commit Windows evidence.
+- **Release: NO-GO.** Both PRs stay draft/unpublished per instructions; physical-device testing (incl. Punjabi glyph rendering) and native-speaker sign-off remain outstanding environmental/human items.
