@@ -19,6 +19,11 @@ export function createNeonReadGateway(deps: {
   enrollmentStatus(): Promise<EnrollmentStatus>;
   sessionContext(): Promise<NeonContext | null>;
   completeEnrollment(expectedSessionId: string): Promise<'active' | 'denied'>;
+  issueNativePublisher(claims: BoundClaims, deviceId: string, restoreGeneration: string, expectedRevision: number, stepUp: boolean): Promise<{
+    businessId: string; nativeBusinessId: string; deviceId: string; restoreGeneration: string;
+    revision: number; expiresAtMs: number; token: string;
+  }>;
+  revokeNativePublisher(claims: BoundClaims, deviceId: string, stepUp: boolean): Promise<{ businessId: string; deviceId: string; changed: boolean }>;
   writeOwnerProfile(claims: BoundClaims, profile: unknown, stepUp: boolean): Promise<Record<string, unknown>>;
   syncOperatingRecords(claims: BoundClaims, generation: number, changes: unknown[]): Promise<Record<string, unknown>>;
   changeBusinessPlan(claims: BoundClaims, action: string, codeHash: string | null, stepUp: boolean): Promise<Record<string, unknown>>;

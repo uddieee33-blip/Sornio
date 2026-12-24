@@ -7,6 +7,7 @@ export { CloudStore } from './store';
 export {
   ingestEnvelopeSql,
   ingestDurable,
+  ingestCredentialBound,
   hydrateFromPostgres,
   applyReplicationMigration,
   enrollSql,

@@ -1,68 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { PGlite } from '@electric-sql/pglite';
 
-const sql = name => readFileSync(new URL('../migrations/' + name, import.meta.url), 'utf8');
-const ids = {
-  owner: '10000000-0000-4000-8000-000000000001',
-  manager: '10000000-0000-4000-8000-000000000002',
-  staff: '10000000-0000-4000-8000-000000000003',
-  other: '10000000-0000-4000-8000-000000000004',
-};
-const neon = Object.fromEntries(Object.entries(ids).map(([k,v]) => [k, v.replace(/^1/, '2')]));
-const A = '30000000-0000-4000-8000-000000000001';
-const B = '30000000-0000-4000-8000-000000000002';
-const pendingLegacy = '10000000-0000-4000-8000-000000000005';
-const pendingNeon = '20000000-0000-4000-8000-000000000005';
-const pendingSid = '40000000-0000-4000-8000-000000000005';
-const token = k => 'synthetic-only-token-neon-fixture-' + k;
+import { setupNeonFixture, asFixtureRole, ids, neon, A, B, pendingLegacy, pendingNeon, pendingSid, token } from './fixture.mjs';
 const profile = { owner_name:'Fixture Owner',owner_phone:'+91 98123 45678',owner_email:'',gstin:'',business_name:'Fixture Shop',
   description:'',template_id:'retail',currency:'INR',timezone:'Asia/Kolkata',upi_id:null,bank:{},setup_complete:false,updated_at:'2026-12-24T00:00:00Z' };
 test('exact staged mutation functions on local PostgreSQL engine, including forced RLS and role gates', async () => {
   const db = new PGlite();
   try {
-    await db.exec(`CREATE SCHEMA sornio_migration_private;
-      CREATE TABLE sornio_migration_private.source_snapshot(source_table text PRIMARY KEY,payload text,source_md5 text,record_count integer);
-      CREATE TABLE sornio_migration_private.identity_map(legacy_user_id uuid PRIMARY KEY,neon_user_id uuid UNIQUE,re_enrollment_state text);
-      ALTER TABLE sornio_migration_private.source_snapshot ENABLE ROW LEVEL SECURITY;
-      ALTER TABLE sornio_migration_private.source_snapshot FORCE ROW LEVEL SECURITY;
-      ALTER TABLE sornio_migration_private.identity_map ENABLE ROW LEVEL SECURITY;
-      ALTER TABLE sornio_migration_private.identity_map FORCE ROW LEVEL SECURITY;
-      CREATE SCHEMA neon_auth;
-      CREATE TABLE neon_auth.session(id uuid PRIMARY KEY,"userId" uuid,token text,"expiresAt" timestamptz,"impersonatedBy" text);
-      CREATE TABLE neon_auth."user"(id uuid PRIMARY KEY,email text,"emailVerified" boolean,banned boolean);
-      CREATE TABLE neon_auth.account("userId" uuid,"providerId" text,password text);
-      SET sornio.migration_approved_business_id='30000000-0000-4000-8000-000000000001';`);
-    for (const k of Object.keys(ids)) await db.query('INSERT INTO sornio_migration_private.identity_map VALUES($1,$2,$3)', [ids[k],neon[k],'pending']);
-    await db.query('INSERT INTO sornio_migration_private.identity_map VALUES($1,$2,$3)',[pendingLegacy,pendingNeon,'pending']);
-    const archive=JSON.stringify([{id:pendingLegacy,email:'pending@example.invalid'}]);
-    await db.query('INSERT INTO sornio_migration_private.source_snapshot VALUES($1,$2,md5($2),1)',['auth.users.identity_metadata',archive]);
-    // Execute the canonical schema DDL before real source-snapshot imports;
-    // only pgcrypto extension is skipped (gen_random_uuid is in PostgreSQL).
-    const base=sql('0001_locked_relational_foundation.sql');
-    await db.exec(base.slice(0,base.indexOf('INSERT INTO public.businesses (id,name,slug,status')).replace('CREATE EXTENSION IF NOT EXISTS pgcrypto;', '')+'\nCOMMIT;');
-    await db.exec(sql('0003_read_gateway.sql'));
-    await db.exec(sql('0004_gated_re_enrollment.sql'));
-    await db.exec(sql('0005_gated_atomic_mutations.sql'));
-    await db.exec(sql('0006_profile_input_compatibility.sql'));
-    await db.exec(sql('0007_bound_reads_and_team.sql'));
-    await db.exec(sql('0008_bound_mutations.sql'));
-    for (const k of Object.keys(ids)) {
-      await db.query('UPDATE sornio_migration_private.identity_map SET re_enrollment_state=$1 WHERE legacy_user_id=$2',['verified',ids[k]]);
-      await db.query('UPDATE sornio_identity.principals SET re_enrollment_state=$1 WHERE id=$2',['active',ids[k]]);
-      await db.query('INSERT INTO neon_auth."user" VALUES($1,$2,true,false)',[neon[k],k+'@example.invalid']);
-      await db.query('INSERT INTO neon_auth.session VALUES(gen_random_uuid(),$1,$2,now()+interval \'1 hour\',NULL)',[neon[k],token(k)]);
-      await db.query('INSERT INTO neon_auth.account VALUES($1,\'credential\',\'synthetic-no-real-password\')',[neon[k]]);
-    }
-    await db.query('INSERT INTO public.businesses(id,name,owner_id) VALUES($1,\'A\',$2),($3,\'B\',$4)',[A,ids.owner,B,ids.other]);
-    for(const k of Object.keys(ids)) await db.query('INSERT INTO public.business_members(business_id,user_id,role) VALUES($1,$2,$3)',[k==='other'?B:A,ids[k],k==='other'?'owner':k]);
-    const as=async (role, statement, args=[])=>{
-      await db.exec('BEGIN'); try {
-        await db.exec('SET LOCAL ROLE '+role);
-        const r=await db.query(statement,args); await db.exec('COMMIT');return r.rows[0]?.result;
-      } catch(e){await db.exec('ROLLBACK');throw e;}
-    };
+    await setupNeonFixture(db);
+    const as=(role,statement,args=[])=>asFixtureRole(db,role,statement,args);
     // Qualification with a synthetic pending mapping and a real SQL transaction.
     // This is not a live provider session or a real user email.
     await db.query('INSERT INTO neon_auth."user" VALUES($1,$2,true,false)',[pendingNeon,'pending@example.invalid']);
@@ -188,6 +135,72 @@ test('exact staged mutation functions on local PostgreSQL engine, including forc
     assert.equal(await readBound([token('staff'),neon.staff,A,staffSid,ids.staff,'cashier'],'plan'),null);
     assert.equal((await db.query("SELECT count(*)::int n FROM public.audit_logs WHERE action='team.removed'")).rows[0].n,1);
     assert.equal((await db.query('SELECT count(*)::int n FROM public.business_members WHERE business_id=$1',[B])).rows[0].n,1);
+    // Native publisher credential lifecycle against the exact locked migration.
+    const deviceRole='sornio_neon_device_owner';
+    const deviceId='fixture-publisher-01';
+    const nativeA='fixture-native-01',nativeB='fixture-native-02',gen='gen-1';
+    const firstHash='d'.repeat(64),secondHash='e'.repeat(64),thirdHash='f'.repeat(64);
+    const ownerDeviceArgs=sessionArgs('owner',A).slice(0,5);
+    const otherDeviceArgs=sessionArgs('other',B).slice(0,5);
+    const issue=(args=ownerDeviceArgs,device=deviceId,generation=gen,hash=firstHash,revision=0,step=true,role=deviceRole)=>
+      as(role,'SELECT sornio_api.issue_native_publisher($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) AS result',[...args,device,generation,hash,revision,step]);
+    const revoke=(args=ownerDeviceArgs,device=deviceId,step=true,role=deviceRole)=>
+      as(role,'SELECT sornio_api.revoke_native_publisher($1,$2,$3,$4,$5,$6,$7) AS result',[...args,device,step]);
+    const resolve=(hash=firstHash,business=nativeA,device=deviceId,generation=gen,role=deviceRole)=>
+      as(role,'SELECT sornio_api.resolve_native_publisher($1,$2,$3,$4) AS result',[hash,business,device,generation]);
+    await denied(issue(),'42501'); // no administrator-approved native/hosted link
+    await db.query("INSERT INTO native_replication.businesses(business_id,business_name,portal_id) VALUES($1,'Fixture A','general'),($2,'Fixture B','general')",[nativeA,nativeB]);
+    await denied(as(deviceRole,'INSERT INTO native_replication.tenant_links VALUES($1,$2)',[A,nativeA]),'42501');
+    await db.query('INSERT INTO native_replication.tenant_links VALUES($1,$2),($3,$4)',[A,nativeA,B,nativeB]);
+    await denied(issue(ownerDeviceArgs,deviceId,gen,firstHash,0,true,'sornio_neon_server'),'42501');
+    await denied(resolve(firstHash,nativeA,deviceId,gen,'sornio_neon_server'),'42501');
+    await denied(as('sornio_neon_server','SELECT * FROM native_replication.publisher_credentials'),'42501');
+    await denied(as(deviceRole,'SELECT * FROM native_replication.events'),'42501');
+    await denied(issue(sessionArgs('manager',A).slice(0,5)),'42501');
+    await denied(issue([token('owner'),neon.owner,B,sessionIds[neon.owner],ids.owner]),'42501');
+    await denied(issue([token('owner'),neon.owner,A,sessionIds[neon.manager],ids.owner]),'42501');
+    await denied(issue(ownerDeviceArgs,deviceId,gen,firstHash,0,false),'P0428');
+    await denied(issue(ownerDeviceArgs,deviceId,gen,'plaintext',0),'22023');
+    const created=await issue();
+    assert.equal(created.businessId,A); assert.equal(created.nativeBusinessId,nativeA);
+    assert.equal(created.revision,1); assert.equal(created.deviceId,deviceId);
+    assert.ok(created.expiresAtMs>Date.now()); assert.ok(!JSON.stringify(created).includes(firstHash));
+    const principal=await resolve(); assert.equal(principal.role,'publisher');
+    assert.equal(principal.businessId,nativeA); assert.equal(principal.deviceId,deviceId);
+    assert.equal(principal.restoreGeneration,gen); assert.ok(!JSON.stringify(principal).includes(firstHash));
+    assert.equal(await resolve(secondHash),null); assert.equal(await resolve(firstHash,nativeB),null);
+    assert.equal(await resolve(firstHash,nativeA,'other-device-01'),null);
+    assert.equal(await resolve(firstHash,nativeA,deviceId,'gen-2'),null);
+    await denied(issue(otherDeviceArgs),'42501');
+    await denied(revoke(otherDeviceArgs),'42501');
+    await denied(issue(ownerDeviceArgs,'fixture-publisher-02',gen,secondHash,0),'23505');
+    await denied(issue(ownerDeviceArgs,deviceId,gen,secondHash,0),'40001');
+    const rotated=await issue(ownerDeviceArgs,deviceId,gen,secondHash,1);
+    assert.equal(rotated.revision,2); assert.equal(await resolve(),null);
+    assert.equal((await resolve(secondHash)).deviceId,deviceId);
+    await denied(issue(ownerDeviceArgs,deviceId,gen,thirdHash,1),'40001');
+    await denied(issue(ownerDeviceArgs,deviceId,gen,secondHash,2),'40001');
+    await db.query('UPDATE neon_auth."user" SET banned=true WHERE id=$1',[neon.owner]);
+    assert.equal(await resolve(secondHash),null);
+    await db.query('UPDATE neon_auth."user" SET banned=false WHERE id=$1',[neon.owner]);
+    await db.query("UPDATE native_replication.publisher_credentials SET issued_at=now()-interval '1 day',expires_at=now()-interval '1 hour' WHERE device_id=$1",[deviceId]);
+    assert.equal(await resolve(secondHash),null);
+    const renewed=await issue(ownerDeviceArgs,deviceId,gen,thirdHash,2);
+    assert.equal(renewed.revision,3); assert.equal((await resolve(thirdHash)).deviceId,deviceId);
+    await db.query("INSERT INTO native_replication.projection_cursor(business_id,restore_generation,cursor) VALUES($1,'gen-other','1')",[nativeA]);
+    // Existing unreconciled projections cannot be relabelled by credential renewal.
+    assert.equal(await resolve(thirdHash),null);
+    await denied(issue(ownerDeviceArgs,deviceId,gen,'a'.repeat(64),3),'40001');
+    await denied(revoke(ownerDeviceArgs,deviceId,false),'P0428');
+    assert.equal((await revoke()).changed,true); assert.equal((await revoke()).changed,false);
+    assert.equal(await resolve(thirdHash),null);
+    await denied(issue(ownerDeviceArgs,deviceId,gen,'a'.repeat(64),3),'40001');
+    await db.query('DELETE FROM native_replication.projection_cursor WHERE business_id=$1',[nativeA]);
+    await denied(issue(ownerDeviceArgs,deviceId,gen,'a'.repeat(64),3),'42501');
+    assert.equal((await db.query("SELECT count(*)::int n FROM public.audit_logs WHERE entity_type='native_publisher'")).rows[0].n,4);
+    assert.equal((await db.query("SELECT count(*)::int n FROM public.audit_logs WHERE entity_type='native_publisher' AND details::text LIKE $1",['%'+thirdHash+'%'])).rows[0].n,0);
+    assert.equal((await db.query("SELECT count(*)::int n FROM pg_class c JOIN pg_namespace n ON c.relnamespace=n.oid WHERE n.nspname='native_replication' AND c.relname IN ('tenant_links','publisher_credentials') AND c.relrowsecurity AND c.relforcerowsecurity")).rows[0].n,2);
+    assert.equal((await db.query("SELECT count(*)::int n FROM pg_roles WHERE rolname='sornio_neon_device_owner' AND NOT rolcanlogin AND NOT rolinherit AND NOT rolbypassrls")).rows[0].n,1);
     await db.query('UPDATE neon_auth.session SET "expiresAt"=now()-interval \'1 minute\' WHERE "userId"=$1',[neon.owner]);
     await denied(profileCall('owner',A,profile,true),'42501');
     await denied(sync('owner',A,0,[product]),'42501');

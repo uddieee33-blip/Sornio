@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import { nativeCredentialDigest } from './credential';
 import { requireProjectionGeneration, requirePublisher, requireReader } from './auth';
 import { parseEnvelope, requireExactReplay } from './envelope';
 import { projectEvent } from './project';
@@ -394,26 +396,74 @@ export async function ingestDurable(
   digest: DigestFn,
   nowMs: number,
 ): Promise<IngestAck> {
+  return ingestAuthorized(db, async () => presented, raw, digest, nowMs);
+}
+
+type PublisherAdmission = () => Promise<Principal>;
+
+async function ingestAuthorized(db: SqlDatabase, authorize: PublisherAdmission, raw: unknown, digest: DigestFn, nowMs: number): Promise<IngestAck> {
   try {
-    return await ingestDurableAttempt(db, presented, raw, digest, nowMs);
+    return await ingestDurableAttempt(db, authorize, raw, digest, nowMs);
   } catch (error) {
     const code = pgCode(error);
     if (code === '23505' || code === '40P01') {
-      return ingestDurableAttempt(db, presented, raw, digest, nowMs);
+      return ingestDurableAttempt(db, authorize, raw, digest, nowMs);
     }
     throw error;
   }
 }
 
+/**
+ * Staged server boundary: use a dedicated transaction-pinned SQL connection.
+ * The resolver acquires the hosted and native business locks before returning
+ * a principal; admission is repeated on each transaction retry.
+ * No HTTP endpoint or runtime role/grant is enabled by this helper.
+ */
+export async function ingestCredentialBound(
+  db: SqlDatabase,
+  token: unknown,
+  raw: unknown,
+  nowMs: number = Date.now(),
+): Promise<IngestAck> {
+  const hash = nativeCredentialDigest(token);
+  const denied = () => new ReplicationError('UNAUTHENTICATED', 'Publisher credential could not be verified.');
+  if (!hash || !raw || typeof raw !== 'object') throw denied();
+  const { businessId, deviceId, restoreGeneration } = raw as Partial<Record<keyof Principal, unknown>>;
+  const id = /^[A-Za-z0-9_-]{8,80}$/;
+  if (typeof businessId !== 'string' || !id.test(businessId) ||
+      typeof deviceId !== 'string' || !id.test(deviceId) ||
+      typeof restoreGeneration !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(restoreGeneration)) throw denied();
+  try {
+    return await ingestAuthorized(db, async () => {
+      const result = await db.query<{ result: Principal | null }>(
+        'SELECT sornio_api.resolve_native_publisher($1,$2,$3,$4) AS result',
+        [hash, businessId, deviceId, restoreGeneration],
+      );
+      const principal = result.rows[0]?.result;
+      if (result.rows.length !== 1 || !principal || principal.businessId !== businessId ||
+          principal.deviceId !== deviceId || principal.restoreGeneration !== restoreGeneration ||
+          principal.role !== 'publisher' || principal.revoked !== false ||
+          !Number.isSafeInteger(principal.expiresAtMs) || principal.expiresAtMs <= nowMs) throw denied();
+      return principal;
+    }, raw, value => createHash('sha256').update(value).digest('hex'), nowMs);
+  } catch (error) {
+    if (error instanceof ReplicationError) throw error;
+    if (pgCode(error) === '42501') throw denied();
+    // Database errors can contain query parameters; never forward them to a caller.
+    throw new Error('Publisher replication temporarily unavailable.');
+  }
+}
+
 async function ingestDurableAttempt(
   db: SqlDatabase,
-  presented: Principal,
+  authorize: PublisherAdmission,
   raw: unknown,
   digest: DigestFn,
   nowMs: number,
 ): Promise<IngestAck> {
   await db.exec('BEGIN');
   try {
+    const presented = await authorize();
     const locked = await db.query<{ business_id: string }>(
       `SELECT business_id FROM native_replication.businesses WHERE business_id = $1 FOR UPDATE`,
       [presented.businessId],

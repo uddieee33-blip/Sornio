@@ -305,3 +305,36 @@ restore. Real PostgreSQL concurrency, device enroll/revoke transport, positive
 Neon Auth, native Windows disconnect/reconnect and reconciliation remain release
 gates. The standalone pre-Neon PostgreSQL SQL/roles used by legacy replication
 tests are not authorized for installation on the Neon migration branch.
+
+## R31.9: staged native publisher admission
+
+Migration `0009_locked_native_device_credentials.sql` introduces an
+administrator-controlled one-to-one link between hosted and native businesses.
+The administrator must verify ownership and the native business identity before
+creating a link. No desktop or ordinary server role can create the mapping.
+Current verified owners require an exact provider/app session and fresh step-up
+to enroll, rotate or revoke the active publisher. Credentials are random
+256-bit opaque values; only SHA-256 digests enter SQL, and the raw value is
+returned once. The seven-day lifetime is a conservative staging policy, not
+a final offline operating policy. Rotation requires the expected revision and
+invalidates the preceding token. A lost response requires authenticated owner
+recovery (rotate using the current revision); never store or recover raw tokens
+from logs. Revocation is terminal for that device identity.
+
+The credential-bound ingestion entry point uses a **single transaction-pinned
+database connection**. It resolves the credential and locks the hosted and
+native business rows before validation and projection writes, rechecking on
+transaction retry. It derives business/device/generation from the database and
+does not accept a caller-supplied principal. Raw database errors are not exposed
+to the caller. The staged owner gateway methods are not public endpoints.
+No runtime privileges are added, no production secrets are created, and no
+live database is modified by these source changes.
+
+Local exact-migration and durable-ingest tests use synthetic data. Before
+activation, qualify real PostgreSQL role and concurrency behavior, positive
+Neon Auth and owner step-up, a secure Windows credential store and rotation
+recovery, bounded TLS transport and installed offline/reconnect behavior.
+Restore generation fencing remains active: an authoritative manifest, isolated
+projection rebuild, verified stream heads and financial totals, and atomic
+generation publication must be implemented and qualified separately. Do not
+clear the projection or allow new-generation admission around the fence.
