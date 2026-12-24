@@ -1,5 +1,5 @@
-import { requirePublisher, requireReader } from './auth';
-import { parseEnvelope } from './envelope';
+import { requireProjectionGeneration, requirePublisher, requireReader } from './auth';
+import { parseEnvelope, requireExactReplay } from './envelope';
 import { projectEvent } from './project';
 import { CloudStore, tenantKey } from './store';
 import { ReplicationError, STREAMS, type DeviceRole, type DigestFn, type IngestAck, type Principal, type StreamName } from './types';
@@ -29,9 +29,6 @@ export async function setJwtClaims(db: SqlDatabase, claims: { business_id: strin
 function asIso(value: unknown): string {
   if (value instanceof Date) return value.toISOString();
   const text = String(value);
-  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/.test(text)) {
-    return text.endsWith('Z') ? text : `${text.replace(/([+-]\d{2}:\d{2})$/, '')}Z`;
-  }
   const parsed = Date.parse(text);
   if (!Number.isFinite(parsed)) return new Date(0).toISOString();
   return new Date(parsed).toISOString();
@@ -158,11 +155,14 @@ export async function hydrateFromPostgres(db: SqlDatabase, businessId: string, o
   for (const row of heads.rows) {
     store.streamHead.set(store.headKey(businessId, row.restore_generation, row.stream), asBigInt(row.last_sequence));
   }
-  const cursor = await db.query<{ cursor: string }>(
-    `SELECT cursor FROM native_replication.projection_cursor WHERE business_id = $1`,
+  const cursor = await db.query<{ cursor: string; restore_generation: string }>(
+    `SELECT cursor, restore_generation FROM native_replication.projection_cursor WHERE business_id = $1`,
     [businessId],
   );
-  if (cursor.rows[0]) store.cursorByBusiness.set(businessId, asBigInt(cursor.rows[0].cursor));
+  if (cursor.rows[0]) {
+    store.cursorByBusiness.set(businessId, asBigInt(cursor.rows[0].cursor));
+    store.projectionGenerationByBusiness.set(businessId, cursor.rows[0].restore_generation);
+  }
   if (!restricted) {
     const events = await db.query<{
       operation_id: string;
@@ -201,7 +201,7 @@ export async function hydrateFromPostgres(db: SqlDatabase, businessId: string, o
         cursor: row.cursor ?? '0',
       };
       store.events.push(stored);
-      store.byOperation.set(`${businessId}|${row.operation_id}`, stored);
+      store.byOperation.set(store.operationKey(stored), stored);
     }
   }
   const invoices = await db.query<Record<string, unknown>>(
@@ -453,8 +453,16 @@ async function ingestDurableAttempt(
     if (envelope.restoreGeneration !== publisher.restoreGeneration) {
       throw new ReplicationError('STALE_GENERATION', 'Restore generation does not match the enrolled publisher.');
     }
-    const existing = await db.query<{ payload_sha256: string; cursor: string | null }>(
-      `SELECT e.payload_sha256, a.cursor
+    const projection = await db.query<{ restore_generation: string }>(
+      `SELECT restore_generation FROM native_replication.projection_cursor WHERE business_id = $1`,
+      [publisher.businessId],
+    );
+    requireProjectionGeneration(projection.rows[0]?.restore_generation, publisher.restoreGeneration);
+    const existing = await db.query<{
+      payload_sha256: string; cursor: string | null; device_id: string;
+      stream_sequence: string; event_type: string; occurred_at: unknown;
+    }>(
+      `SELECT e.payload_sha256, a.cursor, e.device_id, e.stream_sequence::text, e.event_type, e.occurred_at
        FROM native_replication.events e
        LEFT JOIN native_replication.acks a
          ON a.business_id = e.business_id AND a.restore_generation = e.restore_generation
@@ -463,9 +471,14 @@ async function ingestDurableAttempt(
       [publisher.businessId, publisher.restoreGeneration, envelope.stream, envelope.operationId],
     );
     if (existing.rows[0]) {
-      if (existing.rows[0].payload_sha256 !== envelope.payloadSha256) {
-        throw new ReplicationError('CONFLICT', 'Operation identity was reused with a different payload.');
-      }
+      const prior = existing.rows[0];
+      requireExactReplay({
+        deviceId: prior.device_id,
+        streamSequence: prior.stream_sequence,
+        eventType: prior.event_type,
+        occurredAtIso: asIso(prior.occurred_at),
+        payloadSha256: prior.payload_sha256,
+      }, envelope);
       if (!existing.rows[0].cursor) {
         throw new ReplicationError('CONFLICT', 'Event exists without a durable ack; ingest is incomplete.');
       }

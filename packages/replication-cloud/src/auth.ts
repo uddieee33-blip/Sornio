@@ -53,10 +53,24 @@ export function requirePublisher(store: CloudStore, principal: Principal, nowMs:
   return ok;
 }
 
+/** The projection is not safe to reuse across restore generations until a
+ * complete authoritative rebuild/reconciliation protocol is implemented. */
+export function requireProjectionGeneration(committed: string | undefined, generation: string): void {
+  if (committed !== undefined && committed !== generation) {
+    throw new ReplicationError('STALE_GENERATION', 'The restored workspace requires projection reconciliation.');
+  }
+}
+
 export function requireReader(store: CloudStore, principal: Principal, nowMs: number): Principal {
   const ok = resolveEnrolled(store, principal, nowMs);
   if (ok.role === 'publisher') {
     throw new ReplicationError('FORBIDDEN', 'Publisher credentials cannot read companion snapshots.');
+  }
+  requireProjectionGeneration(store.projectionGenerationByBusiness.get(ok.businessId), ok.restoreGeneration);
+  for (const device of store.devices.values()) {
+    if (device.businessId === ok.businessId && device.role === 'publisher' && !device.revoked) {
+      requireProjectionGeneration(device.restoreGeneration, ok.restoreGeneration);
+    }
   }
   return ok;
 }
