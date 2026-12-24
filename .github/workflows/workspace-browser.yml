@@ -287,6 +287,9 @@ jobs:
             local name="$1"; shift
             local -a statuses
             local check_log="/tmp/sornio-desktop-check-$name.log"
+            # The wrapper injection step uses the same filenames. Keep its
+            # output out of the actual browser evidence for this check.
+            : > "$check_log"
             echo "::group::Desktop UI check $name"
             set +e
             # A stale hidden-panel locator must fail its own check with a named

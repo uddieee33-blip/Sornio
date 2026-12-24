@@ -106,11 +106,14 @@ function bridge() {
     assert.equal(edited.value[0].phone, '9123456780');
 
     // --- Supplier archive + restore (UI) ---
+    const supplierInList = page.getByRole('list', { name: 'Suppliers', exact: true }).getByText('Acme Traders', { exact: false });
     await button('Archive supplier').click();
     await page.getByText(/Supplier archived/).waitFor();
-    assert.equal(await page.getByRole('list', { name: 'Suppliers', exact: true }).getByText('Acme Traders', { exact: false }).count(), 0);
+    // The message acknowledges the write, not the separate native list read.
+    await supplierInList.waitFor({ state: 'detached' });
+    assert.equal(await supplierInList.count(), 0);
     await page.getByLabel('Show archived suppliers').check();
-    await page.getByRole('list', { name: 'Suppliers', exact: true }).getByText('Acme Traders', { exact: false }).waitFor();
+    await supplierInList.waitFor();
     assert.equal((await rawScoped('find_local_suppliers', { search: 'acme', includeArchived: false })).value.length, 0);
     await page.getByRole('button', { name: 'Open supplier Acme Traders', exact: true }).click();
     await page.getByRole('heading', { name: 'Acme Traders', exact: true }).waitFor();

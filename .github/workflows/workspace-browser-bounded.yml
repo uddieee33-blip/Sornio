@@ -2,7 +2,7 @@ name: Desktop browser qualification (bounded)
 on:
   push:
     branches: ['arena/*']
-    paths: ['.github/workflows/workspace-browser-bounded.yml']
+    paths: ['.github/workflows/workspace-browser-bounded.yml', 'apps/desktop/check-suppliers.cjs']
   workflow_dispatch:
 permissions:
   contents: read
@@ -57,6 +57,8 @@ jobs:
             exit 1
           fi
           export NODE_PATH="$RUNNER_TEMP/sornio-browser/node_modules"
+          export SORNIO_REVIEW_BRIDGE="$GITHUB_WORKSPACE/packages/local-store/target/debug/examples/cashier_review_bridge"
+          test -x "$SORNIO_REVIEW_BRIDGE"
           log=/tmp/sornio-desktop-checks.log
           : > "$log"
           failed_checks=()
@@ -83,6 +85,9 @@ jobs:
               if [ "$failed_code" -eq 0 ]; then failed_code=$code; fi
             else
               echo "desktop UI check $name passed"
+              if [ "$name" = check-suppliers ]; then
+                echo "::notice title=Native supplier acceptance::check-suppliers passed on $(git rev-parse HEAD) with the native SQLCipher bridge (receipt/return failure and retry included)."
+              fi
             fi
             echo "::endgroup::"
           }
