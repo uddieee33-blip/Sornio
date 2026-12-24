@@ -1,0 +1,26 @@
+{
+  "businessId": "restore-all-streams",
+  "facts": [
+    [
+      "customer",
+      "cust-ravi",
+      "40000"
+    ],
+    [
+      "invoice",
+      "restore-split-bill",
+      "100000",
+      "60000",
+      "0",
+      "40000",
+      "retail",
+      "cust-ravi"
+    ],
+    [
+      "stock",
+      "atta-001",
+      "4000"
+    ]
+  ],
+  "factsDigest": "5fb8266581041c78a67f5b51da9afc3f3cf91d99b98d12e1370b2616a54ed103"
+}

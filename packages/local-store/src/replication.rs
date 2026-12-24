@@ -13,6 +13,11 @@ use crate::{Store, StoreError};
 
 pub const STREAMS: [&str; 4] = ["billing", "customer", "retail", "inventory"];
 
+#[path = "restore_evidence.rs"]
+mod restore_evidence;
+pub use restore_evidence::NativeRestoreEvidence;
+pub(crate) use restore_evidence::capture as capture_restore_evidence;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SidecarAck {
     pub restore_generation: String,
@@ -559,6 +564,39 @@ mod tests {
                     .map(str::to_string),
             })
         }
+    }
+
+    #[test]
+    fn native_restore_evidence_is_owner_scoped_read_only_and_binds_stock_and_invoice() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = seeded(&dir.path().join("live.db"));
+        assert!(capture_restore_evidence(&store).is_err());
+        store.post_invoice(cash_sale("bill-cash-1")).unwrap();
+        let mut workspace = Workspace::new(store);
+        assert!(workspace.restore_source_evidence().is_err());
+        workspace.unlock(LOGIN).unwrap();
+        let first = workspace.restore_source_evidence().unwrap();
+        assert_eq!(first, workspace.restore_source_evidence().unwrap());
+        assert_eq!(first.order_authority, "per-stream-only");
+        assert_eq!(first.heads[0], "1");
+        assert_eq!(first.heads[3], "1");
+        assert_eq!(first.fact_count, 2);
+        let mut expected = Sha256::new();
+        for row in [
+            vec!["sornio-native-facts-v1", first.business_id.as_str()],
+            vec!["invoice","bill-cash-1","80000","80000","0","0","cash",""],
+            vec!["stock","rice","9000"],
+        ] {
+            expected.update(serde_json::to_vec(&row).unwrap());
+            expected.update(b"\n");
+        }
+        assert_eq!(first.facts_digest, format!("{:x}", expected.finalize()));
+        workspace.create_staff(crate::identity::StaffDetails {
+            username: "cashier1".into(), display_name: "Cashier".into(),
+            role: crate::identity::Role::Cashier,
+        }, "Different local test password!").unwrap();
+        workspace.login("cashier1", "Different local test password!").unwrap();
+        assert!(workspace.restore_source_evidence().is_err());
     }
 
     #[test]
