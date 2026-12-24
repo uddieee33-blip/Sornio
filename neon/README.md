@@ -280,3 +280,28 @@ lost acknowledgement. This checks the staged web operating-record gateway,
 not installed native replication or a physical network disconnect. The
 Windows offline SQLCipher authority is unchanged. No claim of native
 reconnect qualification or real-provider sign-in is made.
+
+### Native replication prerequisite — exact retries and restore fencing
+
+The replication package keeps operation identities scoped to business, restore
+generation and stream, matching the durable unique keys. An acknowledgement
+can be replayed only for the same publisher, sequence, event type, timestamp
+instant and native payload digest. Reusing an operation ID in a different
+stream is legitimate (billing and retail may share an invoice ID).
+
+Until an authoritative, atomic restore reconciliation/rebuild is designed and
+qualified, a generation change with an existing committed projection fails
+closed for ingestion and companion reads. This intentionally pauses cloud
+replication rather than blending generations or applying historical stock and
+payment events twice. Local SQLCipher checkout remains authoritative and
+unchanged. No projection rows are deleted and no new-generation ack is issued
+by this guard. This is **not** completion of restore reconciliation or
+authorization to grant the Neon runtime access to replication tables.
+
+`npm run verify:replication` exercises the in-memory and PGlite durable
+paths with synthetic fixtures, including same-ID cross-stream correlation,
+exact retries, changed metadata rejection, and old/new reader fencing after
+restore. Real PostgreSQL concurrency, device enroll/revoke transport, positive
+Neon Auth, native Windows disconnect/reconnect and reconciliation remain release
+gates. The standalone pre-Neon PostgreSQL SQL/roles used by legacy replication
+tests are not authorized for installation on the Neon migration branch.

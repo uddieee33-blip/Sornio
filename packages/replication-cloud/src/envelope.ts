@@ -117,3 +117,20 @@ export function parseEnvelope(value: unknown, digest: DigestFn): Envelope {
     payloadSha256: value.payloadSha256,
   };
 }
+
+/** Operation identity is scoped by business, generation and stream. Within that
+ * identity only the original immutable envelope can retrieve its durable ack. */
+export function requireExactReplay(
+  stored: Pick<Envelope, 'deviceId' | 'streamSequence' | 'eventType' | 'occurredAtIso' | 'payloadSha256'>,
+  incoming: Envelope,
+): void {
+  if (
+    stored.deviceId !== incoming.deviceId ||
+    stored.streamSequence !== incoming.streamSequence ||
+    stored.eventType !== incoming.eventType ||
+    Date.parse(stored.occurredAtIso) !== Date.parse(incoming.occurredAtIso) ||
+    stored.payloadSha256 !== incoming.payloadSha256
+  ) {
+    throw new ReplicationError('CONFLICT', 'Operation identity was reused with a different envelope.');
+  }
+}

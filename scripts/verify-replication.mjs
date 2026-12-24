@@ -507,6 +507,34 @@ try {
 
   const again = publish(store, publisher, invoiceRow(1, { id: 'bill-later', tender: 'retail', customerId: null, customerName: 'Walk-in' }));
   check(again.duplicate === true, 'identical replay is idempotent');
+  const original = buildEnvelope(publisher, invoiceRow(1, { id: 'bill-later', tender: 'retail', customerId: null, customerName: 'Walk-in' }), digest);
+  for (const changed of [
+    { streamSequence: '9' },
+    { eventType: 'another.event' },
+    { occurredAtIso: '2026-11-03T10:01:00.000Z' },
+  ]) {
+    expectCode('CONFLICT', () => ingestEnvelope(store, publisher, { ...original, ...changed }, digest, NOW));
+  }
+  const sameNativeOperation = new CloudStore();
+  enroll(sameNativeOperation, publisher);
+  enroll(sameNativeOperation, owner);
+  const sharedId = 'bill-shared-operation';
+  publish(sameNativeOperation, publisher, invoiceRow(1, { id: sharedId, tender: 'retail', customerId: null, lines: [] }));
+  const sharedRetail = retailSale(1, sharedId, [{ id: 'pay-shared', method: 'cash', amountPaise: TOTAL }]);
+  sharedRetail.operationId = sharedId;
+  sharedRetail.payload.receipt.operationId = sharedId;
+  check(!publish(sameNativeOperation, publisher, sharedRetail).duplicate, 'billing and retail may share an operation id');
+  check(snapshotOf(sameNativeOperation, owner).activity[0].cashPaise === '100000', 'same-id retail completes billing allocation exactly once');
+  check(publish(sameNativeOperation, publisher, sharedRetail).duplicate, 'same-id retail retry remains idempotent after clone');
+  const nextPublisher = { ...publisher, restoreGeneration: 'gen-2' };
+  sameNativeOperation.rotateGeneration(publisher.businessId, 'gen-2');
+  expectCode('STALE_GENERATION', () => snapshotOf(sameNativeOperation, owner));
+  const nextOwner = { ...owner, restoreGeneration: 'gen-2' };
+  enroll(sameNativeOperation, nextOwner);
+  expectCode('STALE_GENERATION', () => snapshotOf(sameNativeOperation, nextOwner));
+  expectCode('STALE_GENERATION', () => publish(sameNativeOperation, nextPublisher, invoiceRow(1, { id: sharedId, tender: 'cash', customerId: null, lines: [] })));
+  check(sameNativeOperation.cursor(publisher.businessId) === 2n, 'unreconciled restore never advances cursor');
+
   expectCode('CONFLICT', () => publish(store, publisher, invoiceRow(9, { id: 'bill-later', tender: 'cash', customerId: null, totalPaise: 1, lines: [] })));
 
   expectCode('GAP', () => publish(store, publisher, invoiceRow(3, { id: 'bill-gap', tender: 'cash', customerId: null, lines: [] })));
@@ -613,6 +641,47 @@ try {
   check(postgresSrc.includes('persistProjections'), 'all stream projections persist in the ingest transaction');
 
   const { PGlite } = await import('@electric-sql/pglite');
+  // Exercise the exact locked Neon schema separately from the historical
+  // GUC/role migrations. The synthetic admin is fixture-only.
+  {
+    const lockedNeon = new PGlite();
+    try {
+      await applyReplicationMigration(lockedNeon, readFileSync(join(root, 'neon/migrations/0002_locked_native_replication.sql'), 'utf8'));
+      const lockedTables = await lockedNeon.query(`SELECT count(*)::int AS n FROM pg_class c
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = 'native_replication' AND c.relkind = 'r'
+          AND c.relrowsecurity AND c.relforcerowsecurity`);
+      check(lockedTables.rows[0].n === 11, 'exact Neon migration preserves forced RLS on all 11 tables');
+      const policies = await lockedNeon.query("SELECT count(*)::int AS n FROM pg_policies WHERE schemaname = 'native_replication'");
+      check(policies.rows[0].n === 0, 'locked Neon migration has no legacy claim-based policies');
+      const neonPub = actor('publisher', { businessId: 'biz-neon-fixture', deviceId: 'device-neon-fixture' });
+      const neonOwn = actor('owner', { businessId: neonPub.businessId, deviceId: 'device-neon-reader' });
+      await enrollPrivileged(lockedNeon, neonPub);
+      await enrollPrivileged(lockedNeon, neonOwn);
+      const billing = buildEnvelope(neonPub, invoiceRow(1, { id: sharedId, tender: 'retail', customerId: null, lines: [] }), digest);
+      const retail = buildEnvelope(neonPub, sharedRetail, digest);
+      await ingestDurable(lockedNeon, neonPub, billing, digest, NOW);
+      const retailAck = await ingestDurable(lockedNeon, neonPub, retail, digest, NOW);
+      check((await ingestDurable(lockedNeon, neonPub, retail, digest, NOW)).cursor === retailAck.cursor, 'exact Neon schema preserves stream-scoped ack on retry');
+      await assert.rejects(ingestDurable(lockedNeon, neonPub, { ...retail, streamSequence: '2' }, digest, NOW), (error) => error instanceof ReplicationError && error.code === 'CONFLICT');
+      const snap = await snapshotFromPostgres(lockedNeon, neonOwn, ISO, NOW, buildCompanionSnapshot);
+      check(parseCompanionSnapshot(snap).activity[0].cashPaise === '100000', 'exact Neon schema projects correlated financial event once');
+      await lockedNeon.query('UPDATE native_replication.devices SET restore_generation = $2 WHERE device_id = $1', [neonPub.deviceId, 'gen-2']);
+      const neonRestored = { ...neonPub, restoreGeneration: 'gen-2' };
+      await assert.rejects(ingestDurable(lockedNeon, neonRestored, { ...billing, restoreGeneration: 'gen-2' }, digest, NOW), (error) => error instanceof ReplicationError && error.code === 'STALE_GENERATION');
+      await assert.rejects(snapshotFromPostgres(lockedNeon, neonOwn, ISO, NOW, buildCompanionSnapshot), (error) => error instanceof ReplicationError && error.code === 'STALE_GENERATION');
+      check(true, 'exact Neon schema refuses unreconciled restore writes and reads');
+      await lockedNeon.exec('CREATE ROLE replication_fixture_client NOLOGIN NOBYPASSRLS; SET ROLE replication_fixture_client');
+      try {
+        await assert.rejects(lockedNeon.query('SELECT * FROM native_replication.events'), (error) => error.code === '42501');
+        check(true, 'unprivileged Neon fixture client cannot read replication data');
+      } finally {
+        await lockedNeon.exec('RESET ROLE');
+      }
+    } finally {
+      await lockedNeon.close();
+    }
+  }
   const pg = new PGlite();
   // Fresh installation: base migration followed by the forward RLS hardening.
   await applyReplicationMigration(pg, sql + '\n' + hardeningSql);
@@ -730,6 +799,15 @@ try {
 
   // Exercise the same cash/customer case through the durable database path,
   // including its acknowledgement, exact retry and restart hydration.
+  const sharedDurablePub = actor('publisher', { businessId: 'biz-shared-operation', deviceId: 'device-shared-operation' });
+  await enrollPrivileged(pg, sharedDurablePub);
+  const sharedDurableBilling = invoiceRow(1, { id: sharedId, tender: 'retail', customerId: null, lines: [] });
+  const sharedDurableBillAck = await ingestDurable(pg, sharedDurablePub, buildEnvelope(sharedDurablePub, sharedDurableBilling, digest), digest, NOW);
+  const sharedDurableRetailAck = await ingestDurable(pg, sharedDurablePub, buildEnvelope(sharedDurablePub, sharedRetail, digest), digest, NOW);
+  check(!sharedDurableBillAck.duplicate && !sharedDurableRetailAck.duplicate && sharedDurableBillAck.cursor !== sharedDurableRetailAck.cursor, 'durable billing and retail sharing one id have distinct acks');
+  const sharedDurableStore = await hydrateFromPostgres(pg, sharedDurablePub.businessId);
+  check(sharedDurableStore.byOperation.size === 2, 'restart hydration retains both stream-scoped operations');
+  check(sharedDurableStore.invoices.get(`${sharedDurablePub.businessId}|${sharedId}`)?.cashPaise === 100000n, 'durable same-id retail completes billing allocation');
   const cashDurablePub = actor('publisher', { businessId: 'biz-cash-customer', deviceId: 'device-cash-customer' });
   await enrollPrivileged(pg, cashDurablePub);
   await ingestDurable(pg, cashDurablePub, buildEnvelope(cashDurablePub, customerRow(1), digest), digest, NOW);
@@ -738,10 +816,47 @@ try {
   const cashDurableAck = await ingestDurable(pg, cashDurablePub, cashDurableEnvelope, digest, NOW);
   const cashDurableRetry = await ingestDurable(pg, cashDurablePub, cashDurableEnvelope, digest, NOW);
   check(!cashDurableAck.duplicate && cashDurableRetry.duplicate && cashDurableAck.cursor === cashDurableRetry.cursor, 'durable customer cash exact retry preserves acknowledgement');
+  for (const changed of [
+    { streamSequence: '9' },
+    { eventType: 'another.event' },
+    { occurredAtIso: '2026-11-03T10:01:00.000Z' },
+  ]) {
+    await assert.rejects(
+      ingestDurable(pg, cashDurablePub, { ...cashDurableEnvelope, ...changed }, digest, NOW),
+      (error) => error instanceof ReplicationError && error.code === 'CONFLICT',
+    );
+    check(true, 'durable retry rejects altered envelope metadata');
+  }
+
+  const sameInstant = await ingestDurable(
+    pg, cashDurablePub, { ...cashDurableEnvelope, occurredAtIso: '2026-11-03T10:00:00Z' }, digest, NOW,
+  );
+  check(sameInstant.duplicate && sameInstant.cursor === cashDurableAck.cursor, 'equivalent UTC time precision preserves the exact retry');
   const cashDurableRestart = await hydrateFromPostgres(pg, cashDurablePub.businessId);
   const cashDurableInvoice = cashDurableRestart.invoices.get(`${cashDurablePub.businessId}|bill-cash-customer-durable`);
   check(cashDurableInvoice?.customerId === 'cust-ravi' && cashDurableInvoice.cashPaise === 100000n && cashDurableInvoice.customerCreditPaise === 0n, 'durable customer cash survives restart without credit');
   check(cashDurableRestart.customers.get(`${cashDurablePub.businessId}|cust-ravi`)?.outstandingPaise === 0n, 'durable customer cash leaves debt unchanged');
+  const cashDurableOwner = actor('owner', { businessId: cashDurablePub.businessId, deviceId: 'device-cash-customer-owner' });
+  await enrollPrivileged(pg, cashDurableOwner);
+  await pg.query('UPDATE native_replication.devices SET restore_generation = $2 WHERE device_id = $1', [cashDurablePub.deviceId, 'gen-2']);
+  const rotatedCashPub = { ...cashDurablePub, restoreGeneration: 'gen-2' };
+  await assert.rejects(
+    ingestDurable(pg, rotatedCashPub, buildEnvelope(rotatedCashPub, cashDurableRow, digest), digest, NOW),
+    (error) => error instanceof ReplicationError && error.code === 'STALE_GENERATION',
+  );
+  await assert.rejects(
+    snapshotFromPostgres(pg, cashDurableOwner, ISO, NOW, buildCompanionSnapshot),
+    (error) => error instanceof ReplicationError && error.code === 'STALE_GENERATION',
+  );
+  await pg.query('UPDATE native_replication.devices SET restore_generation = $2 WHERE device_id = $1', [cashDurableOwner.deviceId, 'gen-2']);
+  await assert.rejects(
+    snapshotFromPostgres(pg, { ...cashDurableOwner, restoreGeneration: 'gen-2' }, ISO, NOW, buildCompanionSnapshot),
+    (error) => error instanceof ReplicationError && error.code === 'STALE_GENERATION',
+  );
+  check(true, 'renewed reader cannot read unreconciled old-generation projections');
+  const restoredCashCursor = await pg.query('SELECT cursor, restore_generation FROM native_replication.projection_cursor WHERE business_id = $1', [cashDurablePub.businessId]);
+  check(restoredCashCursor.rows[0].cursor === cashDurableAck.cursor && restoredCashCursor.rows[0].restore_generation === 'gen-1', 'durable restore rejection preserves previous cursor and generation');
+
 
   await pg.query(
     `INSERT INTO native_replication.invoices (
