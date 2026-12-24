@@ -9,7 +9,7 @@ import { indianDay } from './retail-types';
 import type { CheckoutRequest, RetailRequest, RetailReceipt, RetailView } from './retail-types';
 import { parseFixedDecimal } from '../../../packages/business-domain/src/fixed-decimal';
 import { errorCode, errorMessage } from './access';
-import { formatPaiseInput, money, quantity } from './billing-types';
+import { formatPaiseInput, money, quantity, quantityInput } from './billing-types';
 import type { CashierState, Invoice, Product } from './billing-types';
 import { CustomerLookup } from './CustomerLookup';
 import type { ResolvedCreditCustomer } from './CustomerLookup';
@@ -219,7 +219,7 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
     const input = resumed.bill.draft.input;
     heldActiveRef.current = resumed.bill; heldPrepareRef.current = null; setHeldActive(resumed.bill);
     setHeldNote(input.note); setHeldWarnings(resumed.warnings); setHeldCreditRefresh(value => value + 1);
-    setCart(input.lines.map(l => ({ productId: l.productId, typedQuantity: quantity(l.quantityMilli) })));
+    setCart(input.lines.map(l => ({ productId: l.productId, typedQuantity: quantityInput(l.quantityMilli) })));
     setTax(formatBasisPointsInput(input.taxBasisPoints)); setTender(input.tender); setCustomer(input.customerId ?? ''); setDiscounts(input.discounts ?? []); setDiscountApprover(input.authorizedBy ?? '');
     setPaymentAmounts(Object.fromEntries(paymentMethods.map(method => [method, formatPaiseInput(input.payments.filter(p => p.method === method).reduce((sum,p) => sum + p.amountPaise, 0))])) as typeof paymentAmounts);
     setPaymentReferences({ upi: input.payments.find(p => p.method === 'upi')?.reference ?? '', card: input.payments.find(p => p.method === 'card')?.reference ?? '' });
@@ -253,7 +253,7 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
         setInvoicePayments([]);
       }
       remember(request); setInvoice(saved); setRefused(false); setDiscounts(request.discounts ?? []); setDiscountApprover(request.authorizedBy ?? '');
-      setCart(request.lines.map(line => ({ productId: line.productId, typedQuantity: quantity(line.quantityMilli) })));
+      setCart(request.lines.map(line => ({ productId: line.productId, typedQuantity: quantityInput(line.quantityMilli) })));
       setTax(formatBasisPointsInput(request.taxBasisPoints)); setTender(request.tender); setCustomer(request.customerId ?? '');
       setFailed(false);
       setMessage(saved ? 'Recovered the saved invoice from this PC.' : 'This checkout is waiting for confirmation. Retry the same sale to resolve it.');
@@ -876,7 +876,7 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
       } else if (scan) {
         const current = parseFixedDecimal(cart[existing].typedQuantity, 3);
         if (current === null || current + 1000 > product.stockMilli) { setFailed(true); setMessage('Check quantity against available stock.'); return; }
-        setCart(lines => lines.map((line, index) => index === existing ? { ...line, typedQuantity: quantity(current + 1000) } : line));
+        setCart(lines => lines.map((line, index) => index === existing ? { ...line, typedQuantity: quantityInput(current + 1000) } : line));
       } else { document.getElementById(`sale-quantity-${existing}`)?.focus(); }
       setSearch('');
       if (failed && !(scan && scanNeedsQuantity(product))) { setFailed(false); setMessage(readyMessage); }
@@ -886,7 +886,7 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
     if (scan && !scanNeedsQuantity(product) && product.stockMilli < 1000) { setFailed(true); setMessage('Not enough stock for one item.'); return; }
     const needsQuantity = scan && scanNeedsQuantity(product);
     if (needsQuantity) { pendingFocus.current = { kind: 'quantity', index: cart.length }; setFailed(false); setMessage('Enter the quantity for this item.'); }
-    setCart(lines => [...lines, { productId: product.id, typedQuantity: needsQuantity ? '' : quantity(Math.min(1000, product.stockMilli)) }]);
+    setCart(lines => [...lines, { productId: product.id, typedQuantity: needsQuantity ? '' : quantityInput(Math.min(1000, product.stockMilli)) }]);
     setSearch('');
     if (failed && !needsQuantity) { setFailed(false); setMessage(readyMessage); }
   }
@@ -1115,7 +1115,7 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
             if (!product || currentQuantity === null) return;
             const adjusted = currentQuantity + delta;
             if (adjusted < 1 || adjusted > product.stockMilli) return;
-            setCart(lines => lines.map((entry, i) => i === index ? { ...entry, typedQuantity: quantity(adjusted) } : entry));
+            setCart(lines => lines.map((entry, i) => i === index ? { ...entry, typedQuantity: quantityInput(adjusted) } : entry));
           };
           return <li key={line.productId}><strong>{product?.name ?? line.productId}</strong><div className="checkout-quantity">
             <div><label htmlFor={`sale-quantity-${index}`}>Quantity for {product?.name ?? line.productId} ({product?.unit ?? 'units'})</label>
@@ -1128,7 +1128,7 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
                   event.preventDefault();
                   const restored = quantityBeforeFocusRef.current?.productId === line.productId
                     ? quantityBeforeFocusRef.current.value
-                    : quantity(Math.min(1000, product?.stockMilli ?? 1000));
+                    : quantityInput(Math.min(1000, product?.stockMilli ?? 1000));
                   if (accidentalScan.length > 1) {
                     setCart(lines => lines.map((entry, i) => i === index ? { ...entry, typedQuantity: restored } : entry));
                     setFailed(true); setMessage('This code matches more than one item. Choose the item manually.');
@@ -1153,7 +1153,7 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
                         setCart(lines => lines.map((entry, i) => i === index ? { ...entry, typedQuantity: restored } : entry));
                         setFailed(true); setMessage('Check quantity against available stock.');
                       } else {
-                        setCart(lines => lines.map((entry, i) => i === index ? { ...entry, typedQuantity: quantity(prevMilli + 1000) } : entry));
+                        setCart(lines => lines.map((entry, i) => i === index ? { ...entry, typedQuantity: quantityInput(prevMilli + 1000) } : entry));
                         setFailed(false); setMessage('Scanned barcode moved from quantity field to sale.');
                       }
                       searchInput.current?.focus();
@@ -1178,7 +1178,7 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
                     setCart(lines => lines.map((entry, i) => i === index
                       ? { ...entry, typedQuantity: restored }
                       : i === existingScanned
-                        ? { ...entry, typedQuantity: quantity(currentScanned + 1000) }
+                        ? { ...entry, typedQuantity: quantityInput(currentScanned + 1000) }
                         : entry));
                     setFailed(false); setMessage('Scanned barcode moved from quantity field to sale.');
                     searchInput.current?.focus();
@@ -1199,7 +1199,7 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
                   const needsQuantity = scanNeedsQuantity(scanned);
                   setCart(lines => [
                     ...lines.map((entry, i) => i === index ? { ...entry, typedQuantity: restored } : entry),
-                    { productId: scanned.id, typedQuantity: needsQuantity ? '' : quantity(Math.min(1000, scanned.stockMilli)) },
+                    { productId: scanned.id, typedQuantity: needsQuantity ? '' : quantityInput(Math.min(1000, scanned.stockMilli)) },
                   ]);
                   if (needsQuantity) {
                     pendingFocus.current = { kind: 'quantity', index: cart.length };

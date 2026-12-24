@@ -3,7 +3,7 @@ import type { FormEvent } from 'react';
 import { invoke } from './native';
 import type { Role } from './native';
 import { errorMessage } from './access';
-import { formatPaiseInput, money, quantity } from './billing-types';
+import { formatPaiseInput, money, quantity, quantityInput } from './billing-types';
 import { indianDay } from './retail-types';
 import { parseFixedDecimal } from '../../../packages/business-domain/src/fixed-decimal';
 import type { Product } from './billing-types';
@@ -429,7 +429,7 @@ export function SupplierPanel({ role, disabled, refreshToken, onChanged, onBusyC
       {openOrder ? <section aria-labelledby="open-order-heading"><h4 id="open-order-heading">PO-{openOrder.number} · {statusLabel[openOrder.status] ?? openOrder.status}</h4><p>Supplier: {openOrder.supplierName} · Subtotal {money(openOrder.subtotalPaise)} + GST {money(openOrder.taxPaise)} = {money(openOrder.totalPaise)} · Revision {openOrder.revision}</p>
         <table><thead><tr><th>Item</th><th>Qty ordered</th><th>Qty received</th><th>Unit cost</th><th>Line total</th></tr></thead><tbody>{openOrder.lines.map(line => <tr key={line.lineIndex}><td>{line.name} ({line.sku})</td><td>{quantity(line.quantityMilli)} {line.unit}</td><td>{quantity(line.receivedMilli)} {line.unit}</td><td>{money(line.unitCostPaise)}</td><td>{money(line.lineTotalPaise)}</td></tr>)}</tbody></table>
         <div className="order-actions">
-          {openOrder.status === 'draft' ? <>{manageOrder ? <><button type="button" disabled={blocked} onClick={() => void transition('submit')}>Submit for approval</button><button type="button" disabled={blocked} onClick={() => { setEditingOrder(openOrder); setNote(openOrder.note); setLines(openOrder.lines.map(line => ({ productId: line.productId, quantity: quantity(line.quantityMilli), cost: formatPaiseInput(line.unitCostPaise), taxBps: String(line.taxBps) }))); }}>Edit draft</button></> : null}{manageOrder ? <button type="button" disabled={blocked} onClick={() => void transition('cancel')}>Cancel order</button> : null}</> : null}
+          {openOrder.status === 'draft' ? <>{manageOrder ? <><button type="button" disabled={blocked} onClick={() => void transition('submit')}>Submit for approval</button><button type="button" disabled={blocked} onClick={() => { setEditingOrder(openOrder); setNote(openOrder.note); setLines(openOrder.lines.map(line => ({ productId: line.productId, quantity: quantityInput(line.quantityMilli), cost: formatPaiseInput(line.unitCostPaise), taxBps: String(line.taxBps) }))); }}>Edit draft</button></> : null}{manageOrder ? <button type="button" disabled={blocked} onClick={() => void transition('cancel')}>Cancel order</button> : null}</> : null}
           {openOrder.status === 'submitted' && approve ? <><button type="button" disabled={blocked} onClick={() => void transition('approve')}>Approve order</button><button type="button" disabled={blocked} onClick={() => void transition('reject')}>Reject order</button></> : null}
           {openOrder.status === 'submitted' && !approve && manageOrder ? <button type="button" disabled={blocked} onClick={() => void transition('cancel')}>Cancel order</button> : null}
           {openOrder.status === 'approved' && manageOrder ? <button type="button" disabled={blocked} onClick={() => void transition('cancel')}>Cancel order</button> : null}

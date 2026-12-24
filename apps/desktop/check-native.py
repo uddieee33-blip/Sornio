@@ -573,9 +573,15 @@ def verify_assamese_quantity():
     # chrome and the receipt localize, so these locators work under Assamese.
     fill("Search items for sale", "NATIVE-RICE")
     send_keys("{ENTER}", pause=0.2)
-    qty = focus_control("Quantity for Sample native rice (pcs)", "Edit")
     fill("Quantity for Sample native rice (pcs)", "1.250")
-    assert qty.get_value() == "1.250", "Editable quantity must stay Latin ASCII under Assamese UI"
+    # fill() typed into its own freshly resolved wrapper; re-resolve and poll
+    # rather than reading a wrapper captured before typing (see
+    # native_focus.wait_for_edit_value). The assertion is unchanged: the
+    # freshly resolved value must be exactly the Latin text that was typed.
+    observed = native_focus.wait_for_edit_value(
+        window, "Quantity for Sample native rice (pcs)", "Edit", "1.250", timeout=30
+    )
+    assert observed == "1.250", "Editable quantity must stay Latin ASCII under Assamese UI"
     window.capture_as_image().save(OUTPUT / "windows-assamese-quantity.png")
     stop()
     launch_assamese()
