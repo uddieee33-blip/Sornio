@@ -48,7 +48,7 @@ export default async function ConsoleLayout({ children }: { children: React.Reac
 
   // A bookmark can reach this layout without passing through the sign-in form.
   // Staff join an existing business; only owners complete business setup.
-  if (identity.provider === 'supabase' && identity.role === 'owner' && !(await storedSetupComplete(identity.userId))) {
+  if (identity.provider !== 'local' && identity.role === 'owner' && !(await storedSetupComplete(identity.userId))) {
     redirect('/onboarding');
   }
 

@@ -1,3 +1,4 @@
+import { isNeonHosted } from '@/lib/neon/config';
 /**
  * Portal endpoint.
  *
@@ -67,11 +68,13 @@ async function currentPortalId(): Promise<PortalId> {
 }
 
 export async function GET() {
+  if (isNeonHosted()) return NextResponse.json({ ok: false, error: 'This hosted operation is not yet available.' }, { status: 503, headers: { 'cache-control': 'no-store' } });
   const portalId = await currentPortalId();
   return json({ ok: true, portalId, portal: portalById(portalId).name });
 }
 
 export async function POST(request: Request) {
+  if (isNeonHosted()) return NextResponse.json({ ok: false, error: 'This hosted operation is not yet available.' }, { status: 503, headers: { 'cache-control': 'no-store' } });
   let payload: unknown;
   try {
     payload = await request.json();

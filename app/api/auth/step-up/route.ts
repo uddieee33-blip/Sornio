@@ -1,3 +1,4 @@
+import { isNeonHosted } from '@/lib/neon/config';
 /**
  * Re-check the current account password and issue a short-lived step-up proof.
  * This confirms the existing app session; it never re-mints its session cookie.
@@ -23,6 +24,7 @@ function json(body: unknown, status = 200): NextResponse {
 }
 
 export async function POST(request: Request) {
+  if (isNeonHosted()) return NextResponse.json({ ok: false, error: 'This hosted operation is not yet available.' }, { status: 503, headers: { 'cache-control': 'no-store' } });
   const raw = await request.text();
   if (new TextEncoder().encode(raw).byteLength > MAX_BODY_BYTES) {
     return json({ ok: false, error: 'Request body is too large.' }, 413);

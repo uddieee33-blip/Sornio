@@ -75,7 +75,7 @@ export async function fetchIdentity(): Promise<IdentityResponse | null> {
       mode?: unknown;
       identity?: RenderedIdentity | null;
     };
-    const mode: AuthMode = payload.mode === 'supabase' ? 'supabase' : 'local';
+    const mode: AuthMode = payload.mode === 'neon' ? 'neon' : payload.mode === 'supabase' ? 'supabase' : 'local';
     const identity = payload.identity && typeof payload.identity === 'object' ? payload.identity : null;
     return { identity, signedIn: Boolean(payload.signedIn) && identity !== null, mode };
   } catch {

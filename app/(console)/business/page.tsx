@@ -78,7 +78,7 @@ export default function BusinessPage() {
             ifsc: ifsc.trim().toUpperCase() || undefined,
           },
         };
-        if (currentSyncMode() === 'supabase') {
+        if (currentSyncMode() !== 'local') {
           const snapshot = snapshotFromProfile({ ...profile, ...patch, updatedAt: new Date().toISOString() });
           const saved = await runWithStepUp(() => saveStoredProfile(snapshot));
           if (!saved.ok || saved.mode !== 'supabase') {

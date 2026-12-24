@@ -1,3 +1,4 @@
+import { isNeonHosted } from '@/lib/neon/config';
 /**
  * Where every provider link lands: `GET /api/auth/callback?code=…`
  *
@@ -51,6 +52,7 @@ function toSignIn(code: string, from: URL): NextResponse {
 }
 
 export async function GET(request: Request) {
+  if (isNeonHosted()) return NextResponse.json({ ok: false, error: 'This hosted operation is not yet available.' }, { status: 503, headers: { 'cache-control': 'no-store' } });
   const url = new URL(request.url);
   const fail = (code: string) => toSignIn(code, url);
   const code = url.searchParams.get('code');

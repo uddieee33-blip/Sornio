@@ -1,3 +1,4 @@
+import { isNeonHosted } from '@/lib/neon/config';
 /**
  * Everything On endpoint.
  *
@@ -71,12 +72,14 @@ function describe(record: MasterRecord | null) {
 }
 
 export async function GET() {
+  if (isNeonHosted()) return NextResponse.json({ ok: false, error: 'This hosted operation is not yet available.' }, { status: 503, headers: { 'cache-control': 'no-store' } });
   const store = await cookies();
   const record = await openMasterRecord(store.get(MASTER_COOKIE)?.value);
   return json(describe(record));
 }
 
 export async function POST(request: Request) {
+  if (isNeonHosted()) return NextResponse.json({ ok: false, error: 'This hosted operation is not yet available.' }, { status: 503, headers: { 'cache-control': 'no-store' } });
   let payload: unknown;
   try {
     payload = await request.json();

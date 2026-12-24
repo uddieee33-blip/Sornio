@@ -50,7 +50,7 @@ export function SessionCard({ recovery = false }: { recovery?: boolean }) {
   const [leaving, setLeaving] = useState(false);
   const [message, setMessage] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
 
-  const hosted = identity?.provider === 'supabase';
+  const hosted = identity?.provider === 'supabase' || identity?.provider === 'neon';
   const signedInAs = identity ? `Signed in as ${identity.displayName}` : 'Not signed in.';
 
   const changePassword = async () => {
@@ -79,7 +79,7 @@ export function SessionCard({ recovery = false }: { recovery?: boolean }) {
       <div className="mb-3 flex items-center justify-between gap-3">
         <CardTitle icon={<UserRound size={17} />}>Your session</CardTitle>
         <Badge tone={hosted ? 'emerald' : 'amber'} dot>
-          {hosted ? 'Supabase' : 'Local demo mode'}
+          {identity?.provider === 'neon' ? 'Neon (staged)' : hosted ? 'Supabase' : 'Local demo mode'}
         </Badge>
       </div>
 
@@ -112,7 +112,7 @@ export function SessionCard({ recovery = false }: { recovery?: boolean }) {
         </Button>
       </div>
 
-      {recovery || hosted ? (
+      {recovery || identity?.provider === 'supabase' ? (
         <div className="mt-4">
           <p className="mb-2 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.16em] text-stone-600">
             <KeyRound size={12} /> Set a new password

@@ -45,7 +45,7 @@ import type { CookieTransport } from '@/lib/security/cookies';
 export const AUTH_COOKIE = SESSION_COOKIE;
 
 /** Where this session came from. `local` means "this device, no provider". */
-export type SessionProvider = 'supabase' | 'local';
+export type SessionProvider = 'supabase' | 'neon' | 'local';
 
 export type OwnerSession = {
   /** Supabase uuid, or a device-bound id in local-first mode. */
@@ -54,6 +54,7 @@ export type OwnerSession = {
   role: Role;
   displayName: string;
   remember: boolean;
+  providerSessionId?: string;
 };
 
 export type IssuedSession = {
@@ -88,6 +89,7 @@ export async function sealOwnerSession(
       role: session.role,
       displayName: session.displayName,
       ttlSeconds: ttl,
+      providerSessionId: session.providerSessionId,
     },
     options.secret ?? resolveSessionSecret(),
   );
@@ -127,8 +129,8 @@ export async function sessionFromCookies(cookies: {
  * `local_`, so the claims stay exactly the shape `lib/security/session.ts`
  * declares and a forged cookie cannot relabel itself as provider-backed.
  */
-export function providerForClaims(claims: Pick<SessionClaims, 'userId'>): SessionProvider {
-  return claims.userId.startsWith('local_') ? 'local' : 'supabase';
+export function providerForClaims(claims: Pick<SessionClaims, 'userId' | 'providerSessionId'>): SessionProvider {
+  return claims.userId.startsWith('local_') ? 'local' : claims.providerSessionId ? 'neon' : 'supabase';
 }
 
 /**

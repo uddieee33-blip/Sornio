@@ -36,6 +36,10 @@
  */
 
 import { NextResponse } from 'next/server';
+import { isNeonHosted } from '@/lib/neon/config';
+import { neonAuth, neonGateway } from '@/lib/neon/hosted';
+import { selectMembership } from '@/lib/neon/server-gateway.mjs';
+import { snapshotFromRow } from '@/lib/sync/profile';
 
 import { getGuardedServerClient, getSessionUser } from '@/lib/security/guard';
 import { sessionSecretConfigError, sessionVerificationSecret } from '@/lib/security/session';
@@ -244,7 +248,7 @@ export async function GET() {
   return json({
     ok: true,
     signedIn: identity !== null,
-    mode: isSupabaseConfigured() ? 'supabase' : 'local',
+    mode: isNeonHosted() ? 'neon' : isSupabaseConfigured() ? 'supabase' : 'local',
     identity: renderable(identity),
   });
 }
@@ -290,6 +294,57 @@ export async function POST(request: Request) {
 
   // Confirmation has no email to read, so it branches before the field check
   // rather than borrowing a validation that would refuse every request to it.
+  if (isNeonHosted()) {
+    if (action === 'sign-up') return json({ ok: false, error: 'New registrations are paused during account migration.' }, 503);
+    if (action === 'confirm') return json({ ok: false, code: 'confirm-session-ended', error: 'Please sign in again to confirm your account.' }, 401);
+    const credentials = readCredentials(payload);
+    if (typeof credentials === 'string') return json({ ok: false, error: credentials }, 422);
+    const clear = (body: unknown, status: number) => {
+      const response = json(body, status);
+      response.cookies.set(AUTH_COOKIE, '', clearedOwnerSession(transport));
+      response.cookies.set(PLAN_COOKIE, '', { ...planCookieOptions(transport), maxAge: 0 });
+      return response;
+    };
+    try {
+      const auth = neonAuth();
+      const result = await auth.signIn.email({ email: credentials.email, password: credentials.password, rememberMe: credentials.remember });
+      if (result.error || !result.data?.user) return clear({ ok: false, error: 'Email or password is incorrect, or verification is required.' }, 401);
+      const session = await auth.getSession({ query: { disableCookieCache: "true" } });
+      if (session.error || !session.data || session.data.user.id !== result.data.user.id ||
+          session.data.session.token !== result.data.token) {
+        return clear({ ok: false, error: 'Could not establish a verified account session.' }, 503);
+      }
+      const gateway = neonGateway(auth);
+      const context = await gateway.sessionContext();
+      if (!context) {
+        const enrollment = await gateway.enrollmentStatus();
+        await auth.signOut().catch(() => undefined);
+        return clear({ ok: false, error: enrollment === 'ready_for_review' ?
+          'Your account is verified but migration approval is still pending.' :
+          'Your account cannot access migrated business records yet.' }, 403);
+      }
+      const membership = selectMembership(context);
+      if (!membership) {
+        await auth.signOut().catch(() => undefined);
+        return clear({ ok: false, error: 'A single verified business membership is required.' }, 403);
+      }
+      const { businessId: tenantId, role } = membership;
+      const profile = role === 'owner' || role === 'manager' ? await gateway.readOwnerProfile(tenantId) : null;
+      const plan = await gateway.readBusinessPlan(tenantId);
+      if (!plan) return clear({ ok: false, error: 'Business access is unavailable.' }, 403);
+      const issued = await sealOwnerSession({ userId: context.userId, tenantId, role,
+        providerSessionId: context.sessionId, displayName: actorNameFor(session.data.user.email),
+        remember: credentials.remember });
+      const response = clear({ ok: true, action, mode: 'neon', provider: 'neon', scoped: true,
+        next: hostedSignInDestination(requested, snapshotFromRow(profile?.profile ?? null)?.setupComplete === true, role),
+        identity: renderable({ provider: 'neon', userId: context.userId, tenantId, role,
+          displayName: issued.claims.displayName, expiresAt: Math.min(issued.claims.exp, context.expiresAt),
+          remember: credentials.remember }) }, 200);
+      response.cookies.set(AUTH_COOKIE, issued.value, ownerSessionCookie(transport, issued.maxAge));
+      if (plan.record) response.cookies.set(PLAN_COOKIE, await sealPlanRecord({ ...(plan.record as PlanRecord), businessId: tenantId }), planCookieOptions(transport));
+      return response;
+    } catch { return clear({ ok: false, error: 'Hosted account storage is temporarily unavailable.' }, 503); }
+  }
   if (action === 'confirm') return confirmSession(payload, requested, transport);
 
   const credentials = readCredentials(payload);
@@ -433,6 +488,10 @@ export async function DELETE(request: Request) {
 
   // The app cookie is cleared unconditionally, before anything else: an owner
   // pressing Sign out must never stay signed in because a network call failed.
+  if (isNeonHosted()) {
+    try { await neonAuth().signOut(); } catch { /* app session is always removed */ }
+    return response;
+  }
   const client = await getGuardedServerClient();
   if (client) {
     try {

@@ -19,6 +19,9 @@
  * to a guess. Assuming `owner` because a lookup threw is how a read-only staff
  * account ends up owning the business.
  */
+import { isNeonHosted } from '@/lib/neon/config';
+import { neonGateway } from '@/lib/neon/hosted';
+import { matchBoundSession } from '@/lib/neon/server-gateway.mjs';
 import { cookies } from 'next/headers';
 import { getGuardedServerClient, getSessionUser } from '@/lib/security/guard';
 import { isSupabaseConfigured } from '@/lib/supabase/config';
@@ -127,7 +130,16 @@ function identityFromClaims(claims: SessionClaims): ConsoleIdentity {
 export async function currentIdentity(): Promise<ConsoleIdentity | null> {
     const store = await cookies();
     const claims = await openOwnerSession(store.get(SESSION_COOKIE)?.value);
-    if (claims && !isSupabaseConfigured())
+    if (isNeonHosted()) {
+        if (!claims?.providerSessionId) return null;
+        try {
+            const context = await neonGateway().sessionContext();
+            const membership = matchBoundSession(context, claims);
+            if (!context || !membership) return null;
+            return { ...identityFromClaims(claims), provider: 'neon', expiresAt: Math.min(claims.exp, context.expiresAt) };
+        } catch { return null; }
+    }
+    if (claims && !isSupabaseConfigured() && providerForClaims(claims) === 'local')
         return identityFromClaims(claims);
     const user = await getSessionUser();
     if (!user || (claims && claims.userId !== user.id))

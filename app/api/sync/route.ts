@@ -1,4 +1,7 @@
 import { NextResponse } from 'next/server';
+import { isNeonHosted } from '@/lib/neon/config';
+import { neonGateway } from '@/lib/neon/hosted';
+import { currentIdentity } from '@/lib/auth/identity';
 import { getGuardedServerClient, getSessionUser } from '@/lib/security/guard';
 import { hasFreshStepUp } from '@/lib/auth/step-up-server';
 import { COLLECTIONS, validRecord, type OperatingRecord } from '@/lib/sync/records';
@@ -42,6 +45,14 @@ async function boundedBody(request: Request): Promise<unknown> {
   return JSON.parse(new TextDecoder().decode(joined));
 }
 export async function GET() {
+  if (isNeonHosted()) {
+    const identity = await currentIdentity();
+    if (!identity) return json({ ok: false, error: 'Sign in required.' }, 401);
+    try {
+      const snapshot = await neonGateway().readOperatingSnapshot(identity.tenantId);
+      return snapshot ? json({ ok: true, snapshot }) : json({ ok: false, error: 'Business records access denied.' }, 403);
+    } catch { return json({ ok: false, error: 'Hosted records are temporarily unavailable.' }, 503); }
+  }
   const ctx = await context();
   if (!ctx) return json({ ok: false, error: 'Sign in required.' }, 401);
   const { data, error } = await ctx.client.rpc('read_operating_snapshot');
@@ -56,6 +67,7 @@ export async function GET() {
   return json({ ok: true, snapshot: data });
 }
 async function mutate(request: Request, reset: boolean) {
+  if (isNeonHosted()) return json({ ok: false, error: 'Hosted changes are not yet available. Local records are preserved.' }, 503);
   const ctx = await context();
   if (!ctx) return json({ ok: false, error: 'Sign in required.' }, 401);
   let payload: unknown;

@@ -18,7 +18,7 @@
 import { CSRF_COOKIE, CSRF_HEADER } from '@/lib/security/csrf';
 import { snapshotFromRow, type ProfileSnapshot } from './profile';
 
-export type ProfileMode = 'local' | 'supabase';
+export type ProfileMode = 'local' | 'supabase' | 'neon';
 
 export type ProfileReadResult = {
   ok: boolean;
@@ -50,7 +50,7 @@ type WireResponse = {
 };
 
 function modeOf(payload: WireResponse): ProfileMode {
-  return payload.mode === 'local' ? 'local' : 'supabase';
+  return payload.mode === 'local' ? 'local' : payload.mode === 'neon' ? 'neon' : 'supabase';
 }
 
 /** GET, with no credentials of its own — the session cookie is the credential. */

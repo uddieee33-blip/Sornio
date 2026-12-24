@@ -1,3 +1,4 @@
+import { isNeonHosted } from '@/lib/neon/config';
 /**
  * Password recovery.
  *
@@ -49,6 +50,7 @@ function indistinguishable(extra: Record<string, unknown> = {}): NextResponse {
 }
 
 export async function POST(request: Request) {
+  if (isNeonHosted()) return NextResponse.json({ ok: false, error: 'This hosted operation is not yet available.' }, { status: 503, headers: { 'cache-control': 'no-store' } });
   const raw = await request.text();
   if (raw.length > MAX_BODY_BYTES) return json({ ok: false, error: 'Request body is too large.' }, 413);
 

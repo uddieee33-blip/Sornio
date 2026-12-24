@@ -106,3 +106,29 @@ verification, password reset and sign-in, session revocation, a real authorized
 account's self-service activation, and concurrent retry behavior. Existing
 production and the migration accounts remain unchanged until then.
 
+
+## R31.3: staged application adapter
+
+The web app has an explicit `NEXT_PUBLIC_SORNIO_HOSTED_MODE=neon` selection.
+It uses the pinned Neon Auth server SDK and Node PostgreSQL driver, never a
+browser database client. The adapter requests an uncached provider session and
+passes opaque credentials only to the previously qualified gateway. Each query
+runs in a read-only transaction, verifies the dedicated runtime LOGIN, sets the
+restricted NOLOGIN role locally, and uses verified TLS. No runtime LOGIN or
+credentials are provisioned by these changes.
+
+The signed app cookie additionally binds the exact verified provider session.
+The console rechecks identity, tenant and role on every protected server
+request. Existing local sessions and legacy provider sessions cannot enter
+Neon mode. Only a single verified membership is selected automatically;
+multi-business selection requires a future explicit selector. The hosted
+profile, plan and operating snapshot routes use the tenant-scoped Neon gateway.
+The app fails closed on missing configuration, pending enrollment, absent
+membership and restricted operations. Explicit Neon mode disables the prior
+Supabase guard, service client, browser client and proxy session refresh.
+
+This is a **staging-only read path**, not production cutover. Account
+re-enrollment, OTP recovery, hosted mutations, step-up and native replication
+are still gated. Legacy code remains for the existing baseline outside explicit
+Neon mode while its routes are ported. Do not expose the staging application to
+customers or remove the source until complete end-to-end qualification.

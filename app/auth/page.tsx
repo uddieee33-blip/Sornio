@@ -4,6 +4,7 @@ import AuthForm from '@/components/auth/auth-form';
 import { BrandIcon } from '@/components/ui/BrandLogo';
 import { LanguagePicker } from '@/components/ui/LanguagePicker';
 import { AppearanceMenu } from '@/components/theme/appearance-menu';
+import { isNeonHosted } from '@/lib/neon/config';
 import { isSupabaseConfigured } from '@/lib/supabase/config';
 import { currentIdentity, renderable } from '@/lib/auth/identity';
 import { safeNext } from '@/lib/auth/routes';
@@ -113,7 +114,7 @@ export default async function AuthPage({
           <div className="auth-panel min-w-0">
           <AuthForm
             initialMode={param(params.mode) === 'signup' ? 'signup' : 'signin'}
-            supabaseReady={isSupabaseConfigured()}
+            supabaseReady={isNeonHosted() || isSupabaseConfigured()}
             requested={requested}
             accountSetupComplete={accountSetupComplete}
             notice={notice}

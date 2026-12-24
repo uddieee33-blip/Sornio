@@ -1,3 +1,4 @@
+import { isNeonHosted } from '@/lib/neon/config';
 /**
  * Invite redemption — the teammate's side of the handshake.
  *
@@ -50,6 +51,7 @@ function json(body: unknown, status = 200): NextResponse {
 const BAD_CODE = 'That invite code is not valid. Check the spelling with the owner, or ask for a fresh one.';
 
 export async function POST(request: Request) {
+  if (isNeonHosted()) return NextResponse.json({ ok: false, error: 'This hosted operation is not yet available.' }, { status: 503, headers: { 'cache-control': 'no-store' } });
   const raw = await request.text();
   if (raw.length > MAX_BODY_BYTES) return json({ ok: false, error: 'Request body is too large.' }, 413);
   let payload: unknown;

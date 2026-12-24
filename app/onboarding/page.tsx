@@ -62,7 +62,7 @@ export default function OnboardingPage() {
    */
   const alreadySetup = useMemo(() => snapshotFromProfile(profile).setupComplete, [profile]);
   /** Whether a save can outlive this device, or is this device's alone. */
-  const accountBacked = currentSyncMode() === 'supabase';
+  const accountBacked = currentSyncMode() !== 'local';
 
   /**
    * What this screen is doing: reminding, or collecting.

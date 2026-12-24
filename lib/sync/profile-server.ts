@@ -16,12 +16,15 @@
  * distinct from "signed in, nothing stored yet", which is `{ profile: null }`.
  */
 
+import { isNeonHosted } from '@/lib/neon/config';
+import { currentIdentity } from '@/lib/auth/identity';
+import { neonGateway } from '@/lib/neon/hosted';
 import { getGuardedServerClient, getSessionUser } from '@/lib/security/guard';
 import { snapshotFromRow, type ProfileSnapshot } from './profile';
 
 export type StoredProfileRead = {
   /** `local` when this deployment has no account storage to read from. */
-  mode: 'local' | 'supabase';
+  mode: 'local' | 'supabase' | 'neon';
   businessId: string | null;
   profile: ProfileSnapshot | null;
 };
@@ -36,6 +39,14 @@ export type StoredProfileRead = {
  * is resolved from the session, so a request can only ever read its own.
  */
 export async function readStoredProfile(userId?: string): Promise<StoredProfileRead> {
+  if (isNeonHosted()) {
+    const identity = await currentIdentity();
+    if (!identity || (userId && userId !== identity.userId) ||
+        !['owner', 'manager'].includes(identity.role)) return { mode: 'neon', businessId: null, profile: null };
+    const result = await neonGateway().readOwnerProfile(identity.tenantId);
+    if (!result) throw new Error('Profile access denied');
+    return { mode: 'neon', businessId: identity.tenantId, profile: snapshotFromRow(result.profile ?? null) };
+  }
   const client = await getGuardedServerClient();
   if (!client) return { mode: 'local', businessId: null, profile: null };
 

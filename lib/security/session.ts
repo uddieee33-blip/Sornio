@@ -33,6 +33,8 @@ export type SessionClaims = {
   exp: number;
   /** Rotating session id, used to invalidate a specific device. */
   sid: string;
+  /** Provider session binding, present only on Neon-issued hosted cookies. */
+  providerSessionId?: string;
   /** Schema marker for future migrations. */
   v: 1;
 };
@@ -155,6 +157,7 @@ export async function createSession(
     iat: now,
     exp: now + ttl,
     sid: randomToken(12),
+    ...(claims.providerSessionId ? { providerSessionId: claims.providerSessionId } : {}),
     v: 1,
   };
   const payload = base64UrlEncode(JSON.stringify(full));

@@ -6,6 +6,8 @@
  * project URL + key are provided, the same code paths sync to Supabase.
  */
 
+import { isNeonHosted } from '@/lib/neon/config';
+
 const URL_PLACEHOLDERS = ['your-project', 'your_project', 'https://.supabase.co', ''];
 const KEY_PLACEHOLDERS = ['your-anon-key', 'your_anon_key', 'your-publishable-key', ''];
 
@@ -18,6 +20,7 @@ export function getSupabasePublishableKey(): string {
 }
 
 export function isSupabaseConfigured(): boolean {
+  if (isNeonHosted()) return false;
   const url = getSupabaseUrl().trim();
   const key = getSupabasePublishableKey().trim();
   const urlValid = url.startsWith('https://') && !URL_PLACEHOLDERS.some((p) => p && url.includes(p));
@@ -25,9 +28,9 @@ export function isSupabaseConfigured(): boolean {
   return urlValid && keyValid;
 }
 
-export type SyncMode = 'local' | 'supabase';
+export type SyncMode = 'local' | 'supabase' | 'neon';
 
 /** The persistence mode for the current environment. */
 export function currentSyncMode(): SyncMode {
-  return isSupabaseConfigured() ? 'supabase' : 'local';
+  return isNeonHosted() ? 'neon' : isSupabaseConfigured() ? 'supabase' : 'local';
 }

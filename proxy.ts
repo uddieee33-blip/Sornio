@@ -86,11 +86,14 @@ const CSRF_EXEMPT_PATHS = ['/api/report'] as const;
 const RATE_TABLE = policy.rateLimits as unknown as Record<string, RateLimitRule>;
 const ABUSE_RULE = policy.abuse as unknown as AbuseRule;
 
+import { isNeonHosted, neonApiAllowed } from '@/lib/neon/config';
+
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL ?? '';
 const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? '';
 
 /** Real Supabase credentials only — placeholders must never trigger network calls. */
 const supabaseConfigured =
+  !isNeonHosted() &&
   supabaseUrl.startsWith('https://') &&
   !supabaseUrl.includes('your-project') &&
   supabaseKey.length >= 20 &&
@@ -285,6 +288,14 @@ export async function proxy(request: NextRequest) {
     }
   }
 
+  // Hosted Neon is explicitly read-only until mutation RPCs and step-up qualify.
+  if (isNeonHosted() && pathname.startsWith('/api/') && !neonApiAllowed(pathname, method)) {
+    return applyHeaders(NextResponse.json({ ok: false, error: 'This hosted operation is not yet available.' }, { status: 503 }), [
+      ...buildBaselineHeaders(posture, pathname), ...buildFramingHeaders(posture, nonce),
+      { key: REQUEST_ID_HEADER, value: requestId }, policy.noStore,
+    ]);
+  }
+
   // ---- 6. Session gate: a shop's records are not a public page. ----
   //
   // Two arms, and neither one makes a network call. Either this request carries
@@ -307,11 +318,17 @@ export async function proxy(request: NextRequest) {
     const verdict = checkAuthAccess({
       pathname,
       search: `${request.nextUrl.search ?? ''}`,
-      sessionValid: claims !== null,
+      sessionValid: claims !== null && (!isNeonHosted() || Boolean(claims.providerSessionId)),
       providerCookiePresent,
-      supabaseConfigured,
+      supabaseConfigured: isNeonHosted() || supabaseConfigured,
     });
     if (!verdict.allowed) {
+      if (isNeonHosted() && pathname.startsWith('/api/')) {
+        return applyHeaders(NextResponse.json({ ok: false, error: 'Sign in required.' }, { status: 401 }), [
+          ...buildBaselineHeaders(posture, pathname), ...buildFramingHeaders(posture, nonce),
+          { key: REQUEST_ID_HEADER, value: requestId }, policy.noStore,
+        ]);
+      }
       const target = new URL(verdict.redirectTo, request.url);
       return applyHeaders(NextResponse.redirect(target, 307), [
         ...buildBaselineHeaders(posture, pathname),
@@ -329,7 +346,7 @@ export async function proxy(request: NextRequest) {
   if (isSafeMethod(method)) {
     const record = await openPlanRecord(request.cookies.get(PLAN_COOKIE)?.value);
     const account = await openOwnerSession(request.cookies.get(AUTH_COOKIE)?.value);
-    const scopedRecord = supabaseConfigured && (!record?.businessId || record.businessId !== account?.tenantId) ? null : record;
+    const scopedRecord = (isNeonHosted() || supabaseConfigured) && (!record?.businessId || record.businessId !== account?.tenantId) ? null : record;
     planEntitlement = resolveEntitlement(scopedRecord, Date.now());
   }
 

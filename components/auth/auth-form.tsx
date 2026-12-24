@@ -234,7 +234,7 @@ export default function AuthForm({ supabaseReady, requested, accountSetupComplet
       return;
     }
     setGateError(null);
-    if (identity.provider === 'supabase') {
+    if (identity.provider !== 'local') {
       setGate('password');
       return;
     }

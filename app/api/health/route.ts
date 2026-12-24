@@ -1,3 +1,4 @@
+import { isNeonHosted } from '@/lib/neon/config';
 /**
  * `GET /api/health` — what this deployment is actually configured with.
  *
@@ -84,6 +85,7 @@ export async function GET() {
   const payeeName = (process.env.NEXT_PUBLIC_PLANS_PAYEE_NAME ?? '').trim();
   const support = (process.env.NEXT_PUBLIC_SUPPORT_WHATSAPP ?? '').trim();
   const supabaseConfigured = isSupabaseConfigured();
+  const neonHosted = isNeonHosted();
   const sessionSecret = (process.env.DUKAANOS_SESSION_SECRET ?? '').trim();
   const activationSecret = (process.env.DUKAANOS_ACTIVATION_SECRET ?? '').trim();
 
@@ -143,7 +145,7 @@ export async function GET() {
       activationSecret,
       'Server-only, so nobody can mint their own plan no matter what they change in devtools. With it unset, activation is disabled rather than guessable.',
       'Local installations need this for legacy signed activation codes.',
-    ), required: !supabaseConfigured, configured: supabaseConfigured || isActivationConfigured(),
+    ), required: !neonHosted && !supabaseConfigured, configured: neonHosted || supabaseConfigured || isActivationConfigured(),
       detail: supabaseConfigured ? 'Hosted activation uses business-bound database keys; the legacy signing secret is not needed.' : null },
     {
       key: 'NEXT_PUBLIC_SUPABASE_URL + NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY',
@@ -177,19 +179,31 @@ export async function GET() {
       'DUKAANOS_SESSION_SECRET is not set, so this deployment cannot open or verify sessions: sign-in, account creation and password recovery all stop at a configuration error until it is. Generate one with openssl rand -hex 32 and set it in the host’s environment — on Vercel, Settings → Environment Variables, checked for Production and Preview both — then redeploy.',
     );
   }
-  if (!supabaseConfigured && !isActivationConfigured()) {
+  if (!neonHosted && !supabaseConfigured && !isActivationConfigured()) {
     problems.push(
       activationSecret.length === 0
         ? 'DUKAANOS_ACTIVATION_SECRET is not set, so activation is disabled: an owner can pay but you cannot switch their plan on. Set it to start selling.'
         : 'DUKAANOS_ACTIVATION_SECRET is shorter than 32 characters, so activation is refused. Generate one with openssl rand -hex 32.',
     );
   }
-  if (!supabaseConfigured) {
+  if (!neonHosted && !supabaseConfigured) {
     problems.push(
       'Supabase is not configured, so this console is running local-first: records stay on this device only, and there is no server-side backup.',
     );
   }
 
+  if (neonHosted) {
+    const legacy = vars.findIndex(variable => variable.key.startsWith('NEXT_PUBLIC_SUPABASE_URL'));
+    if (legacy >= 0) vars.splice(legacy, 1);
+    vars.push(secretStatus('NEON_AUTH_COOKIE_SECRET', 'Neon Auth session cookie secret',
+      process.env.NEON_AUTH_COOKIE_SECRET ?? '', 'Server-only.', 'Required for hosted identity.'));
+    vars.push({ key: 'NEON_AUTH_BASE_URL + NEON_DATABASE_URL', label: 'Neon hosted connection',
+      scope: 'server', required: true, configured: Boolean(process.env.NEON_AUTH_BASE_URL && process.env.NEON_DATABASE_URL),
+      detail: 'Configuration presence only; live connectivity is not asserted.',
+      surface: 'Hosted sign-in and reads fail closed if unavailable.',
+      hint: 'Use the restricted migration branch runtime login.', format: 'HTTPS Auth URL and server-only PostgreSQL URL' });
+    problems.push('Neon is in staged read-only qualification. Enrollment and hosted writes remain disabled.');
+  }
   const response = NextResponse.json({
     ok: problems.length === 0,
     posture: resolvePosture(),

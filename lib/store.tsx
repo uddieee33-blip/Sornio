@@ -1077,7 +1077,7 @@ export function DukaanStoreProvider({ children, initialIdentity = null, }: {
     });
     const [identity, setIdentity] = useState<RenderedIdentity | null>(initialIdentity);
     const identityRef = useRef(identity);
-    const supabaseMode = currentSyncMode() === 'supabase';
+    const supabaseMode = currentSyncMode() !== 'local';
     const authed = Boolean(identity);
     const initialUserId = initialIdentity?.userId;
     const initialBusinessId = initialIdentity?.businessId;

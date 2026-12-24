@@ -32,6 +32,7 @@
  * `profile` rate bucket in `lib/security/policy.json`.
  */
 import { NextResponse } from 'next/server';
+import { isNeonHosted } from '@/lib/neon/config';
 import { currentIdentity } from '@/lib/auth/identity';
 import { getGuardedServerClient, getSessionUser } from '@/lib/security/guard';
 import { isKnownTemplateId } from '@/lib/portals/registry';
@@ -111,7 +112,9 @@ export async function GET() {
     const identity = await currentIdentity();
     if (!identity)
         return json({ ok: false, error: 'Sign in required.' }, 401);
-    const stored = await readStoredProfile();
+    if (isNeonHosted() && !PROFILE_WRITE_ROLES.has(identity.role)) return json({ ok: false, error: 'Profile access denied.' }, 403);
+    let stored;
+    try { stored = await readStoredProfile(); } catch { return json({ ok: false, error: 'Hosted profile storage is temporarily unavailable.' }, 503); }
     if (stored.mode === 'local') {
         // Not an error: this deployment has no database, and the device's own
         // encrypted vault is the record. The caller needs to be able to tell that
@@ -123,10 +126,11 @@ export async function GET() {
             note: 'This build has no account storage — the profile lives in this device’s encrypted vault.',
         });
     }
-    return json({ ok: true, mode: 'supabase', businessId: stored.businessId, profile: stored.profile,
+    return json({ ok: true, mode: stored.mode, businessId: stored.businessId, profile: stored.profile,
     });
 }
 export async function PUT(request: Request) {
+    if (isNeonHosted()) return json({ ok: false, mode: 'neon', error: 'Hosted profile changes are not yet available.' }, 503);
     const identity = await currentIdentity();
     if (!identity)
         return json({ ok: false, error: 'Sign in required.' }, 401);

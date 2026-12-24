@@ -34,6 +34,9 @@
  */
 
 import { NextResponse } from 'next/server';
+import { isNeonHosted } from '@/lib/neon/config';
+import { neonGateway } from '@/lib/neon/hosted';
+import { currentIdentity } from '@/lib/auth/identity';
 import { cookies } from 'next/headers';
 import { AUTH_COOKIE, openOwnerSession, sealOwnerSession, ownerSessionCookie, actorNameFor } from '@/lib/auth';
 import { appRoleForMembership } from '@/lib/team/roles';
@@ -165,6 +168,19 @@ async function issue(
 
 /** GET — report, never mutate. */
 export async function GET(request: Request) {
+  if (isNeonHosted()) {
+    const identity = await currentIdentity();
+    if (!identity) return json({ ok: false, error: 'Sign in required.' }, 401);
+    try {
+      const data = await neonGateway().readBusinessPlan(identity.tenantId);
+      if (!data) return json({ ok: false, error: 'Plan access denied.' }, 403);
+      const record = data.record ? { ...(data.record as PlanRecord), businessId: identity.tenantId } : null;
+      const response = json({ ok: true, record });
+      const transport = transportForRequest(request);
+      response.cookies.set(PLAN_COOKIE, record ? await sealPlanRecord(record) : '', { ...planCookieOptions(transport), ...(record ? {} : { maxAge: 0 }) });
+      return response;
+    } catch { return json({ ok: false, error: 'Hosted plan storage is temporarily unavailable.' }, 503); }
+  }
   try {
     const record = await currentRecord();
     return record ? issue(record, transportForRequest(request)) : json({ ok: true, record });
@@ -174,6 +190,7 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
+  if (isNeonHosted()) return json({ ok: false, error: 'Hosted plan changes are not yet available.' }, 503);
   const transport = transportForRequest(request);
   let payload: unknown;
   try {

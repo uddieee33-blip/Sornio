@@ -1,3 +1,4 @@
+import { isNeonHosted } from '@/lib/neon/config';
 import { NextResponse } from 'next/server';
 import { randomBytes, createHash } from 'node:crypto';
 import { platformOperator } from '@/lib/plans/platform-server';
@@ -12,6 +13,7 @@ function json(body: unknown, status = 200) {
 }
 
 export async function GET(request: Request) {
+  if (isNeonHosted()) return NextResponse.json({ ok: false, error: 'This hosted operation is not yet available.' }, { status: 503, headers: { 'cache-control': 'no-store' } });
   // Authorise before constructing any privileged client or fetching tenant records.
   if (!await platformOperator()) return json({ error: 'Platform administrator access required.' }, 403);
   const client = getServiceRoleClient();
@@ -31,6 +33,7 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
+  if (isNeonHosted()) return NextResponse.json({ ok: false, error: 'This hosted operation is not yet available.' }, { status: 503, headers: { 'cache-control': 'no-store' } });
   const operator = await platformOperator();
   if (!operator) return json({ error: 'Platform administrator access required.' }, 403);
   // The proxy also enforces origin, CSRF double-submit, and rate limits.
