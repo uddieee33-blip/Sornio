@@ -1,25 +1,25 @@
 #!/usr/bin/env node
-// Apply the exact staged gateway migrations to a disposable PostgreSQL server.
-// Synthetic Auth rows test the SQL boundary, not the actual Neon Auth service.
+// Exercise the staged gateway migrations on the synthetic PostgreSQL fixture.
+// This tests the SQL boundary, not the actual Neon Auth service.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import pg from 'pg';
 import { runtimeRoleIsRestricted } from '../lib/neon/runtime-role.mjs';
 import { neon, setupNeonFixture } from '../neon/tests/fixture.mjs';
 
-// PGHOST, PGPORT and local authentication can be configured per environment,
-// but the whole cluster must be disposable: migrations create cluster-wide roles.
-const host = process.env.PGHOST ?? 'localhost';
-assert.ok(['localhost', '127.0.0.1', '::1'].includes(host) || host.startsWith('/'), 'a local host or socket is required');
+// The whole cluster must be disposable: migrations create cluster-wide roles.
+// Validate the dialled address, not inet_server_addr(), which reports the
+// service container's private address even for a loopback port mapping.
+assert.equal(process.env.SORNIO_DISPOSABLE_POSTGRES, '1', 'use a dedicated disposable PostgreSQL cluster');
+const host = process.env.PGHOST ?? '127.0.0.1';
+assert.ok(['127.0.0.1', '::1'].includes(host) || host.startsWith('/'), 'a loopback address or a local Unix socket is required');
 const database = 'sornio_neon_fixture';
 const client = new pg.Client({ host, database });
 try {
   await client.connect();
   const { rows: [server] } = await client.query(`SELECT current_database() AS database,
-    (inet_server_addr() IS NULL OR inet_server_addr() <<= '127.0.0.0/8'::inet OR inet_server_addr() = '::1'::inet) AS local,
     current_setting('server_version_num')::integer AS version`);
   assert.equal(server.database, database, 'use a disposable fixture database');
-  assert.equal(server.local, true, 'refusing a non-local database');
   assert.ok(server.version >= 160000, 'PostgreSQL 16 or later is required');
   await setupNeonFixture({ query: (sql, args) => client.query(sql, args), exec: sql => client.query(sql) });
 

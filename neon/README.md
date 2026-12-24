@@ -483,8 +483,9 @@ functions, the definer role, ACLs, and forced RLS without reading private rows.
 Run `npm run verify:neon`, `npm run verify:replication-postgres`, and
 `node scripts/verify-neon-postgres.mjs` as appropriate. The last command expects
 an empty `sornio_neon_fixture` database in a dedicated disposable local
-PostgreSQL 16+ cluster; do not run it on a shared, staging, or production cluster
-because exact migrations create cluster-wide roles. See
+PostgreSQL 16+ cluster and `SORNIO_DISPOSABLE_POSTGRES=1`. Use a local Unix socket
+or a loopback address. Do not run it on a shared, tunneled, staging, or production
+cluster because migrations create cluster-wide roles. See
 [the PostgreSQL workflow](../.github/workflows/replication-postgres.yml) for setup.
 The fixture's synthetic identities/sessions cannot qualify the managed provider.
 

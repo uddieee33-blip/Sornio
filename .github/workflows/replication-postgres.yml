@@ -71,7 +71,8 @@ jobs:
         run: node scripts/verify-replication-postgres.mjs
       - name: Verify staged Neon SQL roles on PostgreSQL
         env:
-          PGHOST: localhost
+          SORNIO_DISPOSABLE_POSTGRES: '1'
+          PGHOST: 127.0.0.1
           PGPORT: 5432
           PGUSER: sornio
           PGPASSWORD: sornio-replication-ci
