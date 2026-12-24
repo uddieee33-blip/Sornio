@@ -12,7 +12,7 @@
  *     origin*; the origin hands it to Neon Auth. A browser that talked to the
  *     provider directly would hold the resulting tokens in reach of page script.
  *   • `signOut()` — clears the app session, then the provider session.
- *   • `requestPasswordReset()` — recovery, in two halves.
+ *   • `requestNeonCode()` / `completeNeonCode()` — hosted recovery.
  *
  * Each one carries the double-submit CSRF token the edge requires for a mutating
  * request, and retries exactly once after refreshing that token, because the
@@ -203,13 +203,7 @@ export async function signOut(): Promise<{ ok: boolean; error?: string }> {
   return { ok: true };
 }
 
-export type ResetResult = { ok: boolean; error?: string; message?: string; delivered?: boolean; note?: string };
-
-export async function requestPasswordReset(email: string): Promise<ResetResult> {
-  return submit<ResetResult>('/api/auth/reset', { email }, 'The reset link could not be sent. Try again in a minute.');
-}
-
-
+type ResetResult = { ok: boolean; error?: string; message?: string };
 
 /** Same-origin OTP flow. No provider cookie, code or token is persisted in JS. */
 export async function requestNeonCode(email: string, purpose: 'request-password' | 'request-verification'): Promise<ResetResult> {
