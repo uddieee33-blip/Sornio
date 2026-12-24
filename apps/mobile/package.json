@@ -38,5 +38,11 @@
     "autolinking": {
       "nativeModulesDir": "./modules"
     }
+  },
+  "overrides": {
+    "jest-environment-jsdom": {
+      "jsdom": "27.4.0",
+      "@types/jsdom": "28.0.3"
+    }
   }
 }
