@@ -3,6 +3,7 @@ import { nativeCredentialDigest } from './credential';
 import { requireProjectionGeneration, requirePublisher, requireReader } from './auth';
 import { parseEnvelope, requireExactReplay } from './envelope';
 import { projectEvent } from './project';
+import { RESTORE_MAX_EVENTS, restoreManifestDigest, restoreProjectionDigest, verifyRestoreCandidate, type RestoreCheckpoint, type RestoreEvidence, type RestoreManifest, type RestorePreflight } from './restore';
 import { CloudStore, tenantKey } from './store';
 import { ReplicationError, STREAMS, type DeviceRole, type DigestFn, type IngestAck, type Principal, type StreamName } from './types';
 
@@ -24,15 +25,11 @@ export async function setJwtClaimsLocal(db: SqlDatabase, claims: { business_id: 
   await db.query("SELECT set_config('request.jwt.claims', $1, true)", [JSON.stringify(claims)]);
 }
 
-export async function setJwtClaims(db: SqlDatabase, claims: { business_id: string; role: string }): Promise<void> {
-  await setJwtClaimsLocal(db, claims);
-}
-
 function asIso(value: unknown): string {
   if (value instanceof Date) return value.toISOString();
   const text = String(value);
   const parsed = Date.parse(text);
-  if (!Number.isFinite(parsed)) return new Date(0).toISOString();
+  if (!Number.isFinite(parsed)) throw new ReplicationError('CONFLICT', 'Stored event timestamp is invalid.');
   return new Date(parsed).toISOString();
 }
 
@@ -45,9 +42,9 @@ function pgCode(error: unknown): string {
 
 function asBigInt(value: unknown): bigint {
   if (typeof value === 'bigint') return value;
-  if (typeof value === 'number' && Number.isInteger(value)) return BigInt(value);
+  if (typeof value === 'number' && Number.isSafeInteger(value)) return BigInt(value);
   if (typeof value === 'string' && /^-?(0|[1-9]\d*)$/.test(value)) return BigInt(value);
-  return 0n;
+  throw new ReplicationError('CONFLICT', 'Stored replication integer is invalid.');
 }
 
 type DeviceRow = {
@@ -91,38 +88,11 @@ export async function enrollPrivileged(db: SqlDatabase, principal: Principal): P
   );
 }
 
-export const enrollSql = enrollPrivileged;
-
 export async function revokePrivileged(db: SqlDatabase, deviceId: string): Promise<void> {
   await db.query(`UPDATE native_replication.devices SET revoked = TRUE WHERE device_id = $1`, [deviceId]);
 }
 
-export async function rotatePublisherGeneration(db: SqlDatabase, businessId: string, generation: string): Promise<void> {
-  await db.exec('BEGIN');
-  try {
-    const locked = await db.query<{ business_id: string }>(
-      `SELECT business_id FROM native_replication.businesses WHERE business_id = $1 FOR UPDATE`,
-      [businessId],
-    );
-    if (!locked.rows[0]) throw new ReplicationError('UNAUTHENTICATED', 'This business is not enrolled.');
-    await db.query(
-      `UPDATE native_replication.devices
-       SET restore_generation = $2
-       WHERE business_id = $1 AND role = 'publisher' AND revoked = FALSE`,
-      [businessId, generation],
-    );
-    await db.exec('COMMIT');
-  } catch (error) {
-    try {
-      await db.exec('ROLLBACK');
-    } catch {
-      // already aborted
-    }
-    throw error;
-  }
-}
-
-export async function hydrateFromPostgres(db: SqlDatabase, businessId: string, options?: { role: DeviceRole }): Promise<CloudStore> {
+export async function hydrateFromPostgres(db: SqlDatabase, businessId: string, options?: { role?: DeviceRole; includeHistory?: boolean }): Promise<CloudStore> {
   const store = new CloudStore();
   const restricted = options?.role === 'cashier';
   const canReadPendingRetail = !options?.role || options.role === 'owner' || options.role === 'auditor';
@@ -165,7 +135,7 @@ export async function hydrateFromPostgres(db: SqlDatabase, businessId: string, o
     store.cursorByBusiness.set(businessId, asBigInt(cursor.rows[0].cursor));
     store.projectionGenerationByBusiness.set(businessId, cursor.rows[0].restore_generation);
   }
-  if (!restricted) {
+  if (!restricted && options?.includeHistory !== false) {
     const events = await db.query<{
       operation_id: string;
       payload_sha256: string;
@@ -553,7 +523,7 @@ async function ingestDurableAttempt(
       if (sequence <= last) throw new ReplicationError('DUPLICATE_SEQUENCE', 'Stream sequence already committed.');
       throw new ReplicationError('GAP', 'Stream sequence skipped a gap.');
     }
-    const working = await hydrateFromPostgres(db, publisher.businessId);
+    const working = await hydrateFromPostgres(db, publisher.businessId, { includeHistory: false });
     working.registerDevice(publisher);
     const cursor = working.nextCursor(publisher.businessId);
     projectEvent(working, envelope);
@@ -604,18 +574,6 @@ async function ingestDurableAttempt(
   }
 }
 
-/** @deprecated Hydrating ingest. Prefer ingestDurable. */
-export async function ingestEnvelopeSql(
-  db: SqlDatabase,
-  _store: CloudStore,
-  principal: Principal,
-  raw: unknown,
-  digest: DigestFn,
-  nowMs: number,
-): Promise<IngestAck> {
-  return ingestDurable(db, principal, raw, digest, nowMs);
-}
-
 export async function snapshotFromPostgres(
   db: SqlDatabase,
   principal: Principal,
@@ -629,3 +587,53 @@ export async function snapshotFromPostgres(
 }
 
 export { STREAMS };
+
+/** Administrative, read-only staged preflight; not an authorization to
+ * publish. A later cutover must independently verify evidence and recheck the
+ * checkpoint under a write lock. Always use a transaction-pinned connection. */
+export async function preflightRestoreFromPostgres(
+  db: SqlDatabase, manifest: RestoreManifest, evidence: RestoreEvidence,
+): Promise<RestorePreflight> {
+  // Validate the candidate before fetching tenant history or allocating a snapshot.
+  if (restoreManifestDigest(manifest) !== evidence?.manifestDigest) {
+    throw new ReplicationError('CONFLICT', 'Restore manifest differs from independently verified evidence.');
+  }
+  await db.exec('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+  try {
+    const cursor = await db.query<{ cursor: string; restore_generation: string }>(
+      'SELECT cursor, restore_generation FROM native_replication.projection_cursor WHERE business_id=$1', [manifest.businessId],
+    );
+    if (cursor.rows.length !== 1 || cursor.rows[0].cursor !== manifest.baseCursor ||
+        cursor.rows[0].restore_generation !== manifest.fromGeneration) {
+      throw new ReplicationError('CONFLICT', 'Restore checkpoint changed or is not enrolled.');
+    }
+    const events = await db.query<RestoreCheckpoint['events'][number]>(
+      `SELECT e.stream, e.stream_sequence::text AS "streamSequence", e.operation_id AS "operationId",
+              e.event_type AS "eventType", e.occurred_at::text AS "occurredAtIso",
+              e.payload_sha256 AS "payloadSha256", a.cursor
+       FROM native_replication.events e LEFT JOIN native_replication.acks a
+         ON a.business_id=e.business_id AND a.restore_generation=e.restore_generation
+         AND a.stream=e.stream AND a.operation_id=e.operation_id
+       WHERE e.business_id=$1 AND e.restore_generation=$2
+       ORDER BY a.cursor::numeric NULLS LAST LIMIT $3`,
+      [manifest.businessId, manifest.fromGeneration, RESTORE_MAX_EVENTS + 1],
+    );
+    if (events.rows.length > RESTORE_MAX_EVENTS) {
+      throw new ReplicationError('CONFLICT', 'Restore history exceeds the staged limit.');
+    }
+    const projection = await hydrateFromPostgres(db, manifest.businessId, { includeHistory: false });
+    const heads = Object.fromEntries(STREAMS.map(stream => [
+      stream, (projection.streamHead.get(projection.headKey(manifest.businessId, manifest.fromGeneration, stream)) ?? 0n).toString(),
+    ])) as RestoreCheckpoint['heads'];
+    const result = verifyRestoreCandidate(manifest, {
+      businessId: manifest.businessId, generation: manifest.fromGeneration, cursor: manifest.baseCursor,
+      heads, events: events.rows, projectionDigest: restoreProjectionDigest(projection, manifest.businessId),
+    }, evidence);
+    await db.exec('COMMIT');
+    return result;
+  } catch (error) {
+    try { await db.exec('ROLLBACK'); } catch { /* already aborted */ }
+    if (error instanceof ReplicationError) throw error;
+    throw new Error('Restore preflight temporarily unavailable.');
+  }
+}

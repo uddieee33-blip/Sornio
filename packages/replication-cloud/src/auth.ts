@@ -5,14 +5,15 @@ const ID = /^[A-Za-z0-9_-]{8,80}$/;
 const GENERATION = /^[A-Za-z0-9_-]{1,128}$/;
 
 export function assertPrincipal(principal: Principal, nowMs: number): Principal {
-  if (!ID.test(principal.businessId) || !ID.test(principal.deviceId)) {
+  if (typeof principal.businessId !== 'string' || !ID.test(principal.businessId) ||
+      typeof principal.deviceId !== 'string' || !ID.test(principal.deviceId)) {
     throw new ReplicationError('INVALID_ENVELOPE', 'Device or business identity is invalid.');
   }
-  if (!GENERATION.test(principal.restoreGeneration)) {
+  if (typeof principal.restoreGeneration !== 'string' || !GENERATION.test(principal.restoreGeneration)) {
     throw new ReplicationError('INVALID_ENVELOPE', 'Restore generation is invalid.');
   }
   if (principal.revoked) throw new ReplicationError('REVOKED', 'This device has been revoked.');
-  if (principal.expiresAtMs <= nowMs) throw new ReplicationError('EXPIRED', 'Device credential has expired.');
+  if (!Number.isSafeInteger(principal.expiresAtMs) || !Number.isSafeInteger(nowMs) || principal.expiresAtMs <= nowMs) throw new ReplicationError('EXPIRED', 'Device credential has expired.');
   return principal;
 }
 

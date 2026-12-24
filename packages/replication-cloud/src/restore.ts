@@ -1,0 +1,183 @@
+import { createHash } from 'node:crypto';
+import { eventTypeOf, parseEnvelope } from './envelope';
+import { projectEvent } from './project';
+import { CloudStore } from './store';
+import { ReplicationError, STREAMS, type Envelope, type StreamName } from './types';
+
+const ID = /^[A-Za-z0-9_-]{8,80}$/;
+const GENERATION = /^[A-Za-z0-9_-]{1,128}$/;
+const SHA = /^[a-f0-9]{64}$/;
+const CURSOR = /^(0|[1-9]\d{0,38})$/;
+export const RESTORE_MAX_EVENTS = 10_000;
+const MAX_PAYLOAD_BYTES = 1_048_576;
+const MAX_MANIFEST_PAYLOAD_BYTES = 32 * MAX_PAYLOAD_BYTES;
+type Heads = Record<StreamName, string>;
+type EventIdentity = Pick<Envelope, 'stream' | 'streamSequence' | 'operationId' | 'eventType' | 'occurredAtIso' | 'payloadSha256'>;
+
+export type RestoreManifest = {
+  version: 1;
+  businessId: string;
+  deviceId: string;
+  fromGeneration: string;
+  toGeneration: string;
+  baseCursor: string;
+  heads: Heads;
+  /** Explicit authoritative order, not guessed from timestamps or stream names. */
+  events: unknown[];
+};
+
+export type RestoreCheckpoint = {
+  businessId: string;
+  generation: string;
+  cursor: string;
+  heads: Heads;
+  events: (EventIdentity & { cursor: string })[];
+  projectionDigest: string;
+};
+
+/** These digests must come from independently verified native evidence, not
+ * from the same untrusted request. They are not credentials or signatures. */
+export type RestoreEvidence = { manifestDigest: string; projectionDigest: string };
+export type RestorePreflight = Readonly<{
+  status: 'verified-candidate-only';
+  businessId: string;
+  fromGeneration: string;
+  toGeneration: string;
+  baseCursor: string;
+  heads: Readonly<Heads>;
+  eventCount: number;
+  committedEventCount: number;
+  manifestDigest: string;
+  projectionDigest: string;
+}>;
+
+const sha256 = (value: string): string => createHash('sha256').update(value).digest('hex');
+const emptyHeads = (): Heads => ({ billing: '0', customer: '0', retail: '0', inventory: '0' });
+function deny(message: string): never { throw new ReplicationError('CONFLICT', message); }
+const textMatches = (value: unknown, regexp: RegExp): value is string => typeof value === 'string' && regexp.test(value);
+
+function validHeads(value: unknown): value is Heads {
+  return !!value && typeof value === 'object' && !Array.isArray(value) &&
+    Object.keys(value).length === STREAMS.length &&
+    STREAMS.every(stream => Object.hasOwn(value, stream) && textMatches((value as Heads)[stream], CURSOR));
+}
+
+function instant(value: string): string {
+  if (!Number.isFinite(Date.parse(value))) deny('Restore history contains an invalid timestamp.');
+  return new Date(value).toISOString();
+}
+
+function identity(event: EventIdentity): string[] {
+  return [event.stream, event.streamSequence, event.operationId, event.eventType, instant(event.occurredAtIso), event.payloadSha256];
+}
+
+/** Length-safe JSON framing of fixed-field arrays, in declared event order.
+ * The verified payload digest binds the exact native outbox text. */
+function readManifest(raw: RestoreManifest): { events: Envelope[]; digest: string } {
+  if (!raw || raw.version !== 1 || !textMatches(raw.businessId, ID) || !textMatches(raw.deviceId, ID) ||
+      !textMatches(raw.fromGeneration, GENERATION) || !textMatches(raw.toGeneration, GENERATION) ||
+      raw.fromGeneration === raw.toGeneration || !textMatches(raw.baseCursor, CURSOR) ||
+      !validHeads(raw.heads) || !Array.isArray(raw.events) || raw.events.length > RESTORE_MAX_EVENTS) {
+    deny('Restore manifest is invalid or exceeds the staged limit.');
+  }
+  const hash = createHash('sha256');
+  hash.update(JSON.stringify(['sornio-restore-manifest-v1', raw.businessId, raw.deviceId, raw.fromGeneration,
+    raw.toGeneration, raw.baseCursor, STREAMS.map(stream => raw.heads[stream]), raw.events.length]) + '\n');
+  const heads = emptyHeads();
+  const events: Envelope[] = [];
+  const operations = new Set<string>();
+  let bytes = 0;
+  for (const candidate of raw.events) {
+    if (!candidate || typeof candidate !== 'object') deny('Restore event is missing.');
+    const payloadText = (candidate as Partial<Envelope>).payloadText;
+    if (typeof payloadText !== 'string' || Buffer.byteLength(payloadText) > MAX_PAYLOAD_BYTES) {
+      deny('Restore requires bounded exact native outbox text.');
+    }
+    bytes += Buffer.byteLength(payloadText);
+    if (bytes > MAX_MANIFEST_PAYLOAD_BYTES) deny('Restore manifest exceeds the staged byte limit.');
+    const event = parseEnvelope(candidate, sha256);
+    if (event.businessId !== raw.businessId || event.deviceId !== raw.deviceId || event.restoreGeneration !== raw.toGeneration ||
+        event.eventType !== eventTypeOf(event.payload)) deny('Restore event identity or type differs from the manifest.');
+    if (BigInt(event.streamSequence) !== BigInt(heads[event.stream]) + 1n) deny('Restore stream is not contiguous.');
+    const key = event.stream + '|' + event.operationId;
+    if (operations.has(key)) deny('Restore repeats a stream operation.');
+    operations.add(key);
+    heads[event.stream] = event.streamSequence;
+    hash.update(JSON.stringify(identity(event)) + '\n');
+    events.push(event);
+  }
+  if (STREAMS.some(stream => heads[stream] !== raw.heads[stream])) deny('Restore manifest stream heads do not match its events.');
+  return { events, digest: hash.digest('hex') };
+}
+
+/** Useful for a future trusted exporter. Computing this digest is not proof of
+ * native completeness and must not be used to self-authorize a request. */
+export function restoreManifestDigest(manifest: RestoreManifest): string {
+  return readManifest(manifest).digest;
+}
+
+function canonical(value: unknown): unknown {
+  if (typeof value === 'bigint') return value.toString();
+  if (Array.isArray(value)) return value.map(canonical);
+  if (value && typeof value === 'object') {
+    const row = value as Record<string, unknown>;
+    return Object.fromEntries(Object.keys(row).sort().map(key => [
+      key, key.endsWith('Iso') && typeof row[key] === 'string' ? instant(row[key]) : canonical(row[key]),
+    ]));
+  }
+  return value;
+}
+
+/** Every projected row and statement, not just aggregate sales totals.
+ * Ignores map insertion order and equivalent timestamp formatting. */
+export function restoreProjectionDigest(store: CloudStore, businessId: string): string {
+  if (store.customerDataRestricted) deny('A restricted projection cannot verify a restore.');
+  const prefix = businessId + '|';
+  const rows = <T>(map: Map<string, T>) => [...map.entries()].filter(([key]) => key.startsWith(prefix))
+    .sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0);
+  const statements = rows(store.statements).map(([key, lines]) => [key, [...lines].sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0)]);
+  return sha256(JSON.stringify(canonical([
+    'sornio-restore-projection-v1', businessId, rows(store.invoices), rows(store.pendingRetail),
+    rows(store.inventory), rows(store.customers), statements,
+  ])));
+}
+
+/** Pure, isolated, no-loss restore preflight. Never mutates the checkpoint,
+ * existing store, devices, acknowledgements or generation. */
+export function verifyRestoreCandidate(manifest: RestoreManifest, checkpoint: RestoreCheckpoint, evidence: RestoreEvidence): RestorePreflight {
+  const { events, digest } = readManifest(manifest);
+  if (!evidence || !textMatches(evidence.manifestDigest, SHA) || !textMatches(evidence.projectionDigest, SHA) ||
+      digest !== evidence.manifestDigest) deny('Restore manifest differs from independently verified evidence.');
+  if (checkpoint.businessId !== manifest.businessId || checkpoint.generation !== manifest.fromGeneration ||
+      checkpoint.cursor !== manifest.baseCursor || !validHeads(checkpoint.heads) ||
+      !textMatches(checkpoint.projectionDigest, SHA) || !Array.isArray(checkpoint.events) ||
+      checkpoint.events.length > events.length) deny('Restore does not match the committed checkpoint.');
+  const committedHeads = emptyHeads();
+  const rebuilt = new CloudStore();
+  const startCursor = BigInt(checkpoint.cursor) - BigInt(checkpoint.events.length);
+  if (startCursor < 0n || checkpoint.events.length === 0) deny('Restore requires a complete committed history.');
+  for (const [index, prior] of checkpoint.events.entries()) {
+    const event = events[index];
+    if (prior.cursor !== (startCursor + BigInt(index) + 1n).toString() ||
+        JSON.stringify(identity(prior)) !== JSON.stringify(identity(event))) {
+      deny('Restore omits, reorders or changes a committed event; manual recovery required.');
+    }
+    committedHeads[event.stream] = event.streamSequence;
+    projectEvent(rebuilt, event);
+  }
+  if (STREAMS.some(stream => committedHeads[stream] !== checkpoint.heads[stream])) deny('Committed stream heads do not match immutable history.');
+  if (restoreProjectionDigest(rebuilt, manifest.businessId) !== checkpoint.projectionDigest) {
+    deny('Committed history does not reproduce the existing projection.');
+  }
+  for (const event of events.slice(checkpoint.events.length)) projectEvent(rebuilt, event);
+  if (rebuilt.pendingRetail.size || [...rebuilt.invoices.values()].some(row => row.allocation !== 'posted')) {
+    deny('Restored projection contains unresolved retail allocations.');
+  }
+  const projectionDigest = restoreProjectionDigest(rebuilt, manifest.businessId);
+  if (projectionDigest !== evidence.projectionDigest) deny('Rebuilt projection differs from independently verified native state.');
+  return Object.freeze({
+    status: 'verified-candidate-only', businessId: manifest.businessId, fromGeneration: manifest.fromGeneration,
+    toGeneration: manifest.toGeneration, baseCursor: manifest.baseCursor, heads: Object.freeze({ ...manifest.heads }),
+    eventCount: events.length, committedEventCount: checkpoint.events.length, manifestDigest: digest, projectionDigest,
+  });
+}
