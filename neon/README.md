@@ -489,6 +489,16 @@ cluster because migrations create cluster-wide roles. See
 [the PostgreSQL workflow](../.github/workflows/replication-postgres.yml) for setup.
 The fixture's synthetic identities/sessions cannot qualify the managed provider.
 
+**Local evidence additions, not a protocol change.** The owner-only native
+capture also computes a bounded logical-row digest inside the same read
+transaction after archive journal checks. It covers local tables outside the
+cloud projectors, including purchasing. The digest is not serialized into v1
+portable evidence: it describes the source database, including recovery and
+audit state, not a cloud projection or parity after a generation-changing
+restore. The staged web sign-out now distinguishes acknowledged local cookie
+removal from provider revocation. A simulated provider response can check that
+contract but cannot prove that a real provider session stopped working.
+
 **Still required on authorized staging:** an isolated Neon branch and restricted
 runtime login, a trusted HTTPS origin and real account-holder verification,
 password reset, sign-in/out and revocation, owner step-up, a second tenant for
