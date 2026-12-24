@@ -255,7 +255,7 @@ export default function ProductsPage() {
         actions={<Badge tone="brand" dot>{state.products.length} items</Badge>}
       />
 
-      <div className="grid gap-6 xl:grid-cols-[0.9fr_1.1fr]">
+      <div className="grid gap-6 2xl:grid-cols-[0.9fr_1.1fr]">
         {/* Add item */}
         <div className="space-y-6">
         {portal.capture.channels.includes('barcode') ? (
@@ -389,21 +389,21 @@ export default function ProductsPage() {
                 value={query}
                 onChange={setQuery}
                 placeholder="Search name, SKU, supplier…"
-                className="w-full sm:w-56"
+                className="w-full sm:w-80 sm:shrink-0"
                 compact
               />
             </div>
           </div>
 
           <div className="mb-4 flex flex-wrap items-center gap-2 text-xs">
-            <Select aria-label="Category" value={categoryFilter} onChange={(e) => setCategoryFilter(e.target.value)} compact className="w-auto min-w-32 px-2.5 py-1.5 text-xs font-semibold text-stone-700">
+            <Select aria-label="Category" value={categoryFilter} onChange={(e) => setCategoryFilter(e.target.value)} compact className="!w-auto min-w-32 px-2.5 py-1.5 text-xs font-semibold text-stone-700">
               <option value="all">All categories</option>
               {categories.map((category) => <option key={category} value={category}>{category}</option>)}
             </Select>
-            <Select aria-label="Status" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} compact className="w-auto min-w-28 px-2.5 py-1.5 text-xs font-semibold text-stone-700">
+            <Select aria-label="Status" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} compact className="!w-auto min-w-28 px-2.5 py-1.5 text-xs font-semibold text-stone-700">
               <option value="all">Any status</option><option value="Active">Active</option><option value="Inactive">Inactive</option>
             </Select>
-            <Select aria-label={sortKey === 'name' ? 'Sort: Name' : sortKey === 'sellingPrice' ? 'Sort: Price' : sortKey === 'stock' ? 'Sort: Stock' : 'Sort: Margin'} value={sortKey} onChange={(e) => setSortKey(e.target.value as SortKey)} compact className="w-auto min-w-32 px-2.5 py-1.5 text-xs font-semibold text-stone-700">
+            <Select aria-label={sortKey === 'name' ? 'Sort: Name' : sortKey === 'sellingPrice' ? 'Sort: Price' : sortKey === 'stock' ? 'Sort: Stock' : 'Sort: Margin'} value={sortKey} onChange={(e) => setSortKey(e.target.value as SortKey)} compact className="!w-auto min-w-32 px-2.5 py-1.5 text-xs font-semibold text-stone-700">
               <option value="name">Sort: Name</option>
               <option value="sellingPrice">Sort: Price</option>
               <option value="stock">Sort: Stock</option>

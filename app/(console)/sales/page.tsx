@@ -136,7 +136,7 @@ export default function SalesPage() {
 
           <div className="space-y-4">
             {lines.length === 0 ? (
-              <div className="rounded-2xl border-2 border-dashed border-stone-200 p-8 text-center">
+              <div className="rounded-xl border border-dashed border-stone-200 p-6 text-center">
                 <ShoppingCart size={28} className="mx-auto text-stone-600" />
                 <p className="mt-2 text-sm text-stone-600">No items on this bill yet. Tap Add line to begin.</p>
                 {sellableProducts.length === 0 ? (
@@ -180,7 +180,7 @@ export default function SalesPage() {
             })}
           </div>
 
-          <div className="mt-5 space-y-4 rounded-2xl bg-stone-50 p-4 ring-1 ring-inset ring-stone-200">
+          <div className="mt-5 space-y-4 rounded-xl bg-stone-50 p-4 ring-1 ring-inset ring-stone-200">
             <Field>
               <FieldLabel htmlFor="sale-customer">Customer (optional)</FieldLabel>
               <TextInput id="sale-customer" value={customerName} onChange={(e) => setCustomerName(e.target.value)} placeholder="Walk-in customer" />
@@ -190,7 +190,7 @@ export default function SalesPage() {
                 <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-stone-600">Payment method</p>
                 <div role="group" aria-label="Payment method" className="flex flex-wrap gap-2">
                   {METHODS.map((option) => (
-                    <button key={option} type="button" aria-pressed={method === option} onClick={() => { setMethod(option); setLimitHit(false); }} className={`min-h-11 rounded-full px-3.5 py-2 text-xs font-semibold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500 ${method === option ? 'bg-brand-gradient text-white shadow-glow-sm' : 'bg-stone-50 text-stone-600 ring-1 ring-inset ring-stone-200 hover:text-stone-900'}`}>
+                    <button key={option} type="button" aria-pressed={method === option} onClick={() => { setMethod(option); setLimitHit(false); }} className={`min-h-11 rounded-lg px-3.5 py-2 text-xs font-semibold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500 ${method === option ? 'bg-brand-gradient text-white' : 'bg-stone-50 text-stone-600 ring-1 ring-inset ring-stone-200 hover:text-stone-900'}`}>
                       {option}
                     </button>
                   ))}

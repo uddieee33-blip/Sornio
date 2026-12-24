@@ -103,7 +103,7 @@ function BillingWorkspace() {
       cell: (invoice) => invoiceBalance(invoice, state.paymentRecords) > 0 ? (
         <button
           onClick={() => { setSelectedId(invoice.id); setCollectingId(invoice.id); }}
-          className="inline-flex min-h-11 items-center gap-1 rounded-full bg-emerald-500/15 px-3 py-1.5 text-xs font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-500/30 transition hover:bg-emerald-500/25 active:scale-95"
+          className="inline-flex min-h-11 items-center gap-1 rounded-lg bg-emerald-500/15 px-3 py-1.5 text-xs font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-500/30 transition hover:bg-emerald-500/25"
         >
           <HandCoins size={12} /> Collect
         </button>

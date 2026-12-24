@@ -41,7 +41,7 @@ export type FieldLabelProps = {
 
 export function FieldLabel({ htmlFor, required = false, children, className = '' }: FieldLabelProps) {
   return (
-    <label htmlFor={htmlFor} className={`block text-xs font-semibold uppercase tracking-wide text-stone-600 ${className}`}>
+    <label htmlFor={htmlFor} className={`block text-xs font-medium tracking-normal text-stone-600 ${className}`}>
       {children}
       {required ? <span className="ml-0.5 text-red-600" aria-hidden="true">*</span> : null}
     </label>
@@ -50,5 +50,5 @@ export function FieldLabel({ htmlFor, required = false, children, className = ''
 
 /** Fieldset equivalent of `FieldLabel`, for grouped choices. */
 export function FieldLegend({ children, className = '' }: { children: ReactNode; className?: string }) {
-  return <legend className={`block text-xs font-semibold uppercase tracking-wide text-stone-600 ${className}`}>{children}</legend>;
+  return <legend className={`block text-xs font-medium tracking-normal text-stone-600 ${className}`}>{children}</legend>;
 }

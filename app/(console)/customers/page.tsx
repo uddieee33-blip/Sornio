@@ -134,7 +134,7 @@ export default function CustomersPage() {
               onChange={setQuery}
               aria-label="Search name, phone, UPI…"
               placeholder="Search name, phone, UPI…"
-              className="w-56"
+              className="w-full sm:w-72 sm:shrink-0"
               compact
             />
           </div>
@@ -174,7 +174,7 @@ export default function CustomersPage() {
                   <div className="mt-3.5 flex items-center justify-between gap-2 text-xs">
                     {hasUpi ? (
                       <span
-                        className="rounded-full px-2.5 py-1 font-semibold ring-1 ring-inset"
+                        className="max-w-full truncate rounded-lg px-2.5 py-1 font-semibold ring-1 ring-inset"
                         style={{
                           color: accent,
                           background: `${accent}14`,

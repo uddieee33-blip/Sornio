@@ -8,6 +8,7 @@ import { ArrowDownToLine, Store } from 'lucide-react';
 import { AppearanceMenu } from '@/components/theme/appearance-menu';
 import { AccountRow } from '@/components/layout/account-menu';
 import { NavigationSections } from '@/components/layout/navigation-sections';
+import { DailyShortcuts } from '@/components/layout/daily-shortcuts';
 import type { RenderedIdentity } from '@/lib/auth/identity';
 import { useDukaanStore } from '@/lib/store';
 
@@ -37,6 +38,8 @@ export function Sidebar({ identity = null }: { identity?: RenderedIdentity | nul
           <p className="mt-1 truncate text-[11px] text-stone-500">{portal.name}</p>
         </div>
       </div>
+
+      <DailyShortcuts />
 
       <nav aria-label="Main navigation" className="relative min-h-0 flex-1 overflow-y-auto px-3 pb-4">
         <NavigationSections

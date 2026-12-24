@@ -60,7 +60,7 @@ function stamp(at: string) {
 function MovementRow({ movement, showItem = false }: { movement: StockMovement; showItem?: boolean }) {
   const outgoing = movement.delta < 0;
   return (
-    <li className="flex items-start gap-3 rounded-xl border border-stone-200 bg-stone-50/70 p-3">
+    <li className="flex items-start gap-3 border-b border-stone-100 py-3 last:border-b-0">
       <span
         className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${
           outgoing ? 'bg-amber-500/10 text-amber-700' : 'bg-emerald-500/10 text-emerald-700'
@@ -136,41 +136,46 @@ export default function InventoryPage() {
         }
       />
 
-      {/* What the ledger is, in the owner's own terms, before the numbers. */}
-      <Card className="animate-fade-up mb-6">
-        <CardTitle icon={<ClipboardList size={16} />}>How stock moves here</CardTitle>
-        <div className="mt-4 grid gap-3 sm:grid-cols-3">
-          {[
-            { step: '1', title: 'You add the item', body: 'Type the count you actually have — say 108 packets of kidney beans. That becomes the opening line.' },
-            { step: '2', title: 'Someone buys three', body: 'The sale writes −3 and shows you 108 → 105 at the counter, at that moment.' },
-            { step: '3', title: 'Every change leaves a line', body: 'Sales, deliveries, and your own re-counts. The last balance is the number on the shelf.' },
-          ].map((item) => (
-            <div key={item.step} className="rounded-xl border border-stone-200 bg-stone-50/70 p-4">
-              <span className="flex h-6 w-6 items-center justify-center rounded-full bg-brand-500/15 text-xs font-bold text-brand-700">{item.step}</span>
-              <p className="mt-2 text-sm font-semibold text-stone-900">{item.title}</p>
-              <p className="mt-1 text-xs text-stone-600">{item.body}</p>
-            </div>
-          ))}
-        </div>
-        <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-stone-600">
-          <span className="inline-flex items-center gap-1.5">
-            <ShieldCheck size={14} className="text-emerald-600" />
-            {check.items} item{check.items === 1 ? '' : 's'} tracked · {check.movements} movement{check.movements === 1 ? '' : 's'} on file
-          </span>
-          {!check.ok ? (
-            <span className="inline-flex items-center gap-1.5 text-amber-700">
-              <TriangleAlert size={14} />
-              {check.mismatches.map((mismatch) => `${mismatch.name} (screen ${formatUnits(mismatch.onHand)} vs ledger ${formatUnits(mismatch.ledgerBalance)})`).join(', ')}
+      {/* Keep the explanation available without pushing the shelf out of view. */}
+      <details className="inventory-guide mb-5 rounded-xl border border-stone-200 bg-white">
+        <summary className="flex min-h-12 cursor-pointer items-center gap-2 p-4 text-sm font-semibold text-stone-900">
+          <ClipboardList size={16} aria-hidden="true" /> How stock moves here
+          <span className="ml-auto text-stone-400" aria-hidden="true">⌄</span>
+        </summary>
+        <div className="border-t border-stone-100 p-4">
+          <div className="grid gap-3 sm:grid-cols-3">
+            {[
+              { step: '1', title: 'You add the item', body: 'Type the count you actually have — say 108 packets of kidney beans. That becomes the opening line.' },
+              { step: '2', title: 'Someone buys three', body: 'The sale writes −3 and shows you 108 → 105 at the counter, at that moment.' },
+              { step: '3', title: 'Every change leaves a line', body: 'Sales, deliveries, and your own re-counts. The last balance is the number on the shelf.' },
+            ].map((item) => (
+              <div key={item.step} className="rounded-lg bg-stone-50 p-3">
+                <span className="flex h-6 w-6 items-center justify-center rounded-full bg-brand-500/15 text-xs font-bold text-brand-700">{item.step}</span>
+                <p className="mt-2 text-sm font-semibold text-stone-900">{item.title}</p>
+                <p className="mt-1 text-xs text-stone-600">{item.body}</p>
+              </div>
+            ))}
+          </div>
+          <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-stone-600">
+            <span className="inline-flex items-center gap-1.5">
+              <ShieldCheck size={14} className="text-emerald-600" />
+              {check.items} item{check.items === 1 ? '' : 's'} tracked · {check.movements} movement{check.movements === 1 ? '' : 's'} on file
             </span>
-          ) : null}
-          {check.unchained.length > 0 ? (
-            <span className="inline-flex items-center gap-1.5 text-stone-500">
-              <TriangleAlert size={14} />
-              No history on file for {check.unchained.join(', ')} — the figure is right, but it predates the ledger.
-            </span>
-          ) : null}
+            {!check.ok ? (
+              <span className="inline-flex items-center gap-1.5 text-amber-700">
+                <TriangleAlert size={14} />
+                {check.mismatches.map((mismatch) => `${mismatch.name} (screen ${formatUnits(mismatch.onHand)} vs ledger ${formatUnits(mismatch.ledgerBalance)})`).join(', ')}
+              </span>
+            ) : null}
+            {check.unchained.length > 0 ? (
+              <span className="inline-flex items-center gap-1.5 text-stone-500">
+                <TriangleAlert size={14} />
+                No history on file for {check.unchained.join(', ')} — the figure is right, but it predates the ledger.
+              </span>
+            ) : null}
+          </div>
         </div>
-      </Card>
+      </details>
 
       {products.length > 0 ? (
         <div className="mb-4 flex flex-wrap items-center gap-3">
@@ -257,7 +262,7 @@ export default function InventoryPage() {
                 </button>
                 {open ? (
                   history.length > 0 ? (
-                    <ul className="mt-3 space-y-2">
+                    <ul className="mt-3">
                       {history.slice(0, 8).map((movement) => (
                         <MovementRow key={movement.id} movement={movement} />
                       ))}
@@ -300,7 +305,7 @@ export default function InventoryPage() {
             <Link href="/products" className="font-semibold text-brand-600 hover:underline">the catalog</Link> and it appears here.
           </p>
         ) : (
-          <ul className="mt-4 space-y-2">
+          <ul className="mt-4">
             {visibleRecent.map((movement) => (
               <MovementRow key={movement.id} movement={movement} showItem />
             ))}

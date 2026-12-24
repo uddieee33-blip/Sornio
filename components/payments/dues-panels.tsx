@@ -2,6 +2,7 @@
 
 import { useId, useMemo, useState } from 'react';
 import { Card, CardTitle } from '@/components/ui/Card';
+import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import { Field, FieldLabel } from '@/components/ui/Field';
 import { Message } from '@/components/ui/Message';
@@ -98,13 +99,9 @@ export function CollectDuesPanel() {
               className="mt-1.5"
             />
           </Field>
-          <button
-            type="button"
-            onClick={submit}
-            className="rounded-xl bg-stone-900 px-4 py-2 text-sm font-semibold text-white hover:bg-stone-800"
-          >
+          <Button type="button" onClick={submit} className="whitespace-nowrap">
             Record payment
-          </button>
+          </Button>
         </div>
       ) : (
         <p className="text-sm text-stone-600">Credit sales and opening balances appear here until they are paid.</p>
@@ -191,13 +188,9 @@ export function PaySupplierPanel() {
               placeholder="Supplier name"
             />
           </Field>
-          <button
-            type="button"
-            onClick={submit}
-            className="rounded-xl bg-stone-900 px-4 py-2 text-sm font-semibold text-white hover:bg-stone-800"
-          >
+          <Button type="button" onClick={submit} className="whitespace-nowrap">
             Record payment
-          </button>
+          </Button>
         </div>
       ) : (
         <p className="text-sm text-stone-600">Deliveries received on credit appear here until they are paid.</p>

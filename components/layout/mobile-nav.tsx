@@ -12,6 +12,7 @@ import { PORTAL_ICONS } from '@/lib/portals/icons';
 import { AppearanceMenu } from '@/components/theme/appearance-menu';
 import { AccountRow } from '@/components/layout/account-menu';
 import { NavigationSections } from '@/components/layout/navigation-sections';
+import { DailyShortcuts } from '@/components/layout/daily-shortcuts';
 import type { RenderedIdentity } from '@/lib/auth/identity';
 
 export function MobileNav({
@@ -104,9 +105,9 @@ export function MobileNav({
         aria-labelledby="mobile-navigation-title"
         ref={panelRef}
         tabIndex={-1}
-        className={`absolute inset-y-0 left-0 flex w-[min(20rem,calc(100vw-2rem))] flex-col border-r border-stone-200 bg-panel shadow-float ${leaving ? 'animate-slide-out-left' : 'animate-slide-in-left'}`}
+        className={`absolute inset-y-0 left-0 flex w-[min(20rem,calc(100vw-2rem))] flex-col overflow-y-auto border-r border-stone-200 bg-panel shadow-float ${leaving ? 'animate-slide-out-left' : 'animate-slide-in-left'}`}
       >
-        <div className="flex items-center justify-between border-b border-stone-200 px-5 py-4">
+        <div className="flex shrink-0 items-center justify-between border-b border-stone-200 px-5 py-4">
           <Link href="/home" onClick={onClose} className="flex items-center gap-3">
             <BrandIcon size={40} className="h-10 w-10 shrink-0 rounded-xl shadow-card" />
             <span>
@@ -129,7 +130,7 @@ export function MobileNav({
           </button>
         </div>
 
-        <div className="mx-4 mt-4 flex items-start gap-3 rounded-xl bg-stone-50 p-3.5 ring-1 ring-inset ring-stone-200">
+        <div className="mx-4 mt-4 flex shrink-0 items-start gap-3 rounded-xl bg-stone-50 p-3.5 ring-1 ring-inset ring-stone-200">
           <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-stone-100 text-stone-700">
             <PortalIcon size={17} strokeWidth={2.2} />
           </span>
@@ -139,7 +140,9 @@ export function MobileNav({
           </div>
         </div>
 
-        <nav aria-label="Main navigation" className="flex-1 overflow-y-auto px-4 py-5">
+        <DailyShortcuts onNavigate={onClose} />
+
+        <nav aria-label="Main navigation" className="shrink-0 px-4 py-5">
           <NavigationSections
             key={portal.id}
             sections={nav}
@@ -150,7 +153,7 @@ export function MobileNav({
           />
         </nav>
 
-        <div className="space-y-2 border-t border-stone-200 p-4">
+        <div className="shrink-0 space-y-2 border-t border-stone-200 p-4">
           {/* The drawer is the only menu there is on a phone, so appearance
               has to be in it rather than four taps away in Settings. */}
           <AppearanceMenu variant="row" placement="above" />

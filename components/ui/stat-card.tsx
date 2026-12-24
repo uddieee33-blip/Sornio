@@ -107,31 +107,31 @@ export function StatCard({
       className="workspace-stat surface-card relative min-w-0 rounded-2xl bg-white p-5 ring-1 ring-stone-200"
     >
       <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <p className="text-[13px] font-medium text-stone-600">{label}</p>
-          {countable ? (
-            <AnimatedNumber
-              value={numeric}
-              format={format}
-              sensitive={sensitive}
-              className="workspace-stat-value mt-2 block text-2xl font-semibold tracking-tight text-stone-900 tabular-nums"
-            />
-          ) : (
-            <p
-              data-sensitive={sensitive || undefined}
-              className="workspace-stat-value mt-2 text-2xl font-semibold tracking-tight text-stone-900 tabular-nums"
-            >
-              {value}
-            </p>
-          )}
-        </div>
+        <p className="min-w-0 text-[13px] font-medium text-stone-600">{label}</p>
         {Icon ? (
           <span
-            className={`workspace-stat-icon flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ring-1 ring-inset ${chipTones[tone]}`}
+            className={`workspace-stat-icon flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ring-1 ring-inset ${chipTones[tone]}`}
           >
-            <Icon size={19} strokeWidth={2.2} />
+            <Icon size={18} strokeWidth={2.1} />
           </span>
         ) : null}
+      </div>
+      <div className="mt-2 min-w-0">
+        {countable ? (
+          <AnimatedNumber
+            value={numeric}
+            format={format}
+            sensitive={sensitive}
+            className="workspace-stat-value block whitespace-nowrap font-semibold tracking-tight text-stone-900 tabular-nums"
+          />
+        ) : (
+          <p
+            data-sensitive={sensitive || undefined}
+            className="workspace-stat-value whitespace-nowrap font-semibold tracking-tight text-stone-900 tabular-nums"
+          >
+            {value}
+          </p>
+        )}
       </div>
 
       <div className="mt-3 flex h-9 items-end justify-between gap-3">

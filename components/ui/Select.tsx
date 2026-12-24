@@ -17,11 +17,11 @@ export type SelectProps = SelectHTMLAttributes<HTMLSelectElement> & {
 };
 
 export function Select({ compact = false, className = '', ...props }: SelectProps) {
-  const density = compact ? 'min-h-11 px-3 py-2 text-sm' : 'min-h-11 px-3 py-2.5 text-sm';
+  const density = compact ? 'min-h-11 px-2.5 py-2 text-sm' : 'min-h-11 px-3 py-2.5 text-sm';
   return (
     <select
       {...props}
-      className={`w-full min-w-0 rounded-xl border border-stone-200 bg-stone-50 text-stone-900 outline-hidden transition focus:border-brand-500 focus:ring-2 focus:ring-focus ${density} ${className}`}
+      className={`w-full min-w-0 rounded-lg border border-stone-300 bg-white text-stone-900 outline-hidden transition focus:border-brand-500 focus:ring-2 focus:ring-focus ${density} ${className}`}
     />
   );
 }

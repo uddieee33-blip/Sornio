@@ -57,16 +57,16 @@ export function DataTable<T>({
   onRowClick,
 }: DataTableProps<T>) {
   return (
-    <div className="overflow-x-auto rounded-2xl border border-stone-200">
-      <table className={`min-w-full border-collapse text-left text-sm ${className}`}>
+    <div className="overflow-x-auto rounded-xl border border-stone-200 bg-white">
+      <table className={`min-w-full border-collapse text-left text-[13px] ${className}`}>
         {caption ? <caption className="sr-only">{caption}</caption> : null}
-        <thead className="bg-stone-50 text-[11px] uppercase tracking-wide text-stone-600">
+        <thead className="bg-stone-50 text-xs normal-case tracking-normal text-stone-600">
           <tr>
             {columns.map((column, index) => (
               <th
                 key={index}
                 scope="col"
-                className={`px-4 py-3 font-semibold ${column.align === 'right' ? 'text-right' : column.align === 'center' ? 'text-center' : ''}`}
+                className={`px-4 py-2.5 font-semibold ${column.align === 'right' ? 'text-right' : column.align === 'center' ? 'text-center' : ''}`}
               >
                 {column.header}
               </th>
@@ -84,13 +84,13 @@ export function DataTable<T>({
             rows.map((row, index) => (
               <tr
                 key={rowKey ? rowKey(row, index) : index}
-                className={`border-t border-stone-200 ${rowClassName ? rowClassName(row, index) : ''}`}
+                className={`border-t border-stone-100 ${rowClassName ? rowClassName(row, index) : ''}`}
                 onClick={onRowClick ? () => onRowClick(row, index) : undefined}
               >
                 {columns.map((column, columnIndex) => (
                   <td
                     key={columnIndex}
-                    className={`px-4 py-3 ${column.align === 'right' ? 'text-right' : column.align === 'center' ? 'text-center' : ''} ${column.className ?? ''}`}
+                    className={`px-4 py-3 align-top ${column.align === 'right' ? 'text-right' : column.align === 'center' ? 'text-center' : ''} ${column.className ?? ''}`}
                   >
                     {column.cell(row, index)}
                   </td>

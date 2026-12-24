@@ -408,14 +408,14 @@ export default function ScanStationPage() {
                 </ul>
               )}
 
-              <div className="mt-4 space-y-3 rounded-2xl bg-stone-50 p-4 ring-1 ring-inset ring-stone-200">
+              <div className="mt-4 space-y-3 rounded-xl bg-stone-50 p-4 ring-1 ring-inset ring-stone-200">
                 <div className="flex flex-wrap gap-2">
                   {METHODS.map((option) => (
                     <button
                       key={option}
                       type="button"
                       onClick={() => setMethod(option)}
-                      className={`rounded-full px-3 py-1.5 text-[11px] font-semibold transition ${
+                      className={`min-h-11 rounded-lg px-3 py-2 text-xs font-semibold transition ${
                         method === option ? 'bg-portal-gradient text-white' : 'bg-white text-stone-600 ring-1 ring-inset ring-stone-200 hover:text-stone-900'
                       }`}
                     >
@@ -522,7 +522,7 @@ export default function ScanStationPage() {
                   })}
                 </ul>
               )}
-              <div className="mt-4 flex flex-col gap-3 rounded-2xl bg-stone-50 p-4 ring-1 ring-inset ring-stone-200 sm:flex-row sm:items-end">
+              <div className="mt-4 flex flex-col gap-3 rounded-xl bg-stone-50 p-4 ring-1 ring-inset ring-stone-200 sm:flex-row sm:items-end">
                 <div className="flex-1">
                   <Field>
                     <FieldLabel htmlFor={`${fieldId}-supplier`}>Supplier (optional)</FieldLabel>
@@ -642,7 +642,7 @@ export default function ScanStationPage() {
               <p className="mt-2.5 text-xs leading-relaxed text-stone-600">{lastResult.reason}</p>
 
               {lastResult.status === 'unmatched' ? (
-                <div className="mt-4 space-y-3 rounded-2xl bg-stone-50 p-3.5 ring-1 ring-inset ring-stone-200">
+                <div className="mt-4 space-y-3 rounded-xl bg-stone-50 p-3.5 ring-1 ring-inset ring-stone-200">
                   <p className="text-[11px] font-bold uppercase tracking-wide text-stone-600">What next?</p>
                   {lastResult.suggestions.length > 0 ? (
                     <div>

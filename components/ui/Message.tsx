@@ -45,7 +45,7 @@ export function Message({ tone, children, actions, variant = 'feedback', classNa
     info: 'border-sky-500/20 bg-sky-500/[0.07] text-sky-700',
   };
   const styles = variant === 'card' ? cardStyles[tone] : feedbackStyles[tone];
-  const frame = variant === 'card' ? 'rounded-2xl border text-sm' : 'rounded-xl px-3 py-2.5 text-sm';
+  const frame = variant === 'card' ? 'rounded-xl border text-sm' : 'rounded-lg px-3 py-2 text-sm';
   return (
     <div
       role={tone === 'error' ? 'alert' : 'status'}

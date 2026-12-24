@@ -6,6 +6,7 @@ import { useState } from 'react';
 import { ArrowDownRight, ArrowLeftRight, ArrowUpRight, Layers, Package, Receipt, Wallet } from 'lucide-react';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { Card } from '@/components/ui/Card';
+import { Button } from '@/components/ui/Button';
 import { Badge, type BadgeTone } from '@/components/ui/Badge';
 import { DataTable, type DataTableColumn } from '@/components/ui/DataTable';
 import { Select } from '@/components/ui/Select';
@@ -47,6 +48,7 @@ export default function TransactionsPage() {
   const { allows } = usePortal();
   const [filter, setFilter] = useState<FilterId>('all');
   const [account, setAccount] = useState('all');
+  const [limit, setLimit] = useState(25);
 
   // Only offer the tabs this console has records for.
   const filters: FilterId[] = [
@@ -117,7 +119,7 @@ export default function TransactionsPage() {
         {filters.map((item) => (
           <button
             key={item}
-            onClick={() => setFilter(item)}
+            onClick={() => { setFilter(item); setLimit(25); }}
             className={`rounded-full px-3.5 py-1.5 text-xs font-semibold ring-1 ring-inset transition ${filter === item ? 'bg-brand-500/15 text-brand-600 ring-brand-400/30' : 'text-stone-600 ring-stone-200 hover:bg-stone-50 hover:text-stone-700'}`}
           >
             {filterLabels[item]}
@@ -127,7 +129,7 @@ export default function TransactionsPage() {
           <Select
             aria-label="Account"
             value={account}
-            onChange={(e) => setAccount(e.target.value)}
+            onChange={(e) => { setAccount(e.target.value); setLimit(25); }}
           >
             <option value="all">All accounts</option>
             {Object.entries(accountLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
@@ -139,7 +141,7 @@ export default function TransactionsPage() {
         <DataTable
           caption={<>Transactions</>}
           columns={transactionColumns}
-          rows={visible.slice(0, 60)}
+          rows={visible.slice(0, limit)}
           rowKey={(tx) => tx.id}
           rowClassName={() => 'transition hover:bg-stone-50'}
         />
@@ -148,10 +150,11 @@ export default function TransactionsPage() {
         ) : null}
       </Card>
 
-      <div className="mt-4 flex items-center gap-4 text-xs text-stone-600">
+      <div className="mt-4 flex flex-wrap items-center gap-4 text-xs text-stone-600">
         <span className="flex items-center gap-1.5"><ArrowUpRight size={13} className="text-emerald-700" /> money in</span>
         <span className="flex items-center gap-1.5"><ArrowDownRight size={13} className="text-red-700" /> money out</span>
-        <span className="ml-auto">Showing {Math.min(visible.length, 60)} of {visible.length}</span>
+        <span>Showing {Math.min(visible.length, limit)} of {visible.length}</span>
+        {visible.length > limit ? <Button variant="secondary" onClick={() => setLimit(visible.length)} className="ml-auto min-h-9 px-3 py-1.5 text-xs">View all</Button> : null}
       </div>
     </div>
   );

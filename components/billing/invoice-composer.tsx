@@ -88,8 +88,8 @@ export function InvoiceComposer({ onCreated }: { onCreated: (invoiceId: string, 
 
           <div className="mt-5 space-y-3">
             {lines.map((line, index) => (
-              <fieldset key={line.key} className={`${styles.line} min-w-0 rounded-2xl border border-stone-200 p-4`}>
-                <legend className="px-1 text-xs font-bold text-stone-600">Item {index + 1}</legend>
+              <fieldset key={line.key} className={`${styles.line} min-w-0 rounded-xl border border-stone-200 p-3.5`}>
+                <legend className="px-1 text-xs font-medium text-stone-600">Item {index + 1}</legend>
                 <Field className="mb-3">
                   <FieldLabel htmlFor={`${id}-product-${line.key}`}>Choose an item</FieldLabel>
                   <Select id={`${id}-product-${line.key}`} value={line.productId ?? ''} onChange={event => {
@@ -147,7 +147,7 @@ export function InvoiceComposer({ onCreated }: { onCreated: (invoiceId: string, 
             </Field>
           </div>
 
-          <div className={`${styles.totals} mt-5 rounded-2xl bg-stone-50 p-4 ring-1 ring-inset ring-stone-200`} aria-live="polite" aria-atomic="true">
+          <div className={`${styles.totals} mt-5 rounded-xl bg-stone-50 p-4 ring-1 ring-inset ring-stone-200`} aria-live="polite" aria-atomic="true">
             {totals.ok ? (
               <dl className="space-y-2 text-sm">
                 <div className="flex justify-between gap-3 text-stone-600"><dt>Subtotal</dt><dd className="tabular-nums">{formatInvoiceAmount(totals.subtotal)}</dd></div>

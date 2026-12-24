@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useState } from 'react';
 import { FlaskConical, Sprout, X } from 'lucide-react';
 import { useDukaanStore } from '@/lib/store';
-import { portalForTemplate } from '@/lib/portals/registry';
+import { usePortal } from '@/lib/portals/portal-provider';
 
 /**
  * Makes the zero-start / demo-data separation explicit everywhere in the console:
@@ -13,11 +13,8 @@ import { portalForTemplate } from '@/lib/portals/registry';
  */
 export function DemoBanner() {
   const { state, actions } = useDukaanStore();
+  const { portal } = usePortal();
   const [dismissed, setDismissed] = useState(false);
-  // The sample business is a gym, so exploring it switches the console to the
-  // Gym portal. Say so out loud rather than letting an owner wonder where their
-  // modules went.
-  const demoPortal = portalForTemplate(`template-gym`);
 
   if (state.demoMode) {
     return (
@@ -25,7 +22,7 @@ export function DemoBanner() {
         <p className="flex min-w-0 items-start gap-2 font-semibold leading-relaxed">
           <FlaskConical size={14} className="mt-0.5 shrink-0" />
           <span>
-            DEMO BUSINESS — sample data in the {demoPortal.name} console, clearly separated from real records.
+            DEMO BUSINESS — sample data in the {portal.name} console, clearly separated from real records.
           </span>
         </p>
         <button

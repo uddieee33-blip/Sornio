@@ -5,6 +5,7 @@ import { useLocaleRefresh } from '@/lib/i18n';
 import Link from 'next/link';
 import { Activity, AlertTriangle, Banknote, CheckCircle2, Coins, PiggyBank, TrendingUp, Wallet, Zap } from 'lucide-react';
 import { StatCard } from '@/components/ui/stat-card';
+import { PageHeader } from '@/components/ui/PageHeader';
 import { Card, CardTitle } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
 import { Message } from '@/components/ui/Message';
@@ -30,13 +31,11 @@ export default function DashboardPage() {
 
   return (
     <div className="p-4 sm:p-6 md:p-8">
-      <div className="mb-7 flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
-        <div>
-          <p className="text-[11px] font-bold uppercase tracking-[0.22em] text-brand-600">Owner Cockpit</p>
-          <h1 className="mt-2 font-display text-2xl font-bold tracking-tight text-stone-900 md:text-3xl">Business reality dashboard</h1>
-        </div>
-        <Badge tone="emerald" dot>Real data only</Badge>
-      </div>
+      <PageHeader
+        eyebrow="Owner Cockpit"
+        title="Business reality dashboard"
+        actions={<Badge tone={state.demoMode ? 'amber' : 'emerald'} dot>{state.demoMode ? 'Demo data' : 'Real data only'}</Badge>}
+      />
 
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
         <StatCard index={0} label="Revenue" value={formatCurrency(snapshot.revenue)} numeric={snapshot.revenue} format={formatCurrency} sensitive icon={Banknote} tone="emerald" spark={trendSeries(snapshot.revenue, 8, 0.2, 1)} />
