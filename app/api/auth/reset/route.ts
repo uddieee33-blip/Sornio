@@ -1,3 +1,5 @@
+import { appOrigin } from '@/lib/auth/origin';
+import { detachedNeonAuth } from '@/lib/neon/hosted';
 import { isNeonHosted } from '@/lib/neon/config';
 /**
  * Password recovery.
@@ -50,7 +52,6 @@ function indistinguishable(extra: Record<string, unknown> = {}): NextResponse {
 }
 
 export async function POST(request: Request) {
-  if (isNeonHosted()) return NextResponse.json({ ok: false, error: 'This hosted operation is not yet available.' }, { status: 503, headers: { 'cache-control': 'no-store' } });
   const raw = await request.text();
   if (raw.length > MAX_BODY_BYTES) return json({ ok: false, error: 'Request body is too large.' }, 413);
 
@@ -83,6 +84,19 @@ export async function POST(request: Request) {
     return response;
   }
 
+  if (isNeonHosted()) {
+    const action = (payload as { action?: unknown } | null)?.action;
+    if (action !== 'request-password' && action !== 'request-verification') return json({ ok: false, error: 'Choose a recovery action.' }, 422);
+    try {
+      const auth = detachedNeonAuth(appOrigin(request));
+      // Exact installed SDK supports the forget-password and email-verification OTP types.
+      // Provider responses are deliberately not forwarded (account enumeration).
+      await auth.emailOtp.sendVerificationOtp({ email, type: action === 'request-password' ? 'forget-password' : 'email-verification' });
+      return json({ ok: true, message: 'If this address has an account, check your inbox for a verification code.' });
+    } catch {
+      return json({ ok: false, error: 'Account recovery is temporarily unavailable.' }, 503);
+    }
+  }
   const client = await getGuardedServerClient();
   if (!client) {
     // No provider means no account, so there is nothing to be discreet about:

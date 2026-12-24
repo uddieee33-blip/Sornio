@@ -1,8 +1,11 @@
 import 'server-only';
+import { createAuthServer, resolveNeonAuthLogging } from '@neon/auth/server';
 import { createNeonAuth } from '@neon/auth/next/server';
 import { Pool } from 'pg';
-import { isNeonHosted } from './config';
-import { createNeonReadGateway, NeonGatewayUnavailable } from './server-gateway.mjs';
+import { cookies } from 'next/headers';
+import { AUTH_COOKIE, openOwnerSession } from '@/lib/auth/cookie';
+import { isNeonHosted, neonWritesEnabled, neonEnrollmentEnabled } from './config';
+import { createNeonReadGateway, NeonGatewayUnavailable, NeonMutationRejected } from './server-gateway.mjs';
 
 let pool: Pool | undefined;
 function configuration() {
@@ -11,7 +14,7 @@ function configuration() {
     const auth = new URL(process.env.NEON_AUTH_BASE_URL ?? '');
     const database = new URL(process.env.NEON_DATABASE_URL ?? '');
     const secret = process.env.NEON_AUTH_COOKIE_SECRET ?? '';
-    if (auth.protocol !== 'https:' || auth.username || auth.password || auth.search || auth.hash ||
+    if (auth.protocol !== 'https:' || !auth.hostname.endsWith('.neon.tech') || auth.username || auth.password || auth.search || auth.hash ||
         secret.length < 32 || !['postgres:', 'postgresql:'].includes(database.protocol) ||
         database.username !== 'sornio_neon_runtime' || !database.password ||
         database.pathname !== '/sornio' ||
@@ -27,7 +30,24 @@ export function neonAuth() {
   const config = configuration();
   return createNeonAuth({ baseUrl: config.auth, cookies: { secret: config.secret, sessionDataTtl: 1 }, logLevel: 'silent' });
 }
-async function restrictedQuery(sql: string, params: string[]) {
+/** A fresh SDK context per credential check. Its cookies are never browser cookies. */
+export function detachedNeonAuth(origin: string) {
+  const config = configuration();
+  const jar = new Map<string, string>();
+  const context = {
+    getCookies: () => [...jar].map(([name, value]) => `${name}=${value}`).join('; '),
+    setCookie: (name: string, value: string, options: { maxAge?: number; expires?: Date }) => {
+      if (options.maxAge === 0 || (options.expires && options.expires.getTime() <= Date.now())) jar.delete(name);
+      else jar.set(name, value);
+    },
+    getHeader: () => null,
+    getOrigin: () => origin,
+    getFramework: () => 'nextjs',
+  };
+  return createAuthServer({ baseUrl: config.auth, context: () => context, cookieSecret: config.secret,
+    sessionDataTtl: 1, sameSite: 'strict', log: resolveNeonAuthLogging({ logLevel: 'silent' }) });
+}
+async function restrictedQuery(sql: string, params: unknown[], write = false) {
   const config = configuration();
   if (!pool) {
     pool = new Pool({ connectionString: config.database, ssl: { rejectUnauthorized: true },
@@ -38,7 +58,7 @@ async function restrictedQuery(sql: string, params: string[]) {
   const client = await pool.connect();
   let discard = false;
   try {
-    await client.query('BEGIN READ ONLY');
+    await client.query(write ? 'BEGIN' : 'BEGIN READ ONLY');
     const role = await client.query("SELECT session_user = 'sornio_neon_runtime' AND current_user = 'sornio_neon_runtime' AS valid");
     if (role.rows[0]?.valid !== true) throw new NeonGatewayUnavailable();
     await client.query('SET LOCAL ROLE sornio_neon_server');
@@ -46,13 +66,29 @@ async function restrictedQuery(sql: string, params: string[]) {
     const result = await client.query(sql, params);
     await client.query('COMMIT');
     return result;
-  } catch {
+  } catch (error) {
     discard = true;
     try { await client.query('ROLLBACK'); } catch { /* connection discarded */ }
+    if (write && error && typeof error === 'object' && 'code' in error && typeof error.code === 'string') {
+      throw new NeonMutationRejected(error.code);
+    }
     throw new NeonGatewayUnavailable();
   } finally { client.release(discard); }
 }
 
 export function neonGateway(auth = neonAuth()) {
-  return createNeonReadGateway({ getSession: () => auth.getSession({ query: { disableCookieCache: "true" } }), query: restrictedQuery });
+  return createNeonReadGateway({ getSession: () => auth.getSession({ query: { disableCookieCache: "true" } }), query: restrictedQuery,
+    writeQuery: (sql, params) => {
+      const enrollment = sql.includes('sornio_api.complete_re_enrollment(');
+      if (enrollment ? !neonEnrollmentEnabled() : !neonWritesEnabled()) throw new NeonGatewayUnavailable();
+      return restrictedQuery(sql, params, true);
+    } });
+}
+
+/** Match signed app claims before each privileged SQL call. */
+export async function neonBoundClaims() {
+  const store = await cookies();
+  const claims = await openOwnerSession(store.get(AUTH_COOKIE)?.value);
+  if (!claims?.providerSessionId) throw new NeonMutationRejected('42501');
+  return claims;
 }

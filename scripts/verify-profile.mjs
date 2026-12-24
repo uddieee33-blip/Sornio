@@ -105,8 +105,8 @@ writeFileSync(
         lib: ['dom', 'dom.iterable', 'esnext'],
         types: ['node'],
         typeRoots: [join(root, 'node_modules/@types')],
-        module: 'node16',
-        moduleResolution: 'node16',
+        module: 'nodenext',
+        moduleResolution: 'nodenext',
         skipLibCheck: true,
         esModuleInterop: true,
         strict: true,
@@ -116,6 +116,7 @@ writeFileSync(
       },
       // Entry points only — TypeScript follows the imports from here.
       files: [
+        join(root, 'next-env.d.ts'),
         join(root, 'lib/sync/profile.ts'),
         join(root, 'lib/auth/routes.ts'),
         join(root, 'app/api/profile/route.ts'),
@@ -128,7 +129,7 @@ writeFileSync(
 
 execFileSync(process.execPath, [compiler('api', root).file, '-p', tsconfig], {
   cwd: root,
-  stdio: ['ignore', 'ignore', 'inherit'],
+  stdio: ['ignore', 'inherit', 'inherit'],
 });
 
 /** See `verify-billing.mjs`: `paths` is a type-checking map, not an emit map. */
@@ -728,12 +729,18 @@ nodeModule._resolveFilename = function aliased(request, ...rest) {
   if (request === 'next/headers') return resolveFilename.call(this, join(stubDir, 'headers.js'), ...rest);
   if (request === '@/lib/security/guard') return resolveFilename.call(this, join(stubDir, 'guard.js'), ...rest);
   if (request === '@/lib/auth/step-up-server') return resolveFilename.call(this, join(stubDir, 'step-up-server.js'), ...rest);
+  if (request === '@/lib/neon/hosted') return resolveFilename.call(this, join(stubDir, 'neon-hosted.js'), ...rest);
+  if (request === '@/lib/neon/server-gateway.mjs') return resolveFilename.call(this, join(root, 'lib/neon/server-gateway.mjs'), ...rest);
   if (typeof request === 'string' && request.startsWith('@/')) {
     return resolveFilename.call(this, join(outDir, request.slice(2)), ...rest);
   }
   return resolveFilename.call(this, request, ...rest);
 };
 
+writeFileSync(join(stubDir, 'neon-hosted.js'), `
+exports.neonGateway = () => { throw new Error('Unexpected Neon provider call in legacy profile harness'); };
+exports.neonBoundClaims = async () => { throw new Error('Unexpected Neon claims call in legacy profile harness'); };
+`);
 const headersStub = require(join(stubDir, 'headers.js'));
 const cookie = require(join(outDir, 'lib/auth/cookie.js'));
 const endpoint = require(join(outDir, 'app/api/profile/route.js'));
@@ -928,11 +935,18 @@ await checkAsync('a business id in the body is not a permission', async () => {
 
 await checkAsync('another user cannot read this business’s profile', async () => {
   actAs(STRANGER_ID);
-  const body = await (await endpoint.GET()).json();
-  assertEqual(body.ok, true, 'the request itself is fine');
-  assertEqual(body.businessId, null, 'they have no business here');
-  assertEqual(body.profile, null, 'so they see no profile');
-  actAs(OWNER_ID);
+  try {
+    const stale = await endpoint.GET();
+    assertEqual(stale.status, 401, 'mismatched provider and signed app cookie is refused');
+    headersStub.__setCookie('dukaan.session', '');
+    const body = await (await endpoint.GET()).json();
+    assertEqual(body.ok, true, 'the request itself is fine without the stale cookie');
+    assertEqual(body.businessId, null, 'they have no business here');
+    assertEqual(body.profile, null, 'so they see no profile');
+  } finally {
+    actAs(OWNER_ID);
+    await signIn('owner');
+  }
 });
 
 // The state an owner is actually in between deploying this branch and running
@@ -942,6 +956,7 @@ await checkAsync('a deployment that has not run the migration degrades instead o
   const unmigrated = { businesses: [], business_members: [], owner_profiles: [] };
   const before = client;
   const beforeUid = session.uid;
+  headersStub.__setCookie('dukaan.session', '');
   globalThis.__verifyProfileFake.client = () =>
     createFakeSupabase({ uid: beforeUid, tables: unmigrated, violations, missing: ['owner_profiles'] });
 

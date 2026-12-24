@@ -132,3 +132,39 @@ re-enrollment, OTP recovery, hosted mutations, step-up and native replication
 are still gated. Legacy code remains for the existing baseline outside explicit
 Neon mode while its routes are ported. Do not expose the staging application to
 customers or remove the source until complete end-to-end qualification.
+
+
+## R31.4: account recovery and atomic mutations (staging)
+
+Migrations 0005 and 0006 were applied to the isolated Neon migration branch.
+They add a restricted NOLOGIN mutation definer, with no application/PUBLIC
+EXECUTE grants. Profile/business/audit writes are atomic; plan activation uses
+a tenant-bound hash and one-time redemption; operating-record writes preserve
+revision, append-only ledgers, sync generation, stock and receivables checks.
+0006 preserves formatted phone input and validates bank details in SQL.
+
+The app implements the Neon Auth email-code recovery paths and a detached
+server SDK session for fresh password proof. The detached session is revoked
+before the short-lived step-up proof can be issued. PostgreSQL checks the
+opaque provider credential and active membership; server code rechecks the
+signed application session ID, role, and tenant for each write.
+
+Leave both `SORNIO_NEON_ENROLLMENT_ENABLED` and
+`SORNIO_NEON_WRITES_ENABLED` unset. Neither switch alone authorizes SQL.
+The runtime LOGIN, restricted function grants, positive OTP/password recovery
+and session/step-up qualification are not yet complete. Do not use shared
+development SMTP for production account recovery, or create a paid service.
+
+Validation: local PostgreSQL fixture test executes 0001 DDL (without source
+imports), 0003–0006 with synthetic identities and tenant data; live negative
+checks use 0005_live_negative.sql. Live branch has 3 businesses, 6 products,
+3 pending identities, 0 provider sessions. All three mutation functions
+deny forged sessions; server role cannot execute them; no real business data,
+credentials, or audit entries were changed.
+
+Remaining gates: provision/secure runtime login, positive account recovery,
+session revocation and re-enrollment, grant narrowly and qualify writes,
+port additional team/portal/plan-payment request/key endpoints, generation
+reset and native device enrollment/replication, remove legacy provider
+dependencies after successful cutover, complete installed Windows acceptance.
+Do not publish or cut over solely from these staging results.

@@ -36,7 +36,7 @@
  */
 
 import { NextResponse } from 'next/server';
-import { isNeonHosted } from '@/lib/neon/config';
+import { isNeonHosted, neonEnrollmentEnabled } from '@/lib/neon/config';
 import { neonAuth, neonGateway } from '@/lib/neon/hosted';
 import { selectMembership } from '@/lib/neon/server-gateway.mjs';
 import { snapshotFromRow } from '@/lib/sync/profile';
@@ -315,7 +315,10 @@ export async function POST(request: Request) {
         return clear({ ok: false, error: 'Could not establish a verified account session.' }, 503);
       }
       const gateway = neonGateway(auth);
-      const context = await gateway.sessionContext();
+      let context = await gateway.sessionContext();
+      if (!context && neonEnrollmentEnabled() && await gateway.enrollmentStatus() === 'ready_for_review') {
+        if (await gateway.completeEnrollment(session.data.session.id) === 'active') context = await gateway.sessionContext();
+      }
       if (!context) {
         const enrollment = await gateway.enrollmentStatus();
         await auth.signOut().catch(() => undefined);

@@ -43,6 +43,7 @@
  * handed their own phone number to type again.
  */
 
+import { isNeonHosted } from '@/lib/neon/config';
 import { useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { AlertCircle, ArrowRight, Check, Clock, Eye, EyeOff, KeyRound, Loader2, Lock, LogOut, Mail } from 'lucide-react';
@@ -379,6 +380,7 @@ export default function AuthForm({ supabaseReady, requested, accountSetupComplet
 
   const submitReset = async (event: React.FormEvent) => {
     event.preventDefault();
+    if (isNeonHosted()) { window.location.assign('/auth/reset'); return; }
     if (status !== 'idle') return;
     const candidate = cleanLine(email, 254);
     if (!isEmail(candidate)) {

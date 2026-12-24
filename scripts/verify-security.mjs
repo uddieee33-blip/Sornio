@@ -462,13 +462,19 @@ check(
 
 const secretCheckAt = stepUpRoute.indexOf('const secret = sessionVerificationSecret()');
 const guardedClientAt = stepUpRoute.indexOf('const guardedClient = await getGuardedServerClient()');
-const stepUpIdentityAt = stepUpRoute.indexOf('const identity = await currentIdentity()');
+const stepUpIdentityAt = stepUpRoute.indexOf('const identity = await currentIdentity()', guardedClientAt);
+const neonBranchAt = stepUpRoute.indexOf('if (isNeonHosted())');
+const neonIdentityAt = stepUpRoute.indexOf('const identity = await currentIdentity()', neonBranchAt);
+const neonProviderAt = stepUpRoute.indexOf('const live = await neonAuth().getSession');
 check(
   'the password-confirmation route fails closed in the required order',
   /MAX_BODY_BYTES\s*=\s*4\s*\*\s*1024/.test(stepUpRoute) &&
     /byteLength > MAX_BODY_BYTES/.test(stepUpRoute) && /\}, 413\)/.test(stepUpRoute) &&
     /Expected a JSON body\./.test(stepUpRoute) && secretCheckAt > 0 &&
     secretCheckAt < guardedClientAt && guardedClientAt < stepUpIdentityAt &&
+    secretCheckAt < neonBranchAt && neonBranchAt < neonIdentityAt && neonIdentityAt < neonProviderAt &&
+    /session\.providerSessionId/.test(stepUpRoute) && /await proof\.signOut\(\)/.test(stepUpRoute) &&
+    /valid = false/.test(stepUpRoute) && /latest\?\.sid !== session\.sid/.test(stepUpRoute) &&
     /password\.length < LIMITS\.minPassword/.test(stepUpRoute) &&
     /Password must be at least \$\{LIMITS\.minPassword\} characters/.test(stepUpRoute) &&
     /\}, 422\)/.test(stepUpRoute) && /\}, 409\)/.test(stepUpRoute) &&

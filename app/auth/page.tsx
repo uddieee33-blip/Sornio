@@ -120,6 +120,7 @@ export default async function AuthPage({
             notice={notice}
             identity={identity}
           />
+          {isNeonHosted() && <Link href="/auth/reset" className="mt-4 block text-center text-sm underline">Migrate or recover an existing account</Link>}
           </div>
           <p className="sornio-auth-caption">A clearer day for your business.</p>
         </div>

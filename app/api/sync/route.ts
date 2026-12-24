@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
-import { isNeonHosted } from '@/lib/neon/config';
-import { neonGateway } from '@/lib/neon/hosted';
+import { isNeonHosted, neonWritesEnabled } from '@/lib/neon/config';
+import { NeonMutationRejected } from '@/lib/neon/server-gateway.mjs';
+import { neonGateway, neonBoundClaims } from '@/lib/neon/hosted';
 import { currentIdentity } from '@/lib/auth/identity';
 import { getGuardedServerClient, getSessionUser } from '@/lib/security/guard';
 import { hasFreshStepUp } from '@/lib/auth/step-up-server';
@@ -67,9 +68,7 @@ export async function GET() {
   return json({ ok: true, snapshot: data });
 }
 async function mutate(request: Request, reset: boolean) {
-  if (isNeonHosted()) return json({ ok: false, error: 'Hosted changes are not yet available. Local records are preserved.' }, 503);
-  const ctx = await context();
-  if (!ctx) return json({ ok: false, error: 'Sign in required.' }, 401);
+  if (isNeonHosted() && (!neonWritesEnabled() || reset)) return json({ ok: false, error: 'Hosted changes are not yet available. Local records are preserved.' }, 503);
   let payload: unknown;
   try {
     payload = await boundedBody(request);
@@ -107,6 +106,25 @@ async function mutate(request: Request, reset: boolean) {
       }))
   )
     return json({ ok: false, error: 'Invalid business records.' }, 422);
+  if (isNeonHosted()) {
+    const identity = await currentIdentity();
+    if (!identity) return json({ ok: false, error: 'Sign in required.' }, 401);
+    if (!['owner', 'manager'].includes(identity.role)) return json({ ok: false, error: 'Your current role cannot change these records.' }, 403);
+    try {
+      const claims = await neonBoundClaims();
+      if (claims.userId !== identity.userId || claims.tenantId !== identity.tenantId || claims.role !== identity.role)
+        return json({ ok: false, error: 'Sign in required.' }, 401);
+      const snapshot = await neonGateway().syncOperatingRecords(claims, Number(p.generation), p.changes as unknown[]);
+      return json({ ok: true, snapshot });
+    } catch (error) {
+      const status = error instanceof NeonMutationRejected ? error.status : 503;
+      return json({ ok: false, error: status === 409
+          ? 'This business changed on another device. Your local records are preserved; export them before resolving the conflict.'
+          : 'The cloud refused these records. Your local records are preserved.' }, status);
+    }
+  }
+  const ctx = await context();
+  if (!ctx) return json({ ok: false, error: 'Sign in required.' }, 401);
   if (reset && !(await hasFreshStepUp(ctx.user.id))) {
     return json({
       ok: false,

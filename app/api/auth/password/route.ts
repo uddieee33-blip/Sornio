@@ -1,3 +1,9 @@
+import { appOrigin } from '@/lib/auth/origin';
+import { detachedNeonAuth } from '@/lib/neon/hosted';
+import { STEP_UP_COOKIE } from '@/lib/auth/step-up';
+import { PLAN_COOKIE, planCookieOptions } from '@/lib/plans';
+import { clearedOwnerSession } from '@/lib/auth/cookie';
+import { cleanLine, isEmail } from '@/lib/security/validation';
 import { isNeonHosted } from '@/lib/neon/config';
 /**
  * Setting a new password on an account.
@@ -52,7 +58,6 @@ function json(body: unknown, status = 200): NextResponse {
 }
 
 export async function POST(request: Request) {
-  if (isNeonHosted()) return NextResponse.json({ ok: false, error: 'This hosted operation is not yet available.' }, { status: 503, headers: { 'cache-control': 'no-store' } });
   const raw = await request.text();
   if (raw.length > MAX_BODY_BYTES) return json({ ok: false, error: 'Request body is too large.' }, 413);
 
@@ -70,6 +75,33 @@ export async function POST(request: Request) {
   // error, while nothing has happened yet.
   if (sessionVerificationSecret() === null) {
     return json({ ok: false, code: 'sessions-disabled', error: sessionSecretConfigError() }, 503);
+  }
+
+  if (isNeonHosted()) {
+    const body = payload as { action?: unknown; email?: unknown; otp?: unknown; password?: unknown } | null;
+    const email = cleanLine(body?.email, 254);
+    const otp = typeof body?.otp === 'string' ? body.otp.trim() : '';
+    if (!isEmail(email) || !/^\d{6,8}$/.test(otp)) return json({ ok: false, error: 'Enter a valid email and verification code.' }, 422);
+    try {
+      const auth = detachedNeonAuth(appOrigin(request));
+      if (body?.action === 'verify-email') {
+        const result = await auth.emailOtp.verifyEmail({ email, otp });
+        // This never mints an app session, even if the provider verifies email.
+        return result.error || !result.data ? json({ ok: false, error: 'The code is invalid or expired.' }, 400) : json({ ok: true });
+      }
+      if (body?.action !== 'reset-password') return json({ ok: false, error: 'Choose a recovery action.' }, 422);
+      const password = typeof body.password === 'string' ? body.password : '';
+      if (password.length < LIMITS.minPassword || password.length > 128 || passwordStrength(password).score < 2)
+        return json({ ok: false, error: 'Choose a stronger password (8–128 characters).' }, 422);
+      const result = await auth.emailOtp.resetPassword({ email, otp, password });
+      if (result.error || !result.data?.success) return json({ ok: false, error: 'The code is invalid or expired, or the password could not be reset.' }, 400);
+      const transport = transportForRequest(request);
+      const response = json({ ok: true, message: 'Password changed. Sign in again.' });
+      response.cookies.set(AUTH_COOKIE, '', clearedOwnerSession(transport));
+      response.cookies.set(STEP_UP_COOKIE, '', clearedOwnerSession(transport));
+      response.cookies.set(PLAN_COOKIE, '', { ...planCookieOptions(transport), maxAge: 0 });
+      return response;
+    } catch { return json({ ok: false, error: 'Account recovery is temporarily unavailable.' }, 503); }
   }
 
   const password = typeof (payload as { password?: unknown } | null)?.password === 'string'

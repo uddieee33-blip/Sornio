@@ -212,3 +212,11 @@ export async function requestPasswordReset(email: string): Promise<ResetResult> 
 export async function setNewPassword(password: string): Promise<{ ok: boolean; error?: string }> {
   return submit<{ ok: boolean }>('/api/auth/password', { password }, 'The password could not be changed. Try again.');
 }
+
+/** Same-origin OTP flow. No provider cookie, code or token is persisted in JS. */
+export async function requestNeonCode(email: string, purpose: 'request-password' | 'request-verification'): Promise<ResetResult> {
+  return submit<ResetResult>('/api/auth/reset', { email, action: purpose }, 'Could not request a code.');
+}
+export async function completeNeonCode(email: string, otp: string, purpose: 'verify-email' | 'reset-password', password?: string): Promise<ResetResult> {
+  return submit<ResetResult>('/api/auth/password', { email, otp, action: purpose, ...(password ? { password } : {}) }, 'The code could not be verified.');
+}

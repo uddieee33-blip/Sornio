@@ -288,7 +288,7 @@ export async function proxy(request: NextRequest) {
     }
   }
 
-  // Hosted Neon is explicitly read-only until mutation RPCs and step-up qualify.
+  // Hosted Neon exposes only reviewed endpoints; privileged writes require an explicit qualification switch.
   if (isNeonHosted() && pathname.startsWith('/api/') && !neonApiAllowed(pathname, method)) {
     return applyHeaders(NextResponse.json({ ok: false, error: 'This hosted operation is not yet available.' }, { status: 503 }), [
       ...buildBaselineHeaders(posture, pathname), ...buildFramingHeaders(posture, nonce),

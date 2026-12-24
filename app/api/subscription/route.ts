@@ -34,8 +34,9 @@
  */
 
 import { NextResponse } from 'next/server';
-import { isNeonHosted } from '@/lib/neon/config';
-import { neonGateway } from '@/lib/neon/hosted';
+import { isNeonHosted, neonWritesEnabled } from '@/lib/neon/config';
+import { NeonMutationRejected } from '@/lib/neon/server-gateway.mjs';
+import { neonGateway, neonBoundClaims } from '@/lib/neon/hosted';
 import { currentIdentity } from '@/lib/auth/identity';
 import { cookies } from 'next/headers';
 import { AUTH_COOKIE, openOwnerSession, sealOwnerSession, ownerSessionCookie, actorNameFor } from '@/lib/auth';
@@ -190,7 +191,7 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-  if (isNeonHosted()) return json({ ok: false, error: 'Hosted plan changes are not yet available.' }, 503);
+  if (isNeonHosted() && !neonWritesEnabled()) return json({ ok: false, error: 'Hosted plan changes are not yet available.' }, 503);
   const transport = transportForRequest(request);
   let payload: unknown;
   try {
@@ -202,6 +203,33 @@ export async function POST(request: Request) {
   const action = (payload as { action?: unknown } | null)?.action;
   if (typeof action !== 'string') return json({ error: 'Missing action.' }, 422);
 
+  if (isNeonHosted()) {
+    if (action === 'refresh') return GET(request);
+    const identity = await currentIdentity();
+    if (!identity) return json({ ok: false, error: 'Sign in required.' }, 401);
+    if (!PLAN_ADMIN_ROLES.has(identity.role)) return json({ ok: false, error: 'Plan access denied.' }, 403);
+    if (!['start-trial', 'choose-plan', 'activate'].includes(action)) return json({ ok: false, error: 'This action is not available in the staged provider.' }, 422);
+    if (action === 'choose-plan' && (payload as { planId?: unknown }).planId !== 'starter') return json({ error: 'Only the free plan can be chosen directly.' }, 422);
+    const code = (payload as { code?: unknown }).code;
+    if (action === 'activate' && (typeof code !== 'string' || !/^DKK1-[a-f0-9]{64}$/.test(code.trim())))
+      return json({ error: 'That activation code is not valid.' }, 422);
+    try {
+      const claims = await neonBoundClaims();
+      if (claims.userId !== identity.userId || claims.tenantId !== identity.tenantId || claims.role !== identity.role)
+        return json({ ok: false, error: 'Sign in required.' }, 401);
+      const result = await neonGateway().changeBusinessPlan(claims, action,
+        action === 'activate' ? await sha256Hex((code as string).trim()) : null, await hasFreshStepUp(identity.userId));
+      if (!result.record) throw new Error('Missing plan record');
+      const record = { ...(result.record as PlanRecord), businessId: identity.tenantId };
+      const response = withRecord(record, { changed: true });
+      response.cookies.set(PLAN_COOKIE, await sealPlanRecord(record), planCookieOptions(transport));
+      return response;
+    } catch (error) {
+      const status = error instanceof NeonMutationRejected ? error.status : 503;
+      return json({ ok: false, ...(status === 428 ? { code: 'step-up-required' } : {}),
+        error: status === 428 ? 'Confirm it’s you before activating this plan.' : 'Hosted plan change refused.' }, status);
+    }
+  }
   let record: PlanRecord | null;
   try { record = await currentRecord(); }
   catch { return json({ error: 'Could not reach the server. Check your connection and try again — nothing was lost.' }, 503); }

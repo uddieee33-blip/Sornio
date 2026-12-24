@@ -32,7 +32,9 @@
  * `profile` rate bucket in `lib/security/policy.json`.
  */
 import { NextResponse } from 'next/server';
-import { isNeonHosted } from '@/lib/neon/config';
+import { isNeonHosted, neonWritesEnabled } from '@/lib/neon/config';
+import { neonBoundClaims, neonGateway } from '@/lib/neon/hosted';
+import { NeonMutationRejected } from '@/lib/neon/server-gateway.mjs';
 import { currentIdentity } from '@/lib/auth/identity';
 import { getGuardedServerClient, getSessionUser } from '@/lib/security/guard';
 import { isKnownTemplateId } from '@/lib/portals/registry';
@@ -130,7 +132,7 @@ export async function GET() {
     });
 }
 export async function PUT(request: Request) {
-    if (isNeonHosted()) return json({ ok: false, mode: 'neon', error: 'Hosted profile changes are not yet available.' }, 503);
+    if (isNeonHosted() && !neonWritesEnabled()) return json({ ok: false, mode: 'neon', error: 'Hosted profile changes are not yet available.' }, 503);
     const identity = await currentIdentity();
     if (!identity)
         return json({ ok: false, error: 'Sign in required.' }, 401);
@@ -141,17 +143,6 @@ export async function PUT(request: Request) {
         return json({ ok: false, error: 'Only the owner or a manager can change these details.',
         }, 403);
     }
-    const client = await getGuardedServerClient();
-    if (!client) {
-        return json({
-            ok: false,
-            mode: 'local',
-            error: 'This build has no account storage — the profile lives in this device’s encrypted vault.',
-        }, 501);
-    }
-    const user = await getSessionUser();
-    if (!user)
-        return json({ ok: false, error: 'Sign in required.' }, 401);
     const raw = await request.text();
     if (raw.length > MAX_BODY_BYTES)
         return json({ ok: false, error: 'Request body is too large.' }, 413);
@@ -166,6 +157,30 @@ export async function PUT(request: Request) {
     if (!parsed.ok)
         return json({ ok: false, error: parsed.error }, 422);
     const snapshot = parsed.snapshot;
+    if (isNeonHosted()) {
+        try {
+            const claims = await neonBoundClaims();
+            if (claims.userId !== identity.userId || claims.tenantId !== identity.tenantId || claims.role !== identity.role)
+                return json({ ok: false, error: 'Sign in required.' }, 401);
+            const result = await neonGateway().writeOwnerProfile(claims, rowFromSnapshot(snapshot), await hasFreshStepUp(identity.userId));
+            return json({ ok: true, mode: 'neon', businessId: identity.tenantId, profile: snapshotFromRow(result.profile) });
+        } catch (error) {
+            const status = error instanceof NeonMutationRejected ? error.status : 503;
+            return json({ ok: false, ...(status === 428 ? { code: 'step-up-required' } : {}),
+                error: status === 428 ? 'Confirm it’s you before changing collection, bank, or tax details.' : 'Could not save the profile.' }, status);
+        }
+    }
+    const client = await getGuardedServerClient();
+    if (!client) {
+        return json({
+            ok: false,
+            mode: 'local',
+            error: 'This build has no account storage — the profile lives in this device’s encrypted vault.',
+        }, 501);
+    }
+    const user = await getSessionUser();
+    if (!user)
+        return json({ ok: false, error: 'Sign in required.' }, 401);
     const business = await ensureBusiness(client, user.id, snapshot);
     if ('error' in business)
         return json({ ok: false, error: 'Could not save the profile.' }, 500);
