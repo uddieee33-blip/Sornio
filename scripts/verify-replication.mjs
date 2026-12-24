@@ -1204,6 +1204,7 @@ try {
   // not fetch restricted data even when database grants would allow it.
   const cashierSql = [];
   const observedDb = {
+    isInTransaction: () => pg.isInTransaction(),
     query: async (sql, params) => { cashierSql.push(sql); return pg.query(sql, params); },
     exec: async (sql) => pg.exec(sql),
   };
@@ -1232,21 +1233,17 @@ try {
     [durableOwn, 'sornio_owner'],
     [durableAud, 'sornio_auditor'],
   ]) {
-    await pg.exec('BEGIN');
-    try {
-      await setJwtClaimsLocal(pg, { business_id: durablePub.businessId, role: rolePrincipal.role });
-      await pg.exec(`SET LOCAL ROLE ${pgRole}`);
-      const snap = parseCompanionSnapshot(
-        await snapshotFromPostgres(pg, rolePrincipal, ISO, NOW, buildCompanionSnapshot),
-      );
-      check(snap.businessId === durablePub.businessId, `${pgRole} reads snapshotFromPostgres under real DB role`);
-      if (pgRole === 'sornio_cashier') {
-        check(snap.customers.length === 0 && !JSON.stringify(snap).includes('9876543210'), 'real sornio_cashier snapshot excludes customers and phone');
-      } else {
-        check(snap.customers.some((c) => c.phone === '9876543210'), `real ${pgRole} snapshot includes customer phone`);
-      }
-    } finally {
-      await pg.exec('ROLLBACK');
+    const snap = parseCompanionSnapshot(
+      await snapshotFromPostgres(pg, rolePrincipal, ISO, NOW, buildCompanionSnapshot, async tx => {
+        await setJwtClaimsLocal(tx, { business_id: durablePub.businessId, role: rolePrincipal.role });
+        await tx.exec(`SET LOCAL ROLE ${pgRole}`);
+      }),
+    );
+    check(snap.businessId === durablePub.businessId, `${pgRole} reads snapshotFromPostgres under real DB role`);
+    if (pgRole === 'sornio_cashier') {
+      check(snap.customers.length === 0 && !JSON.stringify(snap).includes('9876543210'), 'real sornio_cashier snapshot excludes customers and phone');
+    } else {
+      check(snap.customers.some((c) => c.phone === '9876543210'), `real ${pgRole} snapshot includes customer phone`);
     }
   }
   for (const [label, sql] of [

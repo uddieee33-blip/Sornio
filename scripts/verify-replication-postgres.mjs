@@ -85,6 +85,7 @@ function statements(sql) {
 
 function asDb(client) {
   return {
+    isInTransaction: () => client.getTransactionStatus() !== 'I',
     async query(sql, params = []) {
       const result = await client.query(sql, params);
       return { rows: result.rows };
@@ -547,6 +548,7 @@ try {
   );
   const readerSql = [];
   const observedDb = {
+    isInTransaction: db.isInTransaction,
     query: async (query, params = []) => { readerSql.push(query); return asDb(admin).query(query, params); },
     exec: async (query) => asDb(admin).exec(query),
   };
@@ -578,25 +580,110 @@ try {
     [owner, 'sornio_owner'],
     [auditor, 'sornio_auditor'],
   ]) {
-    await admin.query('BEGIN');
-    try {
-      await admin.query(`SELECT set_config('request.jwt.claims', $1, true)`, [
-        JSON.stringify({ business_id: pub.businessId, role: rolePrincipal.role }),
-      ]);
-      await admin.query(`SET LOCAL ROLE ${pgRole}`);
-      const snap = parseCompanionSnapshot(
-        await snapshotFromPostgres(asDb(admin), rolePrincipal, ISO, NOW, buildCompanionSnapshot),
-      );
-      check(snap.businessId === pub.businessId, `real ${pgRole} executes snapshotFromPostgres on server PostgreSQL`);
-      if (pgRole === 'sornio_cashier') {
-        check(snap.customers.length === 0 && !JSON.stringify(snap).includes('9876543210'), 'real sornio_cashier snapshot omits customers and phone');
-      } else {
-        check(snap.customers.some((c) => c.phone === '9876543210'), `real ${pgRole} snapshot retains customer phone`);
-      }
-    } finally {
-      await admin.query('ROLLBACK');
+    const snap = parseCompanionSnapshot(
+      await snapshotFromPostgres(db, rolePrincipal, ISO, NOW, buildCompanionSnapshot, async tx => {
+        await tx.query("SELECT set_config('request.jwt.claims', $1, true)", [
+          JSON.stringify({ business_id: pub.businessId, role: rolePrincipal.role }),
+        ]);
+        await tx.exec(`SET LOCAL ROLE ${pgRole}`);
+      }),
+    );
+    check(snap.businessId === pub.businessId, `real ${pgRole} executes snapshotFromPostgres on server PostgreSQL`);
+    if (pgRole === 'sornio_cashier') {
+      check(snap.customers.length === 0 && !JSON.stringify(snap).includes('9876543210'), 'real sornio_cashier snapshot omits customers and phone');
+    } else {
+      check(snap.customers.some((c) => c.phone === '9876543210'), `real ${pgRole} snapshot retains customer phone`);
     }
   }
+
+  // Force a commit between the cursor and materialized reads, without relying
+  // on scheduler timing or a mock. Compare the complete result, not just its cursor.
+  const racePub = actor('publisher', { businessId: 'snapshot-race-fixture', deviceId: 'snapshot-race-publisher' });
+  const raceOwner = actor('owner', { businessId: racePub.businessId, deviceId: 'snapshot-race-reader' });
+  await enrollPrivileged(db, racePub);
+  await enrollPrivileged(db, raceOwner);
+  await ingestDurable(db, racePub, buildEnvelope(racePub, invoiceRow(1), digest), digest, NOW);
+  const raceBefore = await snapshotFromPostgres(db, raceOwner, ISO, NOW, buildCompanionSnapshot);
+  const raceQueries = [];
+  let racedAck;
+  const raceDb = {
+    ...db,
+    async query(sql, params) {
+      raceQueries.push(sql);
+      const result = await db.query(sql, params);
+      if (sql.includes('FROM native_replication.projection_cursor')) {
+        assert.equal(result.rows[0].cursor, '1');
+        racedAck = await ingestDurable(asDb(workerA), racePub, buildEnvelope(racePub, invoiceRow(2), digest), digest, NOW);
+      }
+      return result;
+    },
+  };
+  const racing = await snapshotFromPostgres(raceDb, raceOwner, ISO, NOW, buildCompanionSnapshot);
+  assert.deepEqual(racing, raceBefore);
+  const raceAfter = await snapshotFromPostgres(db, raceOwner, ISO, NOW, buildCompanionSnapshot);
+  check(racedAck?.cursor === '2' && raceAfter.cursor === '2' && raceAfter.activity.length === 2,
+    'the held reader sees the complete old projection; a fresh read sees the new durable ack and invoice');
+  check(racing.cursor === '1' && !raceQueries.some(sql => /native_replication\.(events|acks)\b/.test(sql)),
+    'overlapping companion snapshot returns the old cursor with zero history reads');
+  await admin.query('BEGIN');
+  try {
+    await assert.rejects(snapshotFromPostgres(db, raceOwner, ISO, NOW, buildCompanionSnapshot), /requires an idle/);
+    assert.equal(admin.getTransactionStatus(), 'T');
+  } finally { await admin.query('ROLLBACK'); }
+  await assert.rejects(snapshotFromPostgres(db, { ...raceOwner, restoreGeneration: 'wrong' }, ISO, NOW, buildCompanionSnapshot),
+    error => error instanceof ReplicationError && error.code === 'STALE_GENERATION');
+  check(admin.getTransactionStatus() === 'I', 'nested snapshots are refused without changing the caller transaction; rejected reads roll back');
+
+  // Targeted projection writes must still handle non-local effects (e.g. an
+  // invoice consumes a pending retail row and touches stock in the same commit).
+  const writeTrace = [];
+  const writeDb = {
+    ...db,
+    async query(sql, params) {
+      const result = await admin.query(sql, params);
+      const write = /^(INSERT INTO|DELETE FROM) native_replication\.(invoices|inventory|customers|customer_statements|pending_retail)\b/.exec(sql);
+      if (write) writeTrace.push(`${write[1]} ${write[2]}:${result.rowCount}`);
+      return result;
+    },
+  };
+  const ingestRow = (row, connection = writeDb) => ingestDurable(connection, racePub, buildEnvelope(racePub, row, digest), digest, NOW);
+  await ingestRow({ stream: 'inventory', sequence: 1, operationId: 'stock-race', occurredAtIso: ISO,
+    payload: { kind: 'product.saved', product: { id: 'atta-001', stockMilli: 4000 } } });
+  await ingestRow(retailSale(1, 'linked-race', [{ id: 'linked-cash', method: 'cash', amountPaise: 100000 }]));
+  await ingestRow(retailSale(2, 'unrelated-race', [{ id: 'unrelated-cash', method: 'cash', amountPaise: 100000 }]));
+  const beforeAllocation = restoreProjectionDigest(await hydrateFromPostgres(db, racePub.businessId), racePub.businessId);
+  const settlement = invoiceRow(3, { id: 'linked-race', tender: 'retail' });
+  await assert.rejects(ingestRow(settlement, {
+    ...writeDb,
+    async query(sql, params) {
+      if (sql.startsWith('INSERT INTO native_replication.acks')) return admin.query('SELECT 1/0');
+      return writeDb.query(sql, params);
+    },
+  }), error => error?.code === '22012');
+  const rolledBack = await hydrateFromPostgres(db, racePub.businessId);
+  check(restoreProjectionDigest(rolledBack, racePub.businessId) === beforeAllocation && rolledBack.cursor(racePub.businessId) === 5n,
+    'database failure after projection DML rolls back stock, allocation, event, heads and cursor before any ack');
+  writeTrace.length = 0;
+  const recorded = await ingestRow(settlement);
+  assert.deepEqual(writeTrace, ['INSERT INTO invoices:1', 'DELETE FROM pending_retail:1', 'INSERT INTO inventory:1']);
+  writeTrace.length = 0;
+  assert.deepEqual(await ingestRow(settlement), { ...recorded, duplicate: true });
+  assert.deepEqual(writeTrace, []);
+  const allocated = await hydrateFromPostgres(db, racePub.businessId);
+  check(allocated.invoices.get(`${racePub.businessId}|linked-race`)?.cashPaise === 100000n &&
+    allocated.inventory.get(`${racePub.businessId}|atta-001`)?.quantityMilli === 3000n &&
+    allocated.pendingRetail.has(`${racePub.businessId}|unrelated-race`) && !allocated.pendingRetail.has(`${racePub.businessId}|linked-race`),
+    'retry settles only the linked receipt, writes affected stock once and leaves unrelated pending state untouched');
+  for (const [sequence, kind] of [[1, 'sale'], [2, 'repayment']]) {
+    writeTrace.length = 0;
+    await ingestRow({ stream: 'customer', sequence, operationId: `customer-race-${sequence}`, occurredAtIso: ISO,
+      payload: { kind: 'credit.posted', value: { customerId: 'customer-race', kind, amountPaise: 500 } } });
+    assert.deepEqual(writeTrace, ['INSERT INTO customers:1', 'INSERT INTO customer_statements:1']);
+  }
+  const paidOff = await hydrateFromPostgres(db, racePub.businessId);
+  check(paidOff.customers.get(`${racePub.businessId}|customer-race`)?.outstandingPaise === 0n &&
+    paidOff.statements.get(`${racePub.businessId}|customer-race`)?.length === 2,
+    'statement changes append only the new line while updating the corresponding customer balance');
 
   // Test the read-only restore contract with a disposable tenant and two
   // connections. A report describes one snapshot, never a later checkpoint.
