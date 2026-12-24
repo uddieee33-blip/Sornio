@@ -10,7 +10,11 @@ on:
     paths:
       - 'packages/replication-cloud/**'
       - 'packages/local-store/**'
+      - 'lib/neon/runtime-role.mjs'
+      - 'neon/**'
+      - 'scripts/verify-neon-postgres.mjs'
       - 'scripts/verify-replication-postgres.mjs'
+      - 'scripts/verify-replication-replay.mjs'
       - 'scripts/verify-replication-native-https.mjs'
       - 'scripts/verify-replication.mjs'
       - '.github/workflows/replication-postgres.yml'
@@ -64,8 +68,18 @@ jobs:
       # the manifest named, instead of inside a `--locked` cargo invocation.
       - name: Verify native lockfiles describe their manifests
         run: npm run verify:cargo-lock
-      - name: Real PostgreSQL ingest races
+      - name: Real PostgreSQL ingest races and restore preflight
         run: node scripts/verify-replication-postgres.mjs
+      - name: Verify staged Neon SQL roles on PostgreSQL
+        env:
+          SORNIO_DISPOSABLE_POSTGRES: '1'
+          PGHOST: 127.0.0.1
+          PGPORT: 5432
+          PGUSER: sornio
+          PGPASSWORD: sornio-replication-ci
+        run: |
+          node --input-type=module -e 'import pg from "pg"; const db = new pg.Client({ database: "postgres" }); await db.connect(); try { await db.query("CREATE DATABASE sornio_neon_fixture"); } finally { await db.end(); }'
+          node scripts/verify-neon-postgres.mjs
       - name: Export native SQLCipher outbox envelopes
         run: |
           mkdir -p "$SORNIO_NATIVE_OUTBOX_DIR"

@@ -21,6 +21,10 @@ pub struct NativeRestoreEvidence {
     pub outbox_digest: String,
     pub fact_count: usize,
     pub facts_digest: String,
+    /// Full local row identity, including domains that have no cloud projector.
+    /// Never serialize it as portable evidence of replay or owner approval.
+    #[serde(skip_serializing)]
+    pub local_state_digest: String,
 }
 
 fn frame(hash: &mut Sha256, fields: &[&str]) -> Result<(), StoreError> {
@@ -45,15 +49,22 @@ pub(crate) fn capture(store: &Store) -> Result<NativeRestoreEvidence, StoreError
     }
     let business_id = crate::identity::scope(&store.0)?.business_id;
     let (recovery_business, restore_generation): (String, String) = store.0.query_row(
-        "SELECT business_id,generation FROM local_recovery_identity WHERE singleton=1", [],
+        "SELECT business_id,generation FROM local_recovery_identity WHERE singleton=1",
+        [],
         |row| Ok((row.get(0)?, row.get(1)?)),
     )?;
-    if recovery_business != business_id || !valid_id(&business_id) || business_id.len() < 8 ||
-        !valid_id(&restore_generation) {
+    if recovery_business != business_id
+        || !valid_id(&business_id)
+        || business_id.len() < 8
+        || !valid_id(&restore_generation)
+    {
         return Err(StoreError::WorkspaceMismatch);
     }
     let mut outbox = Sha256::new();
-    frame(&mut outbox, &["sornio-native-outbox-v1", &business_id, &restore_generation])?;
+    frame(
+        &mut outbox,
+        &["sornio-native-outbox-v1", &business_id, &restore_generation],
+    )?;
     let mut heads = core::array::from_fn(|_| "0".to_string());
     let mut event_count = 0usize;
     let mut bytes = 0usize;
@@ -68,16 +79,29 @@ pub(crate) fn capture(store: &Store) -> Result<NativeRestoreEvidence, StoreError
             }
             let sequence: i64 = row.get(0)?;
             let operation: String = row.get(1)?;
-            let payload: String = row.get::<_, Option<String>>(2)?.ok_or(StoreError::RecoveryChanged)?;
-            bytes = bytes.checked_add(payload.len()).ok_or(StoreError::RecoveryChanged)?;
+            let payload: String = row
+                .get::<_, Option<String>>(2)?
+                .ok_or(StoreError::RecoveryChanged)?;
+            bytes = bytes
+                .checked_add(payload.len())
+                .ok_or(StoreError::RecoveryChanged)?;
             if sequence != head + 1 || !valid_id(&operation) || bytes > MAX_BYTES {
                 return Err(StoreError::RecoveryChanged);
             }
             let parsed: serde_json::Value = serde_json::from_str(&payload)?;
             let kind = event_type(&parsed);
             let occurred = occurred_at_iso(&parsed)?;
-            frame(&mut outbox, &[STREAMS[index], &sequence.to_string(), &operation,
-                &kind, &occurred, &payload_sha256(&payload)])?;
+            frame(
+                &mut outbox,
+                &[
+                    STREAMS[index],
+                    &sequence.to_string(),
+                    &operation,
+                    &kind,
+                    &occurred,
+                    &payload_sha256(&payload),
+                ],
+            )?;
             head = sequence;
         }
         heads[index] = head.to_string();
@@ -92,7 +116,9 @@ pub(crate) fn capture(store: &Store) -> Result<NativeRestoreEvidence, StoreError
         if fact_count > MAX_ROWS {
             return Err(StoreError::RecoveryChanged);
         }
-        let raw: String = row.get::<_, Option<String>>(0)?.ok_or(StoreError::RecoveryChanged)?;
+        let raw: String = row
+            .get::<_, Option<String>>(0)?
+            .ok_or(StoreError::RecoveryChanged)?;
         let values: Vec<String> = serde_json::from_str(&raw)?;
         let valid_shape = match values.first().map(String::as_str) {
             Some("invoice") => values.len() == 8 && (values[7].is_empty() || valid_id(&values[7])),
@@ -115,6 +141,7 @@ pub(crate) fn capture(store: &Store) -> Result<NativeRestoreEvidence, StoreError
         outbox_digest: format!("{:x}", outbox.finalize()),
         fact_count,
         facts_digest: format!("{:x}", facts.finalize()),
+        local_state_digest: crate::recovery::restore_source_digest(&store.0)?,
     })
 }
 
@@ -124,14 +151,23 @@ mod tests {
 
     #[test]
     fn shared_sqlite_and_typescript_fact_digest_vector() {
-        let vector: serde_json::Value = serde_json::from_str(include_str!("../fixtures/native-restore-facts-v1.json")).unwrap();
+        let vector: serde_json::Value =
+            serde_json::from_str(include_str!("../fixtures/native-restore-facts-v1.json")).unwrap();
         let business = vector["businessId"].as_str().unwrap();
         let mut hash = Sha256::new();
         frame(&mut hash, &["sornio-native-facts-v1", business]).unwrap();
         for row in vector["facts"].as_array().unwrap() {
-            let fields: Vec<&str> = row.as_array().unwrap().iter().map(|field| field.as_str().unwrap()).collect();
+            let fields: Vec<&str> = row
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|field| field.as_str().unwrap())
+                .collect();
             frame(&mut hash, &fields).unwrap();
         }
-        assert_eq!(format!("{:x}", hash.finalize()), vector["factsDigest"].as_str().unwrap());
+        assert_eq!(
+            format!("{:x}", hash.finalize()),
+            vector["factsDigest"].as_str().unwrap()
+        );
     }
 }

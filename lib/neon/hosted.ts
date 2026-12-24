@@ -1,11 +1,12 @@
 import 'server-only';
-import { createAuthServer, resolveNeonAuthLogging } from '@neon/auth/server';
+import { createAuthServer, NEON_AUTH_SESSION_COOKIE_NAME, resolveNeonAuthLogging } from '@neon/auth/server';
 import { createNeonAuth } from '@neon/auth/next/server';
 import { Pool } from 'pg';
 import { cookies } from 'next/headers';
 import { AUTH_COOKIE, openOwnerSession } from '@/lib/auth/cookie';
 import { isNeonHosted, neonWritesEnabled, neonEnrollmentEnabled, neonTeamEnabled } from './config';
 import { createNeonReadGateway, NeonGatewayUnavailable, NeonMutationRejected } from './server-gateway.mjs';
+import { runtimeRoleIsRestricted } from './runtime-role.mjs';
 
 let pool: Pool | undefined;
 function configuration() {
@@ -30,10 +31,11 @@ export function neonAuth() {
   const config = configuration();
   return createNeonAuth({ baseUrl: config.auth, cookies: { secret: config.secret, sessionDataTtl: 1 }, logLevel: 'silent' });
 }
-/** A fresh SDK context per credential check. Its cookies are never browser cookies. */
-export function detachedNeonAuth(origin: string) {
+/** A request-private SDK jar. Provider responses cannot change browser cookies. */
+export function detachedNeonAuth(origin: string, sessionToken?: string) {
   const config = configuration();
   const jar = new Map<string, string>();
+  if (sessionToken) jar.set(NEON_AUTH_SESSION_COOKIE_NAME, encodeURIComponent(sessionToken));
   const context = {
     getCookies: () => [...jar].map(([name, value]) => `${name}=${value}`).join('; '),
     setCookie: (name: string, value: string, options: { maxAge?: number; expires?: Date }) => {
@@ -59,8 +61,7 @@ async function restrictedQuery(sql: string, params: unknown[], write = false) {
   let discard = false;
   try {
     await client.query(write ? 'BEGIN' : 'BEGIN READ ONLY');
-    const role = await client.query("SELECT session_user = 'sornio_neon_runtime' AND current_user = 'sornio_neon_runtime' AND NOT rolsuper AND NOT rolcreaterole AND NOT rolcreatedb AND NOT rolbypassrls AND NOT rolreplication AND NOT rolinherit AND pg_has_role(current_user,'sornio_neon_server','MEMBER') AND NOT pg_has_role(current_user,'sornio_neon_server','USAGE') AND NOT EXISTS (SELECT 1 FROM pg_roles r WHERE r.rolname IN ('sornio_neon_gateway_owner','sornio_neon_mutation_owner','sornio_neon_enrollment_owner','sornio_neon_team_owner','sornio_owner','neon_superuser') AND pg_has_role(current_user,r.oid,'MEMBER')) AS valid FROM pg_roles WHERE rolname=current_user");
-    if (role.rows[0]?.valid !== true) throw new NeonGatewayUnavailable();
+    if (!await runtimeRoleIsRestricted(client)) throw new NeonGatewayUnavailable();
     await client.query('SET LOCAL ROLE sornio_neon_server');
     await client.query("SET LOCAL statement_timeout = '5s'");
     const result = await client.query(sql, params);

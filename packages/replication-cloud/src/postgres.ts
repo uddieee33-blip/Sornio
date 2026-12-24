@@ -3,8 +3,8 @@ import { nativeCredentialDigest } from './credential';
 import type { NativeRestoreEvidence } from './native-restore-evidence';
 import { requireProjectionGeneration, requirePublisher, requireReader } from './auth';
 import { parseEnvelope, requireExactReplay } from './envelope';
-import { projectEvent } from './project';
-import { RESTORE_MAX_EVENTS, restoreManifestDigest, restoreProjectionDigest, verifyRestoreCandidate, type RestoreCheckpoint, type RestoreEvidence, type RestoreManifest, type RestorePreflight } from './restore';
+import { projectEvent, type ProjectionDelta } from './project';
+import { prepareRestoreCandidate, restoreProjectionDigest, verifyPreparedRestoreCandidate, type RestoreCheckpoint, type RestoreEvidence, type RestoreManifest, type RestorePreflight } from './restore';
 import { CloudStore, tenantKey } from './store';
 import { ReplicationError, STREAMS, type DeviceRole, type DigestFn, type IngestAck, type Principal, type StreamName } from './types';
 
@@ -268,11 +268,9 @@ export async function hydrateFromPostgres(db: SqlDatabase, businessId: string, o
   return store;
 }
 
-async function persistProjections(db: SqlDatabase, businessId: string, store: CloudStore): Promise<void> {
-  if (store.customerDataRestricted) throw new ReplicationError('FORBIDDEN', 'A restricted reader projection cannot be persisted.');
-  const prefix = `${businessId}|`;
-  for (const [key, invoice] of store.invoices) {
-    if (!key.startsWith(prefix)) continue;
+async function persistProjections(db: SqlDatabase, businessId: string, delta: ProjectionDelta): Promise<void> {
+  const { invoice, customer, statement, pendingRetail } = delta;
+  if (invoice) {
     await db.query(
       `INSERT INTO native_replication.invoices (
          business_id, invoice_id, billing_operation_id, retail_operation_id, occurred_at,
@@ -303,18 +301,21 @@ async function persistProjections(db: SqlDatabase, businessId: string, store: Cl
       ],
     );
   }
-  await db.query(`DELETE FROM native_replication.pending_retail WHERE business_id = $1`, [businessId]);
-  for (const [key, pending] of store.pendingRetail) {
-    if (!key.startsWith(prefix)) continue;
+  if (pendingRetail?.kind === 'remove') {
+    await db.query(`DELETE FROM native_replication.pending_retail WHERE business_id = $1 AND invoice_id = $2`, [businessId, pendingRetail.invoiceId]);
+  } else if (pendingRetail?.kind === 'upsert') {
+    const pending = pendingRetail.row;
     await db.query(
       `INSERT INTO native_replication.pending_retail (
          business_id, invoice_id, retail_operation_id, payload, payload_sha256, occurred_at
-       ) VALUES ($1,$2,$3,$4::jsonb,$5,$6::timestamptz)`,
+       ) VALUES ($1,$2,$3,$4::jsonb,$5,$6::timestamptz)
+       ON CONFLICT (business_id, invoice_id) DO UPDATE SET
+         retail_operation_id = EXCLUDED.retail_operation_id, payload = EXCLUDED.payload,
+         payload_sha256 = EXCLUDED.payload_sha256, occurred_at = EXCLUDED.occurred_at`,
       [businessId, pending.invoiceId, pending.retailOperationId, JSON.stringify(pending.payments), pending.payloadSha256, pending.occurredAtIso],
     );
   }
-  for (const [key, item] of store.inventory) {
-    if (!key.startsWith(prefix)) continue;
+  for (const item of delta.inventory ?? []) {
     await db.query(
       `INSERT INTO native_replication.inventory (
          business_id, product_id, name, sku, quantity_milli, reorder_milli, updated_at
@@ -325,8 +326,7 @@ async function persistProjections(db: SqlDatabase, businessId: string, store: Cl
       [businessId, item.productId, item.name, item.sku, item.quantityMilli.toString(), item.reorderMilli.toString(), item.updatedAtIso],
     );
   }
-  for (const [key, customer] of store.customers) {
-    if (!key.startsWith(prefix)) continue;
+  if (customer) {
     await db.query(
       `INSERT INTO native_replication.customers (
          business_id, customer_id, name, phone, outstanding_paise, credit_limit_paise, last_activity_at
@@ -345,18 +345,14 @@ async function persistProjections(db: SqlDatabase, businessId: string, store: Cl
       ],
     );
   }
-  await db.query(`DELETE FROM native_replication.customer_statements WHERE business_id = $1`, [businessId]);
-  for (const [key, lines] of store.statements) {
-    if (!key.startsWith(prefix)) continue;
-    const customerId = key.slice(prefix.length);
-    for (const line of lines) {
-      await db.query(
-        `INSERT INTO native_replication.customer_statements (
-           business_id, customer_id, line_id, occurred_at, narrative, amount_paise, direction
-         ) VALUES ($1,$2,$3,$4::timestamptz,$5,$6,$7)`,
-        [businessId, customerId, line.id, line.occurredAtIso, line.narrative, line.amountPaise.toString(), line.direction],
-      );
-    }
+  if (statement) {
+    const { customerId, line } = statement;
+    await db.query(
+      `INSERT INTO native_replication.customer_statements (
+         business_id, customer_id, line_id, occurred_at, narrative, amount_paise, direction
+       ) VALUES ($1,$2,$3,$4::timestamptz,$5,$6,$7)`,
+      [businessId, customerId, line.id, line.occurredAtIso, line.narrative, line.amountPaise.toString(), line.direction],
+    );
   }
 }
 
@@ -527,7 +523,7 @@ async function ingestDurableAttempt(
     const working = await hydrateFromPostgres(db, publisher.businessId, { includeHistory: false });
     working.registerDevice(publisher);
     const cursor = working.nextCursor(publisher.businessId);
-    projectEvent(working, envelope);
+    const delta = projectEvent(working, envelope);
     await db.query(
       `INSERT INTO native_replication.events (
          business_id, device_id, restore_generation, stream, stream_sequence,
@@ -557,7 +553,7 @@ async function ingestDurableAttempt(
        ON CONFLICT (business_id) DO UPDATE SET cursor = EXCLUDED.cursor, restore_generation = EXCLUDED.restore_generation, updated_at = now()`,
       [publisher.businessId, publisher.restoreGeneration, cursor],
     );
-    await persistProjections(db, publisher.businessId, working);
+    await persistProjections(db, publisher.businessId, delta);
     await db.query(
       `INSERT INTO native_replication.acks (business_id, restore_generation, stream, operation_id, cursor)
        VALUES ($1,$2,$3,$4,$5)`,
@@ -575,16 +571,35 @@ async function ingestDurableAttempt(
   }
 }
 
-export async function snapshotFromPostgres(
-  db: SqlDatabase,
+/** A direct connection or exclusive checked-out lease, never a pool. The
+ * transaction status must come from that same connection, without a query. */
+export type SnapshotConnection = SqlDatabase & { isInTransaction(): boolean };
+
+/** Own the transaction: a caller's READ COMMITTED transaction cannot pin a snapshot. */
+export async function snapshotFromPostgres<T>(
+  db: SnapshotConnection,
   principal: Principal,
   nowIso: string,
   nowMs: number,
-  build: (store: CloudStore, principal: Principal, nowIso: string, nowMs: number) => unknown,
-): Promise<unknown> {
-  const store = await hydrateFromPostgres(db, principal.businessId, { role: principal.role });
-  requireReader(store, principal, nowMs);
-  return build(store, principal, nowIso, nowMs);
+  build: (store: CloudStore, principal: Principal, nowIso: string, nowMs: number) => T,
+  prepare?: (transaction: SqlDatabase) => Promise<void>,
+): Promise<T> {
+  if (db.isInTransaction()) throw new Error('A companion snapshot requires an idle, exclusively leased connection.');
+  const reader = { ...principal };
+  await db.exec('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+  let store: CloudStore;
+  try {
+    // Trusted adapters may set transaction-local claims/role here. All device,
+    // cursor, and projection reads share one MVCC snapshot, with no journal IO.
+    await prepare?.(db);
+    store = await hydrateFromPostgres(db, reader.businessId, { role: reader.role, includeHistory: false });
+    requireReader(store, reader, nowMs);
+    await db.exec('COMMIT');
+  } catch (error) {
+    await db.exec('ROLLBACK');
+    throw error;
+  }
+  return build(store, reader, nowIso, nowMs);
 }
 
 export { STREAMS };
@@ -595,41 +610,56 @@ export { STREAMS };
 export async function preflightRestoreFromPostgres(
   db: SqlDatabase, manifest: RestoreManifest, evidence: RestoreEvidence, trustedNativeSource?: NativeRestoreEvidence,
 ): Promise<RestorePreflight> {
-  // Validate the candidate before fetching tenant history or allocating a snapshot.
-  if (restoreManifestDigest(manifest) !== evidence?.manifestDigest) {
+  // Parse and bind the candidate once before I/O. The verifier sees the
+  // exact same values even if callers reuse their original objects.
+  const candidate = prepareRestoreCandidate(manifest);
+  if (candidate.digest !== evidence?.manifestDigest) {
     throw new ReplicationError('CONFLICT', 'Restore manifest differs from independently verified evidence.');
   }
+  const expected = { manifestDigest: evidence.manifestDigest, projectionDigest: evidence.projectionDigest };
+  const nativeSource = structuredClone(trustedNativeSource);
+  const { businessId, fromGeneration, baseCursor, events: candidateEvents } = candidate;
   await db.exec('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
   try {
     const cursor = await db.query<{ cursor: string; restore_generation: string }>(
-      'SELECT cursor, restore_generation FROM native_replication.projection_cursor WHERE business_id=$1', [manifest.businessId],
+      'SELECT cursor, restore_generation FROM native_replication.projection_cursor WHERE business_id=$1', [businessId],
     );
-    if (cursor.rows.length !== 1 || cursor.rows[0].cursor !== manifest.baseCursor ||
-        cursor.rows[0].restore_generation !== manifest.fromGeneration) {
+    if (cursor.rows.length !== 1 || cursor.rows[0].cursor !== baseCursor || cursor.rows[0].restore_generation !== fromGeneration) {
       throw new ReplicationError('CONFLICT', 'Restore checkpoint changed or is not enrolled.');
     }
-    const events = await db.query<RestoreCheckpoint['events'][number]>(
-      `SELECT e.stream, e.stream_sequence::text AS "streamSequence", e.operation_id AS "operationId",
-              e.event_type AS "eventType", e.occurred_at::text AS "occurredAtIso",
-              e.payload_sha256 AS "payloadSha256", a.cursor
-       FROM native_replication.events e LEFT JOIN native_replication.acks a
-         ON a.business_id=e.business_id AND a.restore_generation=e.restore_generation
-         AND a.stream=e.stream AND a.operation_id=e.operation_id
-       WHERE e.business_id=$1 AND e.restore_generation=$2
-       ORDER BY a.cursor::numeric NULLS LAST LIMIT $3`,
-      [manifest.businessId, manifest.fromGeneration, RESTORE_MAX_EVENTS + 1],
+    const acks = await db.query<{ count: number }>(
+      `SELECT count(*)::int AS count FROM (SELECT 1 FROM native_replication.acks
+       WHERE business_id=$1 AND restore_generation=$2 LIMIT $3) AS bounded_acks`,
+      [businessId, fromGeneration, candidateEvents.length + 1],
     );
-    if (events.rows.length > RESTORE_MAX_EVENTS) {
-      throw new ReplicationError('CONFLICT', 'Restore history exceeds the staged limit.');
+    if (candidateEvents.length === 0 || acks.rows[0]?.count !== candidateEvents.length) {
+      throw new ReplicationError('CONFLICT', 'Restore requires exactly the acknowledged history; pending events are not proven.');
     }
-    const projection = await hydrateFromPostgres(db, manifest.businessId, { includeHistory: false });
+    // Compare JSONB where it is stored. Reading it back through JSON.parse
+    // can erase numeric differences; it also needlessly transfers the raw history.
+    const events = await db.query<Omit<RestoreCheckpoint['events'][number], 'payload'> & { payloadMatches: boolean }>(
+      `WITH history AS MATERIALIZED (
+         SELECT e.stream, e.stream_sequence::text AS "streamSequence", e.operation_id AS "operationId",
+                e.device_id AS "deviceId", e.event_type AS "eventType", e.occurred_at::text AS "occurredAtIso",
+                e.payload_sha256 AS "payloadSha256", e.payload, a.cursor
+         FROM native_replication.events e LEFT JOIN native_replication.acks a
+           ON a.business_id=e.business_id AND a.restore_generation=e.restore_generation
+          AND a.stream=e.stream AND a.operation_id=e.operation_id
+         WHERE e.business_id=$1 AND e.restore_generation=$2 LIMIT $3
+       )
+       SELECT "streamSequence", "operationId", "deviceId", "eventType", "occurredAtIso", "payloadSha256", stream, cursor,
+              COALESCE(payload = ($4::jsonb -> CASE WHEN cursor ~ '^[1-9][0-9]{0,4}$' THEN cursor::int - 1 END), false) AS "payloadMatches"
+       FROM history ORDER BY length(cursor) NULLS LAST, cursor COLLATE "C"`,
+      [businessId, fromGeneration, candidateEvents.length + 1, JSON.stringify(candidateEvents.map(event => event.payload))],
+    );
+    const projection = await hydrateFromPostgres(db, businessId, { includeHistory: false });
     const heads = Object.fromEntries(STREAMS.map(stream => [
-      stream, (projection.streamHead.get(projection.headKey(manifest.businessId, manifest.fromGeneration, stream)) ?? 0n).toString(),
+      stream, (projection.streamHead.get(projection.headKey(businessId, fromGeneration, stream)) ?? 0n).toString(),
     ])) as RestoreCheckpoint['heads'];
-    const result = verifyRestoreCandidate(manifest, {
-      businessId: manifest.businessId, generation: manifest.fromGeneration, cursor: manifest.baseCursor,
-      heads, events: events.rows, projectionDigest: restoreProjectionDigest(projection, manifest.businessId),
-    }, evidence, trustedNativeSource);
+    const result = verifyPreparedRestoreCandidate(candidate, {
+      businessId, generation: fromGeneration, cursor: baseCursor,
+      heads, events: events.rows, projectionDigest: restoreProjectionDigest(projection, businessId),
+    }, expected, row => row.payloadMatches === true, nativeSource);
     await db.exec('COMMIT');
     return result;
   } catch (error) {

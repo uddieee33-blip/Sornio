@@ -11,7 +11,6 @@
  * quantities, but the totals that are *saved or displayed as authoritative* are
  * the integers the hub returned.
  */
-import type { SecurePort } from './restaurant-mobile.ts';
 
 export const PURCHASING_PROTOCOL_VERSION = 1;
 

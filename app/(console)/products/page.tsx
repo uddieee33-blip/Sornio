@@ -44,7 +44,7 @@ function marginPct(product: Product): number {
 
 export default function ProductsPage() {
   useLocaleRefresh();
-  const { state, actions } = useDukaanStore();
+  const { state, actions, hydrated } = useDukaanStore();
   const { portal } = usePortal();
   const [form, setForm] = useState(emptyForm);
   const [message, setMessage] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
@@ -304,6 +304,7 @@ export default function ProductsPage() {
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
+                disabled={!hydrated}
                 onClick={() => setImportOpen(true)}
                 className="inline-flex items-center gap-2 rounded-xl border border-stone-200 bg-stone-100 px-3.5 py-2 text-sm font-semibold text-stone-800 transition hover:bg-stone-200"
               >
@@ -339,7 +340,7 @@ export default function ProductsPage() {
               title="No items yet"
               description="A new business starts with an empty catalog. Add your first product or service — every sale, stock movement, and profit figure will flow from it."
             >
-              <Button onClick={() => setImportOpen(true)}>
+              <Button disabled={!hydrated} onClick={() => setImportOpen(true)}>
                 <Upload size={16} /> Import CSV
               </Button>
             </EmptyState>

@@ -17,6 +17,7 @@ LEGACY_REPAIR_TREE = "796e22255844ff7e7eec899791d9e647ff0b1b13"
 
 BASELINE_FILES = (
     "apps/desktop/src/CustomerPanel.tsx",
+    "apps/desktop/src/SupplierPanel.tsx",
     "apps/desktop/src/RetailPanel.tsx",
     "apps/desktop/src/retail-types.ts",
     "apps/desktop/src/AccessGate.tsx",

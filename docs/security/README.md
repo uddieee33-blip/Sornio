@@ -19,32 +19,30 @@ Nothing here should be taken on trust; each row of `posture.md` names the gate
 that fails if the control regresses. The relevant gates in one place:
 
 ```bash
-npm run verify:security          # 68 invariants over the web security layer
-npm run verify:audit-integrity   # append-only audit, actor binding, atomic plan history and invite-audit upgrade paths
-npm run verify:recovery          # session guards plus step-up HMAC binding, TTL and tamper checks
-npm run verify                   # the full chain in package.json (39 gates today)
-npm run verify:local-schema      # schema replay, append-only guards, money invariants
-npm run verify:replication       # RLS, JWT claims and tenant isolation against PGlite
-python3 scripts/verify-local-schema.py   # same as verify:local-schema, directly
+npm run verify:security            # web security invariants
+npm run verify:recovery            # session and password-proof contracts
+npm run verify:neon                # current hosted gateway, ACLs and synthetic SQL contracts
+npm run verify:local-schema        # schema replay, append-only guards and money invariants
+npm run verify:replication         # native replication, tenant isolation and restore candidate tests
+npm run verify                     # all chained local gates
+npm run verify:cargo-lock          # manifest/lockfile consistency, not a Cargo audit
 python3 scripts/verify-purchasing-protocol.py
-node scripts/verify-windows-release.mjs
-node scripts/verify-desktop-i18n.mjs
+npm run verify:windows-release     # installer contracts, not an installed Windows test
 ```
 
-Two of these do not run in every environment and fail closed rather than
-passing silently:
-
-- `verify:replication-native-https` needs `DATABASE_URL` and exits 2 without it.
-- `verify:ios-bundle` and `verify:uitest-target` need `apps/mobile/node_modules`
-  and fail when it is absent.
+Separate integration gates use a disposable PostgreSQL cluster
+(`verify:replication-postgres`, `scripts/verify-neon-postgres.mjs`), native
+SQLCipher fixtures over TLS (`verify:replication-native-https`), and installed
+Windows workflows. They are not implied by a green `npm run verify`. The
+[staging guide](../../neon/README.md) describes which checks still require a
+real provider account, an authorized stage, or physical hardware.
 
 ## What this dossier deliberately does not claim
 
 - No external penetration test has been performed.
 - No formal certification (SOC 2, ISO 27001, DPDP audit) exists.
-- No physical-device acceptance (iPad/Safari, installed Windows at 125–150%
-  scaling) has been recorded; those remain listed as open gates in the R30
-  delivery record (`docs/reviews/R30-DELIVERY.md`).
+- This dossier does not establish current physical-device acceptance (iPad/Safari
+  or installed Windows at 125–150% scaling). Browser emulation does not replace it.
 - The threat model describes the product as it is built for a single shop on
   its own device, with an optional cloud path; it is not a description of a
   multi-tenant SaaS deployment that does not exist in this tree.

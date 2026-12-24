@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { PGlite } from '@electric-sql/pglite';
 
 import { setupNeonFixture, asFixtureRole, ids, neon, A, B, pendingLegacy, pendingNeon, pendingSid, token } from './fixture.mjs';
@@ -9,6 +10,11 @@ test('exact staged mutation functions on local PostgreSQL engine, including forc
   const db = new PGlite();
   try {
     await setupNeonFixture(db);
+    const credentialChecks = readFileSync(new URL('./0009_live_negative.sql', import.meta.url), 'utf8');
+    for (const { rows } of await db.exec(credentialChecks)) {
+      assert.equal(rows.length, 1);
+      for (const [check, result] of Object.entries(rows[0])) assert.equal(result, true, check);
+    }
     const as=(role,statement,args=[])=>asFixtureRole(db,role,statement,args);
     // Qualification with a synthetic pending mapping and a real SQL transaction.
     // This is not a live provider session or a real user email.

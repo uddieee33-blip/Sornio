@@ -41,6 +41,14 @@ export type CustomerRow = {
   lastActivityIso: string | null;
 };
 
+export type CustomerStatementLine = {
+  id: string;
+  occurredAtIso: string;
+  narrative: string;
+  amountPaise: bigint;
+  direction: 'debit' | 'credit';
+};
+
 export type StoredEvent = Envelope & { cursor: string };
 
 export class CloudStore {
@@ -55,7 +63,7 @@ export class CloudStore {
   pendingRetail = new Map<string, PendingRetail>();
   inventory = new Map<string, InventoryRow>();
   customers = new Map<string, CustomerRow>();
-  statements = new Map<string, { id: string; occurredAtIso: string; narrative: string; amountPaise: bigint; direction: 'debit' | 'credit' }[]>();
+  statements = new Map<string, CustomerStatementLine[]>();
   cursorByBusiness = new Map<string, bigint>();
   projectionGenerationByBusiness = new Map<string, string>();
 

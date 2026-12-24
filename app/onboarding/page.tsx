@@ -32,7 +32,7 @@ import { isEmail } from '@/lib/security/validation';
 import { saveStoredProfile } from '@/lib/sync/profile-sync';
 import { currentSyncMode } from '@/lib/neon/config';
 import { buildUpiDeepLink, isValidIfsc, isValidUpiId, maskAccountNumber } from '@/lib/upi';
-import { signOutAndLeave } from '@/lib/auth/client';
+import { useSignOut } from '@/lib/auth/use-sign-out';
 import { JoinBusiness } from '@/components/team/join-business';
 import { OwnerDetailsStep } from '@/components/onboarding/owner-details-step';
 import { BusinessDetailsStep } from '@/components/onboarding/business-details-step';
@@ -151,7 +151,7 @@ export default function OnboardingPage() {
     document.getElementById(heading)?.focus({ preventScroll: true });
   }, [step, hydrated, view]);
 
-  const leave = () => void signOutAndLeave();
+  const { leave, signingOut } = useSignOut();
 
   const upiValid = upiId.trim() !== '' && isValidUpiId(upiId.trim());
   const deepLink = useMemo(
@@ -484,7 +484,8 @@ export default function OnboardingPage() {
                    on the counter for whoever taps next. */
                 <button
                   type="button"
-                  onClick={leave}
+                  onClick={() => void leave()}
+                  disabled={signingOut}
                   className="inline-flex items-center gap-1.5 rounded-xl px-4 py-2.5 text-sm font-semibold text-stone-600 transition hover:text-stone-900"
                 >
                   <ArrowLeft size={15} /> Sign out

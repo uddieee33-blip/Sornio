@@ -246,23 +246,16 @@ export async function proxy(request: NextRequest) {
   const csrfToken = request.cookies.get(CSRF_COOKIE)?.value ?? issueCsrfToken();
   if (!isSafeMethod(method)) {
     const allowedHosts = [request.headers.get('host') ?? '', 'localhost', '127.0.0.1'];
-    const verdicts = [
-      checkFetchMetadata(request.headers),
-      checkOrigin(request.headers, allowedHosts.filter(Boolean)),
-      // The double-submit token is enforced for API routes; page-level form
-      // posts are covered by the origin + fetch-metadata layers above. The
-      // violation-report endpoint is the one exception: a browser posts those
-      // itself, with no token and no origin we control, so requiring one would
-      // simply mean never hearing about a CSP violation. It is unauthenticated
-      // by nature, which is why it has its own tight bucket and writes nothing.
-      pathname.startsWith('/api/') && !CSRF_EXEMPT_PATHS.some((exempt) => pathname.startsWith(exempt))
-        ? checkDoubleSubmit(request.headers, request.cookies.get(CSRF_COOKIE)?.value)
-        : { ok: true as const },
-    ];
-    const failed = verdicts.find((verdict) => !verdict.ok);
+    // Only a double-submit failure is retryable. Origin and fetch-metadata
+    // refusals must not be mistaken for a stale token by the auth client.
+    const tokenCheck = pathname.startsWith('/api/') && !CSRF_EXEMPT_PATHS.some((exempt) => pathname.startsWith(exempt))
+      ? checkDoubleSubmit(request.headers, request.cookies.get(CSRF_COOKIE)?.value)
+      : { ok: true as const };
+    const failed = [checkFetchMetadata(request.headers), checkOrigin(request.headers, allowedHosts.filter(Boolean)), tokenCheck]
+      .find((verdict) => !verdict.ok);
     if (failed && !failed.ok) {
       return applyHeaders(
-        new NextResponse(JSON.stringify({ error: failed.reason, requestId }), {
+        new NextResponse(JSON.stringify({ error: failed.reason, ...(failed === tokenCheck ? { code: 'csrf' } : {}), requestId }), {
           status: 403,
           headers: { 'content-type': 'application/json' },
         }),

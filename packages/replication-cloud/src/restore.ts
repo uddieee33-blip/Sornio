@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import { eventTypeOf, parseEnvelope } from './envelope';
 import { projectEvent } from './project';
 import { verifyNativeSource, type NativeRestoreEvidence } from './native-restore-evidence';
@@ -14,6 +15,7 @@ const MAX_PAYLOAD_BYTES = 1_048_576;
 const MAX_MANIFEST_PAYLOAD_BYTES = 32 * MAX_PAYLOAD_BYTES;
 type Heads = Record<StreamName, string>;
 type EventIdentity = Pick<Envelope, 'stream' | 'streamSequence' | 'operationId' | 'eventType' | 'occurredAtIso' | 'payloadSha256'>;
+type AcknowledgedEvent = EventIdentity & Pick<Envelope, 'deviceId'> & { cursor: string | null };
 
 export type RestoreManifest = {
   version: 1;
@@ -23,16 +25,16 @@ export type RestoreManifest = {
   toGeneration: string;
   baseCursor: string;
   heads: Heads;
-  /** Explicit authoritative order, not guessed from timestamps or stream names. */
+  /** Exact committed acknowledgement order, not timestamps or stream names. */
   events: unknown[];
 };
 
-export type RestoreCheckpoint = {
+export type RestoreCheckpoint<Row extends AcknowledgedEvent = AcknowledgedEvent & Pick<Envelope, 'payload'>> = {
   businessId: string;
   generation: string;
   cursor: string;
   heads: Heads;
-  events: (EventIdentity & { cursor: string })[];
+  events: Row[];
   projectionDigest: string;
 };
 
@@ -75,7 +77,7 @@ function identity(event: EventIdentity): string[] {
 
 /** Length-safe JSON framing of fixed-field arrays, in declared event order.
  * The verified payload digest binds the exact native outbox text. */
-function readManifest(raw: RestoreManifest): { events: Envelope[]; digest: string } {
+export function prepareRestoreCandidate(raw: RestoreManifest): Omit<RestoreManifest, 'events'> & { events: Envelope[]; digest: string } {
   if (!raw || raw.version !== 1 || !textMatches(raw.businessId, ID) || !textMatches(raw.deviceId, ID) ||
       !textMatches(raw.fromGeneration, GENERATION) || !textMatches(raw.toGeneration, GENERATION) ||
       raw.fromGeneration === raw.toGeneration || !textMatches(raw.baseCursor, CURSOR) ||
@@ -109,13 +111,14 @@ function readManifest(raw: RestoreManifest): { events: Envelope[]; digest: strin
     events.push(event);
   }
   if (STREAMS.some(stream => heads[stream] !== raw.heads[stream])) deny('Restore manifest stream heads do not match its events.');
-  return { events, digest: hash.digest('hex') };
+  return { version: 1, businessId: raw.businessId, deviceId: raw.deviceId, fromGeneration: raw.fromGeneration,
+    toGeneration: raw.toGeneration, baseCursor: raw.baseCursor, heads, events, digest: hash.digest('hex') };
 }
 
 /** Useful for a future trusted exporter. Computing this digest is not proof of
  * native completeness and must not be used to self-authorize a request. */
 export function restoreManifestDigest(manifest: RestoreManifest): string {
-  return readManifest(manifest).digest;
+  return prepareRestoreCandidate(manifest).digest;
 }
 
 function canonical(value: unknown): unknown {
@@ -147,36 +150,48 @@ export function restoreProjectionDigest(store: CloudStore, businessId: string): 
 /** Pure, isolated, no-loss restore preflight. Never mutates the checkpoint,
  * existing store, devices, acknowledgements or generation. */
 export function verifyRestoreCandidate(manifest: RestoreManifest, checkpoint: RestoreCheckpoint, evidence: RestoreEvidence, trustedNativeSource?: NativeRestoreEvidence): RestorePreflight {
-  const { events, digest } = readManifest(manifest);
+  return verifyPreparedRestoreCandidate(prepareRestoreCandidate(manifest), checkpoint, evidence,
+    (prior, event) => isDeepStrictEqual(prior.payload, event.payload), trustedNativeSource);
+}
+
+/** Internal: use a freshly parsed candidate and a trusted checkpoint reader. */
+export function verifyPreparedRestoreCandidate<Row extends AcknowledgedEvent>(
+  manifest: ReturnType<typeof prepareRestoreCandidate>, checkpoint: RestoreCheckpoint<Row>, evidence: RestoreEvidence,
+  payloadMatches: (prior: Row, candidate: Envelope) => boolean, trustedNativeSource?: NativeRestoreEvidence,
+): RestorePreflight {
+  const { events, digest } = manifest;
   if (!evidence || !textMatches(evidence.manifestDigest, SHA) || !textMatches(evidence.projectionDigest, SHA) ||
       digest !== evidence.manifestDigest) deny('Restore manifest differs from independently verified evidence.');
   if (checkpoint.businessId !== manifest.businessId || checkpoint.generation !== manifest.fromGeneration ||
       checkpoint.cursor !== manifest.baseCursor || !validHeads(checkpoint.heads) ||
       !textMatches(checkpoint.projectionDigest, SHA) || !Array.isArray(checkpoint.events) ||
-      checkpoint.events.length > events.length) deny('Restore does not match the committed checkpoint.');
+      checkpoint.events.length !== events.length) deny('Restore requires exactly the acknowledged history; pending events are not proven.');
+  // No earlier generation or imported cursor offset is supported by this
+  // protocol. A contiguous tail is not evidence of a complete acknowledgement log.
+  if (events.length === 0 || checkpoint.cursor !== String(events.length)) {
+    deny('Restore requires a complete committed acknowledgement log.');
+  }
   const committedHeads = emptyHeads();
   const rebuilt = new CloudStore();
-  const startCursor = BigInt(checkpoint.cursor) - BigInt(checkpoint.events.length);
-  if (startCursor < 0n || checkpoint.events.length === 0) deny('Restore requires a complete committed history.');
   for (const [index, prior] of checkpoint.events.entries()) {
     const event = events[index];
-    if (prior.cursor !== (startCursor + BigInt(index) + 1n).toString() ||
-        JSON.stringify(identity(prior)) !== JSON.stringify(identity(event))) {
+    // Check persisted JSONB as a value, not as the original native text. JSONB
+    // need not preserve key order, and a matching hash column alone doesn't
+    // verify that the stored event still carries the acknowledged payload.
+    if (!prior || prior.cursor !== String(index + 1) || prior.deviceId !== event.deviceId ||
+        !payloadMatches(prior, event) || JSON.stringify(identity(prior)) !== JSON.stringify(identity(event))) {
       deny('Restore omits, reorders or changes a committed event; manual recovery required.');
     }
     committedHeads[event.stream] = event.streamSequence;
     projectEvent(rebuilt, event);
   }
   if (STREAMS.some(stream => committedHeads[stream] !== checkpoint.heads[stream])) deny('Committed stream heads do not match immutable history.');
-  if (restoreProjectionDigest(rebuilt, manifest.businessId) !== checkpoint.projectionDigest) {
-    deny('Committed history does not reproduce the existing projection.');
-  }
-  for (const event of events.slice(checkpoint.events.length)) projectEvent(rebuilt, event);
   if (rebuilt.pendingRetail.size || [...rebuilt.invoices.values()].some(row => row.allocation !== 'posted')) {
     deny('Restored projection contains unresolved retail allocations.');
   }
   const projectionDigest = restoreProjectionDigest(rebuilt, manifest.businessId);
-  if (projectionDigest !== evidence.projectionDigest) deny('Rebuilt projection differs from independently verified native state.');
+  if (projectionDigest !== checkpoint.projectionDigest) deny('Committed history does not reproduce the existing projection.');
+  if (projectionDigest !== evidence.projectionDigest) deny('Rebuilt projection differs from independently verified evidence.');
   if (trustedNativeSource !== undefined) verifyNativeSource(trustedNativeSource, manifest.businessId, manifest.toGeneration, events, rebuilt);
   return Object.freeze({
     status: 'verified-candidate-only', businessId: manifest.businessId, fromGeneration: manifest.fromGeneration,

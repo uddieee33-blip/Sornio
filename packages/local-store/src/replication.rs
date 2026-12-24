@@ -15,8 +15,8 @@ pub const STREAMS: [&str; 4] = ["billing", "customer", "retail", "inventory"];
 
 #[path = "restore_evidence.rs"]
 mod restore_evidence;
-pub use restore_evidence::NativeRestoreEvidence;
 pub(crate) use restore_evidence::capture as capture_restore_evidence;
+pub use restore_evidence::NativeRestoreEvidence;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SidecarAck {
@@ -584,18 +584,57 @@ mod tests {
         let mut expected = Sha256::new();
         for row in [
             vec!["sornio-native-facts-v1", first.business_id.as_str()],
-            vec!["invoice","bill-cash-1","80000","80000","0","0","cash",""],
-            vec!["stock","rice","9000"],
+            vec![
+                "invoice",
+                "bill-cash-1",
+                "80000",
+                "80000",
+                "0",
+                "0",
+                "cash",
+                "",
+            ],
+            vec!["stock", "rice", "9000"],
         ] {
             expected.update(serde_json::to_vec(&row).unwrap());
             expected.update(b"\n");
         }
         assert_eq!(first.facts_digest, format!("{:x}", expected.finalize()));
-        workspace.create_staff(crate::identity::StaffDetails {
-            username: "cashier1".into(), display_name: "Cashier".into(),
-            role: crate::identity::Role::Cashier,
-        }, "Different local test password!").unwrap();
-        workspace.login("cashier1", "Different local test password!").unwrap();
+        workspace
+            .save_supplier(crate::purchasing::SaveSupplier {
+                operation_id: "native-evidence-supplier".into(),
+                id: "acme-evidence".into(),
+                name: "Synthetic supplier".into(),
+                phone: None,
+                gstin: None,
+                address: None,
+                payment_terms_days: 30,
+                notes: "Only the full local digest reflects these records".into(),
+                archived: false,
+                expected_revision: None,
+            })
+            .unwrap();
+        let with_supplier = workspace.restore_source_evidence().unwrap();
+        assert_eq!(first.facts_digest, with_supplier.facts_digest);
+        assert_eq!(first.outbox_digest, with_supplier.outbox_digest);
+        assert_ne!(first.local_state_digest, with_supplier.local_state_digest);
+        assert!(serde_json::to_value(with_supplier)
+            .unwrap()
+            .get("localStateDigest")
+            .is_none());
+        workspace
+            .create_staff(
+                crate::identity::StaffDetails {
+                    username: "cashier1".into(),
+                    display_name: "Cashier".into(),
+                    role: crate::identity::Role::Cashier,
+                },
+                "Different local test password!",
+            )
+            .unwrap();
+        workspace
+            .login("cashier1", "Different local test password!")
+            .unwrap();
         assert!(workspace.restore_source_evidence().is_err());
     }
 

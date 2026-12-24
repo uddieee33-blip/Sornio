@@ -1,36 +1,15 @@
 # Sornio security release gate
 
-> Historical baseline from before R31.5. The old provider paths and commands below are no longer active; use [the Neon staging guide](../neon/README.md) for current hosted setup. Native security requirements remain applicable.
+A release checklist, not a certification. See [control coverage](security/posture.md) and [Neon staging](../neon/README.md). The hosted and installed Windows gates are separate; a green local build does not qualify either.
 
-This is a release checklist, not a security certification. No feature is secure merely because it uses Python, REST, or a complex architecture.
+## Required before a production change
 
-## P0 — block production deployment
-- Upgrade the vulnerable pinned Next.js version and regenerate the committed npm lockfile; verify `npm ci`, `npm audit --omit=dev --audit-level=high`, TypeScript, lint, tests and build. Do not use `npm audit fix --force` blindly.
-- Require passing GitHub checks before merge, and protect `main` against direct unreviewed changes. Enforce via repository settings.
-- Validate the intended production Supabase project and apply only reviewed migrations. Never run guessed migrations on customer data.
-- Verify fresh signup cannot enter the console before required business data is saved; UPI and bank data are optional. Reject unauthenticated and cross-tenant API calls on the server and through RLS.
-- Verify real payment settlement is **never** inferred from a QR scan or a submitted client status. Manually recorded payment state must be unmistakably labelled.
-- Prevent sensitive data or secrets in logs and error pages; rotate any exposed credentials.
+- Verify the exact branch, artifact, schema and environment. Require review and passing checks; apply only approved forward migrations. Preserve recovery and upgrade history. No deploy, access grant or migration against customer data without separate authorization.
+- On isolated HTTPS staging, verify real account-holder sign-in, recovery, expiry, sign-out and current owner step-up. Verify that the provider session actually ends; browser cookie removal or an unconfirmed provider response is not proof of revocation. Use two tenant memberships and unauthenticated requests for API/role denials. Compare real database roles, ACLs and RLS to the locked migrations. Do not mint or copy test sessions into a provider.
+- Qualify publisher credential storage, issuance, expiry, rotation, revocation and late retry on the installed app. Keep credentials, recovery codes and private data out of source, browser storage, logs and artifacts.
+- Test installed Windows offline checkout, split/cash/credit/refund commits and retry, stock reconciliation, backup/restore and reconnect. Run with a new profile and an upgraded profile. UPI/card status must never imply external settlement without evidence.
+- Keep the cloud generation fence until authentic native projection and owner approval can be verified under the same transaction lock as the current checkpoint. A read-only verification report or test fixture does not qualify cutover.
+- Check root, desktop and mobile dependency audits, both Rust lockfiles and native builds, Chromium and Windows acceptance, and the full static/behavioral gates. Review unresolved findings and note which tests are local, synthetic, provider, or hardware evidence.
+- Keep a reviewed rollback and incident plan for affected sessions, credentials, writes and backups. Verify release artifacts separately from a draft PR or an unsigned engineering build. Record owner approval and all unverified or blocked checks.
 
-## Authorization and privacy
-- Deny-by-default checks for owner, manager and desk roles on **every** business mutation; a hidden button is not authorization.
-- Derive business ID from authenticated membership, not request JSON, query parameters or local storage.
-- Verify Supabase RLS for invoices, payments, customers, inventory, and owner profiles with two genuine tenants and one anonymous session.
-- Require fresh owner confirmation for changes to bank/UPI destinations, tax identity, user invitations, plan activation or destructive data operations.
-- Keep secure, HttpOnly, SameSite session cookies, bounded expiry, CSRF protections and rate limiting. Test both real provider sessions and logout/revocation.
-- Retain CSP and restrictive Permissions-Policy; do not relax either to enable visual effects.
-
-## Financial integrity
-- Use atomic server-side mutations for sales, stock changes, invoices and collections; idempotency keys for retries.
-- Require explicit independent evidence before recording bank settlement; store references and original timestamps.
-- Ensure partial payments, refunds, voids, tax and audit histories balance without duplicate revenue recognition.
-- Provide CA exports with labeled reporting periods and reconciliation warnings; do not represent a management summary as a GST return.
-
-## Reliability and response
-- Test encrypted backup and restore, device loss and account switching. Validate that one business cannot restore another's data.
-- Alert on repeated failed authentication, owner privilege changes and unusual financial mutations without capturing confidential content.
-- Maintain incident procedures for disabling compromised sessions, rotating secrets, stopping writes and restoring a verified backup.
-- Run dependency audits and permission-regression tests on every PR. Conduct external security testing before collecting sensitive records at scale.
-
-## Review before merge
-Document evidence for each item. If a check cannot be tested, mark it **unverified** and keep the relevant release blocked.
+Historical provider audit and migration notes remain in Git and the review reports; they are not active deployment steps.
