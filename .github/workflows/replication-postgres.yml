@@ -14,6 +14,7 @@ on:
       - 'neon/**'
       - 'scripts/verify-neon-postgres.mjs'
       - 'scripts/verify-replication-postgres.mjs'
+      - 'scripts/verify-replication-replay.mjs'
       - 'scripts/verify-replication-native-https.mjs'
       - 'scripts/verify-replication.mjs'
       - '.github/workflows/replication-postgres.yml'

@@ -13,6 +13,7 @@ import { dirname, join } from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
+import { verifyAcknowledgedReplay } from './verify-replication-replay.mjs';
 
 const require = createRequire(import.meta.url);
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -684,6 +685,105 @@ try {
   check(paidOff.customers.get(`${racePub.businessId}|customer-race`)?.outstandingPaise === 0n &&
     paidOff.statements.get(`${racePub.businessId}|customer-race`)?.length === 2,
     'statement changes append only the new line while updating the corresponding customer balance');
+
+  // Independent batch/journal oracle: two empty tenants with overlapping IDs.
+  // Business time deliberately disagrees with acknowledgement order.
+  const replayA = actor('publisher', { businessId: 'biz-replay-a', deviceId: 'device-replay-a' });
+  const replayB = actor('publisher', { businessId: 'biz-replay-b', deviceId: 'device-replay-b' });
+  const accepted = new Map([[replayA.businessId, []], [replayB.businessId, []]]);
+  const submit = async (connection, publisher, row) => {
+    const envelope = buildEnvelope(publisher, row, digest);
+    const ack = await ingestDurable(connection, publisher, envelope, digest, NOW);
+    assert.equal(ack.duplicate, false);
+    assert.equal(ack.operationId, row.operationId);
+    accepted.get(publisher.businessId).push({ ack, envelope });
+    return ack;
+  };
+  const compareReplay = publisher => verifyAcknowledgedReplay(admin, publisher,
+    [...accepted.get(publisher.businessId)].sort((a, b) => Number(a.ack.cursor) - Number(b.ack.cursor)));
+  const stockSaved = (sequence, id, stockMilli, shop) => ({ stream: 'inventory', sequence, operationId: `stock-${id}-${sequence}`,
+    occurredAtIso: ISO, payload: { kind: 'product.saved', product: { id, name: `${shop} ${id}`, sku: `${shop}-${id}`, stockMilli, reorderMilli: 750 } } });
+  const creditMove = (sequence, kind, amountPaise, balancePaise) => ({ stream: 'customer', sequence, operationId: `credit-${sequence}`,
+    occurredAtIso: ISO, payload: { kind: kind === 'sale' ? 'credit.linked' : 'credit.posted', value: { customerId: 'cust-ravi', kind, amountPaise, balancePaise } } });
+  for (const [publisher, shop, stockLevels, limit, opening] of [
+    [replayA, 'A', [5500, 9000], 500000, '0'], [replayB, 'B', [16000, 21000], 650000, '1500'],
+  ]) {
+    await enrollPrivileged(db, publisher);
+    await submit(db, publisher, stockSaved(1, 'atta-001', stockLevels[0], shop));
+    await submit(db, publisher, stockSaved(2, 'dal-001', stockLevels[1], shop));
+    await submit(db, publisher, { stream: 'customer', sequence: 1, operationId: 'save-ravi', occurredAtIso: ISO,
+      payload: { kind: 'customer.saved', value: { id: 'cust-ravi', name: `${shop} Ravi`, phone: shop === 'A' ? '9000000001' : '9000000002',
+        balancePaise: opening, creditLimitPaise: limit } } });
+  }
+  const lines = [
+    { productId: 'atta-001', name: 'Atta', unit: 'kg', quantityMilli: 500, unitPricePaise: 25000, totalPaise: 12500 },
+    { productId: 'dal-001', name: 'Dal', unit: 'kg', quantityMilli: 2500, unitPricePaise: 20000, totalPaise: 50000 },
+    { productId: 'atta-001', name: 'Atta', unit: 'kg', quantityMilli: 1500, unitPricePaise: 25000, totalPaise: 37500 },
+  ];
+  const dalOnly = [{ productId: 'dal-001', name: 'Dal', unit: 'kg', quantityMilli: 1000, unitPricePaise: 100000, totalPaise: 100000 }];
+  const split = [{ id: 'cash', method: 'cash', amountPaise: 25000 }, { id: 'upi', method: 'upi', amountPaise: 30000 },
+    { id: 'card', method: 'card', amountPaise: 5000 }, { id: 'credit', method: 'credit', amountPaise: 40000 }];
+  await submit(db, replayA, retailSale(1, 'shared-sale', split));
+  await submit(db, replayA, retailSale(2, 'receipt-only', [{ id: 'card', method: 'card', amountPaise: 100000 }]));
+  await submit(db, replayB, invoiceRow(1, { id: 'shared-sale', lines }));
+  await submit(db, replayB, retailSale(1, 'receipt-only', [{ id: 'upi', method: 'upi', amountPaise: 100000 }]));
+  await submit(db, replayB, creditMove(2, 'repayment', 500, '1000'));
+  const beforeReplayA = await compareReplay(replayA);
+  const beforeReplayB = await compareReplay(replayB);
+  const shared = { ...invoiceRow(1, { id: 'shared-sale', lines, tender: 'retail', customerId: 'cust-ravi', customerName: 'A Ravi' }),
+    occurredAtIso: '2026-11-02T10:00:00.000Z' };
+  const sharedEnvelope = buildEnvelope(replayA, shared, digest);
+  await assert.rejects(ingestDurable(db, replayB, sharedEnvelope, digest, NOW), error => error instanceof ReplicationError && error.code === 'WRONG_BUSINESS');
+  await assert.rejects(ingestDurable({ ...db, query(sql, params) {
+    return sql.startsWith('INSERT INTO native_replication.acks') ? admin.query('SELECT 1/0') : db.query(sql, params);
+  } }, replayA, sharedEnvelope, digest, NOW), error => error?.code === '22012');
+  assert.deepEqual(await compareReplay(replayA), beforeReplayA);
+  check(true, 'failure after multi-product projection writes leaves the complete acknowledged prefix and pending retail unchanged');
+
+  const sharedAck = await submit(db, replayA, shared);
+  assert.deepEqual(await ingestDurable(dbB, replayA, sharedEnvelope, digest, NOW), { ...sharedAck, duplicate: true });
+  const changed = buildEnvelope(replayA, { ...shared, occurredAtIso: ISO }, digest);
+  await assert.rejects(ingestDurable(dbB, replayA, changed, digest, NOW), error => error instanceof ReplicationError && error.code === 'CONFLICT');
+  await submit(db, replayA, creditMove(2, 'sale', 40000, '40000'));
+  await submit(db, replayA, creditMove(3, 'repayment', 12500, '27500'));
+  const [billAck, recountAck] = await Promise.all([
+    submit(dbA, replayA, invoiceRow(2, { id: 'billing-first', lines: dalOnly, tender: 'retail' })),
+    submit(dbB, replayA, stockSaved(3, 'dal-001', 24000, 'A')),
+  ]);
+  assert.deepEqual([Number(billAck.cursor), Number(recountAck.cursor)].sort((a, b) => a - b), [9, 10]);
+  await submit(db, replayA, retailSale(3, 'billing-first', [{ id: 'cash', method: 'cash', amountPaise: 17500 }, { id: 'upi', method: 'upi', amountPaise: 82500 }]));
+  await submit(db, replayA, invoiceRow(3, { id: 'billing-only', lines: dalOnly, tender: 'retail' }));
+  const projected = await compareReplay(replayA);
+  assert.deepEqual(await compareReplay(replayB), beforeReplayB);
+  check(true, 'complete 12- and 6-ack histories match all durable projection rows, heads and cursors; concurrent writes, retry and tenant overlap preserve equivalence');
+
+  const money = row => [row.total_paise, row.cash_paise, row.digital_paise, row.customer_credit_paise, row.allocation_status];
+  const sale = id => projected.invoices.find(row => row.invoice_id === id);
+  assert.deepEqual(money(sale('shared-sale')), ['100000', '25000', '35000', '40000', 'posted']);
+  assert.deepEqual(money(sale('billing-first')), ['100000', '17500', '82500', '0', 'posted']);
+  assert.deepEqual(money(sale('billing-only')), ['100000', '0', '0', '0', 'pending']);
+  assert.deepEqual(money(beforeReplayB.invoices[0]), ['100000', '100000', '0', '0', 'posted']);
+  assert.deepEqual(projected.pending_retail.map(row => row.invoice_id), ['receipt-only']);
+  assert.equal(projected.customers[0].outstanding_paise, '27500');
+  assert.equal(beforeReplayB.customers[0].outstanding_paise, '1000');
+  assert.deepEqual(projected.customer_statements.map(row => [row.line_id, row.direction, row.amount_paise]).sort(),
+    [['cust-ravi-stmt-1', 'debit', '40000'], ['cust-ravi-stmt-2', 'credit', '12500']]);
+  const stockQuantity = id => projected.inventory.find(row => row.product_id === id).quantity_milli;
+  assert.equal(stockQuantity('atta-001'), '3500');
+  assert.equal(stockQuantity('dal-001'), Number(billAck.cursor) < Number(recountAck.cursor) ? '23000' : '22000');
+  check(true, 'independent financial expectations hold for split allocation, pending exclusion, signed credit and per-product stock');
+  await admin.query('BEGIN READ ONLY');
+  try {
+    await admin.query("SELECT set_config('request.jwt.claims', $1, true)", [JSON.stringify({ business_id: replayA.businessId, role: 'owner' })]);
+    await admin.query('SET LOCAL ROLE sornio_owner');
+    for (const [table, count] of [['invoices', 2], ['inventory', 2], ['customers', 1], ['customer_statements', 2], ['pending_retail', 1]]) {
+      const visible = await admin.query(`SELECT business_id FROM native_replication.${table}`);
+      assert.deepEqual(visible.rows.map(row => row.business_id), Array(count).fill(replayA.businessId));
+    }
+  } finally {
+    await admin.query('ROLLBACK');
+  }
+  check(true, 'restricted owner SQL reads only the scoped fixture projections, with no other tenant or billing-only invoice');
 
   // Test the read-only restore contract with a disposable tenant and two
   // connections. A report describes one snapshot, never a later checkpoint.
