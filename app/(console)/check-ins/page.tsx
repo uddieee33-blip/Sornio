@@ -192,7 +192,10 @@ export default function CheckInsPage() {
                   ) : (
                     <button
                       type="button"
-                      onClick={() => actions.endCheckIn(entry.id)}
+                      onClick={() => {
+                        const result = actions.endCheckIn(entry.id);
+                        if (!result.ok) note('error', result.error ?? 'Could not record the check-out.');
+                      }}
                       className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-stone-100 px-2.5 py-1 text-[11px] font-bold text-stone-700 ring-1 ring-inset ring-stone-200 transition hover:bg-stone-200"
                     >
                       <LogOut size={11} /> Check out

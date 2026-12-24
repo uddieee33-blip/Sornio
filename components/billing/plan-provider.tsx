@@ -58,7 +58,7 @@ type PlanContextValue = {
 const PlanContext = createContext<PlanContextValue | null>(null);
 
 export function PlanProvider({ children }: { children: ReactNode }) {
-  const { state, actions } = useDukaanStore();
+  const { state, actions, hydrated } = useDukaanStore();
   const [record, setRecord] = useState<PlanRecord | null>(null);
   const [loading, setLoading] = useState(true);
   const [synced, setSynced] = useState(false);
@@ -200,7 +200,9 @@ export function PlanProvider({ children }: { children: ReactNode }) {
   // A lapsed or trial-less console logs it once, so the audit trail explains
   // later why a module disappeared — traceability applies to us too.
   useEffect(() => {
-    if (loading) return;
+    // The store blocks every action until hydration finishes; logging before
+    // that would silently drop the audit entry this effect exists to write.
+    if (!hydrated || loading) return;
     if (entitlement.state !== 'expired') return;
     const lapsed = entitlement.lapsedFrom;
     actions.recordPlanEvent(
@@ -210,9 +212,9 @@ export function PlanProvider({ children }: { children: ReactNode }) {
           ? `${planById(lapsed).name} period ended — console moved to the free plan, paid automations paused. No records were removed.`
           : 'Paid period ended — console moved to the free plan, paid automations paused. No records were removed.',
     );
-    // Only when the state flips, not on every render.
+    // Only when the state flips or hydration completes, not on every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [entitlement.state, loading]);
+  }, [hydrated, entitlement.state, loading]);
 
   const value = useMemo<PlanContextValue>(
     () => ({

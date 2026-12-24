@@ -228,7 +228,10 @@ export default function AppointmentsPage() {
                     {appointment.status === 'booked' ? (
                       <button
                         type="button"
-                        onClick={() => actions.setAppointmentStatus(appointment.id, 'arrived')}
+                        onClick={() => {
+                          const result = actions.setAppointmentStatus(appointment.id, 'arrived');
+                          if (!result.ok) note('error', result.error ?? 'Could not update the booking.');
+                        }}
                         className="rounded-lg bg-stone-100 px-2.5 py-1.5 text-[11px] font-bold text-stone-700 ring-1 ring-inset ring-stone-200 transition hover:bg-stone-200"
                       >
                         Arrived
@@ -237,7 +240,10 @@ export default function AppointmentsPage() {
                     {appointment.status !== 'done' && appointment.status !== 'cancelled' ? (
                       <button
                         type="button"
-                        onClick={() => actions.setAppointmentStatus(appointment.id, 'done')}
+                        onClick={() => {
+                          const result = actions.setAppointmentStatus(appointment.id, 'done');
+                          if (!result.ok) note('error', result.error ?? 'Could not mark the booking complete.');
+                        }}
                         className="bg-portal-gradient inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-bold text-white transition hover:brightness-110"
                       >
                         <CheckCircle2 size={11} /> Complete
@@ -246,7 +252,10 @@ export default function AppointmentsPage() {
                     {appointment.status !== 'cancelled' && appointment.status !== 'done' ? (
                       <button
                         type="button"
-                        onClick={() => actions.setAppointmentStatus(appointment.id, 'cancelled')}
+                        onClick={() => {
+                          const result = actions.setAppointmentStatus(appointment.id, 'cancelled');
+                          if (!result.ok) note('error', result.error ?? 'Could not cancel the booking.');
+                        }}
                         aria-label={`Cancel ${appointment.customerName}'s booking`}
                         className="rounded-lg bg-white p-1.5 text-stone-500 ring-1 ring-inset ring-stone-200 transition hover:bg-stone-100 hover:text-stone-700"
                       >

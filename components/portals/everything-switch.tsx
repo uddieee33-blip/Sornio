@@ -29,7 +29,7 @@ import { useDukaanStore } from '@/lib/store';
 export function EverythingSwitch() {
   const { portal, portalNav, revealAll } = usePortal();
   const { daysLeft, busy, error, set } = useMasterSwitch();
-  const { actions } = useDukaanStore();
+  const { actions, hydrated } = useDukaanStore();
   const [confirming, setConfirming] = useState(false);
 
   const carried = portalNav.flatMap((section) => section.links);
@@ -131,7 +131,7 @@ export function EverythingSwitch() {
           <button
             type="button"
             onClick={() => toggle(false)}
-            disabled={busy}
+            disabled={busy || !hydrated}
             className="touch-manipulation inline-flex min-h-11 items-center gap-2 rounded-xl bg-stone-100 px-4 py-2.5 text-sm font-semibold text-stone-900 ring-1 ring-inset ring-stone-200 transition hover:bg-stone-200 disabled:opacity-50"
           >
             {busy ? <Loader2 size={15} className="animate-spin" /> : <Grid3x3 size={15} />}
@@ -142,7 +142,7 @@ export function EverythingSwitch() {
             <button
               type="button"
               onClick={() => toggle(true)}
-              disabled={busy}
+              disabled={busy || !hydrated}
               className="bg-portal-gradient portal-glow touch-manipulation inline-flex min-h-11 items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold text-white transition hover:brightness-110 disabled:opacity-50"
             >
               {busy ? <Loader2 size={15} className="animate-spin" /> : <Check size={15} />}

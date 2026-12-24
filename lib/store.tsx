@@ -1114,6 +1114,10 @@ export function DukaanStoreProvider({ children, initialIdentity = null, }: {
                     warning: 'Saved data could not be recovered. The original files have been preserved.',
                 });
                 setSyncError('Saved data could not be recovered. The original files have been preserved.');
+                // Initialization is finished (in memory, warning surfaced): without
+                // this the console would stay pre-hydrated forever and every store
+                // action — including the welcome banner's — would stay blocked.
+                setHydrated(true);
                 return;
             }
             if (cancelled)
