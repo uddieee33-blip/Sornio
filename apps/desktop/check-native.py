@@ -2846,8 +2846,10 @@ try:
     # Safe to (re)write during the stage: no credential, key or input value is
     # recorded, only which step the installed UI had reached.
     mark_purchasing_stage("supplier-form")
-    wait_until(30, 0.2, lambda: message_visible("Supplier profiles and orders refreshed."))
     ensure_disclosure_open("Add supplier", "Supplier ID")
+    # Both versions enable Save supplier only once the native list has loaded.
+    # The 0.3.0 seed uses different status copy; wait for UIA readiness before typing.
+    wait_enabled("Save supplier")
     fill("Supplier ID", "native-supplier-1")
     fill("Supplier name", "Native supplier")
     window.capture_as_image().save(OUTPUT / "windows-supplier-created.png")

@@ -938,7 +938,7 @@ class AuditScheduling(unittest.TestCase):
 
 
 class BaselineUpgradeSeed(unittest.TestCase):
-    """The 0.3.0 seed runs this fixture against a build with no UI language picker."""
+    """The shared fixture must drive the immutable 0.3.0 UI without weakening 0.4.0 checks."""
 
     UPGRADE = HERE / "check-upgrade.ps1"
 
@@ -1014,6 +1014,32 @@ class BaselineUpgradeSeed(unittest.TestCase):
         self.assertIn("focus_control performs the real", baseline)
         self.assertNotIn("nav-{area}", baseline)
         self.assertNotIn("activate_link", source)
+
+    def test_supplier_seed_waits_for_the_enabled_form_not_the_refresh_copy(self):
+        # Run 51634206111 waited for a 0.4.0-only message on the genuine 0.3.0 UI.
+        seed = module_source(NATIVE).split('mark_purchasing_stage("supplier-form")', 1)[1]
+        before_input = seed.split('fill("Supplier ID"', 1)[0]
+        self.assertRegex(
+            before_input,
+            r'(?s)ensure_disclosure_open\("Add supplier", "Supplier ID"\).*?wait_enabled\("Save supplier"\)',
+        )
+        self.assertNotIn("message_visible(", before_input)
+
+        for version, panel in (
+            ("0.4.0", module_source(HERE / "src/SupplierPanel.tsx")),
+            ("0.3.0", baseline_source("SupplierPanel.tsx")),
+        ):
+            with self.subTest(version=version):
+                if panel is None:
+                    self.skipTest("Requires the pinned 0.3.0 source (checked by CI preflight)")
+                # The Save control must remain disabled until the native list read succeeds.
+                self.assertIn("const [ready, setReady] = useState(false);", panel)
+                self.assertIn("const blocked = disabled || busy || !ready;", panel)
+                form = panel.split('<form onSubmit={saveSupplier}>', 1)[1].split('</form>', 1)[0]
+                self.assertRegex(
+                    form,
+                    r'(?s)<fieldset disabled=\{blocked\}>.*?<button type="submit">Save supplier</button>.*?</fieldset>',
+                )
 
     def test_only_the_assamese_stages_are_skipped_on_the_baseline(self):
         tree = ast.parse(module_source(NATIVE))
