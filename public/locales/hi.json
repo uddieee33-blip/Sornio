@@ -2151,7 +2151,6 @@
   "Signed in": "Signed in",
   "Signed in. Opening your workspace…": "Signed in. Opening your workspace…",
   "signin": "दाखिल करना",
-  "Signing out ends access on this device and leaves your records here, encrypted. It does not delete anything, and it does not sign you out on any other device.": "Signing out ends access on this device and leaves your records here, encrypted. It does not delete anything, and it does not sign you out on any other device.",
   "Signing out…": "Signing out…",
   "signup": "साइन अप करें",
   "Silver / 750 ml": "Silver / 750 ml",
@@ -2736,5 +2735,11 @@
   "Your workspace should follow it. Explore the daily priorities for eight kinds of business.": "Your workspace should follow it. Explore the daily priorities for eight kinds of business.",
   "Zero fees · sweep excess to bank": "शून्य शुल्क · अतिरिक्त राशि बैंक में जमा करें",
   "Zero fees. Count the drawer at the end of every shift and sweep excess cash to the bank.": "शून्य शुल्क. प्रत्येक शिफ्ट के अंत में दराज की गिनती करें और अतिरिक्त नकदी को बैंक में जमा कर दें।",
-  "Zero fund custody": "शून्य निधि अभिरक्षा"
+  "Zero fund custody": "शून्य निधि अभिरक्षा",
+  "Could not confirm sign-out. Check your connection and try again.": "साइन आउट की पुष्टि नहीं हो सकी। अपना इंटरनेट कनेक्शन जाँचें और फिर कोशिश करें।",
+  "Could not confirm sign-out. Try again before leaving this device unattended.": "साइन आउट की पुष्टि नहीं हो सकी। इस डिवाइस को बिना निगरानी छोड़ने से पहले फिर कोशिश करें।",
+  "Sign-out was refused. Refresh this page and try again.": "साइन आउट का अनुरोध अस्वीकार हुआ। इस पेज को रीफ़्रेश करें और फिर कोशिश करें।",
+  "Signing out clears this browser’s session without deleting records or signing you out on other devices.": "साइन आउट करने से इस ब्राउज़र का सत्र समाप्त होता है। रिकॉर्ड नहीं मिटते और अन्य डिवाइस पर सत्र जारी रहते हैं।",
+  "Too many sign-out requests. Wait a moment, then try again.": "साइन आउट के बहुत ज़्यादा अनुरोध हुए हैं। थोड़ा इंतज़ार करें, फिर कोशिश करें।",
+  "The account service did not confirm that it ended your session.": "खाता सेवा ने पुष्टि नहीं की कि उसने आपका सत्र समाप्त कर दिया है।"
 }

@@ -10,7 +10,7 @@ import { safeNext } from '@/lib/auth/routes';
 import { storedSetupComplete } from '@/lib/sync/profile-server';
 import { isPlanId } from '@/lib/plans';
 import type { BillingInterval } from '@/lib/plans';
-import type { AuthFailureNotice } from '@/lib/auth/types';
+import { SIGN_OUT_UNCONFIRMED, type AuthFailureNotice } from '@/lib/auth/types';
 
 /**
  * Sign-in, decided on the server.
@@ -97,9 +97,9 @@ export default async function AuthPage({
    * them still lands in the console instead of back in setup.
    */
   const accountSetupComplete = identity ? await storedSetupComplete() : false;
-  const notice = NOTICES.includes(param(params.error) as AuthFailureNotice)
-    ? (param(params.error) as AuthFailureNotice)
-    : null;
+  const errorCode = param(params.error);
+  const notice = NOTICES.includes(errorCode as AuthFailureNotice) ? errorCode as AuthFailureNotice : null;
+  const signOutUnconfirmed = errorCode === SIGN_OUT_UNCONFIRMED;
 
   return (
     <div className="sornio-auth-page">
@@ -119,6 +119,9 @@ export default async function AuthPage({
             notice={notice}
             identity={identity}
           />
+          {signOutUnconfirmed && (
+            <p role="status" className="mt-4 text-sm text-stone-700">The account service did not confirm that it ended your session.</p>
+          )}
           {isNeonHosted() && <Link href="/auth/reset" className="mt-4 block text-center text-sm underline">Migrate or recover an existing account</Link>}
           </div>
           <p className="sornio-auth-caption">A clearer day for your business.</p>

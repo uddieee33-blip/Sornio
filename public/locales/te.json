@@ -2151,7 +2151,6 @@
   "Signed in": "Signed in",
   "Signed in. Opening your workspace…": "Signed in. Opening your workspace…",
   "signin": "సైన్ ఇన్",
-  "Signing out ends access on this device and leaves your records here, encrypted. It does not delete anything, and it does not sign you out on any other device.": "Signing out ends access on this device and leaves your records here, encrypted. It does not delete anything, and it does not sign you out on any other device.",
   "Signing out…": "Signing out…",
   "signup": "సైన్అప్",
   "Silver / 750 ml": "Silver / 750 ml",
@@ -2736,5 +2735,11 @@
   "Your workspace should follow it. Explore the daily priorities for eight kinds of business.": "Your workspace should follow it. Explore the daily priorities for eight kinds of business.",
   "Zero fees · sweep excess to bank": "సున్నా రుసుములు · బ్యాంకుకు అధికంగా స్వీప్ చేయండి",
   "Zero fees. Count the drawer at the end of every shift and sweep excess cash to the bank.": "జీరో ఫీజు. ప్రతి షిఫ్టు చివరిలో డ్రాయర్‌ను లెక్కించండి మరియు అదనపు నగదును బ్యాంకుకు స్వీప్ చేయండి.",
-  "Zero fund custody": "జీరో ఫండ్ అదుపు"
+  "Zero fund custody": "జీరో ఫండ్ అదుపు",
+  "Could not confirm sign-out. Check your connection and try again.": "Could not confirm sign-out. Check your connection and try again.",
+  "Could not confirm sign-out. Try again before leaving this device unattended.": "Could not confirm sign-out. Try again before leaving this device unattended.",
+  "Sign-out was refused. Refresh this page and try again.": "Sign-out was refused. Refresh this page and try again.",
+  "Signing out clears this browser’s session without deleting records or signing you out on other devices.": "Signing out clears this browser’s session without deleting records or signing you out on other devices.",
+  "Too many sign-out requests. Wait a moment, then try again.": "Too many sign-out requests. Wait a moment, then try again.",
+  "The account service did not confirm that it ended your session.": "The account service did not confirm that it ended your session."
 }

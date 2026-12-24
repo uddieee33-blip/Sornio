@@ -1,6 +1,9 @@
 import { NextResponse } from 'next/server';
+import { NEON_AUTH_SESSION_COOKIE_NAME, NEON_AUTH_SESSION_DATA_COOKIE_NAME, parseCookieValue } from '@neon/auth/server';
+import { STEP_UP_COOKIE } from '@/lib/auth/step-up';
+import type { ProviderRevocation } from '@/lib/auth/types';
 import { isNeonHosted, neonEnrollmentEnabled } from '@/lib/neon/config';
-import { neonAuth, neonGateway } from '@/lib/neon/hosted';
+import { detachedNeonAuth, neonAuth, neonGateway } from '@/lib/neon/hosted';
 import { selectMembership } from '@/lib/neon/server-gateway.mjs';
 import { snapshotFromRow } from '@/lib/sync/profile';
 
@@ -10,9 +13,11 @@ import { LIMITS, cleanLine, isEmail, passwordStrength } from '@/lib/security/val
 import {
   AUTH_COOKIE,
   actorNameFor,
+  appOrigin,
   clearedOwnerSession,
   currentIdentity,
   localOwnerSession,
+  openOwnerSession,
   ownerSessionCookie,
   renderable,
   safeNext,
@@ -198,16 +203,53 @@ export async function POST(request: Request) {
 
 }
 
-export async function DELETE(request: Request) {
-  const response = json({ ok: true, signedIn: false, identity: null });
-  response.cookies.set(AUTH_COOKIE, '', clearedOwnerSession(transportForRequest(request)));
-  response.cookies.set(PLAN_COOKIE, '', { ...planCookieOptions(transportForRequest(request)), maxAge: 0 });
+async function confirmProviderSignOut(request: Request): Promise<boolean> {
+  const cookieHeader = request.headers.get('cookie') ?? '';
+  const token = parseCookieValue(cookieHeader, NEON_AUTH_SESSION_COOKIE_NAME);
+  if (!token) return false;
+  let expired = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const appSession = await openOwnerSession(parseCookieValue(cookieHeader, AUTH_COOKIE) ?? undefined);
+    const auth = detachedNeonAuth(appOrigin(request), token);
+    // The SDK's server calls do not expose an abort signal. Bound how long
+    // they can delay local sign-out; the detached jar cannot write late cookies.
+    const deadline = new Promise<false>(resolve => {
+      timer = setTimeout(() => { expired = true; resolve(false); }, 5000);
+    });
+    const revoke = async () => {
+      const current = await auth.getSession({ query: { disableCookieCache: 'true' } }).catch(() => null);
+      if (expired) return false;
+      const id = current?.error ? undefined : current?.data?.session?.id;
+      const result = await auth.signOut();
+      // Provider success without a live session may be a no-op. Do not claim
+      // revocation of an app-bound account if its provider session differs.
+      return typeof id === 'string' && id.length > 0 &&
+        (!appSession?.providerSessionId || appSession.providerSessionId === id) &&
+        !result.error && result.data?.success === true;
+    };
+    return await Promise.race([revoke(), deadline]);
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
-  // The app cookie is cleared unconditionally, before anything else: an owner
-  // pressing Sign out must never stay signed in because a network call failed.
-  if (isNeonHosted()) {
-    try { await neonAuth().signOut(); } catch { /* app session is always removed */ }
-    return response;
+export async function DELETE(request: Request) {
+  const hosted = isNeonHosted();
+  const providerRevocation: ProviderRevocation = hosted
+    ? await confirmProviderSignOut(request) ? 'confirmed' : 'unconfirmed'
+    : 'not-applicable';
+  const response = json({ ok: true, signedIn: false, identity: null, providerRevocation });
+  const transport = transportForRequest(request);
+  response.cookies.set(AUTH_COOKIE, '', clearedOwnerSession(transport));
+  response.cookies.set(STEP_UP_COOKIE, '', clearedOwnerSession(transport));
+  response.cookies.set(PLAN_COOKIE, '', { ...planCookieOptions(transport), maxAge: 0 });
+  if (hosted) {
+    const options = { httpOnly: true, secure: true, sameSite: 'lax', path: '/', maxAge: 0 } as const;
+    response.cookies.set(NEON_AUTH_SESSION_COOKIE_NAME, '', options);
+    response.cookies.set(NEON_AUTH_SESSION_DATA_COOKIE_NAME, '', options);
   }
   return response;
 }

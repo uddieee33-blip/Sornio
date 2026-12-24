@@ -2151,7 +2151,6 @@
   "Signed in": "Signed in",
   "Signed in. Opening your workspace…": "Signed in. Opening your workspace…",
   "signin": "signin",
-  "Signing out ends access on this device and leaves your records here, encrypted. It does not delete anything, and it does not sign you out on any other device.": "Signing out ends access on this device and leaves your records here, encrypted. It does not delete anything, and it does not sign you out on any other device.",
   "Signing out…": "Signing out…",
   "signup": "চাইনআপ কৰক",
   "Silver / 750 ml": "Silver / 750 ml",
@@ -2736,5 +2735,11 @@
   "Your workspace should follow it. Explore the daily priorities for eight kinds of business.": "Your workspace should follow it. Explore the daily priorities for eight kinds of business.",
   "Zero fees · sweep excess to bank": "শূন্য মাচুল · বেংকলৈ অতিৰিক্ত ঝাড়ু দিয়া",
   "Zero fees. Count the drawer at the end of every shift and sweep excess cash to the bank.": "শূন্য মাচুল। প্ৰতিটো শ্বিফ্টৰ শেষত ড্ৰয়াৰটো গণনা কৰি অতিৰিক্ত নগদ ধন বেংকলৈ ঝাড়ু দিব।",
-  "Zero fund custody": "শূন্য পুঁজিৰ জিম্মা"
+  "Zero fund custody": "শূন্য পুঁজিৰ জিম্মা",
+  "Could not confirm sign-out. Check your connection and try again.": "Could not confirm sign-out. Check your connection and try again.",
+  "Could not confirm sign-out. Try again before leaving this device unattended.": "Could not confirm sign-out. Try again before leaving this device unattended.",
+  "Sign-out was refused. Refresh this page and try again.": "Sign-out was refused. Refresh this page and try again.",
+  "Signing out clears this browser’s session without deleting records or signing you out on other devices.": "Signing out clears this browser’s session without deleting records or signing you out on other devices.",
+  "Too many sign-out requests. Wait a moment, then try again.": "Too many sign-out requests. Wait a moment, then try again.",
+  "The account service did not confirm that it ended your session.": "একাউণ্ট সেৱাই আপোনাৰ ছেশ্যন বন্ধ কৰা বুলি নিশ্চিত কৰা নাই।"
 }

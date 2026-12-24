@@ -1,5 +1,5 @@
 import 'server-only';
-import { createAuthServer, resolveNeonAuthLogging } from '@neon/auth/server';
+import { createAuthServer, NEON_AUTH_SESSION_COOKIE_NAME, resolveNeonAuthLogging } from '@neon/auth/server';
 import { createNeonAuth } from '@neon/auth/next/server';
 import { Pool } from 'pg';
 import { cookies } from 'next/headers';
@@ -31,10 +31,11 @@ export function neonAuth() {
   const config = configuration();
   return createNeonAuth({ baseUrl: config.auth, cookies: { secret: config.secret, sessionDataTtl: 1 }, logLevel: 'silent' });
 }
-/** A fresh SDK context per credential check. Its cookies are never browser cookies. */
-export function detachedNeonAuth(origin: string) {
+/** A request-private SDK jar. Provider responses cannot change browser cookies. */
+export function detachedNeonAuth(origin: string, sessionToken?: string) {
   const config = configuration();
   const jar = new Map<string, string>();
+  if (sessionToken) jar.set(NEON_AUTH_SESSION_COOKIE_NAME, encodeURIComponent(sessionToken));
   const context = {
     getCookies: () => [...jar].map(([name, value]) => `${name}=${value}`).join('; '),
     setCookie: (name: string, value: string, options: { maxAge?: number; expires?: Date }) => {

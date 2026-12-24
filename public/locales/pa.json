@@ -2151,7 +2151,6 @@
   "Signed in": "Signed in",
   "Signed in. Opening your workspace…": "Signed in. Opening your workspace…",
   "signin": "ਸਾਈਨ - ਇਨ",
-  "Signing out ends access on this device and leaves your records here, encrypted. It does not delete anything, and it does not sign you out on any other device.": "Signing out ends access on this device and leaves your records here, encrypted. It does not delete anything, and it does not sign you out on any other device.",
   "Signing out…": "Signing out…",
   "signup": "ਸਾਇਨ ਅਪ",
   "Silver / 750 ml": "Silver / 750 ml",
@@ -2736,5 +2735,11 @@
   "Your workspace should follow it. Explore the daily priorities for eight kinds of business.": "Your workspace should follow it. Explore the daily priorities for eight kinds of business.",
   "Zero fees · sweep excess to bank": "ਜ਼ੀਰੋ ਫ਼ੀਸ · ਬੈਂਕ ਨੂੰ ਵਾਧੂ ਸਵੀਪ ਕਰੋ",
   "Zero fees. Count the drawer at the end of every shift and sweep excess cash to the bank.": "ਜ਼ੀਰੋ ਫੀਸ. ਹਰ ਸ਼ਿਫਟ ਦੇ ਅੰਤ 'ਤੇ ਦਰਾਜ਼ ਦੀ ਗਿਣਤੀ ਕਰੋ ਅਤੇ ਬੈਂਕ ਨੂੰ ਵਾਧੂ ਨਕਦੀ ਸਵੀਪ ਕਰੋ।",
-  "Zero fund custody": "ਜ਼ੀਰੋ ਫੰਡ ਹਿਰਾਸਤ"
+  "Zero fund custody": "ਜ਼ੀਰੋ ਫੰਡ ਹਿਰਾਸਤ",
+  "Could not confirm sign-out. Check your connection and try again.": "ਸਾਈਨ ਆਉਟ ਹੋਣ ਦੀ ਪੁਸ਼ਟੀ ਨਹੀਂ ਹੋ ਸਕੀ। ਆਪਣਾ ਇੰਟਰਨੈੱਟ ਕਨੈਕਸ਼ਨ ਜਾਂਚੋ ਅਤੇ ਦੁਬਾਰਾ ਕੋਸ਼ਿਸ਼ ਕਰੋ।",
+  "Could not confirm sign-out. Try again before leaving this device unattended.": "ਸਾਈਨ ਆਉਟ ਹੋਣ ਦੀ ਪੁਸ਼ਟੀ ਨਹੀਂ ਹੋ ਸਕੀ। ਇਸ ਡਿਵਾਈਸ ਨੂੰ ਇਕੱਲਾ ਛੱਡਣ ਤੋਂ ਪਹਿਲਾਂ ਦੁਬਾਰਾ ਕੋਸ਼ਿਸ਼ ਕਰੋ।",
+  "Sign-out was refused. Refresh this page and try again.": "ਸਾਈਨ ਆਉਟ ਦੀ ਬੇਨਤੀ ਮਨਜ਼ੂਰ ਨਹੀਂ ਹੋਈ। ਇਸ ਪੰਨੇ ਨੂੰ ਰਿਫ੍ਰੈਸ਼ ਕਰੋ ਅਤੇ ਦੁਬਾਰਾ ਕੋਸ਼ਿਸ਼ ਕਰੋ।",
+  "Signing out clears this browser’s session without deleting records or signing you out on other devices.": "ਸਾਈਨ ਆਉਟ ਕਰਨ ਨਾਲ ਇਸ ਬ੍ਰਾਊਜ਼ਰ ਦਾ ਸੈਸ਼ਨ ਖ਼ਤਮ ਹੁੰਦਾ ਹੈ। ਰਿਕਾਰਡ ਨਹੀਂ ਮਿਟਦੇ ਅਤੇ ਹੋਰ ਡਿਵਾਈਸਾਂ ’ਤੇ ਸੈਸ਼ਨ ਚਾਲੂ ਰਹਿੰਦੇ ਹਨ।",
+  "Too many sign-out requests. Wait a moment, then try again.": "ਸਾਈਨ ਆਉਟ ਦੀਆਂ ਬਹੁਤ ਜ਼ਿਆਦਾ ਬੇਨਤੀਆਂ ਹੋ ਗਈਆਂ ਹਨ। ਥੋੜ੍ਹਾ ਰੁਕੋ, ਫਿਰ ਦੁਬਾਰਾ ਕੋਸ਼ਿਸ਼ ਕਰੋ।",
+  "The account service did not confirm that it ended your session.": "ਖਾਤਾ ਸੇਵਾ ਨੇ ਇਹ ਪੁਸ਼ਟੀ ਨਹੀਂ ਕੀਤੀ ਕਿ ਉਸ ਨੇ ਤੁਹਾਡਾ ਸੈਸ਼ਨ ਖ਼ਤਮ ਕਰ ਦਿੱਤਾ ਹੈ।"
 }

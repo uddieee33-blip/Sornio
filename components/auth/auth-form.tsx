@@ -50,10 +50,11 @@ import { LIMITS, cleanLine, isEmail, passwordStrength } from '@/lib/security/val
 import { sessionSecretConfigError } from '@/lib/security/session';
 import { consume } from '@/lib/security/rate-limit';
 import { doorNeedsConfirmation, signInNextParam, welcomeDestination } from '@/lib/auth/routes';
-import { confirmConsoleAccess, signOutAndLeave, submitCredentials, type RenderedIdentity } from '@/lib/auth/client';
+import { confirmConsoleAccess, submitCredentials, type RenderedIdentity } from '@/lib/auth/client';
 import { PIN_LENGTH, markUnlocked, readLockRecord, verifyPin, writeLockRecord, type LockRecord } from '@/lib/security/lock';
 import { snapshotFromProfile } from '@/lib/sync/profile';
 import { useDukaanStore } from '@/lib/store';
+import { useSignOut } from '@/lib/auth/use-sign-out';
 import type { AuthFailureNotice } from '@/lib/auth/types';
 
 const inputClass =
@@ -98,6 +99,7 @@ export type AuthFormProps = {
 type Gate = 'closed' | 'password' | 'passcode';
 
 export default function AuthForm({ hostedReady, requested, accountSetupComplete, notice, identity, initialMode = 'signin' }: AuthFormProps) {
+  const { leave, signingOut } = useSignOut();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -516,7 +518,8 @@ export default function AuthForm({ hostedReady, requested, accountSetupComplete,
               </Link>
               <button
                 type="button"
-                onClick={() => void signOutAndLeave()}
+                onClick={() => void leave()}
+                disabled={signingOut}
                 className="inline-flex items-center gap-1.5 font-semibold text-stone-600 transition hover:text-stone-900"
               >
                 <LogOut size={12} /> Sign out
@@ -586,7 +589,8 @@ export default function AuthForm({ hostedReady, requested, accountSetupComplete,
               </span>
               <button
                 type="button"
-                onClick={() => void signOutAndLeave()}
+                onClick={() => void leave()}
+                disabled={signingOut}
                 className="inline-flex items-center gap-1.5 font-semibold text-stone-600 transition hover:text-stone-900"
               >
                 <LogOut size={12} /> Sign out

@@ -57,6 +57,7 @@
  *   npm run verify:auth
  */
 
+import { deepEqual } from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -115,8 +116,9 @@ writeFileSync(
         lib: ['dom', 'dom.iterable', 'esnext'],
         types: ['node'],
         typeRoots: [join(root, 'node_modules/@types')],
-        module: 'node16',
-        moduleResolution: 'node16',
+        module: 'nodenext',
+        moduleResolution: 'nodenext',
+        resolveJsonModule: true,
         skipLibCheck: true,
         esModuleInterop: true,
         strict: true,
@@ -126,9 +128,12 @@ writeFileSync(
       },
       // Entry points only — TypeScript follows the imports from here.
       files: [
+        join(root, 'node_modules/next/types/global.d.ts'),
         join(root, 'lib/auth/routes.ts'),
         join(root, 'lib/auth/cookie.ts'),
         join(root, 'lib/auth/origin.ts'),
+        join(root, 'lib/auth/client.ts'),
+        join(root, 'app/api/auth/session/route.ts'),
       ],
     },
     null,
@@ -150,9 +155,19 @@ const require = createRequire(import.meta.url);
 const nodeModule = require('node:module');
 const resolveFilename = nodeModule._resolveFilename;
 nodeModule._resolveFilename = function aliased(request, ...rest) {
-  if (typeof request === 'string' && request.startsWith('@/')) {
+  if (request.startsWith('@/')) {
     const mapped = request.slice(2);
-    return resolveFilename.call(this, join(outDir, mapped), ...rest);
+    return resolveFilename.call(this, join(mapped.endsWith('.mjs') ? root : outDir, mapped), ...rest);
+  }
+  const importer = rest[0]?.filename;
+  if (importer?.startsWith(outDir)) {
+    if (request.startsWith('.') && request.endsWith('.mjs')) {
+      return require.resolve(path.join(root, path.relative(outDir, path.resolve(path.dirname(importer), request))));
+    }
+    if (!request.startsWith('.') && !path.isAbsolute(request)) {
+      // The Next server-only marker is resolved by the server bundler in production.
+      return require.resolve(request === 'server-only' ? 'next/dist/compiled/server-only/empty' : request);
+    }
   }
   return resolveFilename.call(this, request, ...rest);
 };
@@ -641,6 +656,144 @@ check('the demo path is still labelled as a demo', () => {
   const layout = read('app', 'auth', 'page.tsx');
   assert(/isNeonHosted\(\)/.test(layout), 'and the label has to come from the same check the server uses');
 });
+
+// Exercise the real route and installed SDK, with only its outbound response
+// replaced. All claims, cookies and credentials here are disposable fixtures.
+// Next resolves the SDK's extensionless subpath imports when bundling.
+const sdkResolver = nodeModule.registerHooks({
+  resolve(specifier, context, next) {
+    const sdkImport = context.parentURL?.includes('/node_modules/@neon/auth/');
+    return next(sdkImport && ['next/headers', 'next/server'].includes(specifier) ? `${specifier}.js` : specifier, context);
+  },
+});
+const authRoute = require(join(outDir, 'app/api/auth/session/route.js'));
+sdkResolver.deregister();
+const authClient = require(join(outDir, 'lib/auth/client.js'));
+const { PLAN_COOKIE } = require(join(outDir, 'lib/plans/index.js'));
+const { STEP_UP_COOKIE } = require(join(outDir, 'lib/auth/step-up.js'));
+const { NEON_AUTH_SESSION_COOKIE_NAME: neonToken, NEON_AUTH_SESSION_DATA_COOKIE_NAME: neonCache } = require('@neon/auth/server');
+const originalFetch = globalThis.fetch;
+const testOrigin = 'https://logout-fixture.example';
+const env = {
+  DUKAANOS_SESSION_SECRET: SECRET,
+  NEXT_PUBLIC_APP_URL: testOrigin,
+  NEXT_PUBLIC_SORNIO_HOSTED_MODE: 'neon',
+  NEON_AUTH_BASE_URL: 'https://logout-fixture.neon.tech/auth/',
+  NEON_AUTH_COOKIE_SECRET: OTHER,
+  NEON_DATABASE_URL: 'postgresql://sornio_neon_runtime:disposable@logout-fixture.neon.tech/sornio?sslmode=verify-full',
+};
+const previousEnv = Object.fromEntries(Object.keys(env).map(name => [name, process.env[name]]));
+Object.assign(process.env, env);
+try {
+  const bound = await cookie.sealOwnerSession({
+    ...CLAIMS, userId: 'test-neon-owner', providerSessionId: 'live-session', remember: true,
+  }, { secret: SECRET });
+  const request = () => new Request(`${testOrigin}/api/auth/session`, {
+    method: 'DELETE', headers: { cookie: `${cookie.AUTH_COOKIE}=${bound.value}; ${neonToken}=synthetic-token` },
+  });
+  async function assertLocalExit(response, revocation) {
+    assertEqual(response.status, 200, 'local sign-out succeeded');
+    deepEqual(await response.json(), { ok: true, signedIn: false, identity: null, providerRevocation: revocation }, 'fixed, redacted reply');
+    assert(response.headers.get('cache-control')?.includes('no-store'), 'logout is not cacheable');
+    for (const name of [cookie.AUTH_COOKIE, PLAN_COOKIE, STEP_UP_COOKIE, neonToken, neonCache]) {
+      assertEqual(response.cookies.get(name)?.maxAge, 0, `${name} expired on this browser`);
+    }
+  }
+  for (const [label, lookup, revoke, revocation] of [
+    ['live matching provider session acknowledges sign-out', 'live-session', () => Response.json({ success: true }), 'confirmed'],
+    ['provider returns an outage response', 'live-session', () => Response.json({ message: 'private diagnostic' }, { status: 503 }), 'unconfirmed'],
+    ['provider request rejects', 'live-session', () => { throw new TypeError('synthetic transport failure'); }, 'unconfirmed'],
+    ['provider success does not identify a previously live session', null, () => Response.json({ success: true }), 'unconfirmed'],
+    ['provider session does not match signed app claims', 'other-session', () => Response.json({ success: true }), 'unconfirmed'],
+    ['provider HTTP success does not acknowledge revocation', 'live-session', () => Response.json({ success: false }), 'unconfirmed'],
+  ]) {
+    await checkAsync(`DELETE expires local cookies when ${label}`, async () => {
+      const calls = [];
+      globalThis.fetch = async (url, init) => {
+        const target = new URL(url);
+        assertEqual(target.origin, 'https://logout-fixture.neon.tech', 'SDK network is simulated, never contacted');
+        assertEqual(new Headers(init.headers).get('cookie'), `${neonToken}=synthetic-token`, 'only the provider token crosses the provider boundary');
+        calls.push(target.pathname);
+        if (target.pathname === '/auth/get-session') {
+          assertEqual(target.searchParams.get('disableCookieCache'), 'true', 'read a live provider session');
+          return Response.json(lookup ? { session: { id: lookup } } : null);
+        }
+        assertEqual(init.method, 'POST', 'provider sign-out uses its mutation endpoint');
+        return revoke();
+      };
+      await assertLocalExit(await authRoute.DELETE(request()), revocation);
+      deepEqual(calls, ['/auth/get-session', '/auth/sign-out'], 'no other provider operation');
+    });
+  }
+  await checkAsync('a stalled provider cannot hold local logout open or set a late browser cookie', async () => {
+    const held = Promise.withResolvers();
+    let calls = 0;
+    globalThis.fetch = async () => { calls += 1; return held.promise; };
+    const response = await authRoute.DELETE(request());
+    await assertLocalExit(response, 'unconfirmed');
+    held.resolve(Response.json({ session: { id: 'live-session' } }));
+    await new Promise(resolve => setImmediate(resolve));
+    assertEqual(calls, 1, 'no new provider request begins once the logout deadline passes');
+  });
+} finally {
+  globalThis.fetch = originalFetch;
+  for (const [name, value] of Object.entries(previousEnv)) {
+    if (value === undefined) delete process.env[name]; else process.env[name] = value;
+  }
+}
+
+const navigations = [];
+const calls = [];
+const logoutReply = revocation => Response.json({ ok: true, signedIn: false, identity: null, providerRevocation: revocation });
+globalThis.window = { location: { replace: href => navigations.push(href) } };
+globalThis.document = { cookie: 'dukaan.csrf=original-token' };
+try {
+  for (const [label, reply] of [
+    ['401 auth rejection', () => Response.json({ error: 'Sign in required' }, { status: 401 })],
+    ['403 origin rejection', () => Response.json({ error: 'Request refused' }, { status: 403 })],
+    ['429 proxy throttle', () => new Response('Wait', { status: 429 })],
+    ['503 response before DELETE runs', () => Response.json({ ok: false }, { status: 503 })],
+    ['unexpected 200 body', () => Response.json({ ok: true })],
+    ['failed request', () => { throw new TypeError('offline'); }],
+  ]) {
+    await checkAsync(`client stays put and reports ${label}`, async () => {
+      calls.length = 0;
+      globalThis.fetch = async (_path, options) => { calls.push(options.method); return reply(); };
+      const result = await authClient.signOutAndLeave();
+      assert(!result.ok && result.error, 'failure is actionable');
+      assertEqual(navigations.length, 0, 'no full-page sign-out on unacknowledged response');
+      deepEqual(calls, ['DELETE'], 'no indiscriminate retries');
+    });
+  }
+  await checkAsync('a proxy CSRF refusal retries once with the refreshed token and reports uncertain revocation', async () => {
+    calls.length = 0;
+    globalThis.fetch = async (_path, options) => {
+      const token = options.headers?.['x-csrf-token'];
+      calls.push([options.method ?? 'GET', token ?? null]);
+      if (!options.method) {
+        document.cookie = 'dukaan.csrf=refreshed-token';
+        return Response.json({ ok: true });
+      }
+      if (token === 'original-token') return Response.json({ code: 'csrf' }, { status: 403 });
+      return logoutReply('unconfirmed');
+    };
+    deepEqual(await authClient.signOutAndLeave(), { ok: true, providerRevocation: 'unconfirmed' }, 'local logout is distinct from provider revocation');
+    deepEqual(calls, [['DELETE', 'original-token'], ['GET', null], ['DELETE', 'refreshed-token']], 'one retry with the new cookie');
+    deepEqual(navigations, ['/auth?error=sign-out-unconfirmed'], 'warning survives the full document exit');
+  });
+  await checkAsync('client exits without an outage warning only on confirmed or local-only sign-out', async () => {
+    navigations.length = 0;
+    for (const revocation of ['confirmed', 'not-applicable']) {
+      globalThis.fetch = async () => logoutReply(revocation);
+      deepEqual(await authClient.signOutAndLeave(), { ok: true, providerRevocation: revocation }, 'strict response contract');
+    }
+    deepEqual(navigations, ['/auth', '/auth'], 'sign-in opens on acknowledged local sign-out');
+  });
+} finally {
+  globalThis.fetch = originalFetch;
+  delete globalThis.window;
+  delete globalThis.document;
+}
 
 rmSync(outDir, { recursive: true, force: true });
 
