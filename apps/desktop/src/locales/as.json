@@ -879,5 +879,14 @@
   "Open supplier": "যোগানকাৰী খোলক",
   "Customer profile details": "গ্ৰাহকৰ প্ৰ’ফাইলৰ বিৱৰণ",
   "Supplier profile details": "যোগানকাৰীৰ প্ৰ’ফাইলৰ বিৱৰণ",
-  "Edit profile": "প্ৰ’ফাইল সম্পাদনা কৰক"
+  "Edit profile": "প্ৰ’ফাইল সম্পাদনা কৰক",
+  "Refreshing suppliers…": "যোগানকাৰীৰ তথ্য সতেজ কৰি থকা হৈছে…",
+  "Loading goods receipts…": "সামগ্ৰী প্ৰাপ্তিৰ ৰচিদ লোড হৈ আছে…",
+  "Goods receipts could not be loaded. Choose Refresh suppliers before recording an invoice or return.": "সামগ্ৰী প্ৰাপ্তিৰ ৰচিদ লোড কৰিব পৰা নগ’ল। ইনভইচ বা ঘূৰাই দিয়া সামগ্ৰী নথিভুক্ত কৰাৰ আগতে “যোগানকাৰী সতেজ কৰক” বাছক।",
+  "No goods receipts for this order yet.": "এই অৰ্ডাৰৰ বাবে এতিয়ালৈকে সামগ্ৰী প্ৰাপ্তিৰ ৰচিদ নাই।",
+  "Purchase returns": "ক্ৰয় কৰা সামগ্ৰী ঘূৰাই দিয়া",
+  "Loading purchase returns…": "ঘূৰাই দিয়া সামগ্ৰীৰ তথ্য লোড হৈ আছে…",
+  "Purchase returns could not be loaded. Choose Refresh suppliers before recording a return.": "ঘূৰাই দিয়া সামগ্ৰীৰ তথ্য লোড কৰিব পৰা নগ’ল। ঘূৰাই দিয়া সামগ্ৰী নথিভুক্ত কৰাৰ আগতে “যোগানকাৰী সতেজ কৰক” বাছক।",
+  "No purchase returns for this supplier yet.": "এই যোগানকাৰীক এতিয়ালৈকে ক্ৰয় কৰা সামগ্ৰী ঘূৰাই দিয়া হোৱা নাই।",
+  "Supplier profiles and orders refreshed.": "যোগানকাৰীৰ প্ৰ’ফাইল আৰু অৰ্ডাৰ সতেজ কৰা হ’ল।"
 }

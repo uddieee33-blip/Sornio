@@ -879,5 +879,14 @@
   "Open supplier": "Open supplier",
   "Customer profile details": "Customer profile details",
   "Supplier profile details": "Supplier profile details",
-  "Edit profile": "Edit profile"
+  "Edit profile": "Edit profile",
+  "Refreshing suppliers…": "Refreshing suppliers…",
+  "Loading goods receipts…": "Loading goods receipts…",
+  "Goods receipts could not be loaded. Choose Refresh suppliers before recording an invoice or return.": "Goods receipts could not be loaded. Choose Refresh suppliers before recording an invoice or return.",
+  "No goods receipts for this order yet.": "No goods receipts for this order yet.",
+  "Purchase returns": "Purchase returns",
+  "Loading purchase returns…": "Loading purchase returns…",
+  "Purchase returns could not be loaded. Choose Refresh suppliers before recording a return.": "Purchase returns could not be loaded. Choose Refresh suppliers before recording a return.",
+  "No purchase returns for this supplier yet.": "No purchase returns for this supplier yet.",
+  "Supplier profiles and orders refreshed.": "Supplier profiles and orders refreshed."
 }

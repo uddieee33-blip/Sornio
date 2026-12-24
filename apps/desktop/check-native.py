@@ -2846,7 +2846,7 @@ try:
     # Safe to (re)write during the stage: no credential, key or input value is
     # recorded, only which step the installed UI had reached.
     mark_purchasing_stage("supplier-form")
-    wait_until(30, 0.2, lambda: message_visible("Suppliers are up to date."))
+    wait_until(30, 0.2, lambda: message_visible("Supplier profiles and orders refreshed."))
     ensure_disclosure_open("Add supplier", "Supplier ID")
     fill("Supplier ID", "native-supplier-1")
     fill("Supplier name", "Native supplier")
