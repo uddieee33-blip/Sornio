@@ -311,6 +311,17 @@ try {
     const matched=verifyRestoreCandidate(manifest,checkpoint,evidence,source);
     check(matched.nativeSourceFactsMatched && matched.status==='verified-candidate-only','independent native source facts match candidate without granting publication');
     check(!verifyRestoreCandidate(manifest,checkpoint,evidence).nativeSourceFactsMatched,'cloud-only replay cannot claim native evidence');
+    const rebased = {...manifest,baseCursor:'6'};
+    expectCode('CONFLICT',()=>verifyRestoreCandidate(rebased,{
+      ...checkpoint,cursor:'6',events:checkpoint.events.map(event=>({...event,cursor:String(Number(event.cursor)+1)})),
+    },{...evidence,manifestDigest:restoreManifestDigest(rebased)}));
+    const first = checkpoint.events[0];
+    const reorderedPayload = Object.fromEntries(Object.entries(first.payload).reverse());
+    check(verifyRestoreCandidate(manifest,{...checkpoint,events:[{...first,payload:reorderedPayload},...checkpoint.events.slice(1)]},evidence).eventCount === 5,
+      'acknowledged JSONB with different object key order still matches');
+    for (const altered of [{...first,deviceId:'another-publisher'},{...first,payload:{...first.payload,unexpectedField:'different'}}]) {
+      expectCode('CONFLICT',()=>verifyRestoreCandidate(manifest,{...checkpoint,events:[altered,...checkpoint.events.slice(1)]},evidence));
+    }
     for(const corrupt of [
       {businessId:'another-native-shop'},
       {restoreGeneration:'gen-old'},
@@ -336,6 +347,13 @@ try {
     const pendingRow=invoiceRow(2,{id:'restore-unallocated'});
     const pendingManifest={...manifest,heads:{...heads,billing:'2'},events:[...manifest.events,buildEnvelope(newPublisher,pendingRow,digest)]};
     expectCode('CONFLICT',()=>verifyRestoreCandidate(pendingManifest,checkpoint,{...evidence,manifestDigest:restoreManifestDigest(pendingManifest)}));
+    const pendingStore = new CloudStore(); enroll(pendingStore,newPublisher);
+    for (const event of pendingManifest.events) ingestEnvelope(pendingStore,newPublisher,event,digest,NOW);
+    const pendingProjection = restoreProjectionDigest(pendingStore,oldPublisher.businessId);
+    const pendingCheckpoint = {...checkpoint,cursor:'6',heads:pendingManifest.heads,events:pendingStore.events,projectionDigest:pendingProjection};
+    expectCode('CONFLICT',()=>verifyRestoreCandidate({...pendingManifest,baseCursor:'6'},pendingCheckpoint,{
+      manifestDigest:restoreManifestDigest({...pendingManifest,baseCursor:'6'}),projectionDigest:pendingProjection,
+    }));
   }
 
   const productionSrc = readFileSync(join(root, 'packages/mobile-contracts/src/production.ts'), 'utf8');
@@ -802,8 +820,9 @@ try {
       const independentStore=new CloudStore(); enroll(independentStore,neonRestored);
       for(const event of extended.events) ingestEnvelope(independentStore,neonRestored,event,digest,NOW);
       const extendedEvidence={manifestDigest:restoreManifestDigest(extended),projectionDigest:restoreProjectionDigest(independentStore,neonPub.businessId)};
-      const extendedResult=verifyRestoreCandidate(extended,checkpoint,extendedEvidence);
-      check(extendedResult.eventCount===3 && extendedResult.projectionDigest===extendedEvidence.projectionDigest,'isolated candidate can include valid uncommitted suffix without duplicating old invoice');
+      expectCode('CONFLICT',()=>verifyRestoreCandidate(extended,checkpoint,extendedEvidence));
+      await assert.rejects(preflightRestoreFromPostgres(lockedNeon,extended,extendedEvidence),e=>e instanceof ReplicationError && e.code==='CONFLICT');
+      check(true,'restore rejects an unacknowledged suffix even when the cloud replay matches the supplied projection digest');
       await lockedNeon.query('UPDATE native_replication.invoices SET counterparty=$2 WHERE business_id=$1',[neonPub.businessId,'mismatched projection']);
       await assert.rejects(preflightRestoreFromPostgres(lockedNeon,manifest,evidence),e=>e instanceof ReplicationError && e.code==='CONFLICT');
       check(true,'restore detects existing projection drift instead of silently repairing it');

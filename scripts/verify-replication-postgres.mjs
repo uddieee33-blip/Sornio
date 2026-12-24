@@ -146,6 +146,9 @@ try {
     ingestDurable,
     hydrateFromPostgres,
     snapshotFromPostgres,
+    preflightRestoreFromPostgres,
+    restoreManifestDigest,
+    restoreProjectionDigest,
     enrollPrivileged,
     revokePrivileged,
     issueStagingToken,
@@ -558,6 +561,11 @@ try {
   check(!JSON.stringify(cashierResult).includes('9876543210'), 'cashier snapshot excludes seeded phone');
   const fullProjection = await hydrateFromPostgres(asDb(admin), pub.businessId);
   check(fullProjection.customers.get(`${pub.businessId}|cust-private-check`)?.phone === '9876543210', 'full hydration retains phone');
+  readerSql.length = 0;
+  const ownerSnapshot = await snapshotFromPostgres(observedDb, owner, ISO, NOW, buildCompanionSnapshot);
+  assert.deepEqual(ownerSnapshot, buildCompanionSnapshot(fullProjection, owner, ISO, NOW));
+  check(!readerSql.some((q) => /native_replication\.(events|acks)\b/i.test(q)),
+    'owner snapshot keeps every projected value without reading raw event or acknowledgement history');
 
   // Execute snapshotFromPostgres under real restricted PostgreSQL roles.
   const manager = actor('manager');
@@ -589,6 +597,110 @@ try {
       await admin.query('ROLLBACK');
     }
   }
+
+  // Test the read-only restore contract with a disposable tenant and two
+  // connections. A report describes one snapshot, never a later checkpoint.
+  const restorePublisher = actor('publisher', {businessId:'restore-pg-fixture', deviceId:'restore-pg-publisher'});
+  const restoreBusiness = restorePublisher.businessId;
+  await enrollPrivileged(db, restorePublisher);
+  const restoreEvent = buildEnvelope(restorePublisher, invoiceRow(1, {id:'restore-committed'}), digest);
+  const committedAck = await ingestDurable(db, restorePublisher, restoreEvent, digest, NOW);
+  const manifest = {
+    version:1, businessId:restoreBusiness, deviceId:restorePublisher.deviceId,
+    fromGeneration:restorePublisher.restoreGeneration, toGeneration:'gen-restored', baseCursor:committedAck.cursor,
+    heads:{billing:'1',customer:'0',retail:'0',inventory:'0'},
+    events:[{...restoreEvent,restoreGeneration:'gen-restored'}],
+  };
+  const evidence = {manifestDigest:restoreManifestDigest(manifest),
+    projectionDigest:restoreProjectionDigest(await hydrateFromPostgres(db,restoreBusiness),restoreBusiness)};
+  const conflict = error => error instanceof ReplicationError && error.code === 'CONFLICT';
+  const verified = await preflightRestoreFromPostgres(db,manifest,evidence);
+  check(verified.status === 'verified-candidate-only' && verified.committedEventCount === 1,
+    'server PostgreSQL gives a read-only report for the exact ack and stored JSONB');
+
+  const mutableManifest = structuredClone(manifest);
+  const mutableEvidence = { ...evidence };
+  const duringAwait = {
+    query: (sql, params) => db.query(sql, params),
+    async exec(sql) {
+      if (sql.startsWith('BEGIN')) {
+        mutableManifest.businessId = 'another-fixture-business';
+        mutableManifest.events[0].payloadText = '{}';
+        mutableEvidence.projectionDigest = '0'.repeat(64);
+      }
+      return db.exec(sql);
+    },
+  };
+  const pinned = await preflightRestoreFromPostgres(duringAwait, mutableManifest, mutableEvidence);
+  assert.deepEqual(pinned, verified);
+  await assert.rejects(preflightRestoreFromPostgres(db, {...manifest,businessId:'another-fixture-business'}, evidence), conflict);
+  check(true, 'preflight pins its inputs before awaiting I/O and rejects an altered tenant');
+
+  // This app role can read its own companion projection, but never restore history.
+  await admin.query("SELECT set_config('request.jwt.claims', $1, false)", [JSON.stringify({ business_id: restoreBusiness, role: 'cashier' })]);
+  await admin.query('SET ROLE sornio_cashier');
+  let deniedCode;
+  const restrictedRestoreDb = {
+    exec: db.exec,
+    async query(sql, params) {
+      try { return await db.query(sql, params); }
+      catch (error) { deniedCode = error?.code; throw error; }
+    },
+  };
+  try {
+    await assert.rejects(preflightRestoreFromPostgres(restrictedRestoreDb,manifest,evidence), /^Error: Restore preflight temporarily unavailable\.$/);
+  } finally {
+    await admin.query('RESET ROLE');
+    await admin.query('RESET request.jwt.claims');
+  }
+  check(deniedCode === '42501', 'a cashier database session cannot read restore history; the preflight redacts the SQL error');
+
+  // Model an incomplete acknowledgement log without issuing a publisher or
+  // production grant. The orphan must not be silently ignored by the join.
+  await admin.query(`INSERT INTO native_replication.acks (business_id,restore_generation,stream,operation_id,cursor)
+    VALUES ($1,$2,'billing','orphan-fixture','2')`,[restoreBusiness,manifest.fromGeneration]);
+  await assert.rejects(preflightRestoreFromPostgres(db,manifest,evidence),conflict);
+  await admin.query('DELETE FROM native_replication.acks WHERE business_id=$1 AND operation_id=$2',[restoreBusiness,'orphan-fixture']);
+  check(true,'restore preflight rejects an ack that does not belong to a committed event');
+
+  const next = buildEnvelope(restorePublisher,invoiceRow(2,{id:'restore-published-during-review'}),digest);
+  let parallelAck;
+  const preflightDb = {
+    exec: sql => db.exec(sql),
+    async query(sql,params) {
+      const result = await db.query(sql,params);
+      if (!parallelAck && sql.includes('SELECT cursor, restore_generation FROM native_replication.projection_cursor')) {
+        parallelAck = await ingestDurable(asDb(workerA),restorePublisher,next,digest,NOW);
+      }
+      return result;
+    },
+  };
+  const overlapping = await preflightRestoreFromPostgres(preflightDb,manifest,evidence);
+  check(overlapping.baseCursor === committedAck.cursor && parallelAck?.cursor === '2',
+    'concurrent ingest commits separately; read-only preflight sees a consistent earlier snapshot');
+  await assert.rejects(preflightRestoreFromPostgres(db,manifest,evidence),conflict);
+  check((await ingestDurable(db,restorePublisher,next,digest,NOW)).duplicate,
+    'stale preflight fails and leaves the newer immutable acknowledgement available for retry');
+  const restoredPublisher = {...restorePublisher,restoreGeneration:manifest.toGeneration};
+  await assert.rejects(ingestDurable(db,restoredPublisher,{...next,restoreGeneration:manifest.toGeneration},digest,NOW),
+    error=>error instanceof ReplicationError && error.code === 'STALE_GENERATION');
+  const state = await hydrateFromPostgres(db,restoreBusiness);
+  check(state.events.length === 2 && state.cursor(restoreBusiness) === 2n &&
+    state.projectionGenerationByBusiness.get(restoreBusiness) === manifest.fromGeneration,
+  'no preflight advances a generation, deletes history or publishes financial state');
+
+  const currentManifest = {...manifest,baseCursor:'2',heads:{...manifest.heads,billing:'2'},
+    events:[...manifest.events,{...next,restoreGeneration:manifest.toGeneration}]};
+  const currentEvidence = {manifestDigest:restoreManifestDigest(currentManifest),projectionDigest:restoreProjectionDigest(state,restoreBusiness)};
+  const updated = await preflightRestoreFromPostgres(db,currentManifest,currentEvidence);
+  assert.equal(updated.committedEventCount, 2);
+  // Deliberate drift in the disposable fixture only. This value round-trips as
+  // the same JavaScript number; the exact stored JSONB is nevertheless different.
+  await admin.query(`UPDATE native_replication.events
+    SET payload = jsonb_set(payload, '{invoice,totalPaise}', '100000.000000000000001'::jsonb)
+    WHERE business_id=$1 AND operation_id=$2`,[restoreBusiness,next.operationId]);
+  await assert.rejects(preflightRestoreFromPostgres(db,currentManifest,currentEvidence),conflict);
+  check(true, 'restore rejects stored JSONB drift even when decoding it to JavaScript would lose the difference');
 
   await workerA.end();
   await workerB.end();

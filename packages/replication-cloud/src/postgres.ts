@@ -4,7 +4,7 @@ import type { NativeRestoreEvidence } from './native-restore-evidence';
 import { requireProjectionGeneration, requirePublisher, requireReader } from './auth';
 import { parseEnvelope, requireExactReplay } from './envelope';
 import { projectEvent } from './project';
-import { RESTORE_MAX_EVENTS, restoreManifestDigest, restoreProjectionDigest, verifyRestoreCandidate, type RestoreCheckpoint, type RestoreEvidence, type RestoreManifest, type RestorePreflight } from './restore';
+import { prepareRestoreCandidate, restoreProjectionDigest, verifyPreparedRestoreCandidate, type RestoreCheckpoint, type RestoreEvidence, type RestoreManifest, type RestorePreflight } from './restore';
 import { CloudStore, tenantKey } from './store';
 import { ReplicationError, STREAMS, type DeviceRole, type DigestFn, type IngestAck, type Principal, type StreamName } from './types';
 
@@ -582,7 +582,8 @@ export async function snapshotFromPostgres(
   nowMs: number,
   build: (store: CloudStore, principal: Principal, nowIso: string, nowMs: number) => unknown,
 ): Promise<unknown> {
-  const store = await hydrateFromPostgres(db, principal.businessId, { role: principal.role });
+  // Companion snapshots read materialized projections, not the raw outbox.
+  const store = await hydrateFromPostgres(db, principal.businessId, { role: principal.role, includeHistory: false });
   requireReader(store, principal, nowMs);
   return build(store, principal, nowIso, nowMs);
 }
@@ -595,41 +596,56 @@ export { STREAMS };
 export async function preflightRestoreFromPostgres(
   db: SqlDatabase, manifest: RestoreManifest, evidence: RestoreEvidence, trustedNativeSource?: NativeRestoreEvidence,
 ): Promise<RestorePreflight> {
-  // Validate the candidate before fetching tenant history or allocating a snapshot.
-  if (restoreManifestDigest(manifest) !== evidence?.manifestDigest) {
+  // Parse and bind the candidate once before I/O. The verifier sees the
+  // exact same values even if callers reuse their original objects.
+  const candidate = prepareRestoreCandidate(manifest);
+  if (candidate.digest !== evidence?.manifestDigest) {
     throw new ReplicationError('CONFLICT', 'Restore manifest differs from independently verified evidence.');
   }
+  const expected = { manifestDigest: evidence.manifestDigest, projectionDigest: evidence.projectionDigest };
+  const nativeSource = structuredClone(trustedNativeSource);
+  const { businessId, fromGeneration, baseCursor, events: candidateEvents } = candidate;
   await db.exec('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
   try {
     const cursor = await db.query<{ cursor: string; restore_generation: string }>(
-      'SELECT cursor, restore_generation FROM native_replication.projection_cursor WHERE business_id=$1', [manifest.businessId],
+      'SELECT cursor, restore_generation FROM native_replication.projection_cursor WHERE business_id=$1', [businessId],
     );
-    if (cursor.rows.length !== 1 || cursor.rows[0].cursor !== manifest.baseCursor ||
-        cursor.rows[0].restore_generation !== manifest.fromGeneration) {
+    if (cursor.rows.length !== 1 || cursor.rows[0].cursor !== baseCursor || cursor.rows[0].restore_generation !== fromGeneration) {
       throw new ReplicationError('CONFLICT', 'Restore checkpoint changed or is not enrolled.');
     }
-    const events = await db.query<RestoreCheckpoint['events'][number]>(
-      `SELECT e.stream, e.stream_sequence::text AS "streamSequence", e.operation_id AS "operationId",
-              e.event_type AS "eventType", e.occurred_at::text AS "occurredAtIso",
-              e.payload_sha256 AS "payloadSha256", a.cursor
-       FROM native_replication.events e LEFT JOIN native_replication.acks a
-         ON a.business_id=e.business_id AND a.restore_generation=e.restore_generation
-         AND a.stream=e.stream AND a.operation_id=e.operation_id
-       WHERE e.business_id=$1 AND e.restore_generation=$2
-       ORDER BY a.cursor::numeric NULLS LAST LIMIT $3`,
-      [manifest.businessId, manifest.fromGeneration, RESTORE_MAX_EVENTS + 1],
+    const acks = await db.query<{ count: number }>(
+      `SELECT count(*)::int AS count FROM (SELECT 1 FROM native_replication.acks
+       WHERE business_id=$1 AND restore_generation=$2 LIMIT $3) AS bounded_acks`,
+      [businessId, fromGeneration, candidateEvents.length + 1],
     );
-    if (events.rows.length > RESTORE_MAX_EVENTS) {
-      throw new ReplicationError('CONFLICT', 'Restore history exceeds the staged limit.');
+    if (candidateEvents.length === 0 || acks.rows[0]?.count !== candidateEvents.length) {
+      throw new ReplicationError('CONFLICT', 'Restore requires exactly the acknowledged history; pending events are not proven.');
     }
-    const projection = await hydrateFromPostgres(db, manifest.businessId, { includeHistory: false });
+    // Compare JSONB where it is stored. Reading it back through JSON.parse
+    // can erase numeric differences; it also needlessly transfers the raw history.
+    const events = await db.query<Omit<RestoreCheckpoint['events'][number], 'payload'> & { payloadMatches: boolean }>(
+      `WITH history AS MATERIALIZED (
+         SELECT e.stream, e.stream_sequence::text AS "streamSequence", e.operation_id AS "operationId",
+                e.device_id AS "deviceId", e.event_type AS "eventType", e.occurred_at::text AS "occurredAtIso",
+                e.payload_sha256 AS "payloadSha256", e.payload, a.cursor
+         FROM native_replication.events e LEFT JOIN native_replication.acks a
+           ON a.business_id=e.business_id AND a.restore_generation=e.restore_generation
+          AND a.stream=e.stream AND a.operation_id=e.operation_id
+         WHERE e.business_id=$1 AND e.restore_generation=$2 LIMIT $3
+       )
+       SELECT "streamSequence", "operationId", "deviceId", "eventType", "occurredAtIso", "payloadSha256", stream, cursor,
+              COALESCE(payload = ($4::jsonb -> CASE WHEN cursor ~ '^[1-9][0-9]{0,4}$' THEN cursor::int - 1 END), false) AS "payloadMatches"
+       FROM history ORDER BY length(cursor) NULLS LAST, cursor COLLATE "C"`,
+      [businessId, fromGeneration, candidateEvents.length + 1, JSON.stringify(candidateEvents.map(event => event.payload))],
+    );
+    const projection = await hydrateFromPostgres(db, businessId, { includeHistory: false });
     const heads = Object.fromEntries(STREAMS.map(stream => [
-      stream, (projection.streamHead.get(projection.headKey(manifest.businessId, manifest.fromGeneration, stream)) ?? 0n).toString(),
+      stream, (projection.streamHead.get(projection.headKey(businessId, fromGeneration, stream)) ?? 0n).toString(),
     ])) as RestoreCheckpoint['heads'];
-    const result = verifyRestoreCandidate(manifest, {
-      businessId: manifest.businessId, generation: manifest.fromGeneration, cursor: manifest.baseCursor,
-      heads, events: events.rows, projectionDigest: restoreProjectionDigest(projection, manifest.businessId),
-    }, evidence, trustedNativeSource);
+    const result = verifyPreparedRestoreCandidate(candidate, {
+      businessId, generation: fromGeneration, cursor: baseCursor,
+      heads, events: events.rows, projectionDigest: restoreProjectionDigest(projection, businessId),
+    }, expected, row => row.payloadMatches === true, nativeSource);
     await db.exec('COMMIT');
     return result;
   } catch (error) {
