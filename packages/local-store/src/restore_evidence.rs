@@ -21,6 +21,10 @@ pub struct NativeRestoreEvidence {
     pub outbox_digest: String,
     pub fact_count: usize,
     pub facts_digest: String,
+    /// Full local row identity, including domains that have no cloud projector.
+    /// Never serialize it as portable evidence of replay or owner approval.
+    #[serde(skip_serializing)]
+    pub local_state_digest: String,
 }
 
 fn frame(hash: &mut Sha256, fields: &[&str]) -> Result<(), StoreError> {
@@ -137,6 +141,7 @@ pub(crate) fn capture(store: &Store) -> Result<NativeRestoreEvidence, StoreError
         outbox_digest: format!("{:x}", outbox.finalize()),
         fact_count,
         facts_digest: format!("{:x}", facts.finalize()),
+        local_state_digest: crate::recovery::restore_source_digest(&store.0)?,
     })
 }
 
