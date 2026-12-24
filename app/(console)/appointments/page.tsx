@@ -232,7 +232,7 @@ export default function AppointmentsPage() {
                           const result = actions.setAppointmentStatus(appointment.id, 'arrived');
                           if (!result.ok) note('error', result.error ?? 'Could not update the booking.');
                         }}
-                        className="rounded-lg bg-stone-100 px-2.5 py-1.5 text-[11px] font-bold text-stone-700 ring-1 ring-inset ring-stone-200 transition hover:bg-stone-200"
+                        className="touch-manipulation inline-flex min-h-11 items-center rounded-lg bg-stone-100 px-3.5 py-1.5 text-[11px] font-bold text-stone-700 ring-1 ring-inset ring-stone-200 transition hover:bg-stone-200"
                       >
                         Arrived
                       </button>
@@ -244,7 +244,7 @@ export default function AppointmentsPage() {
                           const result = actions.setAppointmentStatus(appointment.id, 'done');
                           if (!result.ok) note('error', result.error ?? 'Could not mark the booking complete.');
                         }}
-                        className="bg-portal-gradient inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-bold text-white transition hover:brightness-110"
+                        className="bg-portal-gradient touch-manipulation inline-flex min-h-11 items-center gap-1 rounded-lg px-3.5 py-1.5 text-[11px] font-bold text-white transition hover:brightness-110"
                       >
                         <CheckCircle2 size={11} /> Complete
                       </button>
@@ -257,7 +257,7 @@ export default function AppointmentsPage() {
                           if (!result.ok) note('error', result.error ?? 'Could not cancel the booking.');
                         }}
                         aria-label={`Cancel ${appointment.customerName}'s booking`}
-                        className="rounded-lg bg-white p-1.5 text-stone-500 ring-1 ring-inset ring-stone-200 transition hover:bg-stone-100 hover:text-stone-700"
+                        className="touch-manipulation inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-white p-1.5 text-stone-500 ring-1 ring-inset ring-stone-200 transition hover:bg-stone-100 hover:text-stone-700"
                       >
                         <X size={12} />
                       </button>

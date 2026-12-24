@@ -1136,6 +1136,7 @@
   "Installation requested. Finish the steps shown by your browser.": "Installation requested. Finish the steps shown by your browser.",
   "Interactive preview": "Interactive preview",
   "Internal code {{0}} minted for \"{{1}}\" — print it once and the counter can scan it.": "అంతర్గత కోడ్ {{0}} \"{{1}}\" కోసం ముద్రించబడింది — దీన్ని ఒకసారి ప్రింట్ చేయండి మరియు కౌంటర్ దానిని స్కాన్ చేయగలదు.",
+  "Internal code minted — print its label from the Scan Station.": "అంతర్గత కోడ్ సృష్టించబడింది — దాని లేబుల్‌ను Scan Station నుండి ప్రింట్ చేయండి.",
   "INV-{{0}}": "INV-{0}} · {{0}}",
   "Invalid business records.": "Invalid business records.",
   "Invalid or oversized sync request.": "Invalid or oversized sync request.",
@@ -2748,5 +2749,5 @@
   "Trial ends": "విచారణ ముగిసింది.",
   "Windows 10/11 · 64-bit · WebView2 required. The preview needs internet and is unsigned. Fully offline working and LAN sync are in development.": "విండోస్ 10/11 · 64-బిట్ · వెబ్ వ్యూ2 అవసరం. ప్రివ్యూకి ఇంటర్నెట్ అవసరం మరియు సంతకం చేయబడలేదు. పూర్తిగా ఆఫ్లైన్ పని మరియు LAN సమకాలీకరణ అభివృద్ధిలో ఉన్నాయి.",
   "Windows desktop preview": "విండోస్ డెస్క్టాప్ ప్రివ్యూ",
-  "Preparing your workspace…": "Preparing your workspace…"
+  "Preparing your workspace…": "మీ వర్క్‌స్పేస్ సిద్ధం చేయబడుతోంది…"
 }

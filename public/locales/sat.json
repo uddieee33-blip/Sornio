@@ -1136,6 +1136,7 @@
   "Installation requested. Finish the steps shown by your browser.": "Installation requested. Finish the steps shown by your browser.",
   "Interactive preview": "Interactive preview",
   "Internal code {{0}} minted for \"{{1}}\" — print it once and the counter can scan it.": "ᱵᱷᱤᱛᱨᱤ ᱠᱚᱰ {{0}} \"{{1}}\" ᱞᱟᱹᱜᱤᱫ ᱛᱷᱟᱯᱱᱟᱣ ᱟᱠᱟᱱᱟ — ᱱᱚᱣᱟ ᱢᱤᱫ ᱫᱷᱟᱣ ᱯᱨᱤᱱᱴ ᱢᱮ ᱟᱨ ᱠᱟᱣᱩᱱᱴᱟᱨ ᱱᱚᱣᱟ ᱥᱠᱮᱱ ᱫᱟᱲᱮᱭᱟᱜᱼᱟᱭ᱾",
+  "Internal code minted — print its label from the Scan Station.": "Internal code minted — print its label from the Scan Station.",
   "INV-{{0}}": "ᱟᱭ ᱮᱱ ᱵᱷᱤᱼ {{0}}",
   "Invalid business records.": "Invalid business records.",
   "Invalid or oversized sync request.": "Invalid or oversized sync request.",

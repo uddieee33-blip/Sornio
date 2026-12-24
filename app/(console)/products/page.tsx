@@ -55,7 +55,11 @@ export default function ProductsPage() {
   const [categoryFilter, setCategoryFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
   const [sortKey, setSortKey] = useState<SortKey>('name');
-  const [selected, setSelected] = useState<Product | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  // Derived from the catalogue, not a snapshot: archiving or editing the item
+  // must be reflected in the open panel at once, not only after reopening it.
+  const selected = selectedId ? state.products.find((product) => product.id === selectedId) ?? null : null;
+  const [detailFeedback, setDetailFeedback] = useState<{ id: string; tone: 'ok' | 'error'; text: string } | null>(null);
   const [importOpen, setImportOpen] = useState(false);
   const detailPanelRef = useRef<HTMLDivElement>(null);
   const detailCloseRef = useRef<HTMLButtonElement>(null);
@@ -171,7 +175,7 @@ export default function ProductsPage() {
   };
 
   useEffect(() => {
-    if (!selected) return;
+    if (!selectedId) return;
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     detailCloseRef.current?.focus();
@@ -179,7 +183,7 @@ export default function ProductsPage() {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.preventDefault();
-        setSelected(null);
+        setSelectedId(null);
         return;
       }
       if (event.key !== 'Tab') return;
@@ -203,7 +207,7 @@ export default function ProductsPage() {
       document.body.style.overflow = previousOverflow;
       detailTriggerRef.current?.focus();
     };
-  }, [selected]);
+  }, [selectedId]);
 
   const selectedStats = selected ? productStats.get(selected.id) : undefined;
   const productTableRows = visible.map((product) => ({ ...product, margin: marginPct(product) }));
@@ -214,7 +218,7 @@ export default function ProductsPage() {
         <>
           <button
             type="button"
-            onClick={(event) => { event.stopPropagation(); detailTriggerRef.current = event.currentTarget; setSelected(product); }}
+            onClick={(event) => { event.stopPropagation(); detailTriggerRef.current = event.currentTarget; setSelectedId(product.id); }}
             className="min-h-11 w-full rounded-lg text-left font-medium text-stone-800 underline-offset-2 hover:text-brand-700 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500"
           >
             {product.name}
@@ -431,7 +435,7 @@ export default function ProductsPage() {
               rows={productTableRows}
               rowKey={(product) => product.id}
               rowClassName={() => 'cursor-pointer transition hover:bg-brand-500/[0.06]'}
-              onRowClick={(product) => { detailTriggerRef.current = null; setSelected(product); }}
+              onRowClick={(product) => { detailTriggerRef.current = null; setSelectedId(product.id); }}
             />
           )}
         </Card>
@@ -439,7 +443,7 @@ export default function ProductsPage() {
 
       {/* Product detail drawer */}
       {selected ? (
-        <div className="fixed inset-0 z-50 flex justify-end bg-black/70 backdrop-blur-xs" onClick={() => setSelected(null)} role="dialog" aria-modal="true" aria-label={selected.name}>
+        <div className="fixed inset-0 z-[70] flex justify-end bg-black/70 backdrop-blur-xs" onClick={() => setSelectedId(null)} role="dialog" aria-modal="true" aria-label={selected.name}>
           <div ref={detailPanelRef} className="workspace-detail-panel h-full w-full max-w-lg overflow-y-auto border-l border-stone-200 bg-panel p-6 animate-fade-in" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-start justify-between gap-3">
               <div>
@@ -447,7 +451,7 @@ export default function ProductsPage() {
                 <h2 className="mt-1.5 font-display text-2xl font-bold text-stone-900">{selected.name}</h2>
                 <p className="mt-1 text-sm text-stone-600">{selected.category} · {selected.itemType === 'service' ? 'Service' : 'Product'}{selected.sku ? ` · SKU ${selected.sku}` : ''}{selected.supplier ? ` · ${selected.supplier}` : ''}</p>
               </div>
-              <button ref={detailCloseRef} onClick={() => setSelected(null)} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-stone-100 text-stone-600 transition hover:bg-stone-200 hover:text-stone-900" aria-label="Close"><X size={16} /></button>
+              <button ref={detailCloseRef} onClick={() => setSelectedId(null)} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-stone-100 text-stone-600 transition hover:bg-stone-200 hover:text-stone-900" aria-label="Close"><X size={16} /></button>
             </div>
 
             {selected.description ? <p className="mt-3 rounded-xl bg-stone-50 p-3 text-sm text-stone-600">{selected.description}</p> : null}
@@ -472,8 +476,14 @@ export default function ProductsPage() {
                     type="button"
                     onClick={() => {
                       const result = actions.mintInternalCode(selected.id);
-                      setMessage({ tone: result.ok ? 'ok' : 'error', text: result.ok ? 'Internal code minted — print its label from the Scan Station.' : result.error ?? 'Could not mint a code.' });
-                      if (result.ok) setSelected(null);
+                      if (result.ok) {
+                        setMessage({ tone: 'ok', text: 'Internal code minted — print its label from the Scan Station.' });
+                        setSelectedId(null);
+                      } else {
+                        // The page-level message sits behind this panel's backdrop;
+                        // a failure here must be announced inside the panel itself.
+                        setDetailFeedback({ id: selected.id, tone: 'error', text: result.error ?? 'Could not mint a code.' });
+                      }
                     }}
                     className="touch-manipulation min-h-11 rounded-lg bg-portal-gradient px-2.5 py-1.5 text-[11px] font-bold text-white shadow-glow-sm transition hover:brightness-110"
                   >
@@ -514,10 +524,24 @@ export default function ProductsPage() {
               ) : null}
             </div>
 
+            {detailFeedback?.id === selected.id ? (
+              <Message tone={detailFeedback.tone} className="mt-6">{detailFeedback.text}</Message>
+            ) : null}
+
             <div className="mt-6 flex gap-2.5">
               <button
-                onClick={() => actions.toggleProductStatus(selected.id)}
-                className={`flex flex-1 items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-bold ring-1 ring-inset transition ${selected.status === 'Active' ? 'bg-red-500/10 text-red-700 ring-red-500/25 hover:bg-red-500/20' : 'bg-emerald-500/10 text-emerald-700 ring-emerald-500/25 hover:bg-emerald-500/20'}`}
+                onClick={() => {
+                  const wasActive = selected.status === 'Active';
+                  const result = actions.toggleProductStatus(selected.id);
+                  setDetailFeedback({
+                    id: selected.id,
+                    tone: result.ok ? 'ok' : 'error',
+                    text: result.ok
+                      ? (wasActive ? `${selected.name} archived.` : `${selected.name} reactivated.`)
+                      : result.error ?? 'Could not change this item’s status.',
+                  });
+                }}
+                className={`touch-manipulation flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-bold ring-1 ring-inset transition ${selected.status === 'Active' ? 'bg-red-500/10 text-red-700 ring-red-500/25 hover:bg-red-500/20' : 'bg-emerald-500/10 text-emerald-700 ring-emerald-500/25 hover:bg-emerald-500/20'}`}
               >
                 {selected.status === 'Active' ? <><Archive size={15} /> Archive (deactivate)</> : <><ArchiveRestore size={15} /> Reactivate</>}
               </button>

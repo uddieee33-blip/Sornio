@@ -26,6 +26,7 @@ export function DemoBanner() {
   const { state, actions, hydrated } = useDukaanStore();
   const { portal } = usePortal();
   const [dismissed, setDismissed] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const returnButtonRef = useRef<HTMLButtonElement>(null);
   const wasDemo = useRef(state.demoMode);
 
@@ -82,6 +83,11 @@ export function DemoBanner() {
               Preparing your workspace…
             </span>
           )}
+          {loadError ? (
+            <span role="alert" className="ml-1.5 font-bold text-red-700">
+              {loadError}
+            </span>
+          ) : null}
         </span>
       </p>
       <span className="flex w-full min-w-0 items-center gap-2 sm:w-auto sm:shrink-0">
@@ -89,7 +95,10 @@ export function DemoBanner() {
           Add first product
         </Link>
         <button
-          onClick={() => actions.loadDemoBusiness()}
+          onClick={() => {
+            const result = actions.loadDemoBusiness();
+            setLoadError(result.ok ? null : result.error ?? 'Could not load the sample business. Try again.');
+          }}
           disabled={!hydrated}
           className="touch-manipulation min-h-11 flex-1 rounded-lg bg-brand-500/20 px-3 py-2 font-bold ring-1 ring-inset ring-brand-400/30 transition hover:bg-brand-500/30 disabled:opacity-50 sm:flex-none"
         >

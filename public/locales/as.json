@@ -1136,6 +1136,7 @@
   "Installation requested. Finish the steps shown by your browser.": "Installation requested. Finish the steps shown by your browser.",
   "Interactive preview": "Interactive preview",
   "Internal code {{0}} minted for \"{{1}}\" — print it once and the counter can scan it.": "\"{{1}}\" ৰ বাবে মিন্ট কৰা আভ্যন্তৰীণ ক'ড {{0}} — ইয়াক এবাৰ প্ৰিন্ট কৰক আৰু কাউণ্টাৰে ইয়াক স্কেন কৰিব পাৰিব।",
+  "Internal code minted — print its label from the Scan Station.": "Internal code minted — print its label from the Scan Station.",
   "INV-{{0}}": "INV-{{0}}",
   "Invalid business records.": "Invalid business records.",
   "Invalid or oversized sync request.": "Invalid or oversized sync request.",

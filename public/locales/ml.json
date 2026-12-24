@@ -1136,6 +1136,7 @@
   "Installation requested. Finish the steps shown by your browser.": "Installation requested. Finish the steps shown by your browser.",
   "Interactive preview": "Interactive preview",
   "Internal code {{0}} minted for \"{{1}}\" — print it once and the counter can scan it.": "ഇൻ്റേണൽ കോഡ് {{0}} \"{{1}}\" എന്നതിനായി തയ്യാറാക്കിയിട്ടുണ്ട് — ഇത് ഒരു തവണ പ്രിൻ്റ് ചെയ്യുക, കൌണ്ടറിന് സ്കാൻ ചെയ്യാം.",
+  "Internal code minted — print its label from the Scan Station.": "ആന്തരിക കോഡ് സൃഷ്ടിച്ചു — അതിന്റെ ലേബൽ Scan Station-ൽ നിന്ന് പ്രിന്റ് ചെയ്യുക.",
   "INV-{{0}}": "INV-{0}} · {{0}}",
   "Invalid business records.": "Invalid business records.",
   "Invalid or oversized sync request.": "Invalid or oversized sync request.",
@@ -2748,5 +2749,5 @@
   "Trial ends": "വിചാരണ അവസാനിച്ചു",
   "Windows 10/11 · 64-bit · WebView2 required. The preview needs internet and is unsigned. Fully offline working and LAN sync are in development.": "വിൻഡോസ് 10/11 · 64-ബിറ്റ് · വെബ് വ്യൂ2 ആവശ്യമാണ്. പ്രിവ്യൂവിന് ഇന്റർനെറ്റ് ആവശ്യമാണ്, അത് ഒപ്പിടാത്തതാണ്. പൂർണ്ണമായും ഓഫ്ലൈൻ പ്രവർത്തനവും ലാൻ സമന്വയവും വികസിപ്പിച്ചുകൊണ്ടിരിക്കുകയാണ്.",
   "Windows desktop preview": "വിൻഡോസ് ഡെസ്ക്ടോപ്പ് പ്രിവ്യൂ",
-  "Preparing your workspace…": "Preparing your workspace…"
+  "Preparing your workspace…": "നിങ്ങളുടെ വർക്ക്സ്പേസ് തയ്യാറാക്കുകയാണ്…"
 }

@@ -1136,6 +1136,7 @@
   "Installation requested. Finish the steps shown by your browser.": "Installation requested. Finish the steps shown by your browser.",
   "Interactive preview": "Interactive preview",
   "Internal code {{0}} minted for \"{{1}}\" — print it once and the counter can scan it.": "આંતરિક કોડ {{0}} \"{{1}}\" માટે મિન્ટેડ — તેને એકવાર છાપો અને કાઉન્ટર તેને સ્કેન કરી શકે છે.",
+  "Internal code minted — print its label from the Scan Station.": "આંતરિક કોડ બનાવવામાં આવ્યો — તેનું લેબલ Scan Station માંથી પ્રિન્ટ કરો.",
   "INV-{{0}}": "INV-{{0}}",
   "Invalid business records.": "Invalid business records.",
   "Invalid or oversized sync request.": "Invalid or oversized sync request.",
@@ -2748,5 +2749,5 @@
   "Trial ends": "ટ્રાયલ પૂરી થઈ",
   "Windows 10/11 · 64-bit · WebView2 required. The preview needs internet and is unsigned. Fully offline working and LAN sync are in development.": "વિન્ડોઝ 10/11 · 64-બીટ · વેબવ્યૂ2 જરૂરી છે. પૂર્વાવલોકન માટે ઇન્ટરનેટની જરૂર છે અને તે સહી વગરનું છે. સંપૂર્ણપણે ઓફલાઇન કામ કરી રહ્યું છે અને LAN સમન્વય વિકાસમાં છે.",
   "Windows desktop preview": "વિન્ડોઝ ડેસ્કટોપ પૂર્વાવલોકન",
-  "Preparing your workspace…": "Preparing your workspace…"
+  "Preparing your workspace…": "તમારું વર્કસ્પેસ તૈયાર કરવામાં આવી રહ્યું છે…"
 }

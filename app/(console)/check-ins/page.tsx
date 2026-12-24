@@ -148,7 +148,7 @@ export default function CheckInsPage() {
                   <button
                     type="button"
                     onClick={() => checkIn(member.id, member.name)}
-                    className="bg-portal-gradient shrink-0 rounded-lg px-3 py-1.5 text-[11px] font-bold text-white transition hover:brightness-110"
+                    className="bg-portal-gradient touch-manipulation inline-flex min-h-11 shrink-0 items-center rounded-lg px-3.5 py-1.5 text-[11px] font-bold text-white transition hover:brightness-110"
                   >
                     Check in
                   </button>
@@ -196,7 +196,7 @@ export default function CheckInsPage() {
                         const result = actions.endCheckIn(entry.id);
                         if (!result.ok) note('error', result.error ?? 'Could not record the check-out.');
                       }}
-                      className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-stone-100 px-2.5 py-1 text-[11px] font-bold text-stone-700 ring-1 ring-inset ring-stone-200 transition hover:bg-stone-200"
+                      className="touch-manipulation inline-flex min-h-11 shrink-0 items-center gap-1 rounded-lg bg-stone-100 px-3 py-1 text-[11px] font-bold text-stone-700 ring-1 ring-inset ring-stone-200 transition hover:bg-stone-200"
                     >
                       <LogOut size={11} /> Check out
                     </button>
