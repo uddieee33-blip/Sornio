@@ -235,7 +235,7 @@ is not remotely erased. Native local financial authority is unchanged.
    reset/session revocation, step-up, expiry, concurrent retries and tenant
    denial. Do not manually mark an existing identity verified or manufacture
    provider sessions. A trusted migration administrator must review the mapping
-   before granting `complete_re_enrollment` on the isolated branch. Enable
+   before granting `complete_re_enrollment_bound` (0008) on the isolated branch. Enable
    enrollment only for the approved rehearsal, then recheck access and audit.
 5. After positive provider qualification, review the exact function signatures
    and grant only the necessary reviewed mutation and team functions to the
@@ -251,3 +251,32 @@ is not remotely erased. Native local financial authority is unchanged.
 
 Reference: https://neon.com/docs/auth/production-checklist and
 https://neon.com/docs/auth/guides/configure-domains.
+
+## R31.7: exact-bound hosted mutations and reconnect retry contracts
+
+Migration `0008_bound_mutations.sql` introduces separately gated entry points for
+profile, plan, record synchronization and verified account re-enrollment.
+The hosted gateway passes the opaque provider credential plus signed app
+session ID, principal, business and role. The database checks the exact scope
+before and after acquiring the business row lock, delegates to the existing
+atomic transaction and rechecks scope before returning. Existing team
+role/removal writes use that same business lock. The original mutation
+functions are private implementation details; do not grant their EXECUTE
+privilege to the server. For enrollment, the wrapper requires the exact
+provider session ID before invoking the existing audited enrollment transaction.
+
+All new mutation functions remain inaccessible to the runtime/server and
+PUBLIC. No runtime login, enrollment or writes are activated by this
+migration. Apply on the isolated migration branch only and run
+`neon/tests/0008_live_negative.sql` to verify the denial boundaries.
+When eventual real-provider testing is approved, grant only the reviewed
+bound entry points (and separately reviewed team entry points), never the
+unbound implementation helpers.
+
+The synthetic PostgreSQL contract now includes stale manager claims after a
+role change, wrong session/principal/tenant, expired provider sessions,
+rollback of an entire conflicting batch, and an identical replay after a
+lost acknowledgement. This checks the staged web operating-record gateway,
+not installed native replication or a physical network disconnect. The
+Windows offline SQLCipher authority is unchanged. No claim of native
+reconnect qualification or real-provider sign-in is made.

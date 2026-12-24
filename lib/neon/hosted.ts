@@ -79,7 +79,7 @@ async function restrictedQuery(sql: string, params: unknown[], write = false) {
 export function neonGateway(auth = neonAuth()) {
   return createNeonReadGateway({ getSession: () => auth.getSession({ query: { disableCookieCache: "true" } }), query: restrictedQuery,
     writeQuery: (sql, params) => {
-      const enrollment = sql.includes('sornio_api.complete_re_enrollment(');
+      const enrollment = sql.includes('sornio_api.complete_re_enrollment_bound(');
       if (enrollment ? !neonEnrollmentEnabled() : !neonWritesEnabled() || (sql.includes('sornio_api.change_team_member(') && !neonTeamEnabled())) throw new NeonGatewayUnavailable();
       return restrictedQuery(sql, params, true);
     } });
