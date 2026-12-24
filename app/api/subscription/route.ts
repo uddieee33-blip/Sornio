@@ -106,7 +106,7 @@ export async function GET(request: Request) {
     const identity = await currentIdentity();
     if (!identity) return json({ ok: false, error: 'Sign in required.' }, 401);
     try {
-      const data = await neonGateway().readBusinessPlan(identity.tenantId);
+      const data = await neonGateway().readBusinessPlan(await neonBoundClaims(identity));
       if (!data) return json({ ok: false, error: 'Plan access denied.' }, 403);
       const record = data.record ? { ...(data.record as PlanRecord), businessId: identity.tenantId } : null;
       const response = json({ ok: true, record });

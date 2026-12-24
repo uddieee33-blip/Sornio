@@ -32,7 +32,7 @@ export type TeamState =
   | { ok: true; state: 'local'; message: string }
   | { ok: true; state: 'unscoped'; message: string }
   | { ok: true; state: 'readonly'; role: Role; roleLabel: string }
-  | { ok: true; state: 'ready'; business: { name: string | null }; members: TeamMember[]; invites: TeamInvite[] }
+  | { ok: true; state: 'ready'; business: { name: string | null }; members: TeamMember[]; invites: TeamInvite[]; canManageExisting: boolean; canInvite: boolean }
   | { ok: false; error: string };
 
 export type MintedInvite = { id: string; code: string; role: Role; roleLabel: string; label: string | null; expiresAt: string };

@@ -1,6 +1,6 @@
 import { isNeonHosted } from '@/lib/neon/config';
 import { currentIdentity } from '@/lib/auth/identity';
-import { neonGateway } from '@/lib/neon/hosted';
+import { neonGateway, neonBoundClaims } from '@/lib/neon/hosted';
 import { snapshotFromRow, type ProfileSnapshot } from './profile';
 
 export type StoredProfileRead = {
@@ -24,7 +24,7 @@ export async function readStoredProfile(userId?: string): Promise<StoredProfileR
     const identity = await currentIdentity();
     if (!identity || (userId && userId !== identity.userId) ||
         !['owner', 'manager'].includes(identity.role)) return { mode: 'neon', businessId: null, profile: null };
-    const result = await neonGateway().readOwnerProfile(identity.tenantId);
+    const result = await neonGateway().readOwnerProfile(await neonBoundClaims(identity));
     if (!result) throw new Error('Profile access denied');
     return { mode: 'neon', businessId: identity.tenantId, profile: snapshotFromRow(result.profile ?? null) };
   }

@@ -196,7 +196,7 @@ export function TeamManager() {
 
   /* ----------------------------------------------------------- ready ---- */
 
-  const { members, invites, business } = state;
+  const { members, invites, business, canManageExisting, canInvite } = state;
 
   return (
     <div className="mb-6 space-y-4">
@@ -212,7 +212,7 @@ export function TeamManager() {
       )}
 
       {/* ---- Invite ---- */}
-      <Card>
+      {canInvite ? <Card>
         <div className="mb-4 flex items-center justify-between gap-3">
           <CardTitle icon={<KeyRound size={17} />}>Invite a teammate</CardTitle>
           <Badge tone="slate" dot>
@@ -293,7 +293,7 @@ export function TeamManager() {
             </ul>
           </div>
         ) : null}
-      </Card>
+      </Card> : <Card><p className="text-sm text-stone-600">New team invitations are not yet enabled.</p></Card>}
 
       {/* ---- Members ---- */}
       <Card>
@@ -315,7 +315,7 @@ export function TeamManager() {
                 <p className="mt-0.5 text-xs text-stone-500">added {formatInstant(member.addedAt)}</p>
               </div>
               <div className="flex items-center gap-2">
-                {member.you || member.role === 'owner' ? (
+                {!canManageExisting || member.you || member.role === 'owner' ? (
                   <Badge tone={roleTone(member.role)} dot>
                     {member.roleLabel}
                   </Badge>

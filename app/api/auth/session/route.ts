@@ -131,8 +131,11 @@ export async function POST(request: Request) {
         return clear({ ok: false, error: 'A single verified business membership is required.' }, 403);
       }
       const { businessId: tenantId, role } = membership;
-      const profile = role === 'owner' || role === 'manager' ? await gateway.readOwnerProfile(tenantId) : null;
-      const plan = await gateway.readBusinessPlan(tenantId);
+      if (context.sessionId !== session.data.session.id) return clear({ ok: false, error: 'Session changed. Sign in again.' }, 401);
+      const bound = { userId: context.userId, tenantId, role, providerSessionId: context.sessionId };
+      const profile = role === 'owner' || role === 'manager' ? await gateway.readOwnerProfile(bound) : null;
+      if ((role === 'owner' || role === 'manager') && !profile) return clear({ ok: false, error: 'Profile access is unavailable.' }, 403);
+      const plan = await gateway.readBusinessPlan(bound);
       if (!plan) return clear({ ok: false, error: 'Business access is unavailable.' }, 403);
       const issued = await sealOwnerSession({ userId: context.userId, tenantId, role,
         providerSessionId: context.sessionId, displayName: actorNameFor(session.data.user.email),

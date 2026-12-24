@@ -22,7 +22,9 @@ export function createNeonReadGateway(deps: {
   writeOwnerProfile(claims: BoundClaims, profile: unknown, stepUp: boolean): Promise<Record<string, unknown>>;
   syncOperatingRecords(claims: BoundClaims, generation: number, changes: unknown[]): Promise<Record<string, unknown>>;
   changeBusinessPlan(claims: BoundClaims, action: string, codeHash: string | null, stepUp: boolean): Promise<Record<string, unknown>>;
-  readBusinessPlan(id: string): Promise<Record<string, unknown> | null>;
-  readOwnerProfile(id: string): Promise<Record<string, unknown> | null>;
-  readOperatingSnapshot(id: string): Promise<Record<string, unknown> | null>;
+  readBusinessPlan(claims: BoundClaims): Promise<Record<string, unknown> | null>;
+  readOwnerProfile(claims: BoundClaims): Promise<Record<string, unknown> | null>;
+  readTeam(claims: BoundClaims): Promise<Record<string, unknown> | null>;
+  changeTeamMember(claims: BoundClaims, action: 'role' | 'remove', target: string, nextRole: string | null, stepUp: boolean): Promise<Record<string, unknown>>;
+  readOperatingSnapshot(claims: BoundClaims): Promise<Record<string, unknown> | null>;
 };

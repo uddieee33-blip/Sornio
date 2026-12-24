@@ -40,6 +40,7 @@ test('exact staged mutation functions on local PostgreSQL engine, including forc
     await db.exec(sql('0004_gated_re_enrollment.sql'));
     await db.exec(sql('0005_gated_atomic_mutations.sql'));
     await db.exec(sql('0006_profile_input_compatibility.sql'));
+    await db.exec(sql('0007_bound_reads_and_team.sql'));
     for (const k of Object.keys(ids)) {
       await db.query('UPDATE sornio_migration_private.identity_map SET re_enrollment_state=$1 WHERE legacy_user_id=$2',['verified',ids[k]]);
       await db.query('UPDATE sornio_identity.principals SET re_enrollment_state=$1 WHERE id=$2',['active',ids[k]]);
@@ -74,6 +75,33 @@ test('exact staged mutation functions on local PostgreSQL engine, including forc
     assert.equal((await profileCall('manager',A,{...profile,upi_id:'fixture@bank'},false)).profile.user_id,ids.owner);
     assert.equal((await db.query("SELECT count(*)::int n FROM public.audit_logs WHERE action LIKE 'profile.%'")).rows[0].n,2);
     assert.equal((await db.query('SELECT name FROM public.businesses WHERE id=$1',[B])).rows[0].name,'B');
+    // Exact same-statement binding protects reads even if the SDK session changed.
+    const sessionId=(await db.query('SELECT id FROM neon_auth.session WHERE "userId"=$1',[neon.owner])).rows[0].id;
+    const staffSid=(await db.query('SELECT id FROM neon_auth.session WHERE "userId"=$1',[neon.staff])).rows[0].id;
+    const bound=[token('owner'),neon.owner,A,sessionId,ids.owner,'owner'];
+    const readBound=(args,kind)=>as('sornio_neon_server','SELECT sornio_api.read_bound($1,$2,$3,$4,$5,$6,$7) AS result',[...args,kind]);
+    assert.equal((await readBound(bound,'profile')).businessId,A);
+    for(const invalid of [[...bound.slice(0,2),B,...bound.slice(3)], [...bound.slice(0,3),staffSid,...bound.slice(4)], [...bound.slice(0,4),ids.staff,'owner'], [...bound.slice(0,5),'manager']])
+      assert.equal(await readBound(invalid,'profile'),null);
+    assert.equal(await readBound([token('staff'),neon.staff,A,staffSid,ids.staff,'cashier'],'profile'),null);
+    assert.equal((await readBound([token('staff'),neon.staff,A,staffSid,ids.staff,'cashier'],'plan')).businessId,A);
+    const team=(args)=>as('sornio_neon_team_owner','SELECT sornio_api.read_team($1,$2,$3,$4,$5,$6) AS result',args);
+    const change=(args,action,target,nextRole,proof)=>as('sornio_neon_team_owner','SELECT sornio_api.change_team_member($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) AS result',[...args,action,target,nextRole,proof]);
+    await denied(as('sornio_neon_server','SELECT sornio_api.read_team($1,$2,$3,$4,$5,$6) AS result',bound),'42501');
+    assert.equal((await team(bound)).members.length,3);
+    assert.equal(await team([token('staff'),neon.staff,A,staffSid,ids.staff,'cashier']),null);
+    await denied(change(bound,'role',ids.staff,'manager',false),'P0428');
+    await denied(change(bound,'role',ids.staff,'owner',true),'22023');
+    await denied(change(bound,'remove',ids.owner,null,true),'42501');
+    await denied(change(bound,'remove',ids.other,null,true),'42501');
+    assert.equal((await change(bound,'role',ids.staff,'viewer',true)).changed,true);
+    assert.equal((await change(bound,'role',ids.staff,'viewer',true)).changed,false);
+    assert.equal(await readBound([token('staff'),neon.staff,A,staffSid,ids.staff,'cashier'],'plan'),null);
+    assert.equal((await readBound([token('staff'),neon.staff,A,staffSid,ids.staff,'auditor'],'plan')).businessId,A);
+    assert.equal((await change(bound,'role',ids.staff,'staff',true)).changed,true);
+    assert.equal((await db.query("SELECT count(*)::int n FROM public.audit_logs WHERE action='team.role_changed'")).rows[0].n,2);
+    assert.equal((await db.query("SELECT count(*)::int n FROM pg_roles WHERE rolname='sornio_neon_runtime' AND NOT rolcanlogin AND NOT rolinherit AND NOT rolbypassrls")).rows[0].n,1);
+    assert.equal((await db.query("SELECT pg_has_role('sornio_neon_runtime','sornio_neon_server','MEMBER') AND NOT pg_has_role('sornio_neon_runtime','sornio_neon_server','USAGE') AS ok")).rows[0].ok,true);
     const product={kind:'products',id:'fixture-product',revision:0,data:{id:'fixture-product',name:'Product'}};
     const opening={kind:'stockMovements',id:'opening',revision:0,data:{id:'opening',productId:product.id,delta:3,reason:'opening'}};
     assert.equal((await sync('owner',A,0,[product,opening])).records.length,2);
@@ -98,6 +126,11 @@ test('exact staged mutation functions on local PostgreSQL engine, including forc
     assert.equal((await plan('owner',A,'activate',hash,true)).record.planId,'growth');
     assert.equal((await plan('owner',A,'activate',hash,true)).record.planId,'growth');
     assert.equal((await db.query("SELECT count(*)::int n FROM public.audit_logs WHERE action='plan.activate'")).rows[0].n,1);
+    assert.equal((await change(bound,'remove',ids.staff,null,true)).changed,true);
+    assert.equal((await team(bound)).members.length,2);
+    assert.equal(await readBound([token('staff'),neon.staff,A,staffSid,ids.staff,'cashier'],'plan'),null);
+    assert.equal((await db.query("SELECT count(*)::int n FROM public.audit_logs WHERE action='team.removed'")).rows[0].n,1);
+    assert.equal((await db.query('SELECT count(*)::int n FROM public.business_members WHERE business_id=$1',[B])).rows[0].n,1);
     await db.query('UPDATE neon_auth.session SET "expiresAt"=now()-interval \'1 minute\' WHERE "userId"=$1',[neon.owner]);
     await denied(profileCall('owner',A,profile,true),'42501');
     assert.equal((await db.query("SELECT count(*)::int n FROM pg_roles WHERE rolname='sornio_neon_mutation_owner' AND NOT rolcanlogin AND NOT rolbypassrls")).rows[0].n,1);

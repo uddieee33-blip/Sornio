@@ -4,7 +4,7 @@ import { createNeonAuth } from '@neon/auth/next/server';
 import { Pool } from 'pg';
 import { cookies } from 'next/headers';
 import { AUTH_COOKIE, openOwnerSession } from '@/lib/auth/cookie';
-import { isNeonHosted, neonWritesEnabled, neonEnrollmentEnabled } from './config';
+import { isNeonHosted, neonWritesEnabled, neonEnrollmentEnabled, neonTeamEnabled } from './config';
 import { createNeonReadGateway, NeonGatewayUnavailable, NeonMutationRejected } from './server-gateway.mjs';
 
 let pool: Pool | undefined;
@@ -59,7 +59,7 @@ async function restrictedQuery(sql: string, params: unknown[], write = false) {
   let discard = false;
   try {
     await client.query(write ? 'BEGIN' : 'BEGIN READ ONLY');
-    const role = await client.query("SELECT session_user = 'sornio_neon_runtime' AND current_user = 'sornio_neon_runtime' AS valid");
+    const role = await client.query("SELECT session_user = 'sornio_neon_runtime' AND current_user = 'sornio_neon_runtime' AND NOT rolsuper AND NOT rolcreaterole AND NOT rolcreatedb AND NOT rolbypassrls AND NOT rolreplication AND NOT rolinherit AND pg_has_role(current_user,'sornio_neon_server','MEMBER') AND NOT pg_has_role(current_user,'sornio_neon_server','USAGE') AND NOT EXISTS (SELECT 1 FROM pg_roles r WHERE r.rolname IN ('sornio_neon_gateway_owner','sornio_neon_mutation_owner','sornio_neon_enrollment_owner','sornio_neon_team_owner','sornio_owner','neon_superuser') AND pg_has_role(current_user,r.oid,'MEMBER')) AS valid FROM pg_roles WHERE rolname=current_user");
     if (role.rows[0]?.valid !== true) throw new NeonGatewayUnavailable();
     await client.query('SET LOCAL ROLE sornio_neon_server');
     await client.query("SET LOCAL statement_timeout = '5s'");
@@ -80,15 +80,15 @@ export function neonGateway(auth = neonAuth()) {
   return createNeonReadGateway({ getSession: () => auth.getSession({ query: { disableCookieCache: "true" } }), query: restrictedQuery,
     writeQuery: (sql, params) => {
       const enrollment = sql.includes('sornio_api.complete_re_enrollment(');
-      if (enrollment ? !neonEnrollmentEnabled() : !neonWritesEnabled()) throw new NeonGatewayUnavailable();
+      if (enrollment ? !neonEnrollmentEnabled() : !neonWritesEnabled() || (sql.includes('sornio_api.change_team_member(') && !neonTeamEnabled())) throw new NeonGatewayUnavailable();
       return restrictedQuery(sql, params, true);
     } });
 }
 
 /** Match signed app claims before each privileged SQL call. */
-export async function neonBoundClaims() {
+export async function neonBoundClaims(expected?: { userId: string; tenantId: string; role: string }) {
   const store = await cookies();
   const claims = await openOwnerSession(store.get(AUTH_COOKIE)?.value);
-  if (!claims?.providerSessionId) throw new NeonMutationRejected('42501');
+  if (!claims?.providerSessionId || (expected && (claims.userId !== expected.userId || claims.tenantId !== expected.tenantId || claims.role !== expected.role))) throw new NeonMutationRejected('42501');
   return claims;
 }

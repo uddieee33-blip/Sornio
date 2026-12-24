@@ -43,7 +43,7 @@ export async function GET() {
     const identity = await currentIdentity();
     if (!identity) return json({ ok: false, error: 'Sign in required.' }, 401);
     try {
-      const snapshot = await neonGateway().readOperatingSnapshot(identity.tenantId);
+      const snapshot = await neonGateway().readOperatingSnapshot(await neonBoundClaims(identity));
       return snapshot ? json({ ok: true, snapshot }) : json({ ok: false, error: 'Business records access denied.' }, 403);
     } catch { return json({ ok: false, error: 'Hosted records are temporarily unavailable.' }, 503); }
   }

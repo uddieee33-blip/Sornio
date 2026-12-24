@@ -188,3 +188,66 @@ platform key issuance, portal persistence, destructive reset and native
 replication remain blocked or unqualified. Keep both writes and enrollment
 switches unset until the live qualification succeeds. The old source database
 and production deployment are unchanged.
+
+## R31.6: session-bound reads and existing team access (staged)
+
+Migration `0007_bound_reads_and_team.sql` installs:
+- `read_bound`: validates the provider session ID, mapped principal, tenant and
+  current role within the same SQL statement that retrieves profile, plan or
+  operating records. A stale or changed app session has no read authority.
+- `sornio_neon_runtime`: a deliberately locked NOLOGIN/NOINHERIT role with
+  SET-only membership of `sornio_neon_server`. No direct table access,
+  privileged owner membership, password, or credential is supplied.
+- A separate NOLOGIN/NOBYPASSRLS definer for an owner's existing membership
+  roster and atomic role/removal changes, with owner protection, step-up,
+  business-row locking, fresh authorization and attributed audit. No PUBLIC
+  or server EXECUTE on those team functions. Invitations (including minting
+  and redemption), platform issuance, portal persistence, cloud reset and
+  native replication remain unavailable.
+
+The team flag `SORNIO_NEON_TEAM_ENABLED` independently gates roster reads.
+Team mutations also require `SORNIO_NEON_WRITES_ENABLED` and a fresh password
+proof. These switches must remain unset pending provider qualification and
+deliberate function grants. The UI does not offer invitation minting.
+Revoking a membership denies future server requests; cached offline data
+is not remotely erased. Native local financial authority is unchanged.
+
+### Isolated staging qualification (no production deployment)
+
+1. Confirm the exact migration branch and database (`sornio`) in the Neon
+   console, then run `neon/tests/0007_live_negative.sql` as its migration
+   administrator. All seven Boolean assertions must be true.
+2. Use a trusted direct PostgreSQL administration session on that branch;
+   set a unique random runtime password through psql's interactive
+   `\password sornio_neon_runtime` (never put the password in code, tool logs,
+   chat, or shell history). Only after that step explicitly enable the role
+   with `ALTER ROLE sornio_neon_runtime LOGIN`. Do not use a provider-created
+   elevated role or grant the application any owner membership. The runtime
+   must stay NOINHERIT and have only SET membership in the server role.
+3. Configure the staging host with the branch-specific restricted
+   `NEON_DATABASE_URL` (verified TLS; no owner connection),
+   `NEON_AUTH_BASE_URL`, randomly generated independent
+   `NEON_AUTH_COOKIE_SECRET`, `DUKAANOS_SESSION_SECRET`, and exact trusted
+   HTTPS staging origin. Keep credentials in the hosting secret store,
+   not in Git. Ensure the Neon Auth trusted origin matches the deployed host.
+4. The account holder must complete their own password reset and email-code
+   verification on the isolated staging app. Test sign-in, reload, sign-out,
+   reset/session revocation, step-up, expiry, concurrent retries and tenant
+   denial. Do not manually mark an existing identity verified or manufacture
+   provider sessions. A trusted migration administrator must review the mapping
+   before granting `complete_re_enrollment` on the isolated branch. Enable
+   enrollment only for the approved rehearsal, then recheck access and audit.
+5. After positive provider qualification, review the exact function signatures
+   and grant only the necessary reviewed mutation and team functions to the
+   restricted server role. Independently enable only their corresponding
+   staging flags. Run positive and negative tests with synthetic data; leave
+   destructive reset and invitations unavailable. Remove old unbound read
+   function EXECUTE grants from the server at the eventual qualified cutover.
+6. Production requires an appropriate configured mail provider, trusted
+   production origin, backup/restore drill, secure native device credentials,
+   online/offline replication qualification and installed Windows acceptance.
+   No paid provider or plan may be enabled without founder approval. Never
+   proceed from these staging results alone.
+
+Reference: https://neon.com/docs/auth/production-checklist and
+https://neon.com/docs/auth/guides/configure-domains.

@@ -9,6 +9,9 @@ export function neonWritesEnabled(): boolean {
 export function neonEnrollmentEnabled(): boolean {
   return isNeonHosted() && process.env.SORNIO_NEON_ENROLLMENT_ENABLED === '1';
 }
+export function neonTeamEnabled(): boolean {
+  return isNeonHosted() && process.env.SORNIO_NEON_TEAM_ENABLED === '1';
+}
 /** Staged mutation endpoints are independently gated; destructive reset stays locked. */
 export function neonApiAllowed(path: string, method: string): boolean {
   const allowed: Record<string, readonly string[]> = {
@@ -23,6 +26,7 @@ export function neonApiAllowed(path: string, method: string): boolean {
     '/api/health': ['GET'],
     '/api/report': ['POST'],
   };
+  if (path === '/api/team') return neonTeamEnabled() && (method === 'GET' || (method === 'POST' && neonWritesEnabled()));
   if (neonWritesEnabled() && ((path === '/api/profile' && method === 'PUT') ||
       (['/api/sync','/api/subscription'].includes(path) && method === 'POST'))) return true;
   return allowed[path]?.includes(method) === true;
