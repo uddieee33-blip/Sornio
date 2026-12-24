@@ -338,3 +338,63 @@ Restore generation fencing remains active: an authoritative manifest, isolated
 projection rebuild, verified stream heads and financial totals, and atomic
 generation publication must be implemented and qualified separately. Do not
 clear the projection or allow new-generation admission around the fence.
+
+## R31.10: no-loss restore reconciliation preflight (not cutover)
+
+The native outbox has independent billing, customer, inventory and retail
+sequence numbers, not a global commit ordinal. Several native events also
+lack a real timestamp. Replaying all rows in stream order or sorting by time
+is not authoritative: absolute inventory/customer snapshots can interact with
+financial changes in different orders. Older backups may omit cloud-committed
+events. Never delete those events, advance acknowledgements, relabel a
+projection, or rotate device generations to bypass reconciliation.
+
+The staged `restore.ts` contract accepts a versioned, bounded manifest for
+one business, device, previous generation/base cursor and different candidate
+generation. It requires exact native JSON text, its SHA-256, operation identity,
+four contiguous stream heads and explicit replay order. It rejects any
+missing/reordered/changed previously committed event (including cross-stream
+order), gaps, reused identities, mismatched event types, wrong tenant or
+generation, malformed dates and sequences, and unresolved retail allocations.
+Prior events are matched in durable acknowledgement order, then projected once
+into a fresh isolated store; its entire row-level digest must first reproduce
+the committed projection. Only then can the uncommitted suffix be replayed.
+The final row-level digest covers invoices, pending retail, inventory,
+customers and statements, and must match independently verified native
+evidence. It is not just a sales-total checksum.
+
+`preflightRestoreFromPostgres` takes a transaction-pinned administrative
+connection, reads a consistent repeatable-read/read-only snapshot, verifies
+the exact base cursor/generation and durable history, and returns an immutable
+**candidate-only** report. It performs no writes. SHA-256 is an integrity
+check, not authentication: independently trusted manifest and projection
+digests must be obtained from the native authority, not copied from a
+publisher request or generated from the same cloud replay to authorize a
+cutover. Staging limits: 10,000 events, 1 MiB/event, 32 MiB aggregate native
+text. Above these limits, fail closed until a streaming protocol is qualified.
+Synthetic tests use independently constructed fixtures, not an installed
+native exporter or real PostgreSQL concurrency test.
+
+The next implementation must export a consistent native ledger snapshot and
+an authoritative causal ordering or direct verified projection, bind it to
+owner-approved restore identity, preserve cloud history and resolve any
+divergence through explicit recovery rather than silent deletion. Under the
+same tenant write lock, recheck cursor, approved evidence, and credential
+generation; atomically publish complete verified projections, new-generation
+stream heads, new-generation acknowledgement identities, and credentials;
+invalidate stale companion readers. A failed transaction must preserve all
+old records. No publication, grant, migration, endpoint or live database
+change is introduced here. Existing R31.8/9 generation fences remain enforced.
+
+### Foundation cleanup
+
+The private replication package now exposes its single durable ingest and
+transaction-local claim helpers without redundant compatibility aliases.
+The unused privileged generation relabel helper is removed rather than
+offering an unsafe shortcut around restore. Normal durable ingestion no longer
+hydrates the entire historical payload log; it still loads the current
+projection, verifies the exact operation directly in SQL and preserves
+ledger and acknowledgement writes in one transaction. Historical migration
+SQL, offline/native authorities and staging compatibility tests are retained.
+Invalid stored financial integers/timestamps fail closed instead of silently
+turning into zero or epoch dates.

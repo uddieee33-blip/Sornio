@@ -54,7 +54,7 @@ as a design judgement rather than a verified property.
 | --- | --- | --- |
 | JWT claims set transaction-locally through `set_config('request.jwt.claims', $1, true)` — bound parameter, never interpolated | `packages/replication-cloud/src/postgres.ts` | `verify:replication` (165 checks; **R30** added the parameterised-form guard) |
 | RLS reader policies isolate one business's rows from another's; forward hardening is idempotent and never edits the base migration in place | `packages/replication-cloud/sql/*.sql` | `verify:replication` (PGlite: fresh, upgrade and idempotency paths, two tenants) |
-| Enrolment/revocation is privileged and rotated by generation | `postgres.ts` (`enrollPrivileged`, `revokePrivileged`, `rotatePublisherGeneration`) | `verify:replication` |
+| Staged owner/session-bound issuance, credential rotation and terminal revocation; no runtime grant | `neon/migrations/0009_locked_native_device_credentials.sql`, `postgres.ts` (`ingestCredentialBound`) | `verify:replication` |
 
 ## Supply chain and delivery
 

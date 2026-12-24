@@ -12,6 +12,7 @@ import {
 const ID = /^[A-Za-z0-9_-]{1,80}$/;
 const SEQ = /^[1-9]\d{0,18}$/;
 const SHA = /^[a-f0-9]{64}$/;
+const MAX_SEQUENCE = 9_223_372_036_854_775_807n;
 const TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/;
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -19,7 +20,12 @@ function record(value: unknown): value is Record<string, unknown> {
 }
 
 export function canonicalPayload(payload: unknown): string {
-  return JSON.stringify(payload);
+  let text: string | undefined;
+  try { text = JSON.stringify(payload); } catch {
+    throw new ReplicationError('INVALID_ENVELOPE', 'Payload is not JSON serializable.');
+  }
+  if (typeof text !== 'string') throw new ReplicationError('INVALID_ENVELOPE', 'Payload is missing.');
+  return text;
 }
 
 export function eventTypeOf(payload: unknown): string {
@@ -39,7 +45,7 @@ export function buildEnvelope(
   if (!STREAMS.includes(row.stream)) {
     throw new ReplicationError('INVALID_ENVELOPE', 'Unknown native outbox stream.');
   }
-  if (!Number.isInteger(row.sequence) || row.sequence < 1) {
+  if (!Number.isSafeInteger(row.sequence) || row.sequence < 1) {
     throw new ReplicationError('INVALID_ENVELOPE', 'Stream sequence must be a positive integer.');
   }
   if (!ID.test(row.operationId)) {
@@ -71,7 +77,7 @@ export function parseEnvelope(value: unknown, digest: DigestFn): Envelope {
   if (typeof stream !== 'string' || !(STREAMS as readonly string[]).includes(stream)) {
     throw new ReplicationError('INVALID_ENVELOPE', 'Unknown stream identity.');
   }
-  if (typeof value.streamSequence !== 'string' || !SEQ.test(value.streamSequence)) {
+  if (typeof value.streamSequence !== 'string' || !SEQ.test(value.streamSequence) || BigInt(value.streamSequence) > MAX_SEQUENCE) {
     throw new ReplicationError('INVALID_ENVELOPE', 'Stream sequence must be a positive integer string.');
   }
   if (typeof value.operationId !== 'string' || !ID.test(value.operationId)) {
@@ -81,6 +87,12 @@ export function parseEnvelope(value: unknown, digest: DigestFn): Envelope {
     throw new ReplicationError('INVALID_ENVELOPE', 'Event type is invalid.');
   }
   if (typeof value.occurredAtIso !== 'string' || !TIME.test(value.occurredAtIso)) {
+    throw new ReplicationError('INVALID_ENVELOPE', 'Event timestamp is invalid.');
+  }
+  const parsedTime = Date.parse(value.occurredAtIso);
+  // Date.parse normalizes impossible calendar dates; reject that coercion.
+  const normalizedInput = value.occurredAtIso.replace(/(?:\.(\d{1,3}))?Z$/, (_match, fraction: string | undefined) => '.' + (fraction ?? '').padEnd(3, '0') + 'Z');
+  if (!Number.isFinite(parsedTime) || new Date(parsedTime).toISOString() !== normalizedInput) {
     throw new ReplicationError('INVALID_ENVELOPE', 'Event timestamp is invalid.');
   }
   if (typeof value.payloadSha256 !== 'string' || !SHA.test(value.payloadSha256)) {
