@@ -147,7 +147,8 @@ pub(crate) fn restore_source_digest(db: &Connection) -> Result<String, StoreErro
     if db.is_autocommit() {
         return Err(StoreError::AccessUnavailable);
     }
-    let pages: u64 = db.pragma_query_value(None, "page_count", |r| r.get(0))?;
+    let pages: i64 = db.pragma_query_value(None, "page_count", |r| r.get(0))?;
+    let pages = u64::try_from(pages).map_err(|_| StoreError::RecoveryChanged)?;
     // A keyed SQLCipher connection reports the cipher page size as text.
     let page_size: String = db.pragma_query_value(None, "cipher_page_size", |r| r.get(0))?;
     let page_size = page_size
