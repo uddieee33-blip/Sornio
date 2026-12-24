@@ -20,8 +20,13 @@ export function KitchenPanel({orderId,revision,owner,tickets,onChanged}:{orderId
     if(!owner)return;
     try{const staff=await invoke<Principal[]>('list_local_staff');if(live)setStaff(staff);}catch{if(live)setMessage('Staff list requires owner access.');}
   })();
-  return ()=>{live=false;clearPrintReceipt(paper.current);};
+  return ()=>{live=false;};
  },[load,owner]);
+ useEffect(()=>{
+  const printRoot=paper.current;
+  if (!printRoot) return;
+  return ()=>clearPrintReceipt(printRoot);
+ },[document,owner]);
  async function run(a:Record<string,unknown>){if(running.current)return;running.current=true;setBusy(true);setPending(a);try{const result=await invoke<KitchenPrint>('kitchen_action',{a});setPending(null);await load();onChanged();setMessage('Saved on this device.');return result;}catch(e){if(['conflict','operation_conflict','invalid_draft','forbidden','checkout_active'].includes(errorCode(e)??'')){setPending(null);void load();onChanged();}setMessage(typeof e==='object'&&e&&'message'in e?String(e.message):'Result uncertain. Retry the same action.');}finally{running.current=false;setBusy(false);}}
  async function openPrint(id:string,kind:string){if(!destination)return;const d=await run({kind:'print',id:crypto.randomUUID(),ticket_id:id,ticket_kind:kind,destination_id:destination});if(d)setDocument(d);}
  async function print(){const el=paper.current;if(!el||!document||running.current)return;running.current=true;setBusy(true);try{await printReceipt(el,document.layout,async()=>{const current=await invoke<KitchenPrint>('kitchen_action',{a:{kind:'print',id:document.jobId,ticket_id:document.ticket.id,ticket_kind:document.ticket.kind,destination_id:destination}});if(JSON.stringify(current)!==JSON.stringify(document))throw new Error('Print snapshot changed.');});setMessage('Print dialog requested. Confirm paper output yourself; cancellation is not delivery.');}catch{setMessage('Printing was not confirmed. Keep this job and retry after checking the printer.');}finally{running.current=false;setBusy(false);}}

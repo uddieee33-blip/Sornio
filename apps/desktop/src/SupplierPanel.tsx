@@ -87,6 +87,7 @@ export function SupplierPanel({ role, disabled, refreshToken, onChanged, onBusyC
 
   // quiet keeps an action's own result message ("Goods received…") on screen;
   // the trailing refresh must not stomp it with the generic line.
+  const openOrderId = openOrder?.id;
   const load = useCallback(async (quiet = false) => {
     if (!canRead) return;
     const generation = ++readVersion.current;
@@ -106,18 +107,18 @@ export function SupplierPanel({ role, disabled, refreshToken, onChanged, onBusyC
       if (!mounted.current || generation !== readVersion.current) return;
       setOrders(list);
       const [goods, supplied] = await Promise.all([
-        invoke<GoodsReceipt[]>('list_goods_receipts', { orderId: openOrder?.id ?? '' }).catch(() => [] as GoodsReceipt[]),
+        openOrderId ? invoke<GoodsReceipt[]>('list_goods_receipts', { orderId: openOrderId }).catch(() => []) : [],
         invoke<PurchaseReturn[]>('list_purchase_returns', { supplierId: selectedId }).catch(() => [] as PurchaseReturn[]),
       ]);
       if (!mounted.current || generation !== readVersion.current) return;
-      setReceipts(openOrder ? goods : []);
+      setReceipts(goods);
       setReturns(supplied);
     }
     setReady(true); setFailed(false);
     if (!quiet) setMessage('Suppliers are up to date.');
-  }, [canRead, manageSupplier, search, showArchived, selectedId, status, openOrder?.id]);
+  }, [canRead, manageSupplier, search, showArchived, selectedId, status, openOrderId]);
   // Only the first load announces the generic line; every later reload stays quiet so an action's own result stays visible. Failures always announce.
-  useEffect(() => { if (!canRead) return; const timer = setTimeout(() => { const quiet = announced.current; announced.current = true; void load(quiet).catch(error => { if (mounted.current) { setReady(false); setFailed(true); setMessage(errorMessage(error, 'Suppliers could not be opened.')); } }); }, 150); return () => { clearTimeout(timer); readVersion.current += 1; }; }, [load, refreshToken]);
+  useEffect(() => { if (!canRead) return; const timer = setTimeout(() => { const quiet = announced.current; announced.current = true; void load(quiet).catch(error => { if (mounted.current) { setReady(false); setFailed(true); setMessage(errorMessage(error, 'Suppliers could not be opened.')); } }); }, 150); return () => { clearTimeout(timer); readVersion.current += 1; }; }, [canRead, load, refreshToken]);
 
   async function run(operationFn: () => Promise<void>) {
     if (submitting.current || disabled || !canRead) return;
