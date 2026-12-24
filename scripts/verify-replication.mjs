@@ -104,6 +104,7 @@ try {
     revokePrivileged,
     setJwtClaims,
     ingestDurable,
+    ingestCredentialBound,
     hydrateFromPostgres,
     snapshotFromPostgres,
     issueStagingToken,
@@ -681,6 +682,73 @@ try {
     } finally {
       await lockedNeon.close();
     }
+  }
+  // End-to-end synthetic admission + exact staged SQL + durable financial writer.
+  // The fixture administrator simulates a future transaction-pinned adapter;
+  // no real service role or runtime grant is installed.
+  {
+    const { setupNeonFixture, asFixtureRole, ids, neon, A, token: providerToken } = await import('../neon/tests/fixture.mjs');
+    const { mintNativePublisherCredential } = require(join(out, 'replication-cloud/src/credential.js'));
+    const fixture = new PGlite();
+    try {
+      await setupNeonFixture(fixture);
+      const publisher = actor('publisher', { businessId: 'native-credential-fixture', deviceId: 'device-credential-fixture' });
+      const ownerSession = (await fixture.query('SELECT id FROM neon_auth.session WHERE "userId"=$1',[neon.owner])).rows[0].id;
+      const args = [providerToken('owner'),neon.owner,A,ownerSession,ids.owner,publisher.deviceId];
+      await fixture.query("INSERT INTO native_replication.businesses(business_id,business_name,portal_id) VALUES($1,'Credential fixture','kirana')",[publisher.businessId]);
+      await fixture.query('INSERT INTO native_replication.tenant_links VALUES($1,$2)',[A,publisher.businessId]);
+      const issue=(credential,revision)=>asFixtureRole(fixture,'sornio_neon_device_owner',
+        'SELECT sornio_api.issue_native_publisher($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) AS result',
+        [...args,publisher.restoreGeneration,credential.digest,revision,true]);
+      const first=mintNativePublisherCredential();
+      await issue(first,0);
+      const operations=[];
+      const observed={
+        exec: async sql=>{operations.push({sql}); return fixture.exec(sql);},
+        query: async(sql,params)=>{operations.push({sql,params}); return fixture.query(sql,params);},
+      };
+      const billing=buildEnvelope(publisher,invoiceRow(1,{id:'bill-credential-bound',tender:'cash',customerId:null,lines:[]}),digest);
+      await assert.rejects(ingestCredentialBound(observed,'invalid',billing), e=>e instanceof ReplicationError && e.code==='UNAUTHENTICATED');
+      check(operations.length===0,'malformed credential does not touch database');
+      const failedOps=[];
+      const failedDb={
+        exec:async sql=>{failedOps.push(sql);},
+        query:async()=>{throw new Error(first.token);},
+      };
+      await assert.rejects(ingestCredentialBound(failedDb,first.token,billing), e=>e.message==='Publisher replication temporarily unavailable.' && !e.cause);
+      check(failedOps.join(',')==='BEGIN,ROLLBACK','unexpected credential database failure is rolled back and redacted');
+
+      await assert.rejects(ingestCredentialBound(observed,first.token,{...billing,businessId:'another-native-shop'}), e=>e instanceof ReplicationError && e.code==='UNAUTHENTICATED');
+      check((await fixture.query('SELECT count(*)::int AS n FROM native_replication.events')).rows[0].n===0,'foreign credential writes no event');
+      operations.length=0;
+      const ack=await ingestCredentialBound(observed,first.token,billing);
+      check(operations[0].sql==='BEGIN' && operations[1].sql.includes('resolve_native_publisher') && operations.at(-1).sql==='COMMIT','credential admission and event commit use one transaction');
+      check(operations[1].params[0]===first.digest && !JSON.stringify(operations).includes(first.token),'raw publisher secret never reaches SQL');
+      check(!ack.duplicate && (await ingestCredentialBound(observed,first.token,billing)).duplicate,'credential-bound ingest preserves exact replay');
+      let admissions=0;
+      const retryDb={
+        exec:sql=>fixture.exec(sql),
+        query:(sql,params)=>{
+          if (sql.includes('resolve_native_publisher') && ++admissions===1) {
+            throw Object.assign(new Error('synthetic deadlock'),{code:'40P01'});
+          }
+          return fixture.query(sql,params);
+        },
+      };
+      check((await ingestCredentialBound(retryDb,first.token,billing)).duplicate && admissions===2,'transaction retry repeats credential admission');
+
+      const next=mintNativePublisherCredential();
+      await issue(next,1);
+      await assert.rejects(ingestCredentialBound(observed,first.token,billing), e=>e instanceof ReplicationError && e.code==='UNAUTHENTICATED');
+      check((await ingestCredentialBound(observed,next.token,billing)).cursor===ack.cursor,'rotated credential retrieves original ack; old credential denied');
+      const revoked=await asFixtureRole(fixture,'sornio_neon_device_owner',
+        'SELECT sornio_api.revoke_native_publisher($1,$2,$3,$4,$5,$6,$7) AS result',[...args,true]);
+      check(revoked.changed,'publisher revoke committed');
+      await assert.rejects(ingestCredentialBound(observed,next.token,billing), e=>e instanceof ReplicationError && e.code==='UNAUTHENTICATED');
+      const committed=await fixture.query('SELECT count(*)::int AS n FROM native_replication.acks');
+      check(committed.rows[0].n===1,'rotation and revocation do not duplicate or delete committed acknowledgements');
+      check((await fixture.query("SELECT total_paise::text AS total FROM native_replication.invoices WHERE invoice_id='bill-credential-bound'")).rows[0].total==='100000','credential operations leave financial projection intact');
+    } finally { await fixture.close(); }
   }
   const pg = new PGlite();
   // Fresh installation: base migration followed by the forward RLS hardening.
