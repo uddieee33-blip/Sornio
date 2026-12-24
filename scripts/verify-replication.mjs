@@ -295,6 +295,34 @@ try {
     const evidence={manifestDigest:restoreManifestDigest(manifest),projectionDigest:checkpoint.projectionDigest};
     check(verifyRestoreCandidate(manifest,checkpoint,evidence).eventCount===5,'restore replay covers all four streams including split tenders, stock and credit');
     check(oldStore.inventory.values().next().value.quantityMilli===4000n && oldStore.customers.values().next().value.outstandingPaise===40000n,'restore preflight leaves original stock and customer credit unchanged');
+    // Independent scalar rows from the native facts SQL fixture, not derived from the cloud store.
+    const vector=JSON.parse(readFileSync(join(root,'packages/local-store/fixtures/native-restore-facts-v1.json'),'utf8'));
+    const nativeFacts=vector.facts;
+    const hashFrames=frames=>digest(frames.map(frame=>JSON.stringify(frame)+'\n').join(''));
+    const source={
+      version:1,businessId:oldPublisher.businessId,restoreGeneration:'gen-2',
+      orderAuthority:'per-stream-only',heads:['1','2','1','1'],eventCount:5,factCount:3,
+      outboxDigest:hashFrames([['sornio-native-outbox-v1',oldPublisher.businessId,'gen-2'],
+        ...STREAMS.flatMap(stream=>manifest.events.filter(e=>e.stream===stream).map(e=>[
+          stream,e.streamSequence,e.operationId,e.eventType,e.occurredAtIso,e.payloadSha256,
+        ]))]),
+      factsDigest:vector.factsDigest,
+    };
+    const matched=verifyRestoreCandidate(manifest,checkpoint,evidence,source);
+    check(matched.nativeSourceFactsMatched && matched.status==='verified-candidate-only','independent native source facts match candidate without granting publication');
+    check(!verifyRestoreCandidate(manifest,checkpoint,evidence).nativeSourceFactsMatched,'cloud-only replay cannot claim native evidence');
+    for(const corrupt of [
+      {businessId:'another-native-shop'},
+      {restoreGeneration:'gen-old'},
+      {orderAuthority:'global'},
+      {heads:['1','1','1','1']},
+      {eventCount:4},
+      {factCount:2},
+      {outboxDigest:'0'.repeat(64)},
+      {factsDigest:hashFrames([['sornio-native-facts-v1',oldPublisher.businessId],
+        ...nativeFacts.slice(0,-1),['stock','atta-001','3999']])},
+    ]) expectCode('CONFLICT',()=>verifyRestoreCandidate(manifest,checkpoint,evidence,{...source,...corrupt}));
+
     for(const corrupt of [
       store=>{store.inventory.values().next().value.quantityMilli+=1n;},
       store=>{store.customers.values().next().value.phone='changed';},
@@ -723,6 +751,18 @@ try {
       const evidence={manifestDigest:restoreManifestDigest(manifest),projectionDigest:checkpoint.projectionDigest};
       const verified=await preflightRestoreFromPostgres(lockedNeon,manifest,evidence);
       check(verified.status==='verified-candidate-only' && verified.eventCount===2 && verified.committedEventCount===2,'exact Neon restore preflight proves unchanged history without publication');
+      const sourceFrames=rows=>digest(rows.map(row=>JSON.stringify(row)+'\n').join(''));
+      const sourceEvidence={
+        version:1,businessId:neonPub.businessId,restoreGeneration:'gen-2',orderAuthority:'per-stream-only',
+        heads:['1','0','1','0'],eventCount:2,factCount:1,
+        outboxDigest:sourceFrames([['sornio-native-outbox-v1',neonPub.businessId,'gen-2'],
+          ...manifest.events.map(e=>[e.stream,e.streamSequence,e.operationId,e.eventType,e.occurredAtIso,e.payloadSha256])]),
+        factsDigest:sourceFrames([['sornio-native-facts-v1',neonPub.businessId],['invoice',sharedId,'100000','100000','0','0','retail','']]),
+      };
+      check((await preflightRestoreFromPostgres(lockedNeon,manifest,evidence,sourceEvidence)).nativeSourceFactsMatched,'durable preflight compares the separate native facts under one read snapshot');
+      await assert.rejects(preflightRestoreFromPostgres(lockedNeon,manifest,evidence,{...sourceEvidence,outboxDigest:'0'.repeat(64)}),e=>e instanceof ReplicationError && e.code==='CONFLICT');
+      check(true,'durable preflight rejects mismatched native outbox evidence');
+
       check(Object.isFrozen(verified) && Object.isFrozen(verified.heads),'restore preflight report cannot be mutated into authorization');
       const oldState=await lockedNeon.query('SELECT cursor,restore_generation FROM native_replication.projection_cursor WHERE business_id=$1',[neonPub.businessId]);
       check(oldState.rows[0].cursor===retailAck.cursor && oldState.rows[0].restore_generation==='gen-1','verified preflight leaves committed cursor and generation unchanged');

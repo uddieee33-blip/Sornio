@@ -398,3 +398,55 @@ ledger and acknowledgement writes in one transaction. Historical migration
 SQL, offline/native authorities and staging compatibility tests are retained.
 Invalid stored financial integers/timestamps fail closed instead of silently
 turning into zero or epoch dates.
+
+## R31.11: native source evidence (staged, no generation publication)
+
+The native `Workspace::restore_source_evidence` method uses the existing
+owner-only Outbox permission and verifies authority inside the same read
+transaction as every evidence query. It reads actual local identity and
+restore generation (no caller-supplied tenant), scans the four complete
+outbox streams with exact text digests, and independently reads financial
+facts from invoice records, billing ledger, original payment allocations,
+product stock and signed customer credit entries. The SQL query aggregates
+ledger, payments and credit balances once, compares invoice amounts against
+the ledger and allocations, and rejects missing/inconsistent records. It
+exports only version, scope, generation, counts, heads and digests, no raw
+payloads, names, phone numbers, credentials or payment references. No IPC,
+network transport or database write has been introduced.
+
+Evidence format v1 stays explicitly **per-stream-only**. Both sides frame
+arrays of strings with compact JSON plus LF, UTF-8 encoded, then SHA-256.
+Outbox framing starts with `["sornio-native-outbox-v1",businessId,generation]`;
+rows are `[stream,sequence,operationId,eventType,occurredAtIso,payloadSha256]`
+in billing/customer/retail/inventory order, ascending contiguous sequence
+within the stream. The facts framing starts with
+`["sornio-native-facts-v1",businessId]`, followed by rows sorted by family
+and ID (ASCII binary order):
+
+- `["customer",customerId,outstandingPaise]`
+- `["invoice",invoiceId,totalPaise,cashPaise,digitalPaise,creditPaise,tender,customerIdOrEmpty]`
+- `["stock",productId,stockMilli]`
+
+Numbers are decimal strings, not floating-point values. A shared fixture
+pins the SQLite/Rust/TypeScript wire digest. Bounds remain 10,000 outbox
+events, 1 MiB/event, 32 MiB exact payload text, 10,000 financial fact rows;
+overflows, gaps, invalid identity and partial allocations fail closed.
+
+The isolated preflight now optionally checks a separately trusted native
+source capture. Only a matching outbox/financial-facts digest sets
+`nativeSourceFactsMatched`; a cloud-only replay cannot claim this status.
+The report remains **verified-candidate-only**. These digests alone cannot
+authenticate a new device, prove the global causal order, verify every
+descriptive field, statement, return or expense, or establish a complete
+native ledger projection. In particular the native evidence is NOT the full
+independently trusted projection digest required by R31.10. No attempt is
+made to relabel or erase the current cloud history or grant live replication.
+
+A safe first atomic cutover could be restricted to exact acknowledged
+history (no new suffix, no gaps, verified checkpoint/projection, independently
+authenticated current native capture, verified owner and generation). A
+divergent backup or uncommitted inter-stream suffix needs a genuinely
+authoritative ordering/direct-source projection and explicit resolution.
+Neither case is authorized by this stage. Native Rust/SQLCipher compilation,
+installed capture, authenticated transfer, real PostgreSQL concurrency and
+Windows acceptance are required release gates.

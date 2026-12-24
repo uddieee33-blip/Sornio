@@ -37,6 +37,7 @@ Usage
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import sqlite3
@@ -1575,6 +1576,47 @@ def upgrade_from_legacy(groups, version: int) -> None:
     check(now["indexes"] == then["indexes"], "upgraded indexes match a fresh install")
 
 
+def native_restore_facts(statements: list[str]) -> None:
+    """Run the exact Rust-included SELECT against the actual migrated schema.
+    Synthetic independent rows mirror the split-tender recovery test. No Rust
+    execution or SQLCipher qualification is inferred from this check.
+    """
+    db = build(statements)
+    db.execute("INSERT INTO local_identity VALUES(1,'restore-all-streams','ws-test','Synthetic','general','new')")
+    db.execute("INSERT INTO local_products(id,name,sku,unit,unit_price_paise,stock_milli,revision) VALUES('atta-001','Atta','ATTA','kg',100000,4000,2)")
+    db.execute("INSERT INTO local_customers(id,name,phone,credit_limit_paise,credit_days,revision) VALUES('cust-ravi','Synthetic',NULL,200000,30,1)")
+    invoice = json.dumps({"id":"restore-split-bill","tender":"retail","totalPaise":100000,"customerId":"cust-ravi"})
+    db.execute("INSERT INTO local_invoices(id,request,payload) VALUES('restore-split-bill','{}',?)", (invoice,))
+    db.execute("INSERT INTO local_billing_ledger VALUES('restore-split-bill','receivables','cust-ravi',100000)")
+    db.execute("INSERT INTO local_billing_ledger VALUES('restore-split-bill','revenue',NULL,-100000)")
+    db.execute("INSERT INTO local_retail_payments VALUES('pay-cash','restore-split-bill','cash',60000,'','2026-11-03T10:00:00Z')")
+    db.execute("INSERT INTO local_retail_payments VALUES('pay-credit','restore-split-bill','credit',40000,'','2026-11-03T10:00:00Z')")
+    db.execute("INSERT INTO local_credit_entries(operation_id,customer_id,kind,amount_paise,invoice_id,reason) VALUES('restore-credit','cust-ravi','sale',40000,'restore-split-bill','Synthetic')")
+    db.commit()
+    query = (SRC / "native-restore-facts.sql").read_text()
+    before = db.total_changes
+    db.execute("PRAGMA query_only=ON")
+    facts = [json.loads(row[0]) for row in db.execute(query)]
+    vector = json.loads((CRATE / "fixtures" / "native-restore-facts-v1.json").read_text())
+    check(facts == vector["facts"], "native restore facts independently read split allocation, customer balance and stock")
+    frames = [["sornio-native-facts-v1", vector["businessId"]], *facts]
+    wire = "".join(json.dumps(frame, separators=(",", ":"), ensure_ascii=False) + "\n" for frame in frames)
+    check(hashlib.sha256(wire.encode("utf-8")).hexdigest() == vector["factsDigest"], "SQLite facts match the shared native digest vector")
+    check(db.total_changes == before, "native restore facts SELECT makes no changes")
+    db.execute("PRAGMA query_only=OFF")
+    # Separate malformed/partial invoice: no allocation, hence NULL instead
+    # of fabricating an amount or silently skipping the authoritative row.
+    bad = json.dumps({"id":"restore-incomplete","tender":"cash","totalPaise":100,"customerId":None})
+    db.execute("INSERT INTO local_invoices(id,request,payload) VALUES('restore-incomplete','{}',?)", (bad,))
+    db.execute("INSERT INTO local_billing_ledger VALUES('restore-incomplete','cash',NULL,100)")
+    db.execute("INSERT INTO local_billing_ledger VALUES('restore-incomplete','revenue',NULL,-100)")
+    check(any(row[0] is None for row in db.execute(query)), "native restore facts reject missing payment allocation")
+    db.execute("INSERT INTO local_retail_payments VALUES('pay-complete','restore-incomplete','cash',100,'','2026-11-03T10:00:00Z')")
+    expected_cash = ["invoice","restore-incomplete","100","100","0","0","cash",""]
+    check(expected_cash in [json.loads(row[0]) for row in db.execute(query)], "native restore facts read cash fallback payments without treating them as retail split")
+    db.close()
+
+
 def main() -> int:
     write = "--write" in sys.argv
     groups, version = load_migrations()
@@ -1636,6 +1678,8 @@ def main() -> int:
     attacks(db2)
     print("\n-- money invariants on the seeded database --")
     invariants(db2)
+    print("\n-- independent native restore facts --")
+    native_restore_facts(statements)
 
     print()
     if failures:

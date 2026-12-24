@@ -41,3 +41,4 @@ export {
 } from './types';
 
 export { restoreManifestDigest, restoreProjectionDigest, verifyRestoreCandidate, type RestoreManifest, type RestoreEvidence, type RestoreCheckpoint, type RestorePreflight } from './restore';
+export type { NativeRestoreEvidence } from './native-restore-evidence';

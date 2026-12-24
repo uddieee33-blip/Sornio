@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { eventTypeOf, parseEnvelope } from './envelope';
 import { projectEvent } from './project';
+import { verifyNativeSource, type NativeRestoreEvidence } from './native-restore-evidence';
 import { CloudStore } from './store';
 import { ReplicationError, STREAMS, type Envelope, type StreamName } from './types';
 
@@ -49,6 +50,7 @@ export type RestorePreflight = Readonly<{
   committedEventCount: number;
   manifestDigest: string;
   projectionDigest: string;
+  nativeSourceFactsMatched: boolean;
 }>;
 
 const sha256 = (value: string): string => createHash('sha256').update(value).digest('hex');
@@ -144,7 +146,7 @@ export function restoreProjectionDigest(store: CloudStore, businessId: string): 
 
 /** Pure, isolated, no-loss restore preflight. Never mutates the checkpoint,
  * existing store, devices, acknowledgements or generation. */
-export function verifyRestoreCandidate(manifest: RestoreManifest, checkpoint: RestoreCheckpoint, evidence: RestoreEvidence): RestorePreflight {
+export function verifyRestoreCandidate(manifest: RestoreManifest, checkpoint: RestoreCheckpoint, evidence: RestoreEvidence, trustedNativeSource?: NativeRestoreEvidence): RestorePreflight {
   const { events, digest } = readManifest(manifest);
   if (!evidence || !textMatches(evidence.manifestDigest, SHA) || !textMatches(evidence.projectionDigest, SHA) ||
       digest !== evidence.manifestDigest) deny('Restore manifest differs from independently verified evidence.');
@@ -175,9 +177,10 @@ export function verifyRestoreCandidate(manifest: RestoreManifest, checkpoint: Re
   }
   const projectionDigest = restoreProjectionDigest(rebuilt, manifest.businessId);
   if (projectionDigest !== evidence.projectionDigest) deny('Rebuilt projection differs from independently verified native state.');
+  if (trustedNativeSource !== undefined) verifyNativeSource(trustedNativeSource, manifest.businessId, manifest.toGeneration, events, rebuilt);
   return Object.freeze({
     status: 'verified-candidate-only', businessId: manifest.businessId, fromGeneration: manifest.fromGeneration,
     toGeneration: manifest.toGeneration, baseCursor: manifest.baseCursor, heads: Object.freeze({ ...manifest.heads }),
-    eventCount: events.length, committedEventCount: checkpoint.events.length, manifestDigest: digest, projectionDigest,
+    eventCount: events.length, committedEventCount: checkpoint.events.length, manifestDigest: digest, projectionDigest, nativeSourceFactsMatched: trustedNativeSource !== undefined,
   });
 }

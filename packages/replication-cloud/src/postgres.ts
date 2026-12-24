@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { nativeCredentialDigest } from './credential';
+import type { NativeRestoreEvidence } from './native-restore-evidence';
 import { requireProjectionGeneration, requirePublisher, requireReader } from './auth';
 import { parseEnvelope, requireExactReplay } from './envelope';
 import { projectEvent } from './project';
@@ -592,7 +593,7 @@ export { STREAMS };
  * publish. A later cutover must independently verify evidence and recheck the
  * checkpoint under a write lock. Always use a transaction-pinned connection. */
 export async function preflightRestoreFromPostgres(
-  db: SqlDatabase, manifest: RestoreManifest, evidence: RestoreEvidence,
+  db: SqlDatabase, manifest: RestoreManifest, evidence: RestoreEvidence, trustedNativeSource?: NativeRestoreEvidence,
 ): Promise<RestorePreflight> {
   // Validate the candidate before fetching tenant history or allocating a snapshot.
   if (restoreManifestDigest(manifest) !== evidence?.manifestDigest) {
@@ -628,7 +629,7 @@ export async function preflightRestoreFromPostgres(
     const result = verifyRestoreCandidate(manifest, {
       businessId: manifest.businessId, generation: manifest.fromGeneration, cursor: manifest.baseCursor,
       heads, events: events.rows, projectionDigest: restoreProjectionDigest(projection, manifest.businessId),
-    }, evidence);
+    }, evidence, trustedNativeSource);
     await db.exec('COMMIT');
     return result;
   } catch (error) {
