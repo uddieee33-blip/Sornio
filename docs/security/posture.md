@@ -1,6 +1,6 @@
 # Security posture — controls and the gates that pin them
 
-> Historical baseline from before R31.5. The old provider paths and commands below are no longer active; use [the Neon staging guide](../../neon/README.md) for current hosted setup. Native security requirements remain applicable.
+> This describes the checked-in controls, not production qualification. See [the Neon staging guide](../../neon/README.md) and [release gate](../security-release-gate.md) for required provider and device evidence.
 
 One row per control. "Pinned by" names the check that fails if the control
 regresses; "Source" is where the control lives. A row without a gate is marked
@@ -30,10 +30,10 @@ as a design judgement rather than a verified property.
 | Control | Source | Pinned by |
 | --- | --- | --- |
 | Recent account-password confirmation is a five-minute HMAC proof bound to the verified provider user and the current session `sid`; it lives in a separate HttpOnly, request-transport cookie and never re-mints the owner session | `app/api/auth/step-up/route.ts`, `lib/auth/step-up.ts`, `lib/auth/step-up-server.ts`, `lib/auth/cookie.ts` | `verify:security` §6c; `verify:recovery` proof runtime checks and session-door guard |
-| Server gates sensitive profile values against the stored row, team seat mutations, hosted subscription activation, platform-key issuance, and cloud `DELETE` reset; first onboarding and local-first activation remain ungated | `app/api/profile/route.ts`, `app/api/team/route.ts`, `app/api/subscription/route.ts`, `app/api/platform/keys/route.ts`, `app/api/sync/route.ts` | `verify:security` §6c; `verify:profile` (first setup, routine writes, sensitive change); `verify:key-console` |
-| Profile audit records identify the verified actor and changed field names (not bank/UPI values); hosted plan audit rows are transactional database events; platform-key audit is attributed and reports `auditRecorded`; team audit insert errors are checked and logged | `app/api/profile/route.ts`, `app/api/subscription/route.ts`, `app/api/platform/keys/route.ts`, `app/api/team/route.ts`, `lib/team/redeem-helpers.ts` | `verify:security` §6c; `verify:profile`; `verify:key-console`; `verify:audit-integrity` |
-| Cloud `audit_logs` is append-only even for privileged roles; authenticated actors/provenance are bound by trigger; invite redemption has one application-owned actor note, not a duplicate or null-actor RPC side effect | `supabase/migrations/20261215000000_audit_integrity.sql`, `supabase/migrations/20261215000100_team_redeem_audit_path.sql`, `supabase/schema.sql` | `verify:audit-integrity` applies both forward migrations and installs the full schema mirror |
-| The shared password prompt is translated and retries the refused operation once only for `step-up-required`; CSRF retry paths do not treat the 428 step-up response as a token refresh | `components/security/step-up-provider.tsx`, profile/team/plan/sync clients, onboarding and settings UI | `verify:security` §6c; `verify:i18n` (22 catalogues) |
+| Hosted requests bind the live provider session, principal, tenant and current role in SQL; local/demo sessions are not hosted authority | `lib/neon/server-gateway.mjs`, `lib/auth/identity.ts`, `neon/migrations/0007_bound_reads_and_team.sql` | `verify:neon` with synthetic identities; live provider qualification pending |
+| A dedicated login may enter only the SET-only server role. Both are checked before query execution; live privileges and feature switches remain separate gates | `lib/neon/hosted.ts`, `lib/neon/runtime-role.mjs`, `neon/tests/0009_live_negative.sql` | `verify:neon`; `scripts/verify-neon-postgres.mjs` on a disposable PostgreSQL server |
+| Staged profile, plan and team functions use current membership, transactional attributed audit and step-up where required. Invitations, platform-key issuance and destructive cloud reset are not hosted capabilities | `lib/neon/config.ts`, `neon/migrations/0005_gated_atomic_mutations.sql`, `0007_bound_reads_and_team.sql`, `0008_bound_mutations.sql` | `verify:neon`, `verify:recovery`; no live mutation qualification |
+| The shared password prompt retries once only for `step-up-required`; CSRF retry paths do not treat HTTP 428 as a token refresh | `components/security/step-up-provider.tsx`, profile/team/plan clients | `verify:security`; `verify:i18n` |
 
 ## Native store (Rust + SQLite/SQLCipher)
 
@@ -52,9 +52,10 @@ as a design judgement rather than a verified property.
 
 | Control | Source | Pinned by |
 | --- | --- | --- |
-| JWT claims set transaction-locally through `set_config('request.jwt.claims', $1, true)` — bound parameter, never interpolated | `packages/replication-cloud/src/postgres.ts` | `verify:replication` (165 checks; **R30** added the parameterised-form guard) |
+| JWT claims set transaction-locally through `set_config('request.jwt.claims', $1, true)` — bound parameter, never interpolated | `packages/replication-cloud/src/postgres.ts` | `verify:replication` |
 | RLS reader policies isolate one business's rows from another's; forward hardening is idempotent and never edits the base migration in place | `packages/replication-cloud/sql/*.sql` | `verify:replication` (PGlite: fresh, upgrade and idempotency paths, two tenants) |
-| Staged owner/session-bound issuance, credential rotation and terminal revocation; no runtime grant | `neon/migrations/0009_locked_native_device_credentials.sql`, `postgres.ts` (`ingestCredentialBound`) | `verify:replication` |
+| Staged owner/session-bound issuance, credential rotation and terminal revocation; no runtime grant | `neon/migrations/0009_locked_native_device_credentials.sql`, `packages/replication-cloud/src/postgres.ts` | `verify:neon`, `verify:replication`, `scripts/verify-neon-postgres.mjs` |
+| Restore review matches complete committed history in stored ack order. Native facts are not full projection evidence or authenticated approval, so restore does not advance the replication generation | `packages/local-store/src/restore_evidence.rs`, `packages/replication-cloud/src/restore.ts` | `verify:replication`, `verify:replication-postgres`; no atomic cutover claimed |
 
 ## Supply chain and delivery
 
@@ -65,7 +66,7 @@ as a design judgement rather than a verified property.
 | Dependabot covers every lockfile that ships (root npm, `apps/desktop`, `apps/mobile`, both Cargo crates, github-actions) | `.github/dependabot.yml` | **R30** — configuration only; no gate |
 | Native lockfiles describe their manifests | `packages/local-store/Cargo.lock`, `apps/desktop/src-tauri/Cargo.lock` | `verify:cargo-lock` |
 | The product installer is built in one workflow; the historical baseline installer is never uploaded as a product installer | `.github/workflows/windows-local.yml` | `verify:windows-release` (47 checks) |
-| Desktop copy-contract and i18n parity (English ↔ Assamese, 881 keys) | `apps/desktop/src/locales/*.json` | `verify:desktop-copy` (482/152/27178), `verify:desktop-i18n` (17) |
+| Desktop copy-contract and i18n parity (English ↔ Assamese) | `apps/desktop/src/locales/*.json` | `verify:desktop-copy`, `verify:desktop-i18n` |
 
 ## Known gaps in this gate coverage (stated, not hidden)
 

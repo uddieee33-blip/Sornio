@@ -13,13 +13,15 @@ A gym owner never sees a stock shelf. A kirana owner is never asked to chase mem
 
 ## Getting started
 
+Use Node 24 and Python 3 for local development and verification.
+
 ```bash
-npm install
-cp .env.example .env.local   # then set Neon staging credentials
+npm ci
+cp .env.example .env.local   # leave hosted credentials unset for the development demo
 npm run dev                  # http://localhost:3000
 ```
 
-Use the staged migrations and qualification instructions in [neon/README.md](neon/README.md).
+For hosted testing, follow the [isolated Neon staging guide](neon/README.md). Do not use production credentials for local development.
 
 ## Portals — one engine, one console per business type
 
@@ -436,6 +438,14 @@ honoured without a second code path to keep in sync.
 
 ## Architecture
 
+**Authority and release status.** The installed Tauri app posts financial and
+stock changes to its local SQLCipher ledger through Rust. The hosted console
+uses a separate, staged Neon gateway; a companion projection is not a fallback
+writer for the native books. Restore review compares exact acknowledged
+history and does not publish a new replication generation. See
+[Neon staging and recovery](neon/README.md), [security boundaries](docs/security/README.md),
+and [release evidence](docs/security-release-gate.md).
+
 - **`lib/portals/`** — the portal system, pure data first so the edge proxy can enforce what the UI renders:
   - `types.ts` — `PortalBlueprint`, `ModuleKey`, `MetricKey`, vocabulary, nav, cockpit shapes
   - `catalogue.ts` — the 27 canonical modules (route, label, icon, keywords, core flag)
@@ -724,15 +734,13 @@ the same validators (`isValidUpiId`, `isNeonHosted`,
 
 ## Run it
 
-```bash
-npm install
-cp .env.example .env.local   # set Neon staging credentials
-npm run dev                  # http://localhost:3000
+After [local setup](#getting-started):
 
+```bash
 npm run typecheck            # no type errors — JavaScript-API compiler (TypeScript 6.x)
 npm run typecheck:native     # no type errors — native compiler (TypeScript 7.x, tsgo)
-npm run lint                 # no lint problems
-npm run verify               # every gate chained in package.json (39 today), below
+npm run lint                 # ESLint over the repository
+npm run verify               # all chained local gates; see package.json
 npm run verify:scanning      # the barcode engine, checked against published examples
 npm run verify:billing       # the plan lifecycle, the locks, and the money
 npm run verify:inventory     # 108 packets minus three really is 105
@@ -754,6 +762,11 @@ DUKAANOS_ACTIVATION_SECRET=… npm run mint:activation -- --plan growth --months
 ```
 
 Follow [Neon staging qualification](neon/README.md). Do not deploy until the live gates pass.
+
+For server PostgreSQL, native SQLCipher, provider and Windows integration
+gates, use the [staging guide](neon/README.md) and
+[Windows release checklist](docs/security-release-gate.md). A local demo
+account is not a Neon login and a browser review is not an installed app.
 
 ### Two type checks, not one
 

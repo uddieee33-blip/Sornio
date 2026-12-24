@@ -1,4 +1,8 @@
-# R31.1: Neon-only backend continuation — read gateway
+# Neon staging and native recovery
+
+**Current state:** provider sign-in and the write paths are not production-qualified. Keep the write, team, and enrollment switches off and leave native publisher runtime grants unset. See [the release gate](../docs/security-release-gate.md) and [current recovery scope](#r3112r3113-qualification-status) before operating a staging branch. Earlier R31 sections record the state at each increment, not the current feature set.
+
+## R31.1: Neon-only backend continuation — read gateway
 
 This is a **staged, deny-by-default security foundation**, not a production cutover.
 The previous 0001/0002 migrations preserved operational data and the native
@@ -222,8 +226,9 @@ is not remotely erased. Native local financial authority is unchanged.
    `\password sornio_neon_runtime` (never put the password in code, tool logs,
    chat, or shell history). Only after that step explicitly enable the role
    with `ALTER ROLE sornio_neon_runtime LOGIN`. Do not use a provider-created
-   elevated role or grant the application any owner membership. The runtime
-   must stay NOINHERIT and have only SET membership in the server role.
+   elevated role. The runtime must stay NOINHERIT with exactly one direct
+   membership in the server role (SET allowed; INHERIT and ADMIN disallowed).
+   The server role must have no parent roles.
 3. Configure the staging host with the branch-specific restricted
    `NEON_DATABASE_URL` (verified TLS; no owner connection),
    `NEON_AUTH_BASE_URL`, randomly generated independent
@@ -357,11 +362,10 @@ missing/reordered/changed previously committed event (including cross-stream
 order), gaps, reused identities, mismatched event types, wrong tenant or
 generation, malformed dates and sequences, and unresolved retail allocations.
 Prior events are matched in durable acknowledgement order, then projected once
-into a fresh isolated store; its entire row-level digest must first reproduce
-the committed projection. Only then can the uncommitted suffix be replayed.
-The final row-level digest covers invoices, pending retail, inventory,
-customers and statements, and must match independently verified native
-evidence. It is not just a sales-total checksum.
+into a fresh isolated store; its entire row-level digest must reproduce
+the committed projection. R31.12 narrows the preflight to exactly acknowledged
+history. The digest covers invoices, pending retail, inventory, customers and
+statements. It is not a sales-total checksum or proof of native authority.
 
 `preflightRestoreFromPostgres` takes a transaction-pinned administrative
 connection, reads a consistent repeatable-read/read-only snapshot, verifies
@@ -447,6 +451,46 @@ history (no new suffix, no gaps, verified checkpoint/projection, independently
 authenticated current native capture, verified owner and generation). A
 divergent backup or uncommitted inter-stream suffix needs a genuinely
 authoritative ordering/direct-source projection and explicit resolution.
-Neither case is authorized by this stage. Native Rust/SQLCipher compilation,
-installed capture, authenticated transfer, real PostgreSQL concurrency and
-Windows acceptance are required release gates.
+Neither case is authorized by this stage.
+
+## R31.12/R31.13 qualification status
+
+**Implemented: stricter read-only preflight, not reconciliation.** The candidate
+must reproduce every event acknowledged from cursor `1` through the current
+checkpoint. No pending suffix, missing/orphan acknowledgement, non-contiguous
+cursor, changed publisher, changed stored payload, or unresolved allocation is
+accepted. The manifest is parsed and checked before opening a read-only
+repeatable-read transaction. A concurrent ingest can commit without changing the
+report's snapshot; rerunning against that old checkpoint then refuses it. A
+`verified-candidate-only` report cannot be used as an owner approval or authority
+to publish a generation. The preflight has no public endpoint and makes no
+financial or credential writes.
+
+**Blocked: atomic generation cutover.** R31.11 facts remain useful as an
+independent cross-check, but not as proof of a full native projection or as an
+authenticated owner approval tied to a candidate, checkpoint, and live session.
+There is no installed export/approval protocol, no durable reconciliation
+receipt, and no way to establish previously unknown event order. Keep the
+existing generation fence. The next safe scope is exact acknowledged history
+only, after the native projection and owner approval can be verified; hold the
+shared tenant lock, revalidate credentials and checkpoint under that lock, and
+qualify atomicity, rollback, and idempotent retry before enabling a write path.
+
+**Locally qualified: database boundary only.** The runtime login is checked at
+each transaction before `SET LOCAL ROLE`; only the defined SET-only role
+membership is accepted. `neon/tests/0009_live_negative.sql` checks locked device
+functions, the definer role, ACLs, and forced RLS without reading private rows.
+Run `npm run verify:neon`, `npm run verify:replication-postgres`, and
+`node scripts/verify-neon-postgres.mjs` as appropriate. The last command expects
+an empty `sornio_neon_fixture` database in a dedicated disposable local
+PostgreSQL 16+ cluster; do not run it on a shared, staging, or production cluster
+because exact migrations create cluster-wide roles. See
+[the PostgreSQL workflow](../.github/workflows/replication-postgres.yml) for setup.
+The fixture's synthetic identities/sessions cannot qualify the managed provider.
+
+**Still required on authorized staging:** an isolated Neon branch and restricted
+runtime login, a trusted HTTPS origin and real account-holder verification,
+password reset, sign-in/out and revocation, owner step-up, a second tenant for
+denials, and a native credential/rotation and backup/restore drill on an installed
+Windows build. Do not put staging secrets or OTPs in source, artifacts, or chat.
+Do not convert a local or fixture pass into a provider or production result.
