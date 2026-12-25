@@ -1,17 +1,20 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 import { Card, CardTitle } from '@/components/ui/Card';
+import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
+import { Field, FieldLabel } from '@/components/ui/Field';
+import { Message } from '@/components/ui/Message';
+import { Select } from '@/components/ui/Select';
+import { TextInput } from '@/components/ui/TextInput';
 import { formatCurrency, summarizeFinancials } from '@/lib/business-data';
 import type { PaymentMethod } from '@/lib/models/billing';
 import { useDukaanStore } from '@/lib/store';
 
-const inputClass =
-  'w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-sm text-stone-900 focus:border-stone-500 focus:outline-none';
-
 /** Money that customers still owe the business, and the form that records a payment against it. */
 export function CollectDuesPanel() {
+  const fieldId = useId();
   const { state, actions } = useDukaanStore();
   const outstanding = useMemo(
     () => summarizeFinancials(state.transactions, state.products, state.customers).customerReceivables,
@@ -53,70 +56,64 @@ export function CollectDuesPanel() {
       </div>
       {outstanding > 0 ? (
         <div className="grid gap-3 sm:grid-cols-[1fr_1fr_1fr_auto] sm:items-end">
-          <label className="text-[11px] font-semibold uppercase tracking-wide text-stone-600">
-            Amount received
-            <input
+          <Field>
+            <FieldLabel htmlFor={`${fieldId}-amount`}>Amount received</FieldLabel>
+            <TextInput
+              id={`${fieldId}-amount`}
               type="number"
               min="0"
               step="0.01"
               value={amount}
               onChange={(e) => setAmount(e.target.value)}
-              className={`mt-1.5 ${inputClass}`}
             />
-          </label>
-          <label className="text-[11px] font-semibold uppercase tracking-wide text-stone-600">
-            Received via
-            <select
+          </Field>
+          <Field>
+            <FieldLabel htmlFor={`${fieldId}-method`}>Received via</FieldLabel>
+            <Select
+              id={`${fieldId}-method`}
               value={method}
               onChange={(e) => setMethod(e.target.value as typeof method)}
-              className={`mt-1.5 ${inputClass}`}
             >
               <option>Cash</option>
               <option>UPI</option>
               <option>Card</option>
               <option>Bank Transfer</option>
-            </select>
-          </label>
-          <label className="text-[11px] font-semibold uppercase tracking-wide text-stone-600">
-            Customer account
-            <select value={customer} onChange={(e) => setCustomer(e.target.value)} className={`mt-1.5 ${inputClass}`}>
+            </Select>
+          </Field>
+          <Field>
+            <FieldLabel htmlFor={`${fieldId}-customer`}>Customer account</FieldLabel>
+            <Select id={`${fieldId}-customer`} value={customer} onChange={(e) => setCustomer(e.target.value)}>
               <option value="">Unallocated older dues</option>
               {state.customers.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.name}
                 </option>
               ))}
-            </select>
-            <input
+            </Select>
+            <TextInput
+              id={`${fieldId}-reference`}
               aria-label="Payment reference"
               value={reference}
               onChange={(e) => setReference(e.target.value)}
               placeholder="Payment reference"
-              className={`mt-1.5 ${inputClass}`}
+              className="mt-1.5"
             />
-          </label>
-          <button
-            type="button"
-            onClick={submit}
-            className="rounded-xl bg-stone-900 px-4 py-2 text-sm font-semibold text-white hover:bg-stone-800"
-          >
+          </Field>
+          <Button type="button" onClick={submit} className="whitespace-nowrap">
             Record payment
-          </button>
+          </Button>
         </div>
       ) : (
         <p className="text-sm text-stone-600">Credit sales and opening balances appear here until they are paid.</p>
       )}
-      {message && (
-        <p className={`mt-3 text-sm ${message.tone === 'ok' ? 'text-emerald-700' : 'text-rose-700'}`} role="status">
-          {message.text}
-        </p>
-      )}
+      {message ? <Message tone={message.tone} className="mt-3">{message.text}</Message> : null}
     </Card>
   );
 }
 
 /** What the business owes its suppliers (goods received on credit), and the form that pays it down. */
 export function PaySupplierPanel() {
+  const fieldId = useId();
   const { state, actions } = useDukaanStore();
   const payable = useMemo(
     () => summarizeFinancials(state.transactions, state.products, state.customers).payables,
@@ -158,55 +155,47 @@ export function PaySupplierPanel() {
       </div>
       {payable > 0 ? (
         <div className="grid gap-3 sm:grid-cols-[1fr_1fr_1fr_auto] sm:items-end">
-          <label className="text-[11px] font-semibold uppercase tracking-wide text-stone-600">
-            Amount paid
-            <input
+          <Field>
+            <FieldLabel htmlFor={`${fieldId}-amount`}>Amount paid</FieldLabel>
+            <TextInput
+              id={`${fieldId}-amount`}
               type="number"
               min="0"
               step="0.01"
               value={amount}
               onChange={(e) => setAmount(e.target.value)}
-              className={`mt-1.5 ${inputClass}`}
             />
-          </label>
-          <label className="text-[11px] font-semibold uppercase tracking-wide text-stone-600">
-            Paid via
-            <select
+          </Field>
+          <Field>
+            <FieldLabel htmlFor={`${fieldId}-method`}>Paid via</FieldLabel>
+            <Select
+              id={`${fieldId}-method`}
               value={method}
               onChange={(e) => setMethod(e.target.value as typeof method)}
-              className={`mt-1.5 ${inputClass}`}
             >
               <option>Bank Transfer</option>
               <option>Cash</option>
               <option>UPI</option>
               <option>Card</option>
-            </select>
-          </label>
-          <label className="text-[11px] font-semibold uppercase tracking-wide text-stone-600">
-            Supplier (optional)
-            <input
+            </Select>
+          </Field>
+          <Field>
+            <FieldLabel htmlFor={`${fieldId}-supplier`}>Supplier (optional)</FieldLabel>
+            <TextInput
+              id={`${fieldId}-supplier`}
               value={supplier}
               onChange={(e) => setSupplier(e.target.value)}
               placeholder="Supplier name"
-              className={`mt-1.5 ${inputClass}`}
             />
-          </label>
-          <button
-            type="button"
-            onClick={submit}
-            className="rounded-xl bg-stone-900 px-4 py-2 text-sm font-semibold text-white hover:bg-stone-800"
-          >
+          </Field>
+          <Button type="button" onClick={submit} className="whitespace-nowrap">
             Record payment
-          </button>
+          </Button>
         </div>
       ) : (
         <p className="text-sm text-stone-600">Deliveries received on credit appear here until they are paid.</p>
       )}
-      {message && (
-        <p className={`mt-3 text-sm ${message.tone === 'ok' ? 'text-emerald-700' : 'text-rose-700'}`} role="status">
-          {message.text}
-        </p>
-      )}
+      {message ? <Message tone={message.tone} className="mt-3">{message.text}</Message> : null}
     </Card>
   );
 }

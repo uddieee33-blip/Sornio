@@ -4,11 +4,15 @@ import { customerBalance } from '@/lib/accounting';
 import { useLocaleRefresh } from '@/lib/i18n';
 
 import { useMemo, useState } from 'react';
-import { IndianRupee, QrCode, Search, UserPlus, Users } from 'lucide-react';
+import { IndianRupee, QrCode, UserPlus, Users } from 'lucide-react';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { Card, CardTitle } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
+import { Field, FieldLabel } from '@/components/ui/Field';
+import { Message } from '@/components/ui/Message';
+import { SearchInput } from '@/components/ui/SearchInput';
+import { TextInput } from '@/components/ui/TextInput';
 import { StatCard } from '@/components/ui/stat-card';
 import { CustomerDetailModal } from '@/components/customers/customer-detail-modal';
 import { formatCurrency } from '@/lib/business-data';
@@ -17,9 +21,6 @@ import { ExportButton } from '@/components/export/export-button';
 import { ImportButton } from '@/components/import/import-dialog';
 import { useDukaanStore, type Customer } from '@/lib/store';
 import { DueReminders } from '@/components/customers/due-reminders';
-
-const inputClass = 'w-full rounded-xl border border-stone-200 bg-stone-50 px-3 py-2.5 text-sm text-stone-900 placeholder-stone-500 outline-hidden transition focus:border-portal/50 focus:ring-2 focus:ring-focus';
-const labelClass = 'mb-2 block text-xs font-semibold uppercase tracking-wide text-stone-600';
 
 const emptyForm = {
   name: '',
@@ -95,32 +96,27 @@ export default function CustomersPage() {
 
           <p className="mb-4 text-[11px] font-bold uppercase tracking-[0.18em] text-stone-600">Details</p>
           <div className="space-y-3">
-            <div>
-              <span className={labelClass}>Full name *</span>
-              <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="e.g. Kiran Malhotra" className={inputClass} />
-            </div>
+            <Field>
+              <FieldLabel htmlFor="customer-name">Full name *</FieldLabel>
+              <TextInput id="customer-name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="e.g. Kiran Malhotra" />
+            </Field>
             <div className="grid grid-cols-2 gap-3">
-              <div>
-                <span className={labelClass}>Phone</span>
-                <input value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} placeholder="+91 …" className={inputClass} />
-              </div>
-              <div>
-                <span className={labelClass}>Email</span>
-                <input value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} placeholder="name@mail.com" className={inputClass} />
-              </div>
+              <Field>
+                <FieldLabel htmlFor="customer-phone">Phone</FieldLabel>
+                <TextInput id="customer-phone" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} placeholder="+91 …" />
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="customer-email">Email</FieldLabel>
+                <TextInput id="customer-email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} placeholder="name@mail.com" />
+              </Field>
             </div>
-            <div>
-              <span className={labelClass}>Notes / details</span>
-              <input value={form.details} onChange={(e) => setForm({ ...form, details: e.target.value })} placeholder="Preferences, billing cycle…" className={inputClass} />
-            </div>
+            <Field>
+              <FieldLabel htmlFor="customer-details">Notes / details</FieldLabel>
+              <TextInput id="customer-details" value={form.details} onChange={(e) => setForm({ ...form, details: e.target.value })} placeholder="Preferences, billing cycle…" />
+            </Field>
           </div>
 
-          {message ? (
-            <p className={`mt-4 rounded-xl px-3 py-2.5 text-sm ${message.tone === 'ok' ? 'bg-emerald-500/10 text-emerald-700 ring-1 ring-inset ring-emerald-500/20' : 'bg-red-500/10 text-red-700 ring-1 ring-inset ring-red-500/20'}`}
-            >
-              {message.text}
-            </p>
-          ) : null}
+          {message ? <Message tone={message.tone} className="mt-4">{message.text}</Message> : null}
 
           <div className="mt-5 flex justify-end">
             <Button onClick={handleSubmit}>
@@ -133,18 +129,14 @@ export default function CustomersPage() {
         <Card className="animate-fade-up">
           <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
             <CardTitle icon={<Users size={17} />}>Directory</CardTitle>
-            <div className="relative">
-              <Search
-                size={15}
-                className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-stone-600"
-              />
-              <input
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search name, phone, UPI…"
-                className="w-56 rounded-xl border border-stone-200 bg-stone-50 py-2 pl-9 pr-3 text-sm text-stone-900 placeholder-stone-500 outline-hidden transition focus:border-portal/50 focus:ring-2 focus:ring-focus"
-              />
-            </div>
+            <SearchInput
+              value={query}
+              onChange={setQuery}
+              aria-label="Search name, phone, UPI…"
+              placeholder="Search name, phone, UPI…"
+              className="w-full sm:w-72 sm:shrink-0"
+              compact
+            />
           </div>
 
           <div className="grid gap-3 xl:grid-cols-2">
@@ -182,7 +174,7 @@ export default function CustomersPage() {
                   <div className="mt-3.5 flex items-center justify-between gap-2 text-xs">
                     {hasUpi ? (
                       <span
-                        className="rounded-full px-2.5 py-1 font-semibold ring-1 ring-inset"
+                        className="max-w-full truncate rounded-lg px-2.5 py-1 font-semibold ring-1 ring-inset"
                         style={{
                           color: accent,
                           background: `${accent}14`,

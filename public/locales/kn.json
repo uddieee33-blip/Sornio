@@ -1136,6 +1136,7 @@
   "Installation requested. Finish the steps shown by your browser.": "Installation requested. Finish the steps shown by your browser.",
   "Interactive preview": "Interactive preview",
   "Internal code {{0}} minted for \"{{1}}\" — print it once and the counter can scan it.": "\"{{1}}\" ಗಾಗಿ ಆಂತರಿಕ ಕೋಡ್ {{0}} ಮುದ್ರಿಸಲಾಗಿದೆ — ಒಮ್ಮೆ ಮುದ್ರಿಸಿ ಮತ್ತು ಕೌಂಟರ್ ಅದನ್ನು ಸ್ಕ್ಯಾನ್ ಮಾಡಬಹುದು.",
+  "Internal code minted — print its label from the Scan Station.": "ಆಂತರಿಕ ಕೋಡ್ ರಚಿಸಲಾಗಿದೆ — ಅದರ ಲೇಬಲ್ ಅನ್ನು Scan Station ನಿಂದ ಮುದ್ರಿಸಿ.",
   "INV-{{0}}": "INV-{0}} · {{0}}",
   "Invalid business records.": "Invalid business records.",
   "Invalid or oversized sync request.": "Invalid or oversized sync request.",
@@ -2747,5 +2748,6 @@
   "To keep your remaining access, stay on your current plan and let its period finish. Plans currently renew only when you pay again.": "ನಿಮ್ಮ ಉಳಿದ ಪ್ರವೇಶವನ್ನು ಉಳಿಸಿಕೊಳ್ಳಲು, ನಿಮ್ಮ ಪ್ರಸ್ತುತ ಯೋಜನೆಯಲ್ಲಿಯೇ ಇರಿ ಮತ್ತು ಅದರ ಅವಧಿಯು ಮುಗಿಯಲು ಬಿಡಿ. ನೀವು ಮತ್ತೆ ಪಾವತಿಸಿದಾಗ ಮಾತ್ರ ಯೋಜನೆಗಳು ಪ್ರಸ್ತುತ ನವೀಕರಿಸಲ್ಪಡುತ್ತವೆ.",
   "Trial ends": "ವಿಚಾರಣೆ ಮುಕ್ತಾಯ",
   "Windows 10/11 · 64-bit · WebView2 required. The preview needs internet and is unsigned. Fully offline working and LAN sync are in development.": "ವಿಂಡೋಸ್ 10/11 · 64-ಬಿಟ್ · ವೆಬ್ ವ್ಯೂ2 ಅಗತ್ಯವಿದೆ. ಪೂರ್ವವೀಕ್ಷಣೆಗೆ ಅಂತರ್ಜಾಲದ ಅಗತ್ಯವಿದೆ ಮತ್ತು ಸಹಿ ಹಾಕಲಾಗಿಲ್ಲ. ಸಂಪೂರ್ಣವಾಗಿ ಆಫ್ಲೈನ್ನಲ್ಲಿ ಕೆಲಸ ಮಾಡುವುದು ಮತ್ತು LAN ಸಿಂಕ್ ಅಭಿವೃದ್ಧಿಯಲ್ಲಿದೆ.",
-  "Windows desktop preview": "ವಿಂಡೋಸ್ ಡೆಸ್ಕ್ಟಾಪ್ ಪೂರ್ವವೀಕ್ಷಣೆ"
+  "Windows desktop preview": "ವಿಂಡೋಸ್ ಡೆಸ್ಕ್ಟಾಪ್ ಪೂರ್ವವೀಕ್ಷಣೆ",
+  "Preparing your workspace…": "ನಿಮ್ಮ ವರ್ಕ್‌ಸ್ಪೇಸ್ ತಯಾರಿಸಲಾಗುತ್ತಿದೆ…"
 }

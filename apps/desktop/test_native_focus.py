@@ -5,10 +5,12 @@ import native_focus
 
 
 class Control:
-    def __init__(self, focused=False, stale=False):
+    def __init__(self, focused=False, stale=False, value=None, value_raises=False):
         self.element_info = SimpleNamespace(name="Workspace note", control_type="Edit")
         self.focused = focused
         self.stale = stale
+        self.value = value
+        self.value_raises = value_raises
 
     def is_visible(self):
         if self.stale:
@@ -20,17 +22,24 @@ class Control:
     def click_input(self): pass
     def has_keyboard_focus(self): return self.focused
 
+    def get_value(self):
+        if self.value_raises:
+            raise RuntimeError("value pattern unavailable")
+        return self.value
+
 
 class Window:
     def __init__(self, controls):
         self.controls = iter(controls)
         self.last = None
+        self.resolves = 0
 
     def child_window(self, **kwargs): return self
     def wait(self, *args, **kwargs): pass
     def set_focus(self): pass
     def is_active(self): return True
     def wrapper_object(self):
+        self.resolves += 1
         self.last = next(self.controls, self.last)
         return self.last
 
@@ -64,6 +73,36 @@ class FocusTests(unittest.TestCase):
         wrong.element_info.name = "Another control"
         with self.assertRaisesRegex(AssertionError, "RuntimeError"):
             native_focus.focus_control(Window([wrong]), "Workspace note", "Edit", lambda: None, lambda: [], max_tabs=1)
+
+
+class ValueWaitTests(unittest.TestCase):
+    def test_waits_past_stale_reads_for_the_typed_value(self):
+        window = Window([Control(value="১"), Control(value="1.25"), Control(value="1.250")])
+        observed = native_focus.wait_for_edit_value(
+            window, "Workspace note", "Edit", "1.250", timeout=5, interval=0.01)
+        self.assertEqual(observed, "1.250")
+        self.assertGreaterEqual(window.resolves, 3)
+
+    def test_returns_last_observed_when_value_never_matches(self):
+        window = Window([Control(value="১.")])
+        observed = native_focus.wait_for_edit_value(
+            window, "Workspace note", "Edit", "1.250", timeout=0.15, interval=0.05)
+        self.assertEqual(observed, "১.")
+
+    def test_retries_after_transient_value_errors(self):
+        window = Window([Control(value_raises=True), Control(value="1.250")])
+        observed = native_focus.wait_for_edit_value(
+            window, "Workspace note", "Edit", "1.250", timeout=5, interval=0.01)
+        self.assertEqual(observed, "1.250")
+
+    def test_wrong_identity_is_never_accepted_as_the_target(self):
+        wrong = Control(value="1.250")
+        wrong.element_info.name = "Another control"
+        window = Window([wrong, Control(value="1.250")])
+        observed = native_focus.wait_for_edit_value(
+            window, "Workspace note", "Edit", "1.250", timeout=5, interval=0.01)
+        self.assertEqual(observed, "1.250")
+        self.assertEqual(window.resolves, 2)
 
 
 if __name__ == "__main__":

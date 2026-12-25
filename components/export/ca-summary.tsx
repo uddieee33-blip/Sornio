@@ -61,7 +61,7 @@ export function CaSummary() {
         </dl>
         <p className="mt-4 text-sm">Paid invoices: {paid.length} · Invoices not fully paid: {unpaid.length} (face value {money(unpaid.reduce((sum, invoice) => sum + invoice.totalAmount, 0))}; not an outstanding balance calculation).</p>
         <table className="mt-5 w-full border-collapse text-left text-xs">
-          <thead><tr className="border-b border-stone-400"><th className="py-2">Date</th><th>Bill #</th><th>Customer</th><th>Status</th><th className="text-right">Gross (₹)</th></tr></thead>
+          <thead><tr className="border-b border-stone-400"><th scope="col" className="py-2">Date</th><th scope="col">Bill #</th><th scope="col">Customer</th><th scope="col">Status</th><th scope="col" className="text-right">Gross (₹)</th></tr></thead>
           <tbody>{invoices.map((invoice) => <tr key={invoice.id} className="border-b border-stone-200"><td className="py-2">{day(invoice.createdAt)}</td><td>{invoice.id}</td><td>{invoice.customerName}</td><td>{invoice.paymentStatus}</td><td className="text-right">{money(invoice.totalAmount)}</td></tr>)}</tbody>
         </table>
         {invoices.length === 0 && <p className="mt-4 text-sm">No invoices in the selected period.</p>}

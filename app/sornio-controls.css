@@ -54,22 +54,23 @@
   .console-workspace .ui-card-mark { width:38px; height:38px; border-radius:13px; color:rgb(var(--c-brand-700)); background:rgb(var(--c-brand-50)); }
   .console-workspace .ui-card-heading { gap:12px; }
   .console-workspace .page-heading { padding-bottom:4px; }
-  .console-workspace .ui-empty-state { border-style:dashed; border-radius:20px; background:rgb(var(--c-page) / .7); }
-  .console-workspace .ui-empty-state > span { width:56px; height:56px; border-radius:19px; color:rgb(var(--c-brand-700)); background:rgb(var(--c-brand-50)); box-shadow:0 5px 12px -8px rgb(var(--c-brand-500) / .3); }
+  .console-workspace .ui-empty-state { border-style:solid; border-radius:12px; background:rgb(var(--c-white)); }
+  .console-workspace .ui-empty-state > span { width:40px; height:40px; border-radius:8px; color:rgb(var(--c-brand-700)); background:rgb(var(--c-brand-50)); box-shadow:none; }
   .console-workspace .workspace-panel { border-radius:var(--surface-radius); box-shadow:var(--surface-shadow); }
   .console-workspace .page-heading a { border-radius:14px; }
   .console-workspace .surface-card table thead { background:rgb(var(--c-stone-50)); }
 
   /* Detailed workspaces share the same quiet hierarchy as the daily home. */
-  .console-workspace .workspace-stat { padding:clamp(18px, 2vw, 24px); }
+  .console-workspace .workspace-stat { padding:clamp(14px, 1.5vw, 18px); }
   .console-workspace .workspace-stat-value {
     font-family:'Inter Variable', ui-sans-serif, sans-serif;
-    font-size:clamp(1.35rem, 2.1vw, 1.75rem);
-    line-height:1.3;
-    letter-spacing:-.04em;
-    overflow-wrap:anywhere;
+    font-size:clamp(1.15rem, 1.8vw, 1.55rem);
+    line-height:1.25;
+    letter-spacing:-.025em;
+    overflow-wrap:normal;
+    white-space:nowrap;
   }
-  .console-workspace .workspace-stat-icon { border-radius:14px; }
+  .console-workspace .workspace-stat-icon { border-radius:8px; }
   .console-workspace .surface-card :is(input[type='search'], select) { max-width:100%; }
   .console-workspace .surface-card .overflow-x-auto { overscroll-behavior-inline:contain; }
   .console-workspace table tbody tr:focus-within { background:rgb(var(--c-brand-50)); }

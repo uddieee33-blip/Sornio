@@ -32,7 +32,7 @@ import { useLocaleRefresh } from '@/lib/i18n';
  * `lib/portals/routes.ts`), and the blueprint says why in `capture.note`.
  */
 
-import { useMemo, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
   AlertTriangle,
@@ -53,6 +53,10 @@ import { Card, CardTitle } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { Field, FieldLabel } from '@/components/ui/Field';
+import { Message } from '@/components/ui/Message';
+import { Select } from '@/components/ui/Select';
+import { TextInput } from '@/components/ui/TextInput';
 import { BarcodeScanner, type ScannerRead } from '@/components/scanning/barcode-scanner';
 import { DeviceCheck } from '@/components/scanning/device-check';
 import { LabelSheet, type LabelSpec } from '@/components/scanning/label-sheet';
@@ -74,12 +78,11 @@ import {
 } from '@/lib/scanning';
 
 const METHODS: PaymentMethod[] = ['Cash', 'UPI', 'Card', 'Bank Transfer', 'Credit', 'Other'];
-const inputClass =
-  'w-full rounded-xl border border-stone-200 bg-stone-50 px-3 py-2.5 text-sm text-stone-900 placeholder-stone-500 outline-hidden transition focus:border-portal/50 focus:ring-2 focus:ring-focus';
 
 type Mode = 'counter' | 'inward' | 'labels' | 'devices';
 
 export default function ScanStationPage() {
+  const fieldId = useId();
   useLocaleRefresh();
   const { state, actions, hydrated } = useDukaanStore();
   const { portal, terms } = usePortal();
@@ -312,19 +315,7 @@ export default function ScanStationPage() {
         subtitle={`${portal.capture.what}. ${portal.capture.note}`}
       />
 
-      {flash ? (
-        <div
-          className={`mb-6 rounded-xl px-3.5 py-2.5 text-sm ring-1 ring-inset animate-fade-in ${
-            flash.tone === 'ok'
-              ? 'bg-emerald-500/10 text-emerald-700 ring-emerald-500/20'
-              : flash.tone === 'error'
-                ? 'bg-red-500/10 text-red-700 ring-red-500/20'
-                : 'bg-sky-500/10 text-sky-700 ring-sky-500/20'
-          }`}
-        >
-          {flash.text}
-        </div>
-      ) : null}
+      {flash ? <Message tone={flash.tone} className="mb-6 animate-fade-in">{flash.text}</Message> : null}
 
       <div className="mb-6 flex flex-wrap gap-2">
         {modeTabs.map((tab) => {
@@ -391,14 +382,15 @@ export default function ScanStationPage() {
                           {formatCurrency(line.rate)} {line.unit ? `/ ${line.unit}` : ''} · scanned
                         </p>
                       </div>
-                      <input
+                      <TextInput
                         type="number"
                         min={0}
                         step={line.mergeable ? 1 : 0.001}
                         value={line.quantity}
                         onChange={(event) => setTicket((current) => setTicketQuantity(current, line.id, Number(event.target.value || 0)))}
                         aria-label={`Quantity for ${line.name}`}
-                        className="w-20 rounded-lg border border-stone-200 bg-stone-50 px-2 py-1.5 text-right text-sm tabular-nums outline-hidden focus:border-portal/50"
+                        compact
+                        className="w-20 px-2 py-1.5 text-right tabular-nums"
                       />
                       <span className="w-24 text-right font-display text-sm font-bold text-stone-900 tabular-nums">
                         {formatCurrency(line.quantity * line.rate)}
@@ -416,14 +408,14 @@ export default function ScanStationPage() {
                 </ul>
               )}
 
-              <div className="mt-4 space-y-3 rounded-2xl bg-stone-50 p-4 ring-1 ring-inset ring-stone-200">
+              <div className="mt-4 space-y-3 rounded-xl bg-stone-50 p-4 ring-1 ring-inset ring-stone-200">
                 <div className="flex flex-wrap gap-2">
                   {METHODS.map((option) => (
                     <button
                       key={option}
                       type="button"
                       onClick={() => setMethod(option)}
-                      className={`rounded-full px-3 py-1.5 text-[11px] font-semibold transition ${
+                      className={`min-h-11 rounded-lg px-3 py-2 text-xs font-semibold transition ${
                         method === option ? 'bg-portal-gradient text-white' : 'bg-white text-stone-600 ring-1 ring-inset ring-stone-200 hover:text-stone-900'
                       }`}
                     >
@@ -432,15 +424,15 @@ export default function ScanStationPage() {
                   ))}
                 </div>
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
-                  <label className="flex-1 text-[11px] font-semibold uppercase tracking-wide text-stone-600">
-                    {terms.customerOne} (optional)
-                    <input
+                  <Field className="flex-1">
+                    <FieldLabel htmlFor={`${fieldId}-customer`}>{terms.customerOne} (optional)</FieldLabel>
+                    <TextInput
+                      id={`${fieldId}-customer`}
                       value={customerName}
                       onChange={(event) => setCustomerName(event.target.value)}
                       placeholder="Walk-in"
-                      className={`mt-1.5 ${inputClass}`}
                     />
-                  </label>
+                  </Field>
                   <div className="text-right">
                     <p className="text-[11px] font-semibold uppercase tracking-wide text-stone-600">Bill total</p>
                     <p className="font-display text-2xl font-bold text-stone-900 tabular-nums">{formatCurrency(total)}</p>
@@ -481,9 +473,10 @@ export default function ScanStationPage() {
                             {product ? `${product.stock} in stock → ${product.stock + entry.quantity}` : ''}
                           </p>
                         </div>
-                        <label className="text-[10px] font-semibold uppercase tracking-wide text-stone-500">
-                          Qty
-                          <input
+                        <Field className="w-20">
+                          <FieldLabel htmlFor={`${fieldId}-inward-qty-${entry.productId}`}>Qty</FieldLabel>
+                          <TextInput
+                            id={`${fieldId}-inward-qty-${entry.productId}`}
                             type="number"
                             min={1}
                             value={entry.quantity}
@@ -494,12 +487,14 @@ export default function ScanStationPage() {
                                 ),
                               )
                             }
-                            className="mt-0.5 block w-16 rounded-lg border border-stone-200 bg-stone-50 px-2 py-1 text-right text-sm tabular-nums outline-hidden focus:border-portal/50"
+                            compact
+                            className="w-16 px-2 py-1 text-right tabular-nums"
                           />
-                        </label>
-                        <label className="text-[10px] font-semibold uppercase tracking-wide text-stone-500">
-                          Cost
-                          <input
+                        </Field>
+                        <Field className="w-24">
+                          <FieldLabel htmlFor={`${fieldId}-inward-cost-${entry.productId}`}>Cost</FieldLabel>
+                          <TextInput
+                            id={`${fieldId}-inward-cost-${entry.productId}`}
                             type="number"
                             min={0}
                             value={entry.cost}
@@ -510,9 +505,10 @@ export default function ScanStationPage() {
                                 ),
                               )
                             }
-                            className="mt-0.5 block w-20 rounded-lg border border-stone-200 bg-stone-50 px-2 py-1 text-right text-sm tabular-nums outline-hidden focus:border-portal/50"
+                            compact
+                            className="w-20 px-2 py-1 text-right tabular-nums"
                           />
-                        </label>
+                        </Field>
                         <button
                           type="button"
                           onClick={() => setInward((current) => current.filter((item) => item.productId !== entry.productId))}
@@ -526,18 +522,23 @@ export default function ScanStationPage() {
                   })}
                 </ul>
               )}
-              <div className="mt-4 flex flex-col gap-3 rounded-2xl bg-stone-50 p-4 ring-1 ring-inset ring-stone-200 sm:flex-row sm:items-end">
-                <label className="flex-1 text-[11px] font-semibold uppercase tracking-wide text-stone-600">
-                  Supplier (optional)
-                  <input value={supplier} onChange={(event) => setSupplier(event.target.value)} placeholder="Who delivered it" className={`mt-1.5 ${inputClass}`} />
-                  <select value={inwardPayment} onChange={(event) => setInwardPayment(event.target.value as typeof inwardPayment)} className={`mt-2 ${inputClass}`} aria-label="How this delivery is paid">
-                    <option value="credit">On credit — owed to the supplier</option>
-                    <option value="Cash">Paid now — cash</option>
-                    <option value="UPI">Paid now — UPI</option>
-                    <option value="Card">Paid now — card</option>
-                    <option value="Bank Transfer">Paid now — bank transfer</option>
-                  </select>
-                </label>
+              <div className="mt-4 flex flex-col gap-3 rounded-xl bg-stone-50 p-4 ring-1 ring-inset ring-stone-200 sm:flex-row sm:items-end">
+                <div className="flex-1">
+                  <Field>
+                    <FieldLabel htmlFor={`${fieldId}-supplier`}>Supplier (optional)</FieldLabel>
+                    <TextInput id={`${fieldId}-supplier`} value={supplier} onChange={(event) => setSupplier(event.target.value)} placeholder="Who delivered it" />
+                  </Field>
+                  <Field className="mt-2">
+                    <FieldLabel htmlFor={`${fieldId}-inward-payment`}>How this delivery is paid</FieldLabel>
+                    <Select id={`${fieldId}-inward-payment`} value={inwardPayment} onChange={(event) => setInwardPayment(event.target.value as typeof inwardPayment)}>
+                      <option value="credit">On credit — owed to the supplier</option>
+                      <option value="Cash">Paid now — cash</option>
+                      <option value="UPI">Paid now — UPI</option>
+                      <option value="Card">Paid now — card</option>
+                      <option value="Bank Transfer">Paid now — bank transfer</option>
+                    </Select>
+                  </Field>
+                </div>
                 <Button onClick={commitInward} disabled={inward.length === 0}>
                   <PackagePlus size={16} /> Receive into stock
                 </Button>
@@ -564,17 +565,19 @@ export default function ScanStationPage() {
                     label a counter scale would print, and any scanner in the shop reads it.
                   </p>
                   <div className="mb-4 flex flex-wrap items-end gap-3">
-                    <label className="text-[11px] font-semibold uppercase tracking-wide text-stone-600">
-                      Weigh label for
-                      <input
+                    <Field className="w-24">
+                      <FieldLabel htmlFor={`${fieldId}-loose-weight`}>Weigh label for</FieldLabel>
+                      <TextInput
+                        id={`${fieldId}-loose-weight`}
                         type="number"
                         min={0.05}
                         step={0.05}
                         value={looseWeightKg}
                         onChange={(event) => setLooseWeightKg(event.target.value)}
-                        className="mt-1.5 block w-24 rounded-xl border border-stone-200 bg-stone-50 px-3 py-2 text-sm tabular-nums outline-hidden focus:border-portal/50"
+                        compact
+                        className="w-24 tabular-nums"
                       />
-                    </label>
+                    </Field>
                     <span className="pb-2.5 text-xs text-stone-600">kg — applied to every loose item you tick</span>
                   </div>
                   <div className="mb-4 grid gap-2 sm:grid-cols-2">
@@ -639,7 +642,7 @@ export default function ScanStationPage() {
               <p className="mt-2.5 text-xs leading-relaxed text-stone-600">{lastResult.reason}</p>
 
               {lastResult.status === 'unmatched' ? (
-                <div className="mt-4 space-y-3 rounded-2xl bg-stone-50 p-3.5 ring-1 ring-inset ring-stone-200">
+                <div className="mt-4 space-y-3 rounded-xl bg-stone-50 p-3.5 ring-1 ring-inset ring-stone-200">
                   <p className="text-[11px] font-bold uppercase tracking-wide text-stone-600">What next?</p>
                   {lastResult.suggestions.length > 0 ? (
                     <div>

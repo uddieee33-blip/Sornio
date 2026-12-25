@@ -1136,6 +1136,7 @@
   "Installation requested. Finish the steps shown by your browser.": "Installation requested. Finish the steps shown by your browser.",
   "Interactive preview": "Interactive preview",
   "Internal code {{0}} minted for \"{{1}}\" — print it once and the counter can scan it.": "\"{{1}}\" खातीर मिंट केल्लो अंतर्गत कोड {{0}} — तो एकदां छापचो आनी काउंटर तो स्कॅन करूंक शकता.",
+  "Internal code minted — print its label from the Scan Station.": "Internal code minted — print its label from the Scan Station.",
   "INV-{{0}}": "आयएनव्ही-{{0}}",
   "Invalid business records.": "Invalid business records.",
   "Invalid or oversized sync request.": "Invalid or oversized sync request.",
@@ -2747,5 +2748,6 @@
   "To keep your remaining access, stay on your current plan and let its period finish. Plans currently renew only when you pay again.": "तुमची उरिल्ली प्रवेश दवरपा खातीर, तुमच्या सद्याच्या येवजणेचेर रावात आनी ताचो काळ सोंपपाक दिवचो. सध्या येवजणींचें नूतनीकरण तुमी परत फारीक केल्यारूच करतात.",
   "Trial ends": "खटलो सोंपता",
   "Windows 10/11 · 64-bit · WebView2 required. The preview needs internet and is unsigned. Fully offline working and LAN sync are in development.": "विंडोज 10/11 · 64-बिट · वेबव्यू2 गरजेचें. पूर्वावलोकनाक इंटरनॅट जाय आनी स्वाक्षरी ना. पुरायपणान ऑफलायन काम आनी लॅन सिंक विकसीत जायत आसा.",
-  "Windows desktop preview": "विंडोज डेस्कटॉप पूर्वावलोकन"
+  "Windows desktop preview": "विंडोज डेस्कटॉप पूर्वावलोकन",
+  "Preparing your workspace…": "Preparing your workspace…"
 }

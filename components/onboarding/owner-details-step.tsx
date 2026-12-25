@@ -1,9 +1,8 @@
 'use client';
 
 import { Check, Cloud, HardDrive } from 'lucide-react';
-
-const inputClass = 'w-full rounded-xl border border-stone-200 bg-stone-50 px-3.5 py-3 text-sm text-stone-900 placeholder-stone-500 outline-hidden transition focus:border-portal/50 focus:ring-2 focus:ring-focus';
-const labelClass = 'mb-2 block text-xs font-semibold uppercase tracking-wide text-stone-600';
+import { Field, FieldLabel } from '@/components/ui/Field';
+import { TextInput } from '@/components/ui/TextInput';
 
 type OwnerDetailsStepProps = {
   ownerName: string;
@@ -24,22 +23,22 @@ export function OwnerDetailsStep({
   return (
     <section aria-labelledby="owner-details-title" className="space-y-5">
       <h2 id="owner-details-title" tabIndex={-1} className="font-display text-lg font-bold text-stone-900">About you</h2>
-      <div>
-        <label htmlFor="setup-owner-name" className={labelClass}>Your full name</label>
-        <input id="setup-owner-name" name="ownerName" className={inputClass} type="text" autoComplete="name" maxLength={120} required
+      <Field>
+        <FieldLabel htmlFor="setup-owner-name">Your full name</FieldLabel>
+        <TextInput id="setup-owner-name" name="ownerName" type="text" autoComplete="name" maxLength={120} required
           placeholder="Rohit Kapoor" value={ownerName} onChange={(event) => onOwnerNameChange(event.target.value)} />
-      </div>
+      </Field>
       <div className="grid gap-4 md:grid-cols-2">
-        <div>
-          <label htmlFor="setup-owner-phone" className={labelClass}>Phone number</label>
-          <input id="setup-owner-phone" name="ownerPhone" className={inputClass} type="tel" inputMode="tel" autoComplete="tel" maxLength={32} required
+        <Field>
+          <FieldLabel htmlFor="setup-owner-phone">Phone number</FieldLabel>
+          <TextInput id="setup-owner-phone" name="ownerPhone" type="tel" inputMode="tel" autoComplete="tel" maxLength={32} required
             placeholder="+91 98xxx xxxxx" value={ownerPhone} onChange={(event) => onOwnerPhoneChange(event.target.value)} />
-        </div>
-        <div>
-          <label htmlFor="setup-owner-email" className={labelClass}>Email (optional)</label>
-          <input id="setup-owner-email" name="ownerEmail" className={inputClass} type="email" autoComplete="email" maxLength={254}
+        </Field>
+        <Field>
+          <FieldLabel htmlFor="setup-owner-email">Email (optional)</FieldLabel>
+          <TextInput id="setup-owner-email" name="ownerEmail" type="email" autoComplete="email" maxLength={254}
             placeholder="you@business.com" value={ownerEmail} onChange={(event) => onOwnerEmailChange(event.target.value)} />
-        </div>
+        </Field>
       </div>
       {remembered.length > 0 ? (
         <div className="rounded-2xl bg-emerald-500/[0.07] px-4 py-3.5 ring-1 ring-inset ring-emerald-500/20">

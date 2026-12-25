@@ -12,8 +12,24 @@ assert(secret?.length >= 32, 'Supply the same local test secret to server and te
 const out = process.env.SORNIO_SCREENSHOTS || '/tmp/sornio-screenshots';
 fs.mkdirSync(out, { recursive: true });
 const now = Math.floor(Date.now() / 1000);
-const payload = Buffer.from(JSON.stringify({ tenantId: 'local_theme_review', userId: 'local_theme_review', role: 'owner', displayName: 'Theme review', iat: now, exp: now + 3600, sid: crypto.randomUUID(), v: 1 })).toString('base64url');
-const token = `${payload}.${crypto.createHmac('sha256', secret).update(payload).digest('base64url')}`;
+function sign(payload) {
+  const wire = Buffer.from(JSON.stringify(payload)).toString('base64url');
+  return `${wire}.${crypto.createHmac('sha256', secret).update(wire).digest('base64url')}`;
+}
+function tokenFor(role) {
+  return sign({ tenantId: 'local_theme_review', userId: 'local_theme_review', role, displayName: 'Theme review', iat: now, exp: now + 3600, sid: crypto.randomUUID(), v: 1 });
+}
+const token = tokenFor('owner');
+/**
+ * A signed Growth plan fixture, accepted only by this isolated local server
+ * (the hostname assertion above is what makes signing a test plan safe: the
+ * production server verifies the same signature against its own secret, so
+ * this helper can never mint access anywhere else). Same wire shape the
+ * subscription checks below have always used.
+ */
+function growthPlanValue() {
+  return sign({ p: 'growth', s: now, r: now + 30 * 86400, t: 0, b: 'activation-code', f: 'local-review' });
+}
 
 (async () => {
   const browser = await chromium.launch({ headless: true, ...(process.env.SORNIO_CHROMIUM_EXECUTABLE ? {
@@ -23,16 +39,23 @@ const token = `${payload}.${crypto.createHmac('sha256', secret).update(payload).
   const errors = [];
   const throttled = [];
   const prefetchThrottled = [];
-  async function contextFor(theme, portal, width) {
+  async function contextFor(theme, portal, width, options = {}) {
     const context = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: 'reduce' });
-    await context.addCookies([
-      { name: 'dukaan.session', value: token, url: origin, httpOnly: true },
+    const cookies = [
+      { name: 'dukaan.session', value: options.role ? tokenFor(options.role) : token, url: origin, httpOnly: true },
       { name: 'dukaan.portal', value: portal, url: origin },
       { name: 'dukaan.look', value: encodeURIComponent(`${theme}|comfortable|off|100|0`), url: origin },
-    ]);
+    ];
+    // Entitlement fixture state: 'growth' signs the paid plan cookie above;
+    // anything else leaves the console on its default free (Starter)
+    // entitlement, which is exactly the denied state production serves.
+    if (options.plan === 'growth') {
+      cookies.push({ name: 'dukaan.plan', value: growthPlanValue(), url: origin, httpOnly: true });
+    }
+    await context.addCookies(cookies);
     // Disposable local fixture using the supported legacy snapshot shape. No
     // production auth/storage path is changed for the acceptance harness.
-    await context.addInitScript(({ portal }) => {
+    await context.addInitScript(({ portal, seed }) => {
       if (!['http:', 'https:'].includes(location.protocol)) return;
       const slot = 'dukaanos.vault.dukaanos-store-v5.local_theme_review.local_theme_review';
       if (!localStorage.getItem(slot)) localStorage.setItem(slot, JSON.stringify({
@@ -40,9 +63,9 @@ const token = `${payload}.${crypto.createHmac('sha256', secret).update(payload).
         plain: { products: [], transactions: [], profile: {
           name: 'Theme review', templateId: `template-${portal === 'kirana' ? 'grocery' : portal}`,
           description: '', currency: 'INR', timezone: 'Asia/Kolkata',
-        } },
+        }, ...seed },
       }));
-    }, { portal });
+    }, { portal, seed: options.seed ?? {} });
     const page = await context.newPage();
     page.on('pageerror', error => errors.push(error.message));
     page.on('response', response => {
@@ -218,6 +241,157 @@ const token = `${payload}.${crypto.createHmac('sha256', secret).update(payload).
     assert.equal((await rejectedKey.json()).record.planId, 'starter', 'Invalid keys cannot grant access');
     await billing.page.screenshot({ path: path.join(out, 'subscription-mobile.png'), fullPage: true });
     await billing.context.close();
+
+    // R32.3 entitlement journeys: the day book and the check-in desk are
+    // Growth modules, so the same signed-fixture pattern the subscription
+    // checks use proves both halves of the gate — the free plan is redirected
+    // to the upgrade page with the locked module named, and a Growth plan
+    // reaches the real pages and completes the real desk workflows. No
+    // production authorization path is altered for the harness: the server
+    // verifies the signed plan cookie and the signed session role itself.
+    const fixtureToday = new Date().toISOString().slice(0, 10);
+    const growthSeed = {
+      appointments: [{
+        id: 'apt-theme-review', customerName: 'Theme Review Client', phone: '+91 98111 22334',
+        service: 'Haircut', staff: 'Review Stylist', startAt: `${fixtureToday}T11:00:00.000Z`,
+        minutes: 45, status: 'booked', amount: 499, createdAt: `${fixtureToday}T09:00:00.000Z`,
+      }],
+      members: [{
+        id: 'member-theme-review', businessId: 'biz-theme-review', name: 'Theme Review Member',
+        phone: '+91 98111 22334', preferredChannel: 'whatsapp', createdAt: `${fixtureToday}T09:00:00.000Z`,
+      }],
+      products: [{
+        id: 'product-theme-review', name: 'Theme Review Shampoo', category: 'Care', itemType: 'product',
+        sellingPrice: 299, cost: 180, stock: 12, reorderLevel: 3, status: 'Active', unit: 'pcs', looseMode: 'none',
+      }],
+    };
+    const fitAndCapture = async (page, name) => {
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+      assert(overflow <= 1, `${name}: page overflows by ${overflow}px`);
+      await page.screenshot({ path: path.join(out, name), fullPage: true });
+    };
+    const heightOf = async (locator) => locator.evaluate((node) => node.getBoundingClientRect().height);
+
+    // Denied state: on the default free entitlement the edge redirects both
+    // Growth desks to the upgrade page naming the locked module.
+    for (const [portal, route, locked] of [['salon', '/appointments', 'appointments'], ['gym', '/check-ins', 'checkins']]) {
+      const lockedDesk = await contextFor('monsoon', portal, 1440, { seed: growthSeed });
+      await lockedDesk.page.goto(origin + route, { waitUntil: 'domcontentloaded', timeout: 60000 });
+      await lockedDesk.page.waitForURL((url) => url.pathname === '/subscription' && url.searchParams.get('locked') === locked, { timeout: 60000 });
+      await fitAndCapture(lockedDesk.page, `locked-${locked}-1440.png`);
+      await lockedDesk.context.close();
+    }
+
+    // Permitted state, salon day book (desktop journey): booked → arrived →
+    // completed, then a failed save must announce why instead of doing nothing.
+    {
+      const salon = await contextFor('monsoon', 'salon', 1440, { plan: 'growth', seed: growthSeed });
+      await openWorkspace(salon.page, '/appointments');
+      const main = salon.page.locator('.console-workspace main#main');
+      // The name shares its paragraph with the status badge, so exact-text
+      // lookup can never match it — wait on the row that carries the name.
+      await main.locator('li').filter({ hasText: 'Theme Review Client' }).waitFor();
+      await main.getByRole('button', { name: 'Arrived', exact: true }).click();
+      await main.getByText('Arrived', { exact: true }).waitFor();
+      await main.getByRole('button', { name: /Complete/ }).first().click();
+      await main.getByText('Completed', { exact: true }).waitFor();
+      await main.getByRole('button', { name: 'New booking' }).first().click();
+      await main.getByRole('button', { name: 'Save booking' }).first().click();
+      await main.getByRole('alert').filter({ hasText: 'A name is required for the booking.' }).waitFor();
+      await fitAndCapture(salon.page, 'appointments-growth-1440.png');
+      await salon.context.close();
+    }
+    // Same desk on a phone-width salon counter: the row actions stay tappable.
+    {
+      const salonMobile = await contextFor('graphite', 'salon', 390, { plan: 'growth', seed: growthSeed });
+      await openWorkspace(salonMobile.page, '/appointments');
+      const main = salonMobile.page.locator('.console-workspace main#main');
+      const arrivedHeight = await heightOf(main.getByRole('button', { name: 'Arrived', exact: true }).first());
+      assert(arrivedHeight >= 44, `Appointments Arrived target is ${arrivedHeight}px, below the 44px console standard`);
+      await fitAndCapture(salonMobile.page, 'appointments-growth-mobile-390.png');
+      await salonMobile.context.close();
+    }
+
+    // Permitted state, gym front desk: check in, then check back out.
+    {
+      const gym = await contextFor('monsoon', 'gym', 1440, { plan: 'growth', seed: growthSeed });
+      await openWorkspace(gym.page, '/check-ins');
+      const main = gym.page.locator('.console-workspace main#main');
+      await main.getByRole('button', { name: 'Check in', exact: true }).first().click();
+      await main.getByText('Theme Review Member checked in.', { exact: true }).waitFor();
+      await main.locator('li').filter({ hasText: 'still inside' }).waitFor();
+      await main.getByRole('button', { name: /Check out/ }).first().click();
+      await main.locator('li').filter({ hasText: 'still inside' }).waitFor({ state: 'detached' });
+      assert(/min/.test(await main.innerText()), 'Check-out records a visit duration');
+      await fitAndCapture(gym.page, 'checkins-growth-1440.png');
+      await gym.context.close();
+    }
+    {
+      const gymMobile = await contextFor('graphite', 'gym', 390, { plan: 'growth', seed: growthSeed });
+      await openWorkspace(gymMobile.page, '/check-ins');
+      const main = gymMobile.page.locator('.console-workspace main#main');
+      const checkInHeight = await heightOf(main.getByRole('button', { name: 'Check in', exact: true }).first());
+      assert(checkInHeight >= 44, `Check-in target is ${checkInHeight}px, below the 44px console standard`);
+      await fitAndCapture(gymMobile.page, 'checkins-growth-mobile-390.png');
+      await gymMobile.context.close();
+    }
+
+    // Denied action, announced: an auditor (read-only role) on a Growth plan
+    // can open both desks, but every write must fail loudly and change nothing.
+    const roleDenial = 'Your current role cannot change these records.';
+    {
+      const salonAuditor = await contextFor('monsoon', 'salon', 1440, { plan: 'growth', role: 'auditor', seed: growthSeed });
+      await openWorkspace(salonAuditor.page, '/appointments');
+      const main = salonAuditor.page.locator('.console-workspace main#main');
+      await main.getByRole('button', { name: /Complete/ }).first().click();
+      await main.getByRole('alert').filter({ hasText: roleDenial }).waitFor();
+      assert.equal(await main.getByText('Completed', { exact: true }).count(), 0, 'Auditor denial left the booking untouched');
+      await main.getByText('Booked', { exact: true }).waitFor();
+      await salonAuditor.context.close();
+    }
+    {
+      const gymAuditor = await contextFor('graphite', 'gym', 390, { plan: 'growth', role: 'auditor', seed: growthSeed });
+      await openWorkspace(gymAuditor.page, '/check-ins');
+      const main = gymAuditor.page.locator('.console-workspace main#main');
+      await main.getByRole('button', { name: 'Check in', exact: true }).first().click();
+      await main.getByRole('alert').filter({ hasText: roleDenial }).waitFor();
+      assert.equal(await main.getByText('still inside', { exact: false }).count(), 0, 'Auditor denial recorded no check-in');
+      await gymAuditor.context.close();
+    }
+
+    // Products detail panel: archive/reactivate must confirm inside the panel
+    // (and flip its own label), and a read-only role must hear the denial
+    // there too — the page-level message renders behind the panel backdrop.
+    {
+      const products = await contextFor('graphite', 'general', 390, { plan: 'growth', seed: growthSeed });
+      await openWorkspace(products.page, '/products');
+      await products.page.getByRole('button', { name: 'Theme Review Shampoo' }).first().click();
+      const dialog = products.page.getByRole('dialog', { name: 'Theme Review Shampoo', exact: true });
+      await dialog.waitFor();
+      const archive = dialog.getByRole('button', { name: /Archive \(deactivate\)/ });
+      assert((await heightOf(archive)) >= 44, 'Archive target is below the 44px console standard');
+      await archive.click();
+      await dialog.getByText('Theme Review Shampoo archived.', { exact: true }).waitFor();
+      await dialog.getByRole('button', { name: /Reactivate/ }).waitFor();
+      await dialog.getByRole('button', { name: /Reactivate/ }).click();
+      await dialog.getByText('Theme Review Shampoo reactivated.', { exact: true }).waitFor();
+      await dialog.getByRole('button', { name: /Archive \(deactivate\)/ }).waitFor();
+      await fitAndCapture(products.page, 'products-detail-toggle-mobile-390.png');
+      await products.context.close();
+    }
+    {
+      const productsAuditor = await contextFor('graphite', 'general', 390, { plan: 'growth', role: 'auditor', seed: growthSeed });
+      await openWorkspace(productsAuditor.page, '/products');
+      await productsAuditor.page.getByRole('button', { name: 'Theme Review Shampoo' }).first().click();
+      const dialog = productsAuditor.page.getByRole('dialog', { name: 'Theme Review Shampoo', exact: true });
+      await dialog.waitFor();
+      await dialog.getByRole('button', { name: /Archive \(deactivate\)/ }).click();
+      await dialog.getByRole('alert').filter({ hasText: roleDenial }).waitFor();
+      assert.equal(await dialog.getByRole('button', { name: /Reactivate/ }).count(), 0, 'Auditor denial left the item active');
+      await fitAndCapture(productsAuditor.page, 'products-detail-auditor-denied-mobile-390.png');
+      await productsAuditor.context.close();
+    }
+
     for (const [theme, width] of [['monsoon', 1440], ['graphite', 390]]) {
       const visitor = await contextFor(theme, 'general', width);
       for (const route of ['/', '/install']) {
@@ -236,6 +410,6 @@ const token = `${payload}.${crypto.createHmac('sha256', secret).update(payload).
     }
     assert.deepEqual(errors, [], 'No uncaught browser exceptions');
     assert.deepEqual(throttled, [], `The run was rate limited by the console's own throttle (${throttled.length} responses). A throttled run cannot prove the screens work.`);
-    console.log(`Workspace browser acceptance passed: eight portals, responsive pages, bidirectional modal focus and subscription API transitions.${prefetchThrottled.length ? ` The console refused ${prefetchThrottled.length} of its own speculative prefetches, which cannot hide a screen.` : ''}`);
+    console.log(`Workspace browser acceptance passed: eight portals, responsive pages, bidirectional modal focus, subscription API transitions and Growth entitlement journeys (locked desks, salon day book, gym check-ins, auditor denials, product archive toggle).${prefetchThrottled.length ? ` The console refused ${prefetchThrottled.length} of its own speculative prefetches, which cannot hide a screen.` : ''}`);
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

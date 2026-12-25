@@ -8,6 +8,10 @@ import { PageHeader } from '@/components/ui/PageHeader';
 import { Card, CardTitle } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
+import { Field, FieldLabel } from '@/components/ui/Field';
+import { Message } from '@/components/ui/Message';
+import { Select } from '@/components/ui/Select';
+import { TextInput } from '@/components/ui/TextInput';
 import { DonutChart } from '@/components/charts/DonutChart';
 import { formatCurrency } from '@/lib/business-data';
 import { expensesByCategory } from '@/lib/chart-data';
@@ -16,8 +20,6 @@ import { useDukaanStore } from '@/lib/store';
 
 const CATEGORIES = ['Rent', 'Electricity', 'Marketing', 'Salaries', 'Supplies', 'Software', 'Transport', 'Other'];
 const METHODS: PaymentMethod[] = ['Cash', 'UPI', 'Card', 'Bank Transfer'];
-const inputClass = 'w-full rounded-xl border border-stone-200 bg-stone-50 px-3 py-2.5 text-sm text-stone-900 placeholder-stone-500 outline-hidden transition focus:border-portal/50 focus:ring-2 focus:ring-focus';
-const labelClass = 'mb-2 block text-xs font-semibold uppercase tracking-wide text-stone-600';
 
 export default function ExpensesPage() {
   useLocaleRefresh();
@@ -47,23 +49,24 @@ export default function ExpensesPage() {
         <Card className="animate-fade-up h-fit">
           <div className="mb-5"><CardTitle icon={<Wallet size={17} />}>Record expense</CardTitle></div>
           <div className="space-y-4">
-            <div><span className={labelClass}>Category</span>
-              <select value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} className={inputClass}>
+            <Field>
+              <FieldLabel htmlFor="expense-category">Category</FieldLabel>
+              <Select id="expense-category" value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })}>
                 {CATEGORIES.map((category) => <option key={category}>{category}</option>)}
-              </select>
-            </div>
-            <div><span className={labelClass}>Amount (₹)</span>
-              <input type="number" min={0} value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} className={inputClass} placeholder="0" />
-            </div>
-            <div><span className={labelClass}>Paid via</span>
-              <select value={form.method} onChange={(e) => setForm({ ...form, method: e.target.value as PaymentMethod })} className={inputClass}>
+              </Select>
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="expense-amount">Amount (₹)</FieldLabel>
+              <TextInput id="expense-amount" type="number" min={0} value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} placeholder="0" />
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="expense-method">Paid via</FieldLabel>
+              <Select id="expense-method" value={form.method} onChange={(e) => setForm({ ...form, method: e.target.value as PaymentMethod })}>
                 {METHODS.map((method) => <option key={method}>{method}</option>)}
-              </select>
-            </div>
+              </Select>
+            </Field>
           </div>
-          {message ? (
-            <p className={`mt-4 rounded-xl px-3 py-2.5 text-sm ${message.tone === 'ok' ? 'bg-emerald-500/10 text-emerald-700 ring-1 ring-inset ring-emerald-500/20' : 'bg-red-500/10 text-red-700 ring-1 ring-inset ring-red-500/20'}`}>{message.text}</p>
-          ) : null}
+          {message ? <Message tone={message.tone} className="mt-4">{message.text}</Message> : null}
           <div className="mt-5 flex justify-end">
             <Button onClick={handleSubmit}><Plus size={16} /> Record expense</Button>
           </div>

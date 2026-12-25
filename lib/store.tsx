@@ -795,7 +795,7 @@ export type StoreActions = {
         added: number;
         rejected: number;
     };
-    toggleProductStatus: (productId: string) => void;
+    toggleProductStatus: (productId: string) => ActionResult;
     recordSale: (input: {
         lines: SaleLine[];
         method: PaymentMethod;
@@ -966,7 +966,7 @@ export type StoreActions = {
     }) => ActionResult;
     updateProfile: (patch: Partial<BusinessProfile>) => ActionResult;
     applyTemplate: (templateId: string) => ActionResult;
-    loadDemoBusiness: () => void;
+    loadDemoBusiness: () => ActionResult;
     startFreshBusiness: () => Promise<ActionResult>;
     leaveDemo: () => void;
     restoreBackup: (backup: StoreState) => ActionResult;
@@ -1114,6 +1114,10 @@ export function DukaanStoreProvider({ children, initialIdentity = null, }: {
                     warning: 'Saved data could not be recovered. The original files have been preserved.',
                 });
                 setSyncError('Saved data could not be recovered. The original files have been preserved.');
+                // Initialization is finished (in memory, warning surfaced): without
+                // this the console would stay pre-hydrated forever and every store
+                // action — including the welcome banner's — would stay blocked.
+                setHydrated(true);
                 return;
             }
             if (cancelled)
@@ -1535,6 +1539,8 @@ export function DukaanStoreProvider({ children, initialIdentity = null, }: {
                 return { ok: true, added: accepted.length, rejected };
             },
             toggleProductStatus(productId) {
+                if (!stateRef.current.products.some((product) => product.id === productId))
+                    return { ok: false, error: 'Item not found.' };
                 setState((current) => ({
                     ...current,
                     products: current.products.map((product) => product.id === productId
@@ -1544,6 +1550,7 @@ export function DukaanStoreProvider({ children, initialIdentity = null, }: {
                         }
                         : product),
                 }));
+                return { ok: true };
             },
             recordSale({ lines, method, customerName, customerId }) {
                 const offlineError = offlineCollectionError(method, typeof navigator === 'undefined' || navigator.onLine !== false);
@@ -2822,10 +2829,11 @@ export function DukaanStoreProvider({ children, initialIdentity = null, }: {
             },
             loadDemoBusiness() {
                 if (stateRef.current.demoMode)
-                    return;
+                    return { ok: true };
                 persist.cancel();
                 realState.current = stateRef.current;
                 setState(buildSeedState());
+                return { ok: true };
             },
             restoreBackup(backup) {
                 const current = stateRef.current;

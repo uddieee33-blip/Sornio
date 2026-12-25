@@ -3,10 +3,9 @@
 import { useState } from 'react';
 import { Eye, EyeOff, ShieldCheck } from 'lucide-react';
 import { QRCodeCanvas } from 'qrcode.react';
+import { Field, FieldLabel } from '@/components/ui/Field';
+import { TextInput } from '@/components/ui/TextInput';
 import { maskAccountNumber } from '@/lib/upi';
-
-const inputClass = 'w-full rounded-xl border border-stone-200 bg-stone-50 px-3.5 py-3 text-sm text-stone-900 placeholder-stone-500 outline-hidden transition focus:border-portal/50 focus:ring-2 focus:ring-focus';
-const labelClass = 'mb-2 block text-xs font-semibold uppercase tracking-wide text-stone-600';
 
 type BankDetailsStepProps = {
   gstin: string;
@@ -44,26 +43,26 @@ export function BankDetailsStep({
       <p className="text-sm leading-relaxed text-stone-600">Add your collection details, or leave them blank and finish setup. Your business workspace is available either way.</p>
       <div className="grid gap-6 md:grid-cols-[1fr_auto]">
         <div className="space-y-4">
-          <div>
-            <label htmlFor="setup-upi-id" className={labelClass}>UPI ID (optional — add later)</label>
-            <input id="setup-upi-id" name="upiId" className={inputClass} type="text" autoCapitalize="none" autoComplete="off" spellCheck={false} maxLength={60}
+          <Field>
+            <FieldLabel htmlFor="setup-upi-id">UPI ID (optional — add later)</FieldLabel>
+            <TextInput id="setup-upi-id" name="upiId" type="text" autoCapitalize="none" autoComplete="off" spellCheck={false} maxLength={60}
               placeholder="businessname@okhdfcbank" value={upiId} onChange={(event) => onUpiIdChange(event.target.value)} />
-          </div>
+          </Field>
           <div className="grid gap-4 sm:grid-cols-2">
-            <div>
-              <label htmlFor="setup-bank-holder" className={labelClass}>Account holder</label>
-              <input id="setup-bank-holder" name="accountHolder" className={inputClass} type="text" autoComplete="name" maxLength={120}
+            <Field>
+              <FieldLabel htmlFor="setup-bank-holder">Account holder</FieldLabel>
+              <TextInput id="setup-bank-holder" name="accountHolder" type="text" autoComplete="name" maxLength={120}
                 placeholder={ownerName || 'Account holder name'} value={accountHolder} onChange={(event) => onAccountHolderChange(event.target.value)} />
-            </div>
-            <div>
-              <label htmlFor="setup-bank-name" className={labelClass}>Bank name</label>
-              <input id="setup-bank-name" name="bankName" className={inputClass} type="text" autoComplete="off" maxLength={80}
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="setup-bank-name">Bank name</FieldLabel>
+              <TextInput id="setup-bank-name" name="bankName" type="text" autoComplete="off" maxLength={80}
                 placeholder="HDFC Bank" value={bankName} onChange={(event) => onBankNameChange(event.target.value)} />
-            </div>
-            <div>
-              <label htmlFor="setup-bank-account" className={labelClass}>Account number</label>
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="setup-bank-account">Account number</FieldLabel>
               <div className="relative">
-                <input id="setup-bank-account" name="accountNumber" className={inputClass + ' pr-20'} type={showAccountNumber ? 'text' : 'password'} inputMode="numeric" autoComplete="off" maxLength={24}
+                <TextInput id="setup-bank-account" name="accountNumber" className="pr-20" type={showAccountNumber ? 'text' : 'password'} inputMode="numeric" autoComplete="off" maxLength={24}
                   placeholder="XXXXXXXXXXXX" value={accountNumber} onChange={(event) => onAccountNumberChange(event.target.value)} />
                 <button type="button" aria-controls="setup-bank-account" aria-pressed={showAccountNumber}
                   onClick={() => setShowAccountNumber((current) => !current)}
@@ -72,14 +71,18 @@ export function BankDetailsStep({
                   {showAccountNumber ? 'Hide' : 'Show'}
                 </button>
               </div>
-            </div>
-            <div>
-              <label htmlFor="setup-bank-ifsc" className={labelClass}>IFSC code</label>
-              <input id="setup-bank-ifsc" name="ifsc" className={inputClass} type="text" autoCapitalize="characters" autoComplete="off" maxLength={11}
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="setup-bank-ifsc">IFSC code</FieldLabel>
+              <TextInput id="setup-bank-ifsc" name="ifsc" type="text" autoCapitalize="characters" autoComplete="off" maxLength={11}
                 placeholder="HDFC0001234" value={ifsc} onChange={(event) => onIfscChange(event.target.value.toUpperCase())} />
-            </div>
+            </Field>
           </div>
-          <div><label htmlFor="setup-gstin" className={labelClass}>GSTIN (only if GST registered)</label><input id="setup-gstin" name="gstin" className={inputClass} maxLength={15} autoCapitalize="characters" autoComplete="off" placeholder="15-character GSTIN" value={gstin} onChange={event => onGstinChange(event.target.value.toUpperCase())} /><p className="mt-2 text-xs leading-relaxed text-stone-600">Optional. Your GSTIN will appear on printed invoices after you save.</p></div>
+          <Field>
+            <FieldLabel htmlFor="setup-gstin">GSTIN (only if GST registered)</FieldLabel>
+            <TextInput id="setup-gstin" name="gstin" maxLength={15} autoCapitalize="characters" autoComplete="off" placeholder="15-character GSTIN" value={gstin} onChange={event => onGstinChange(event.target.value.toUpperCase())} />
+            <p className="mt-2 text-xs leading-relaxed text-stone-600">Optional. Your GSTIN will appear on printed invoices after you save.</p>
+          </Field>
           <p className="text-xs leading-relaxed text-stone-600">Bank accounts are stored once, displayed masked (•••• last 4).</p>
           <div className="rounded-xl bg-emerald-500/[0.07] px-3.5 py-3 text-xs leading-relaxed text-emerald-700/90 ring-1 ring-inset ring-emerald-500/20">
             <ShieldCheck size={13} className="mr-1.5 inline" />

@@ -1136,6 +1136,7 @@
   "Installation requested. Finish the steps shown by your browser.": "Installation requested. Finish the steps shown by your browser.",
   "Interactive preview": "Interactive preview",
   "Internal code {{0}} minted for \"{{1}}\" — print it once and the counter can scan it.": "\"{{1}}\" ৰ বাবে মিন্ট কৰা আভ্যন্তৰীণ ক'ড {{0}} — ইয়াক এবাৰ প্ৰিন্ট কৰক আৰু কাউণ্টাৰে ইয়াক স্কেন কৰিব পাৰিব।",
+  "Internal code minted — print its label from the Scan Station.": "Internal code minted — print its label from the Scan Station.",
   "INV-{{0}}": "INV-{{0}}",
   "Invalid business records.": "Invalid business records.",
   "Invalid or oversized sync request.": "Invalid or oversized sync request.",
@@ -2747,5 +2748,6 @@
   "To keep your remaining access, stay on your current plan and let its period finish. Plans currently renew only when you pay again.": "আপোনাৰ বাকী থকা প্ৰৱেশাধিকাৰ বজাই ৰাখিবলৈ, আপোনাৰ বৰ্তমানৰ পৰিকল্পনাত থাকক আৰু ইয়াৰ ম্যাদ শেষ হ \"বলৈ দিয়ক। বৰ্তমান পৰিকল্পনাবোৰ কেৱল আপুনি পুনৰ পৰিশোধ কৰাৰ পিছতহে নবীকৰণ কৰা হয়।",
   "Trial ends": "বিচাৰ শেষ",
   "Windows 10/11 · 64-bit · WebView2 required. The preview needs internet and is unsigned. Fully offline working and LAN sync are in development.": "উইণ্ড 'জ 10/11 · 64-বিট · ৱেবভিউ2 প্ৰয়োজন। পূৰ্বদৰ্শনৰ বাবে ইণ্টাৰনেটৰ প্ৰয়োজন আৰু ই স্বাক্ষৰহীন। সম্পূৰ্ণৰূপে অফলাইন কাম কৰা আৰু LAN সিঙ্কৰ বিকাশ চলি আছে।",
-  "Windows desktop preview": "উইণ্ড 'জ ডেস্কটপ পূৰ্বদৰ্শন"
+  "Windows desktop preview": "উইণ্ড 'জ ডেস্কটপ পূৰ্বদৰ্শন",
+  "Preparing your workspace…": "Preparing your workspace…"
 }

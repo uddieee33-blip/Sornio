@@ -5,8 +5,10 @@ import { useLocaleRefresh } from '@/lib/i18n';
 import Link from 'next/link';
 import { Activity, AlertTriangle, Banknote, CheckCircle2, Coins, PiggyBank, TrendingUp, Wallet, Zap } from 'lucide-react';
 import { StatCard } from '@/components/ui/stat-card';
+import { PageHeader } from '@/components/ui/PageHeader';
 import { Card, CardTitle } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
+import { Message } from '@/components/ui/Message';
 import { DualAreaChart } from '@/components/charts/RevenueAreaChart';
 import { HBarList } from '@/components/charts/HBarList';
 import { formatCurrency, getAlerts } from '@/lib/business-data';
@@ -29,13 +31,11 @@ export default function DashboardPage() {
 
   return (
     <div className="p-4 sm:p-6 md:p-8">
-      <div className="mb-7 flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
-        <div>
-          <p className="text-[11px] font-bold uppercase tracking-[0.22em] text-brand-600">Owner Cockpit</p>
-          <h1 className="mt-2 font-display text-2xl font-bold tracking-tight text-stone-900 md:text-3xl">Business reality dashboard</h1>
-        </div>
-        <Badge tone="emerald" dot>Real data only</Badge>
-      </div>
+      <PageHeader
+        eyebrow="Owner Cockpit"
+        title="Business reality dashboard"
+        actions={<Badge tone={state.demoMode ? 'amber' : 'emerald'} dot>{state.demoMode ? 'Demo data' : 'Real data only'}</Badge>}
+      />
 
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
         <StatCard index={0} label="Revenue" value={formatCurrency(snapshot.revenue)} numeric={snapshot.revenue} format={formatCurrency} sensitive icon={Banknote} tone="emerald" spark={trendSeries(snapshot.revenue, 8, 0.2, 1)} />
@@ -109,22 +109,22 @@ export default function DashboardPage() {
           </div>
           <div className="space-y-3">
             {alerts.map((alert) => (
-              <div
+              <Message
                 key={alert.type}
-                className={`rounded-2xl border p-3.5 text-sm ${
-                  alert.tone === 'amber' ? 'border-amber-500/20 bg-amber-500/[0.07] text-amber-700' :
-                  alert.tone === 'red' ? 'border-red-500/20 bg-red-500/[0.07] text-red-700' :
-                  'border-sky-500/20 bg-sky-500/[0.07] text-sky-700'
-                }`}
+                tone={alert.tone === 'red' ? 'error' : alert.tone === 'amber' ? 'warning' : 'info'}
+                variant="card"
+                className="p-3.5"
               >
                 {alert.message}
-              </div>
+              </Message>
             ))}
             {alerts.length === 0 ? (
-              <div className="flex items-center gap-3 rounded-2xl border border-emerald-500/20 bg-emerald-500/[0.07] p-4 text-sm text-emerald-700">
-                <CheckCircle2 size={18} className="shrink-0 text-emerald-700" />
-                Nothing needs attention right now.
-              </div>
+              <Message tone="ok" variant="card" className="p-4">
+                <span className="flex items-center gap-3">
+                  <CheckCircle2 size={18} className="shrink-0 text-emerald-700" />
+                  Nothing needs attention right now.
+                </span>
+              </Message>
             ) : null}
           </div>
         </Card>

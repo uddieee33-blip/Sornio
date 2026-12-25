@@ -1136,6 +1136,7 @@
   "Installation requested. Finish the steps shown by your browser.": "Installation requested. Finish the steps shown by your browser.",
   "Interactive preview": "Interactive preview",
   "Internal code {{0}} minted for \"{{1}}\" — print it once and the counter can scan it.": "\"{{1}}\"ꯒꯤꯗꯃꯛ ꯃꯤꯟꯇ ꯇꯧꯔꯕꯥ ꯏꯟꯇꯔꯅꯦꯜ ꯀꯣꯗ {{0}} — ꯃꯁꯤ ꯑꯃꯨꯛ ꯍꯟꯅꯥ ꯄ꯭ꯔꯤꯟꯇ ꯇꯧꯕꯥ ꯌꯥꯏ ꯑꯃꯁꯨꯡ ꯀꯥꯎꯟꯇꯔꯅꯥ ꯃꯁꯤ ꯁ꯭ꯀꯦꯟ ꯇꯧꯕꯥ ꯌꯥꯏ꯫",
+  "Internal code minted — print its label from the Scan Station.": "Internal code minted — print its label from the Scan Station.",
   "INV-{{0}}": "ꯑꯥꯏ.ꯑꯦꯟ.ꯚꯤ.-{{0}}",
   "Invalid business records.": "Invalid business records.",
   "Invalid or oversized sync request.": "Invalid or oversized sync request.",
@@ -2747,5 +2748,6 @@
   "To keep your remaining access, stay on your current plan and let its period finish. Plans currently renew only when you pay again.": "ꯅꯍꯥꯛꯀꯤ ꯍꯧꯖꯤꯛ ꯂꯩꯔꯤꯕ ꯊꯧꯔꯥꯡ ꯑꯗꯨ ꯊꯝꯅꯕ, ꯅꯍꯥꯛꯀꯤ ꯍꯧꯖꯤꯛ ꯂꯩꯔꯤꯕ ꯊꯧꯔꯥꯡ ꯑꯗꯨꯗ ꯂꯦꯞꯊꯣꯛꯎ ꯑꯃꯁꯨꯡ ꯃꯁꯤꯒꯤ ꯃꯇꯝ ꯑꯗꯨ ꯂꯣꯏꯁꯤꯟꯕꯤꯌꯨ ꯫ ꯅꯍꯥꯛꯅ ꯑꯃꯨꯛ ꯍꯟꯅ ꯄꯤꯔꯛꯄ ꯃꯇꯝꯗꯈꯛꯇꯗ ꯊꯧꯔꯥꯡꯁꯤꯡ ꯍꯧꯖꯤꯛ ꯑꯃꯨꯛ ꯍꯟꯅ ꯁꯦꯝꯖꯤꯟ-ꯁꯥꯖꯤꯟ ꯇꯧꯋꯤ ꯫",
   "Trial ends": "ꯋꯥꯌꯦꯜ ꯂꯣꯏꯁꯤꯜꯂꯛꯏ",
   "Windows 10/11 · 64-bit · WebView2 required. The preview needs internet and is unsigned. Fully offline working and LAN sync are in development.": "ꯋꯤꯟꯗꯣꯖ 10/11 · 64-ꯕꯤꯠ · ꯋꯦꯕꯚꯤꯌꯨ2 ꯃꯊꯧ ꯇꯥꯏ ꯫ ꯄ ꯭ ꯔꯤꯚ ꯭ ꯌꯨ ꯑꯁꯤ ꯏꯟꯇꯔꯅꯦꯠ ꯃꯊꯧ ꯇꯥꯏ ꯑꯃꯁꯨꯡ ꯈꯨꯠꯌꯦꯛ ꯄꯤꯗꯕꯅꯤ ꯫ ꯃꯄꯨꯡꯐꯥꯅ ꯑꯣꯐꯂꯥꯏꯟꯗ ꯊꯕꯛ ꯇꯧꯕ ꯑꯃꯁꯨꯡ ꯂꯦꯟ ꯁꯤꯟꯛ ꯇꯧꯕ ꯑꯁꯤ ꯆꯥꯎꯈꯠꯂꯛꯂꯤ ꯫",
-  "Windows desktop preview": "ꯋꯤꯟꯗꯣꯁꯀꯤ ꯗꯦꯁ ꯭ ꯀ ꯭ ꯇꯞ ꯄ ꯭ ꯔꯤꯚ ꯭ ꯌꯨ"
+  "Windows desktop preview": "ꯋꯤꯟꯗꯣꯁꯀꯤ ꯗꯦꯁ ꯭ ꯀ ꯭ ꯇꯞ ꯄ ꯭ ꯔꯤꯚ ꯭ ꯌꯨ",
+  "Preparing your workspace…": "Preparing your workspace…"
 }

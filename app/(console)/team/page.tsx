@@ -19,8 +19,9 @@ import { Check, Minus, ShieldCheck, Store, Users } from 'lucide-react';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { Card, CardTitle } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
+import { DataTable, type DataTableColumn } from '@/components/ui/DataTable';
 import { TeamManager } from '@/components/team/team-manager';
-import { PERMISSION_LABELS, PERMISSIONS, ROLES, ROLE_DESCRIPTIONS, ROLE_LABELS, can } from '@/lib/security/rbac';
+import { PERMISSION_LABELS, PERMISSIONS, ROLES, ROLE_DESCRIPTIONS, ROLE_LABELS, can, type Permission } from '@/lib/security/rbac';
 import { usePortal } from '@/lib/portals/portal-provider';
 import { PORTAL_ICONS } from '@/lib/portals/icons';
 import { disabledModules } from '@/lib/portals/registry';
@@ -34,6 +35,26 @@ export default function TeamPage() {
   // Driven by the engine's own list, so nothing can be added to one and missed
   // in the other.
   const permissionKeys = [...PERMISSIONS];
+  const permissionColumns: DataTableColumn<Permission>[] = [
+    {
+      header: <>Capability</>,
+      cell: (permission) => <span className="font-medium text-stone-700">{PERMISSION_LABELS[permission]}</span>,
+    },
+    ...ROLES.map((role) => ({
+      header: <>{ROLE_LABELS[role].replace(' (read-only)', '')}</>,
+      align: 'center' as const,
+      cell: (permission: Permission) => (
+        <span className="flex justify-center">
+          <span className="sr-only">{can(role, permission) ? 'Active' : 'Inactive'}</span>
+          {can(role, permission) ? (
+            <Check size={16} className="text-emerald-700" aria-hidden="true" />
+          ) : (
+            <Minus size={14} className="text-stone-600" aria-hidden="true" />
+          )}
+        </span>
+      ),
+    })),
+  ];
 
   return (
     <div className="mx-auto max-w-6xl p-4 sm:p-6 md:p-8">
@@ -106,36 +127,13 @@ export default function TeamPage() {
             Source of truth: lib/security/rbac.ts
           </Badge>
         </div>
-        <div className="overflow-x-auto rounded-2xl border border-stone-200">
-          <table className="min-w-full text-left text-sm">
-            <thead className="bg-stone-50 text-[11px] uppercase tracking-wide text-stone-600">
-              <tr>
-                <th className="px-4 py-3 font-semibold">Capability</th>
-                {ROLES.map((role) => (
-                  <th key={role} className="px-4 py-3 text-center font-semibold">
-                    {ROLE_LABELS[role].replace(' (read-only)', '')}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {permissionKeys.map((permission) => (
-                <tr key={permission} className="border-t border-stone-200 transition hover:bg-stone-50">
-                  <td className="px-4 py-3 font-medium text-stone-700">{PERMISSION_LABELS[permission]}</td>
-                  {ROLES.map((role) => (
-                    <td key={role} className="px-4 py-3 text-center">
-                      {can(role, permission) ? (
-                        <Check size={16} className="mx-auto text-emerald-700" />
-                      ) : (
-                        <Minus size={14} className="mx-auto text-stone-600" />
-                      )}
-                    </td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <DataTable
+          caption={<>Permissions matrix</>}
+          columns={permissionColumns}
+          rows={permissionKeys}
+          rowKey={(permission) => permission}
+          rowClassName={() => 'transition hover:bg-stone-50'}
+        />
         <p className="mt-4 flex items-center gap-2 rounded-2xl border border-brand-500/20 bg-brand-500/[0.06] p-3.5 text-xs leading-relaxed text-brand-700">
           <Users size={14} className="shrink-0" />
           With sync connected, the owner hands out roles from the console above: each invited teammate signs in with their own

@@ -1136,6 +1136,7 @@
   "Installation requested. Finish the steps shown by your browser.": "Installation requested. Finish the steps shown by your browser.",
   "Interactive preview": "Interactive preview",
   "Internal code {{0}} minted for \"{{1}}\" — print it once and the counter can scan it.": "اندروني ڪوڊ {{0}} \"{{1}}\" لاءِ ٺهيل آهي — ان کي هڪ ڀيرو پرنٽ ڪريو ۽ ڪائونٽر ان کي اسڪين ڪري سگهي ٿو.",
+  "Internal code minted — print its label from the Scan Station.": "Internal code minted — print its label from the Scan Station.",
   "INV-{{0}}": "INV-{{0}}",
   "Invalid business records.": "Invalid business records.",
   "Invalid or oversized sync request.": "Invalid or oversized sync request.",
@@ -2747,5 +2748,6 @@
   "To keep your remaining access, stay on your current plan and let its period finish. Plans currently renew only when you pay again.": "پنھنجی باقی رسائی کی برقرار رکڻ لاء، پنھنجی موجودہ منصوبی تی رہو ۽ ان جی مدت کی ختم ٿیڻ ڏیو۔ منصوبا فی الحال صرف ان وقت تجدید ڪیا ویا آھن جڏھن توہان وری ادا ڪیو",
   "Trial ends": "آزمائش ختم ٿی",
   "Windows 10/11 · 64-bit · WebView2 required. The preview needs internet and is unsigned. Fully offline working and LAN sync are in development.": "Windows 10/11 · 64-بٽ · ویب ویو 2 جی ضرورت آھی۔ پری ویو کی انٽرنیٽ جی ضرورت آھی ۽ ان تی دستخط نہ آھی۔ مڪمل طئور تی آف لائن ڪم ڪرڻ ۽ LAN مطابقت ترقی ۾ آھن",
-  "Windows desktop preview": "ونڊوز ڊیسڪ ٽاپ پریو"
+  "Windows desktop preview": "ونڊوز ڊیسڪ ٽاپ پریو",
+  "Preparing your workspace…": "Preparing your workspace…"
 }

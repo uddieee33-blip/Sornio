@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useId, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { QRCodeCanvas } from 'qrcode.react';
 import {
@@ -23,6 +23,10 @@ import {
 } from 'lucide-react';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
+import { Field, FieldLabel } from '@/components/ui/Field';
+import { Message } from '@/components/ui/Message';
+import { Select } from '@/components/ui/Select';
+import { TextInput } from '@/components/ui/TextInput';
 import { formatInvoiceAmount as formatCurrency, invoiceBalance } from '@/lib/invoices';
 import type { Invoice, PaymentMethod } from '@/lib/models/billing';
 import { buildUpiDeepLink, isValidUpiId, maskAccountNumber, paymentReference } from '@/lib/upi';
@@ -63,10 +67,6 @@ const METHOD_META: Record<PaymentMethod, { icon: typeof Banknote; hint: string; 
     active: 'border-stone-400/50 bg-stone-500/[0.10] shadow-glow-sm',
   },
 };
-
-const inputClass =
-  'w-full rounded-xl border border-stone-200 bg-stone-50 px-3 py-2.5 text-sm text-stone-900 placeholder-stone-500 outline-hidden transition focus:border-portal/50 focus:ring-2 focus:ring-focus';
-const labelClass = 'mb-2 block text-[11px] font-bold uppercase tracking-[0.14em] text-stone-600';
 
 async function copyText(value: string): Promise<void> {
   try {
@@ -139,6 +139,7 @@ export function CollectPaymentPanel({
   onDone?: () => void;
 }) {
   const { locale } = useI18n();
+  const fieldId = useId();
   const { state, actions } = useDukaanStore();
   const due = invoiceBalance(invoice, state.paymentRecords);
   const [method, setMethod] = useState<PaymentMethod>(
@@ -368,15 +369,15 @@ export function CollectPaymentPanel({
                       <Download size={13} /> Save QR
                     </button>
                   </div>
-                  <div className="mt-4">
-                    <span className={labelClass}>UPI transaction ref (optional)</span>
-                    <input
+                  <Field className="mt-4">
+                    <FieldLabel htmlFor={`${fieldId}-upi-ref`}>UPI transaction ref (optional)</FieldLabel>
+                    <TextInput
+                      id={`${fieldId}-upi-ref`}
                       value={upiRef}
                       onChange={(e) => setUpiRef(e.target.value)}
                       placeholder="12-digit UPI ref from the customer's app"
-                      className={inputClass}
                     />
-                  </div>
+                  </Field>
                 </div>
               </div>
             ) : (
@@ -394,42 +395,44 @@ export function CollectPaymentPanel({
               Swipe or tap on your PoS machine first, then note just enough here to match the settlement later.
             </p>
             <div className="mt-4 grid gap-3 md:grid-cols-2">
-              <div>
-                <span className={labelClass}>Payer name</span>
-                <input value={card.name} onChange={(e) => setCard({ ...card, name: e.target.value })} className={inputClass} />
-              </div>
-              <div>
-                <span className={labelClass}>Payer phone</span>
-                <input value={card.phone} onChange={(e) => setCard({ ...card, phone: e.target.value })} placeholder="+91 …" className={inputClass} />
-              </div>
-              <div>
-                <span className={labelClass}>Card network</span>
-                <select value={card.network} onChange={(e) => setCard({ ...card, network: e.target.value })} className={inputClass}>
+              <Field>
+                <FieldLabel htmlFor={`${fieldId}-payer-name`}>Payer name</FieldLabel>
+                <TextInput id={`${fieldId}-payer-name`} value={card.name} onChange={(e) => setCard({ ...card, name: e.target.value })} />
+              </Field>
+              <Field>
+                <FieldLabel htmlFor={`${fieldId}-payer-phone`}>Payer phone</FieldLabel>
+                <TextInput id={`${fieldId}-payer-phone`} value={card.phone} onChange={(e) => setCard({ ...card, phone: e.target.value })} placeholder="+91 …" />
+              </Field>
+              <Field>
+                <FieldLabel htmlFor={`${fieldId}-card-network`}>Card network</FieldLabel>
+                <Select id={`${fieldId}-card-network`} value={card.network} onChange={(e) => setCard({ ...card, network: e.target.value })}>
                   {['RuPay', 'Visa', 'Mastercard', 'Amex', 'Other'].map((network) => (
                     <option key={network} value={network}>{network}</option>
                   ))}
-                </select>
-              </div>
-              <div>
-                <span className={labelClass}>Last 4 digits *</span>
-                <input
+                </Select>
+              </Field>
+              <Field>
+                <FieldLabel htmlFor={`${fieldId}-card-last4`}>Last 4 digits *</FieldLabel>
+                <TextInput
+                  id={`${fieldId}-card-last4`}
                   value={card.last4}
                   onChange={(e) => setCard({ ...card, last4: e.target.value.replace(/\D/g, '').slice(0, 4) })}
                   placeholder="••••  ••••  ••••  1234"
                   inputMode="numeric"
-                  className={`${inputClass} font-mono tracking-[0.2em]`}
+                  className="font-mono tracking-[0.2em]"
                 />
-              </div>
+              </Field>
             </div>
-            <div className="mt-3">
-              <span className={labelClass}>Auth code / RRN from the PoS slip *</span>
-              <input
+            <Field className="mt-3">
+              <FieldLabel htmlFor={`${fieldId}-card-reference`}>Auth code / RRN from the PoS slip *</FieldLabel>
+              <TextInput
+                id={`${fieldId}-card-reference`}
                 value={card.reference}
                 onChange={(e) => setCard({ ...card, reference: e.target.value.toUpperCase() })}
                 placeholder="e.g. 123456 or RRN 402118…"
-                className={`${inputClass} font-mono`}
+                className="font-mono"
               />
-            </div>
+            </Field>
             <p className="mt-3.5 flex items-start gap-2 rounded-xl border border-violet-500/20 bg-white/70 p-3 text-xs leading-relaxed text-violet-900">
               <ShieldCheck size={15} className="mt-0.5 shrink-0" />
               <span>Never type the full card number, expiry, or CVV here — cards settle through your PoS machine, and Sornio only keeps the traceable reference.</span>
@@ -481,15 +484,16 @@ export function CollectPaymentPanel({
                     </div>
                   </div>
                 </div>
-                <div className="mt-3.5">
-                  <span className={labelClass}>UTR / transaction reference *</span>
-                  <input
+                <Field className="mt-3.5">
+                  <FieldLabel htmlFor={`${fieldId}-utr`}>UTR / transaction reference *</FieldLabel>
+                  <TextInput
+                    id={`${fieldId}-utr`}
                     value={utr}
                     onChange={(e) => setUtr(e.target.value.toUpperCase())}
                     placeholder="Paste the 12–22 character UTR the customer shows you"
-                    className={`${inputClass} font-mono`}
+                    className="font-mono"
                   />
-                </div>
+                </Field>
               </>
             ) : (
               <SetupNudge what="Your bank account details" />
@@ -503,11 +507,12 @@ export function CollectPaymentPanel({
               <Banknote size={16} className="text-emerald-700" /> Count the cash
             </p>
             <div className="mt-4 grid gap-4 md:grid-cols-2">
-              <div>
-                <span className={labelClass}>Cash received</span>
+              <Field>
+                <FieldLabel htmlFor={`${fieldId}-cash-received`}>Cash received</FieldLabel>
                 <div className="relative">
-                  <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm font-bold text-stone-600">₹</span>
-                  <input
+                  <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm font-bold text-stone-600" aria-hidden="true">₹</span>
+                  <TextInput
+                    id={`${fieldId}-cash-received`}
                     type="number"
                     aria-label="Cash received"
                     inputMode="decimal"
@@ -515,7 +520,7 @@ export function CollectPaymentPanel({
                     step="0.01"
                     value={tendered}
                     onChange={(e) => setTendered(e.target.value)}
-                    className={`${inputClass} pl-8 font-semibold tabular-nums`}
+                    className="pl-8 font-semibold tabular-nums"
                   />
                 </div>
                 <div className="mt-2.5 flex flex-wrap gap-1.5">
@@ -533,7 +538,7 @@ export function CollectPaymentPanel({
                     </button>
                   ))}
                 </div>
-              </div>
+              </Field>
               <div className="flex flex-col justify-center rounded-2xl bg-white p-4 ring-1 ring-inset ring-stone-200">
                 <div className="flex items-center justify-between text-sm">
                   <span className="text-stone-600">Bill</span>
@@ -556,8 +561,8 @@ export function CollectPaymentPanel({
       </div>
 
       {error ? (
-        <div className="animate-collect-panel mt-4 rounded-xl bg-red-500/10 px-3.5 py-2.5 text-sm text-red-700 ring-1 ring-inset ring-red-500/20">
-          <p>{error}</p>
+        <Message tone="error" className="animate-collect-panel mt-4">
+          <span>{error}</span>
           {errorCode === 'collection-limit' && method !== 'Cash' ? (
             <div className="mt-2.5 flex flex-wrap gap-2">
               <button
@@ -579,7 +584,7 @@ export function CollectPaymentPanel({
               </Link>
             </div>
           ) : null}
-        </div>
+        </Message>
       ) : null}
 
       <div className="mt-5 flex flex-wrap items-center justify-between gap-3">

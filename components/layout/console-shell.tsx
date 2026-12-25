@@ -68,7 +68,7 @@ function ConsoleFrame({ children, identity }: { children: ReactNode; identity: R
         <DemoBanner />
         <PlanBanner />
         <MobileNav open={mobileMenuOpen} onClose={closeMobileMenu} identity={identity} />
-        <main id="main" className="mobile-content-space min-w-0 flex-1">
+        <main id="main" className="console-main mobile-content-space min-w-0 flex-1">
           <PortalGate><RouteTransition>{children}</RouteTransition></PortalGate>
         </main>
         <MobileBottomNav menuOpen={mobileMenuOpen} onOpenMenu={openMobileMenu} />

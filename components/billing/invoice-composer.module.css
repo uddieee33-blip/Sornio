@@ -13,8 +13,8 @@
   .line { background: rgb(var(--c-page) / .55); }
   .line legend { max-width: 100%; overflow-wrap: anywhere; }
   .line:focus-within { border-color: rgb(var(--c-brand-500)); }
-  .totals { overflow-wrap: anywhere; }
-  .totals dd { text-align: end; }
+  .totals { overflow-wrap: normal; }
+  .totals dd { text-align: end; white-space: nowrap; }
   .totals dl > div:last-child { font-size: 1.25rem; line-height: 1.5; }
 
   /* A narrow console stays stacked even on a wide monitor. */
