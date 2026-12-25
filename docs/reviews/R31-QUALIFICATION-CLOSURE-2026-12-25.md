@@ -180,12 +180,20 @@ infrastructure / macOS runner capacity, not a product defect**:
   `docs/reviews/R31-DELIVERY.md` only), so mobile inputs are byte-identical between the
   green predecessor and this head.
 
-**Targeted rerun:** one justified rerun of the failed jobs only was requested
-2026-12-25 (`gh run rerun 51656177400 --failed` → attempt 2, same `cd370a51` head).
-Its outcome is recorded in the PR #239 closure comment accompanying this report; until
-it completes, the exact-head iOS gate remains **infra-blocked, not failed**. No code
-was changed for this. Simulator success (if the rerun passes) still does not equal
-physical iPhone/iPad testing (§8).
+**Targeted rerun (the single rerun permitted by the brief):** `gh run rerun
+51656177400 --failed` on 2026-12-25 → attempt 2, same `cd370a51` head, no code change.
+Final attempt-2 matrix (completed 2026-12-25T08:29:44Z): **7 of 8 jobs SUCCESS** at the
+exact head — contracts (carried over), Android (carried over), headless (carried over),
+**iOS simulator compile SUCCESS** (runner acquired after ~10 min queue), iPhone simulator
+acceptance SUCCESS, iPad simulator acceptance SUCCESS, iPad interactive acceptance
+SUCCESS. The sole exception, **iPhone interactive acceptance, was again cancelled without
+ever acquiring a runner** (job 159983287622, identical annotations: *"not acquired by
+Runner of type hosted even after multiple attempts"* + macOS capacity notice; zero steps).
+No second rerun was performed, per the brief's at-most-one constraint. Classification is
+therefore final: **infrastructure (macOS runner capacity), conclusively not a product or
+compilation defect** — the identical code compiles and runs on the same workflow at this
+head, and the one remaining job passed at the parent commit with byte-identical mobile
+inputs. Simulator success still does not equal physical iPhone/iPad testing (§10).
 
 ## 6. Managed Neon qualification (§5 of the brief)
 
@@ -328,9 +336,10 @@ expired recovery code on a real mailbox, physical-device interruption.
 
 - **ENGINEERING REVIEW: CONDITIONAL** — at exact head `cd370a51`, all executable
   gates pass (Windows installed lifecycle/upgrade/GST/scale, Core CI, browser
-  push+PR, disposable PG, mobile contracts/Android/headless; iOS attempt 1 was
-  infra-cancelled with identical mobile inputs green at the parent, attempt 2
-  recorded on PR #239). Conditional on the external gates in §6/§10, which are
+  push+PR, disposable PG, mobile 7 of 8 jobs on attempt 2 — the remaining
+  iPhone-interactive job was infra-cancelled without acquiring a runner, with
+  identical mobile inputs green at the parent; see §5). Conditional on the
+  external gates in §6/§10, which are
   not engineering failures but are not passed either.
 - **MERGE READINESS: NO-GO** — for merging the R31 stack into current `main` as-is:
   25 simulated conflicts incl. the shared Windows harness, plus auto-merged
