@@ -1,6 +1,16 @@
 import { allocationForTender, classifyPayments, parsePaymentParts } from './payments';
 import { ReplicationError, type Envelope } from './types';
-import { CloudStore, tenantKey, type CustomerRow, type InventoryRow, type InvoiceRow, type PendingRetail } from './store';
+import { CloudStore, tenantKey, type CustomerRow, type CustomerStatementLine, type InventoryRow, type InvoiceRow, type PendingRetail } from './store';
+
+/** The same projector that mutates memory identifies the exact durable writes.
+ * Do not infer a second write set from the untrusted envelope at the SQL layer. */
+export type ProjectionDelta = {
+  invoice?: InvoiceRow;
+  inventory?: Iterable<InventoryRow>;
+  customer?: CustomerRow;
+  statement?: { customerId: string; line: CustomerStatementLine };
+  pendingRetail?: { kind: 'remove'; invoiceId: string } | { kind: 'upsert'; row: PendingRetail };
+};
 
 const MAX = 9_000_000_000_000n;
 
@@ -42,15 +52,15 @@ function completeInvoice(row: InvoiceRow, cash: bigint, digital: bigint, credit:
   row.allocation = 'posted';
 }
 
-function applyPendingToInvoice(store: CloudStore, envelope: Envelope, row: InvoiceRow): void {
+function applyPendingToInvoice(store: CloudStore, envelope: Envelope, row: InvoiceRow): boolean {
   const pending = store.pendingRetail.get(tenantKey(envelope.businessId, row.invoiceId));
-  if (!pending) return;
+  if (!pending) return false;
   const classified = classifyPayments(pending.payments, row.totalPaise, row.customerId);
   completeInvoice(row, classified.cashPaise, classified.digitalPaise, classified.customerCreditPaise, pending.retailOperationId);
-  store.pendingRetail.delete(tenantKey(envelope.businessId, row.invoiceId));
+  return store.pendingRetail.delete(tenantKey(envelope.businessId, row.invoiceId));
 }
 
-function applyInvoice(store: CloudStore, envelope: Envelope): void {
+function applyInvoice(store: CloudStore, envelope: Envelope): ProjectionDelta {
   const payload = record(envelope.payload) ? envelope.payload : {};
   const invoice = record(payload.invoice) ? payload.invoice : payload;
   const total = integer(invoice.totalPaise, 'Invoice total');
@@ -77,7 +87,8 @@ function applyInvoice(store: CloudStore, envelope: Envelope): void {
     tender: tender as InvoiceRow['tender'],
   };
   store.invoices.set(tenantKey(envelope.businessId, invoiceId), row);
-  if (!seed.complete) applyPendingToInvoice(store, envelope, row);
+  const pendingRemoved = !seed.complete && applyPendingToInvoice(store, envelope, row);
+  const inventory = new Set<InventoryRow>();
   const lines = Array.isArray(invoice.lines) ? invoice.lines : [];
   for (const line of lines) {
     if (!record(line) || typeof line.productId !== 'string') continue;
@@ -88,10 +99,12 @@ function applyInvoice(store: CloudStore, envelope: Envelope): void {
     if (next < 0n) throw new ReplicationError('INVALID_ENVELOPE', 'Inventory projection would go negative.');
     existing.quantityMilli = next;
     existing.updatedAtIso = envelope.occurredAtIso;
+    inventory.add(existing);
   }
+  return { invoice: row, inventory, pendingRetail: pendingRemoved ? { kind: 'remove', invoiceId } : undefined };
 }
 
-function retailInvoiceId(payload: Record<string, unknown>, envelope: Envelope): string {
+function retailInvoiceId(payload: Record<string, unknown>): string {
   const receipt = record(payload.receipt) ? payload.receipt : payload;
   const data = record(receipt.data) ? receipt.data : {};
   const invoice = record(data.invoice) ? data.invoice : null;
@@ -108,13 +121,13 @@ function retailInvoiceId(payload: Record<string, unknown>, envelope: Envelope): 
   return invoiceId;
 }
 
-function applyRetailSale(store: CloudStore, envelope: Envelope): void {
+function applyRetailSale(store: CloudStore, envelope: Envelope): ProjectionDelta {
   const payload = record(envelope.payload) ? envelope.payload : {};
   const receipt = record(payload.receipt) ? payload.receipt : payload;
   const kind = typeof receipt.kind === 'string' ? receipt.kind : envelope.eventType;
-  if (kind !== 'sale' && kind !== 'retail.sale') return;
+  if (kind !== 'sale' && kind !== 'retail.sale') return {};
   const data = record(receipt.data) ? receipt.data : {};
-  const invoiceId = retailInvoiceId(payload, envelope);
+  const invoiceId = retailInvoiceId(payload);
   const payments = data.payments;
   parsePaymentParts(payments);
   const existing = store.invoices.get(tenantKey(envelope.businessId, invoiceId));
@@ -131,7 +144,7 @@ function applyRetailSale(store: CloudStore, envelope: Envelope): void {
       throw new ReplicationError('CONFLICT', 'A different retail receipt already targets this invoice.');
     }
     store.pendingRetail.set(tenantKey(envelope.businessId, invoiceId), pending);
-    return;
+    return { pendingRetail: { kind: 'upsert', row: pending } };
   }
   if (existing.tender !== 'retail') {
     throw new ReplicationError('CONFLICT', 'A non-retail invoice cannot take retail payment parts.');
@@ -145,12 +158,13 @@ function applyRetailSale(store: CloudStore, envelope: Envelope): void {
     ) {
       throw new ReplicationError('CONFLICT', 'Linked payment totals disagree with the invoice.');
     }
-    return;
+    return {};
   }
   completeInvoice(existing, classified.cashPaise, classified.digitalPaise, classified.customerCreditPaise, envelope.operationId);
+  return { invoice: existing };
 }
 
-function applyCustomer(store: CloudStore, envelope: Envelope): void {
+function applyCustomer(store: CloudStore, envelope: Envelope): ProjectionDelta {
   const payload = record(envelope.payload) ? envelope.payload : {};
   const kind = typeof payload.kind === 'string' ? payload.kind : envelope.eventType;
   const value = record(payload.value) ? payload.value : payload;
@@ -169,16 +183,16 @@ function applyCustomer(store: CloudStore, envelope: Envelope): void {
       lastActivityIso: envelope.occurredAtIso,
     };
     store.customers.set(tenantKey(envelope.businessId, id), row);
-    return;
+    return { customer: row };
   }
   if (kind === 'credit.posted' || kind === 'credit.linked') {
     const customerId = typeof value.customerId === 'string' ? value.customerId : '';
-    if (!customerId) return;
+    if (!customerId) return {};
     const amount = integer(value.amountPaise, 'Credit amount');
     const creditKind = typeof value.kind === 'string' ? value.kind : kind;
     const delta = creditKind === 'repayment' || creditKind === 'write_off' ? -amount : amount;
     const direction: 'debit' | 'credit' = delta < 0n ? 'credit' : 'debit';
-    bumpCustomer(
+    return bumpCustomer(
       store,
       envelope.businessId,
       customerId,
@@ -190,12 +204,13 @@ function applyCustomer(store: CloudStore, envelope: Envelope): void {
       typeof value.balancePaise === 'string' ? integer(value.balancePaise, 'Balance', true) : null,
     );
   }
+  return {};
 }
 
-function applyInventory(store: CloudStore, envelope: Envelope): void {
+function applyInventory(store: CloudStore, envelope: Envelope): ProjectionDelta {
   const payload = record(envelope.payload) ? envelope.payload : {};
   const product = record(payload.product) ? payload.product : payload;
-  if (typeof product.id !== 'string') return;
+  if (typeof product.id !== 'string') return {};
   const qty = integer(product.stockMilli ?? product.quantityMilli ?? 0, 'Stock');
   const row: InventoryRow = {
     productId: product.id,
@@ -206,6 +221,7 @@ function applyInventory(store: CloudStore, envelope: Envelope): void {
     updatedAtIso: envelope.occurredAtIso,
   };
   store.inventory.set(tenantKey(envelope.businessId, product.id), row);
+  return { inventory: [row] };
 }
 
 function bumpCustomer(
@@ -218,7 +234,7 @@ function bumpCustomer(
   direction: 'debit' | 'credit',
   narrative: string,
   absolute: bigint | null,
-): void {
+): ProjectionDelta {
   const key = tenantKey(businessId, customerId);
   const current = store.customers.get(key) ?? {
     customerId,
@@ -233,20 +249,22 @@ function bumpCustomer(
   if (name && name !== customerId) current.name = name;
   store.customers.set(key, current);
   const lines = store.statements.get(key) ?? [];
-  lines.push({
+  const line: CustomerStatementLine = {
     id: `${customerId}-stmt-${lines.length + 1}`,
     occurredAtIso: at,
     narrative,
     amountPaise: delta < 0n ? -delta : delta,
     direction,
-  });
+  };
+  lines.push(line);
   store.statements.set(key, lines);
+  return { customer: current, statement: { customerId, line } };
 }
 
-export function projectEvent(store: CloudStore, envelope: Envelope): void {
-  if (envelope.stream === 'billing') applyInvoice(store, envelope);
-  else if (envelope.stream === 'retail') applyRetailSale(store, envelope);
-  else if (envelope.stream === 'customer') applyCustomer(store, envelope);
-  else if (envelope.stream === 'inventory') applyInventory(store, envelope);
-  else throw new ReplicationError('INVALID_ENVELOPE', 'Unknown stream identity.');
+export function projectEvent(store: CloudStore, envelope: Envelope): ProjectionDelta {
+  if (envelope.stream === 'billing') return applyInvoice(store, envelope);
+  if (envelope.stream === 'retail') return applyRetailSale(store, envelope);
+  if (envelope.stream === 'customer') return applyCustomer(store, envelope);
+  if (envelope.stream === 'inventory') return applyInventory(store, envelope);
+  throw new ReplicationError('INVALID_ENVELOPE', 'Unknown stream identity.');
 }

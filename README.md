@@ -1,6 +1,6 @@
-# DukaanOS
+# Sornio
 
-An operating system for small Indian businesses — kirana stores, cafes, gyms, salons, boutiques, electronics shops and service studios. DukaanOS gives each of them **their own console**: the same engine underneath, shaped by the business type on top, built around a transaction-driven financial engine where every number is derived from recorded activity.
+An operating system for small Indian businesses — kirana stores, cafes, gyms, salons, boutiques, electronics shops and service studios. Sornio gives each of them **their own console**: the same engine underneath, shaped by the business type on top, built around a transaction-driven financial engine where every number is derived from recorded activity.
 
 A gym owner never sees a stock shelf. A kirana owner is never asked to chase memberships. A cafe owner never meets a stylist day-book. That is the whole point of a portal.
 
@@ -9,17 +9,19 @@ A gym owner never sees a stock shelf. A kirana owner is never asked to chase mem
 - **Next.js 16** (App Router) + **React 19**
 - **TypeScript**, twice: the 6.x JavaScript API that the lint rules and the build read, and the 7.x native compiler run beside it — [why](#two-type-checks-not-one), below
 - **Tailwind CSS 4**, still driven by `tailwind.config.ts` through `@config` so paints and motion tokens keep one source of truth
-- **Supabase** (Postgres + Auth) for persistence and multi-tenant row-level security
+- **Neon** (Postgres + Auth) for persistence and multi-tenant row-level security
 
 ## Getting started
 
+Use Node 24 and Python 3 for local development and verification.
+
 ```bash
-npm install
-cp .env.example .env.local   # then fill in your Supabase credentials
+npm ci
+cp .env.example .env.local   # leave hosted credentials unset for the development demo
 npm run dev                  # http://localhost:3000
 ```
 
-Apply the database schema to your Supabase project with `supabase/schema.sql`.
+For hosted testing, follow the [isolated Neon staging guide](neon/README.md). Do not use production credentials for local development.
 
 ## Portals — one engine, one console per business type
 
@@ -45,7 +47,7 @@ Each blueprint defines six things, and every screen reads them through `usePorta
 5. **Accent** — the console's colour, applied through CSS custom properties.
 6. **`excluded`** — a plain statement of what was left out and how to get it back. Shown in the UI, next to the modules that were dropped.
 
-**How it is enforced (security).** The portal is stored in an `httpOnly`, `SameSite=Lax` cookie (`dukaan.portal`) that only `POST /api/portal` can write. That endpoint accepts a template id from the shipped list (never a portal id), is CSRF-protected by the edge proxy's double-submit token, rate-limited on its own tight bucket, and requires an owner/manager role when a real session exists. The edge proxy (`proxy.ts`, step 5) refuses any safe request for a module the portal does not carry and redirects it to `/home?locked=<module>`, where the cockpit explains what happened; a client gate covers the same rule for the moment before a cookie is re-issued. A portal value can therefore only ever *hide* a module — it can never unlock one.
+**How it is enforced (security).** The portal is stored in an `httpOnly` cookie (`dukaan.portal`) that only `POST /api/portal` can write; its `SameSite`/`Secure`/`Partitioned` shape is decided per request by `lib/security/cookies.ts` — `Secure; SameSite=Lax` in a real deployment, `Secure; SameSite=None; Partitioned` in a framed preview, `SameSite=Lax` on plain-HTTP localhost. That endpoint accepts a template id from the shipped list (never a portal id), is CSRF-protected by the edge proxy's double-submit token, rate-limited on its own tight bucket, and requires an owner/manager role when a real session exists. The edge proxy (`proxy.ts`, step 5) refuses any safe request for a module the portal does not carry and redirects it to `/home?locked=<module>`, where the cockpit explains what happened; a client gate covers the same rule for the moment before a cookie is re-issued. A portal value can therefore only ever *hide* a module — it can never unlock one.
 
 ### Everything On — seeing the rest of the console
 
@@ -112,7 +114,7 @@ Every business gets a subset of these, labelled in its own words — see *Portal
 
 ### Move an existing catalogue across
 
-Products and customers can be imported from a CSV on their own pages. The header matcher understands common exports (`Item Name`, `MRP`, `Sale Price`, `Purchase Rate`, `EAN`, `Qty`, `GST`, `Party Name`, `Mobile`, and opening-balance variants), and the downloadable templates round-trip DukaanOS's own CSV headers. Every row is previewed before confirmation; duplicate barcodes, SKUs and customer phone numbers are skipped, and product opening stock becomes a stock-ledger movement. CSV/TSV/semicolon files up to 2 MB and 5,000 rows are read in the browser — nothing is uploaded. Excel workbooks must first be saved as CSV; this import does not migrate historical sales, expenses or messages from another system.
+Products and customers can be imported from a CSV on their own pages. The header matcher understands common exports (`Item Name`, `MRP`, `Sale Price`, `Purchase Rate`, `EAN`, `Qty`, `GST`, `Party Name`, `Mobile`, and opening-balance variants), and the downloadable templates round-trip Sornio's own CSV headers. Every row is previewed before confirmation; duplicate barcodes, SKUs and customer phone numbers are skipped, and product opening stock becomes a stock-ledger movement. CSV/TSV/semicolon files up to 2 MB and 5,000 rows are read in the browser — nothing is uploaded. Excel workbooks must first be saved as CSV; this import does not migrate historical sales, expenses or messages from another system.
 
 ## Scanning & capture — barcodes at the counter, fingers at the desk
 
@@ -142,7 +144,7 @@ A code gets in one of three ways, and all three end in the same resolver
    there is nothing to pair, no driver, and no browser permission to grant. The
    scanner bar detects the typing burst and commits on `Enter`.
 2. **Camera** — decoded **on the device** by the browser's own `BarcodeDetector`.
-   No frame is ever uploaded: DukaanOS has no server-side image pipeline.
+   No frame is ever uploaded: Sornio has no server-side image pipeline.
 3. **Typed** — the fallback that always works, and it is validated exactly like a
    scan. A GTIN whose check digit fails is refused with the reason shown, so a
    mistyped code never becomes a wrong bill.
@@ -161,7 +163,7 @@ A read resolves to exactly one of four answers, and the counter never guesses:
 ### Loose goods, house brands, and labels you can print
 
 Anything that will never carry a manufacturer barcode — loose grain, a house
-brand, stitched stock, spare parts — gets a **DukaanOS internal code**
+brand, stitched stock, spare parts — gets a **Sornio internal code**
 (`DK` + 8 digits + a Luhn check, printed as Code 128), minted on the device.
 A weigh-scale item also gets a **scale number**, and the label the shop prints
 for it is a real **in-store EAN-13** (`2` + unit + item + weight/price + check
@@ -178,7 +180,7 @@ two weights.
 
 The gym desk uses the sensor the device already has, through **WebAuthn
 (platform authenticator)**. The sensor matches the finger in hardware and returns
-a **credential id**; that id is the only thing DukaanOS stores. No fingerprint
+a **credential id**; that id is the only thing Sornio stores. No fingerprint
 image, no template, no hash of one, nothing to leak — and a finger can only ever
 record a visit, never move money. Enrolment is per member and per device, a
 member can be un-enrolled from the same screen, and if the device has no reader
@@ -200,7 +202,7 @@ deny-by-default list. The edge proxy (`buildPermissionsPolicy(pathname)`) and
 one of six things, and all six are answerable on the device in front of the
 owner instead of over a support call:
 
-1. **Test box.** Scan or type into it and DukaanOS times every keystroke, so it
+1. **Test box.** Scan or type into it and Sornio times every keystroke, so it
    can say whether the read came from a machine or a person
    (`classifyKeystrokes` in `lib/scanning/device.ts` — a wedge emits a whole code
    under 40 ms per character; a human never beats 60 ms for thirteen of them).
@@ -270,7 +272,7 @@ ledger balance is compared with the on-hand figure, and any disagreement is name
 per item. Items written before the ledger shipped are listed as *unchecked*
 rather than quietly assumed to be fine.
 
-The ledger syncs to `inventory_movements` (see `supabase/schema.sql`), keyed by
+The local ledger records movements, keyed by
 the movement id the device minted, so a re-sync updates a line instead of writing
 a contradictory second one.
 
@@ -281,7 +283,7 @@ figure and the ledger cap.
 
 ## Languages — the whole product, not one tagline
 
-DukaanOS ships in **English plus all 22 languages in the Eighth Schedule of the
+Sornio ships in **English plus all 22 languages in the Eighth Schedule of the
 Constitution of India**: Assamese, Bengali, Bodo, Dogri, Gujarati, Hindi,
 Kannada, Kashmiri, Konkani, Maithili, Malayalam, Manipuri (Meitei), Marathi,
 Nepali, Odia, Punjabi, Sanskrit, Santali, Sindhi, Tamil, Telugu, and Urdu.
@@ -436,6 +438,14 @@ honoured without a second code path to keep in sync.
 
 ## Architecture
 
+**Authority and release status.** The installed Tauri app posts financial and
+stock changes to its local SQLCipher ledger through Rust. The hosted console
+uses a separate, staged Neon gateway; a companion projection is not a fallback
+writer for the native books. Restore review compares exact acknowledged
+history and does not publish a new replication generation. See
+[Neon staging and recovery](neon/README.md), [security boundaries](docs/security/README.md),
+and [release evidence](docs/security-release-gate.md).
+
 - **`lib/portals/`** — the portal system, pure data first so the edge proxy can enforce what the UI renders:
   - `types.ts` — `PortalBlueprint`, `ModuleKey`, `MetricKey`, vocabulary, nav, cockpit shapes
   - `catalogue.ts` — the 27 canonical modules (route, label, icon, keywords, core flag)
@@ -482,11 +492,11 @@ honoured without a second code path to keep in sync.
 - **`lib/security/passkey.ts`** — platform passkey enrolment and unlock; stores a credential id and nothing else
 - **`lib/perf/clock.ts`** — the wall clock as an external store (`useSyncExternalStore`), so plan countdowns never read time during render and hydration stays identical.
 - **`lib/business-data.ts`** — the financial engine: financial snapshots are calculated **only** from recorded transactions (revenue, COGS, operating expenses, cash flow, inventory value). No values are fabricated.
-- **`lib/store.tsx`** — the live store (`DukaanStoreProvider` + `useDukaanStore`). Owners can record sales and expenses, add products/customers/plans/members, enroll and renew subscriptions, raise/collect invoices, check members in and out, and run a booking day book; every action writes transactions into the ledger and the whole console recalculates. State persists locally (reset from Settings) and — when Supabase is configured — syncs to Postgres in the background.
-- **`lib/sync/supabase-sync.ts`** — the persistence adapter bridging the live store to the multi-tenant schema. It provisions the owner's `businesses` + `business_members` row, then pushes products, ledger entries, customers, campaigns, audit, and settings, all scoped by `business_id`.
+- **`lib/store.tsx`** — the live store (`DukaanStoreProvider` + `useDukaanStore`). Owners can record sales and expenses, add products/customers/plans/members, enroll and renew subscriptions, raise/collect invoices, check members in and out, and run a booking day book; every action writes transactions into the ledger and the whole console recalculates. State persists locally (reset from Settings) and — when staged Neon writes are qualified and enabled — syncs to Postgres in the background.
+- **`lib/sync/records.ts` + `app/api/sync/route.ts`** — staged operating-record sync with tenant-bound Neon gateway.
 - **`lib/sync/profile.ts`** + **`profile-sync.ts`** + **`profile-server.ts`** + **`app/api/profile/route.ts`** — the owner profile that outlives a device (see *The profile that outlives a device*, below). `profile.ts` is the pure half: the wire shape, the allow-list that validates a payload coming in from a browser, the derivation of `setup_complete`, and the one function (`remoteWins`) that decides whose copy is newer. `npm run verify:profile` runs all of it.
-- **`lib/supabase/`** — Supabase client + config guard (`isSupabaseConfigured`). With placeholder credentials the app stays fully local-first; with real credentials the same code paths sync to the database.
-- **`supabase/schema.sql`** — multi-tenant Postgres schema. Every tenant table carries `business_id` and is protected by row-level security policies scoped to `business_members`.
+- **`lib/neon/`** — server-only authentication, database gateway and qualification switches.
+- **`neon/migrations/`** — versioned tenant schema, grants and mutation contracts.
 
 ## Principles
 
@@ -503,7 +513,7 @@ honoured without a second code path to keep in sync.
 
 ## Pricing & entitlements — what is paid, and how it is enforced
 
-DukaanOS is sold, and the sale is enforced like every other decision in this
+Sornio is sold, and the sale is enforced like every other decision in this
 product: once, as data, at the edge, before a page renders.
 
 ### The plans
@@ -563,15 +573,17 @@ the owner is looking at, reset by the calendar rather than by a job we run.
 ### The plan cookie, and what tampering buys
 
 The chosen plan reaches the edge as `dukaan.plan`: `base64url(payload).base64url(hmacSha256(payload))`,
-signed with `DUKAANOS_SESSION_SECRET`, `httpOnly`, `SameSite=Lax`. Anything that
-does not verify is treated as *no record*, which resolves to the free plan.
+signed with `DUKAANOS_SESSION_SECRET` and `httpOnly`; like every other cookie its
+`SameSite`/`Secure`/`Partitioned` shape comes from the request's transport in
+`lib/security/cookies.ts` (see the table below). Anything that does not verify
+is treated as *no record*, which resolves to the free plan.
 Tampering therefore cannot unlock a paid module — the worst it can do is drop a
 paying business to the free plan, which is why the server re-issues a verified
 record on every successful call.
 
 ### Turning a payment into a plan
 
-DukaanOS collects its own price the way it asks every business to collect: a
+Sornio collects its own price the way it asks every business to collect: a
 direct UPI payment, with a reference in the note. There is no gateway, no
 mandate and no card on file.
 
@@ -600,57 +612,36 @@ activation codes are worth nothing, that the allowance counts UPI money and
 never cash, and that renewals stack, upgrades start today and the price lock is
 really twelve months.
 
-## Database foundation (Supabase Postgres)
+## Database foundation (Neon Postgres)
 
-`supabase/schema.sql` defines a multi-tenant relational schema — 30 tables, every business-owned record carrying `business_id`, with primary keys, foreign keys, indexes, constraints, and `created_at`/`updated_at` timestamps. Highlights: `businesses`, `business_members`, `customers`, `suppliers`, `categories`, `products`, `sales`, `sale_items`, `payment_methods`, `payments`, `expenses`, `inventory_movements`, `transactions`, `audit_logs`, `invoices`, `membership_plans`, `members`, `membership_subscriptions`, `marketing_campaigns`, and more.
+Neon is the sole hosted database and authentication provider. The staged schema is in
+`neon/migrations/`; follow [the migration and qualification guide](neon/README.md).
+Use the restricted server-side runtime role, verified TLS, tenant-bound sessions and
+row-level security. Never ship a database credential to a browser.
 
-**Capture records** (Increment 8 of the schema) extend the same multi-tenant model: `products` gains `barcode`, `internal_code`, `loose_mode`, and `scale_number` with per-business uniqueness on both codes, and two new tables record how a counter works — `scan_events` (what was read, where, and what came of it) and `biometric_credentials` (a member's WebAuthn credential id and use count — never a fingerprint).
+The Windows desktop keeps its independent encrypted local database and native
+financial authority. The web development demo is explicitly local-only. Production
+does not silently fall back to demo mode if hosted credentials are missing.
 
-**Platform billing** (Increment 9) is kept out of the tenant's own books, because mixing our revenue into a business's ledger would corrupt both: `platform_subscriptions` (which plan a business is on, when its period ends, how it was granted, and the payment reference it came from) and `platform_payment_requests` (what an owner asked to buy, and its UPI reference). A business may read its own plan and *request* a payment — RLS gives members `select` plus `insert`-as-`requested` and nothing else, so **activation is not reachable from a browser**, only from the operator side.
-
-**The remembered owner profile** (Increment 10) adds `owner_profiles` — one row per business (`business_id UNIQUE`), holding the owner's name, phone and address, the business name and trade, and the collection UPI id plus bank display details the QR is drawn from. Never a UPI PIN, an OTP, a card number or a password: the app collects none of those, so a leaked row gives away nothing the business did not already print on its own receipts. RLS lets every member *read* it (the desk needs the business name on a receipt and the UPI id on a collection panel) and only `owner`/`manager` *write* it, because that UPI id is where the shop's money lands. The same increment gives `businesses` an `owner_id` and rewrites its insert policy: the old one required a membership row that cannot exist before the business it points at, so a brand-new owner's very first sync died on a policy violation. Provisioning therefore mints the business id instead of reading it back from the insert, because Postgres serves a `RETURNING` row through the table's *select* policies — and the select policy on `businesses` asks for that same not-yet-existent membership row. `insert(…).select('id').single()` looks right and returns nothing, forever; `npm run verify:profile` runs the real route against a client that enforces these policies, so the trap cannot quietly come back.
-
-**Row Level Security** is enabled on every tenant table with policies scoped to `business_members` — one business can never read or write another business's rows.
-
-**Team accounts** (who is using the app, and as what) ride on the same model rather than a parallel one. The `owner_id` on `businesses` plus the `on_business_created` trigger seat the creator as owner the moment a business exists — there is no path to a business with no accountable owner, and no chicken-and-egg between "a member needs a business" and "a business needs a member". Everyone else arrives by **invite code**: the owner mints one on `/team` (`POST /api/team`, service-role, owner-only as re-read from the database — never the cookie), the table stores only its SHA-256 hash, and the teammate redeems it at `POST /api/team/redeem` after signing up with their own email. One code, one seat, 72-hour expiry; `owner` is never an invitable role. Every invite, join, role change and removal lands in `audit_logs`, so "who billed this" always has an answer. The redeem endpoint draws on the same tight rate-limit bucket as the sign-in form, because a code guess is a credential attempt.
-
-## Persistence & sync (local-first)
-
-The store is **local-first by design**, so the console works fully even before a Supabase project is connected:
-
-- **No Supabase credentials** → all data lives in `localStorage`; Settings shows **"Local demo mode"**, and `/auth` runs a clearly-labelled demo sign-in. Nothing touches the network.
-- **Real Supabase credentials + a signed-in owner** → the adapter in `lib/sync/supabase-sync.ts` provisions the tenant and **debounced-pushes** products (with their barcodes and internal codes), ledger transactions, customers, marketing campaigns, the audit trail, settings, the scan log, and fingerprint enrolments to Postgres. Settings shows the live sync status and a **Sync now** action, and `/auth` performs real Supabase sign-in / sign-up.
-
-Every failure is reported as a status, never as a crash — the app always keeps working on the local copy.
-
-### The profile that outlives a device
-
-Setup used to live in exactly one place: the encrypted vault of the browser that typed it. So the console could greet an owner by name — the session cookie knows who signed in — and then ask that person for their own phone number, business name, trade and UPI id, because none of it had ever left the first device. A second phone, a reinstalled PWA or a cleared browser started from nothing.
-
-Three changes, in the order an owner meets them:
-
-1. **The setup screen reads before it draws.** `app/onboarding/page.tsx` waits for the vault to hydrate, then mirrors the store into its fields until the owner starts typing. It used to seed its inputs on the first render — before anything had been read — which is why the form was blank on *every* login, even on the device that had every answer on it.
-2. **The profile is stored against the account.** `PUT /api/profile` upserts one `owner_profiles` row for the signed-in owner's business. The tenant is resolved from `business_members`, never from the request body; the payload passes an eleven-field allow-list; `setup_complete` is derived from the fields on the server rather than trusted from the client. Owner/manager only, CSRF-checked, on its own rate bucket.
-3. **Sign-in ends where the owner left off.** Every door asks `storedSetupComplete()` and sends a set-up owner to `/home` instead of back through the three steps: the sign-in endpoint, the callback that redeems a confirmation or recovery link, and the `/auth` page itself before it paints. The setup screen agrees — it shows what is already on file, bank details included, and keeps the form one tap away for anybody who wants to change something. On a device that has forgotten, `GET /api/profile` fills the store after hydration and the console reshapes itself around the remembered trade.
-4. **The door is earned.** `welcomeDestination` decides where "Continue" goes from three answers — what the caller asked for, what the account holds, what this device's vault holds — and `doorNeedsConfirmation` decides whether it opens on a tap. A console-bound door does not: a session cookie proves the *browser* was authenticated, not that the owner is the one standing at the counter, and behind that door are the day's takings, the customer list and the khata. So `POST /api/auth/session` with `action: 'confirm'` re-checks the account password against the provider — reading the address from the session the request arrived with, so no email ever has to reach the browser — and re-mints the cookie afterwards. A local-first build has no provider to ask, and says so (`confirm-unavailable`) rather than inventing a hash to compare in the browser; there the door asks for the same 6-digit owner password the counter lock uses, marks the tab unlocked, and the console does not ask twice. A door into *setup* opens on a tap: there is nothing behind it yet to guard, and asking a brand-new sign-up for the password they typed a minute ago is theatre.
-
-Which copy wins is one pure function, `remoteWins`: last write on the editing device's own clock, ties to the device, a local profile with no timestamp loses to anything the account holds, and a timestamp outside 2020–2100 is worth nothing — so a clock set to 2099 cannot win every merge forever, and a pull can never undo what an owner is typing.
-
-On a **local-first build** there is no account storage and the endpoint says so plainly (`mode: 'local'`, a `501` on write). The vault is still the record, the setup screen still prefills from it, and nothing pretends otherwise.
+Hosted reads, profile and operating-record writes, account enrollment and other
+mutations remain subject to the documented qualification gates. Hosted team
+invitations, platform key issuance, portal changes and destructive reset are unavailable
+until their Neon contracts are implemented and qualified. Do not deploy this branch
+to production merely because the old provider was removed.
 
 ## Environment variables
 
 Browser-safe:
-- `NEXT_PUBLIC_SUPABASE_URL`
-- `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`
+- `NEXT_PUBLIC_SORNIO_HOSTED_MODE=neon` (staging; production always uses Neon)
 
 Server-only (never shipped to the browser):
-- `SUPABASE_SERVICE_ROLE_KEY` (if used for admin operations)
+- `NEON_AUTH_BASE_URL`, `NEON_AUTH_COOKIE_SECRET`, `NEON_DATABASE_URL`
+- `SORNIO_NEON_WRITES_ENABLED`, `SORNIO_NEON_ENROLLMENT_ENABLED` — leave unset until separately qualified
 - `NEXT_PUBLIC_APP_URL`
 - `DUKAANOS_SESSION_SECRET` — signs session tokens **and the plan cookie**
 - `DUKAANOS_ACTIVATION_SECRET` — signs activation codes; with it unset, activation is disabled rather than guessable
 
-Selling DukaanOS to owners — **this is how the platform gets paid**:
+Selling Sornio to owners — **this is how the platform gets paid**:
 - `NEXT_PUBLIC_PLANS_UPI_ID` — the platform's own UPI id (VPA, e.g.
   `dukaanos@okhdfcbank`). It is read **server-side** and validated with the same
   NPCI VPA check the customer QRs use; if it is missing or malformed, the API
@@ -738,22 +729,18 @@ switch their plan on.
 
 The endpoint never returns a secret's value — only whether it is set and how long
 it is — and it reports the same verdicts the runtime enforces, because it calls
-the same validators (`isValidUpiId`, `isSupabaseConfigured`,
-`isActivationConfigured`). One of its lines is not a fault but a fact worth
-stating: *"Supabase is not configured, so this console is running local-first:
-records stay on this device only, and there is no server-side backup."*
+the same validators (`isValidUpiId`, `isNeonHosted`,
+`isActivationConfigured`). Development demo is explicitly identified; production without credentials fails closed.
 
 ## Run it
 
-```bash
-npm install
-cp .env.example .env.local   # add your Supabase URL + anon key
-npm run dev                  # http://localhost:3000
+After [local setup](#getting-started):
 
+```bash
 npm run typecheck            # no type errors — JavaScript-API compiler (TypeScript 6.x)
 npm run typecheck:native     # no type errors — native compiler (TypeScript 7.x, tsgo)
-npm run lint                 # no lint problems
-npm run verify               # all thirteen verification suites, below
+npm run lint                 # ESLint over the repository
+npm run verify               # all chained local gates; see package.json
 npm run verify:scanning      # the barcode engine, checked against published examples
 npm run verify:billing       # the plan lifecycle, the locks, and the money
 npm run verify:inventory     # 108 packets minus three really is 105
@@ -761,7 +748,7 @@ npm run verify:import        # a CSV migration that loses a khata is not a migra
 npm run verify:lock          # the counter PIN: hashing, lockout, storage
 npm run verify:theme         # contrast on all ten paints, and that the CSS is not stale
 npm run verify:motion        # the reveal contract, and that nothing escapes --motion-scale
-npm run verify:security      # 52 invariants the security layer is not allowed to lose
+npm run verify:security      # 68 invariants the security layer is not allowed to lose
 npm run verify:auth          # the session lifecycle, the gate, and the public paths
 npm run verify:profile       # the remembered owner profile: round trip, merge, allow-list
 npm run verify:pwa           # the install manifest, its icons, and the gate in front of them
@@ -774,7 +761,12 @@ npm run theme:build          # regenerate app/themes.css from lib/theme/palettes
 DUKAANOS_ACTIVATION_SECRET=… npm run mint:activation -- --plan growth --months 3 --reference UPI-482910
 ```
 
-Apply `supabase/schema.sql` in the Supabase SQL editor, enable Auth, then deploy to Vercel with the same environment variables — set for **Production and Preview** both (see *Setting `DUKAANOS_SESSION_SECRET` on Vercel* above).
+Follow [Neon staging qualification](neon/README.md). Do not deploy until the live gates pass.
+
+For server PostgreSQL, native SQLCipher, provider and Windows integration
+gates, use the [staging guide](neon/README.md) and
+[Windows release checklist](docs/security-release-gate.md). A local demo
+account is not a Neon login and a browser review is not an installed app.
 
 ### Two type checks, not one
 
@@ -811,14 +803,14 @@ plugin supports 10. `npm audit`'s suggested "fix" is a downgrade to
 
 ## Assumptions
 
-- The live demo runs the full domain model client-side (`lib/store.tsx`) so every flow is exercisable without a live Supabase project; the schema is ready for server-side wiring.
+- The live demo runs the full domain model client-side (`lib/store.tsx`) so every flow is exercisable without a live Neon project; the schema is ready for server-side wiring.
 - Accounting is a general-purpose calculation layer, not jurisdiction-specific tax/legal advice.
-- DukaanOS's own billing is **shipped**, not deferred: a free plan that cannot lapse, a 7-day full trial, three paid plans, a signed plan cookie enforced at the edge, and activation codes minted from a verified payment. What is deliberately *not* built is an auto-debit mandate — there is no card on file anywhere in this product, by design.
-- On a local-first install (no Supabase), the console runs on the owner's own device, so the entitlement gate there is a commitment encoded in software, not DRM. That is said plainly rather than dressed up; the hosted path enforces it server-side, where it can be.
+- Sornio's own billing is **shipped**, not deferred: a free plan that cannot lapse, a 7-day full trial, three paid plans, a signed plan cookie enforced at the edge, and activation codes minted from a verified payment. What is deliberately *not* built is an auto-debit mandate — there is no card on file anywhere in this product, by design.
+- On a local-first install (no Neon), the console runs on the owner's own device, so the entitlement gate there is a commitment encoded in software, not DRM. That is said plainly rather than dressed up; the hosted path enforces it server-side, where it can be.
 
 ## Security architecture
 
-DukaanOS is local-first, which means the shop's ledger lives on the shop's
+Sornio is local-first, which means the shop's ledger lives on the shop's
 device. That promise is only worth making if the data is actually protected, so
 security is a first-class layer rather than a header or two.
 
@@ -888,7 +880,7 @@ implementation detail.
    served. A module the plan does not carry is answered with a 307 to
    `/subscription?locked=<module>` and an `x-dukaan-plan-blocked` header.
    Everything On is **not** consulted here.
-8. **Session refresh** — Supabase only when real credentials exist, lazily
+8. **Session refresh** — Neon only when real credentials exist, lazily
    imported, never blocking a page load.
 9. **Headers** — a freshly minted per-request nonce, the posture-aware CSP,
    HSTS, framing, `Permissions-Policy`, `Reporting-Endpoints`, and `no-store`
@@ -1013,7 +1005,7 @@ got installed, and on which Node — are exactly what those pins exist to remove
 
 No PINs, OTPs, card numbers, or bank passwords — the app has no field for them
 and no code path that could store them. A customer's UPI ID is used solely to
-draw their collection QR; DukaanOS is not a payment gateway and never touches
+draw their collection QR; Sornio is not a payment gateway and never touches
 the money. Diagnostics are scrubbed through `redact()` first, so phone numbers,
 emails, UPI ids, tokens, and 13–19 digit sequences are masked before anything
 leaves a module.
@@ -1042,7 +1034,7 @@ while the owner serves a customer. So the console carries its own lock:
   day's takings are not sitting in the DOM behind a blur.
 - **Stated limits.** This stops a passer-by, not somebody who takes the device
   home and opens developer tools. The card says so, and points at the real
-  answer for that threat: a Supabase account, which lives on the server and
+  answer for that threat: a Neon account, which lives on the server and
   cannot be rewritten on the device. A forgotten PIN is not a dead end either —
   the honest way back in is to clear the lock on that device and say so, which
   the UI charges one typed word for.
@@ -1058,7 +1050,7 @@ the lock is told rather than deceived.
 
 The fingerprint pad is the one place where it is worth being unusually precise:
 
-- The finger is matched **inside the device's sensor**. DukaanOS calls the
+- The finger is matched **inside the device's sensor**. Sornio calls the
   browser's WebAuthn API and receives a credential id; it never receives an
   image, a template, or a hash of one, and there is no code path that could
   store any of them.
@@ -1103,7 +1095,7 @@ forty times a day in front of whoever is standing at the till. **Trust Centre
 → Unlock with this device** enrols a platform passkey, after which the
 tablet's own sensor opens the counter lock.
 
-DukaanOS stores one thing: a credential id. Not a fingerprint, not a face, not
+Sornio stores one thing: a credential id. Not a fingerprint, not a face, not
 a template of either — the match happens inside the device, exactly as it does
 for gym check-in. Three limits, stated in the UI as well as here:
 
@@ -1121,8 +1113,9 @@ an afternoon and costs an intruder nothing.
 
 ### Verify it yourself
 
-`npm run verify` runs all eleven suites and exits non-zero on the first
-disagreement:
+`npm run verify` runs every gate chained in `package.json` (38 today) and
+exits non-zero on the first disagreement. The original suites, and what each
+still refuses to let regress:
 
 | Suite | What it refuses to let regress |
 | --- | --- |
@@ -1132,7 +1125,8 @@ disagreement:
 | `verify:lock` | The PIN, its hashing, and its lockout |
 | `verify:theme` | Contrast on all ten paints; staleness of the generated CSS |
 | `verify:motion` | The reveal contract, that every `animate-*` class exists, and that nothing escapes `--motion-scale` |
-| `verify:security` | 52 invariants: no `'unsafe-inline'`, no build-time nonce, penalty box before rate limiter, a bucket per mutating endpoint with reads budgeted above writes, prefetches budgeted apart from navigation, no strike earned by a read, every cookie shape decided from the request and the framed shape `Secure; SameSite=None; Partitioned`, the host trusted over `x-forwarded-proto`, the production build toolchain is one that can honour Trusted Types — and that the deployment host runs it, installs with `npm ci`, and builds on the Node version CI proves — `upgrade-insecure-requests` only in strict posture, the console never prefetches a module the plan does not open, one CSRF exemption, no probe shadowing a real route, security.txt unexpired, the report endpoint still storing nothing |
+| `verify:security` | 68 invariants: strict CSP and transport-bound cookies; penalty box, CSRF and per-route rate limits; deployment/build parity; plus the five-minute HMAC step-up proof bound to the verified user and current `sid`, no main-session rotation, safe refusal codes, server-stored profile comparison, gates for team seats, hosted plan activation, platform keys and cloud reset, and attributed profile/key plus checked team audit writes; no probe shadowing a real route, security.txt unexpired, the report endpoint still storing nothing |
+| `verify:neon` | Tenant-bound gateway, exact staged SQL mutation contracts, and active source/dependency cleanup |
 | `verify:auth` | The session lifecycle, the auth gate kept ahead of the portal and plan policies, and every public path still public |
 | `verify:pwa` | The install manifest parses, its icons match their declared sizes, the flattened ones carry no transparency, the splash colours track the default paint, and the gate leaves the manifest public |
 | `verify:i18n` | Exact key, slot, and coverage parity across all 22 languages |
@@ -1173,7 +1167,7 @@ content rather than copy.
 
 ### Performance notes
 
-The same layer is built to stay out of the way: the Supabase SDK is lazily
+The same layer is built to stay out of the way: the Neon SDK is lazily
 imported so the edge proxy stays at ~89 kB instead of ~789 kB, and
 hydration/telemetry work is scheduled through `lib/perf/idle.ts` so nothing runs
 mid-interaction.

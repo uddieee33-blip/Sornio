@@ -6,6 +6,7 @@ Windows runner, checking physical peripherals, or conducting a usability study.
 import argparse
 import hashlib
 import json
+import os
 import re
 from pathlib import Path
 
@@ -124,6 +125,21 @@ def main():
     result = verify(args.installer_dir, args.evidence_dir)
     target = args.evidence_dir / 'windows-evidence-verification.json'
     target.write_text(json.dumps(result, indent=2) + '\n', encoding='utf-8')
+    identity = result['installerManifest']
+    summary = (
+        f"{identity['installerFile']} | {identity['installerBytes']} bytes | "
+        f"SHA-256 {identity['installerSha256']} | source {identity['commitSha']}"
+    )
+    print(f"::notice title=Windows engineering installer identity::{summary}")
+    summary_path = os.environ.get('GITHUB_STEP_SUMMARY')
+    if summary_path:
+        with open(summary_path, 'a', encoding='utf-8') as report:
+            report.write('## Windows engineering installer identity\\n\\n')
+            report.write(f"- File: `{identity['installerFile']}`\\n")
+            report.write(f"- Size: {identity['installerBytes']} bytes\\n")
+            report.write(f"- SHA-256: `{identity['installerSha256']}`\\n")
+            report.write(f"- Source commit: `{identity['commitSha']}`\\n")
+            report.write('- Status: unsigned engineering-review evidence; not a commercial release\\n')
     print('Windows engineering evidence checks passed. Consumer pilot remains BLOCKED.')
 
 

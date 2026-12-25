@@ -2512,3 +2512,77 @@ fn r22_supplier_gst_credit_retains_capitalized_cost_and_balances_payable() {
     assert_eq!(finance.payables_difference_paise, "0");
     assert_eq!(finance.inventory_difference_paise, "0");
 }
+
+#[test]
+fn cashier_state_exposes_gst_pricing_mode_to_sell_only_roles() {
+    let (_dir, mut workspace) = open();
+    let initial = workspace.cashier_state().unwrap();
+    assert!(!initial.gst_enabled);
+    assert_eq!(initial.pricing_mode, "exclusive");
+
+    enable_gst(&mut workspace, "inclusive");
+    workspace
+        .create_staff(
+            StaffDetails {
+                username: "cashier".into(),
+                display_name: "Cashier".into(),
+                role: Role::Cashier,
+            },
+            LOGIN,
+        )
+        .unwrap();
+    workspace.login("cashier", LOGIN).unwrap();
+    // Cashier has Sell + View but NOT Reports: read_gst_config is forbidden,
+    // while cashier_state must still report inclusive pricing for display.
+    assert!(matches!(
+        workspace.read_gst_config(),
+        Err(StoreError::Forbidden)
+    ));
+    let state = workspace.cashier_state().unwrap();
+    assert!(state.gst_enabled);
+    assert_eq!(state.pricing_mode, "inclusive");
+    assert!(!state.reports_allowed);
+}
+
+#[test]
+fn gst_report_and_export_refuse_impossible_or_ambiguous_dates() {
+    let (_dir, mut workspace) = open();
+    enable_gst(&mut workspace, "exclusive");
+    for bad in [
+        "2026-02-31",
+        "2026-13-01",
+        "2026-2-01",
+        "2026-00-10",
+        "2026-1-01",
+    ] {
+        assert!(
+            matches!(
+                workspace.gst_report(bad, bad),
+                Err(StoreError::InvalidReport)
+            ),
+            "gst_report accepted {bad}"
+        );
+        assert!(
+            matches!(
+                workspace.gst_report("2026-01-01", bad),
+                Err(StoreError::InvalidReport)
+            ),
+            "gst_report accepted {bad} as an end date"
+        );
+        assert!(
+            matches!(
+                workspace.finance_export("gst", bad, bad),
+                Err(StoreError::InvalidReport)
+            ),
+            "the gst export accepted {bad}"
+        );
+    }
+    assert!(matches!(
+        workspace.gst_report("2026-12-02", "2026-12-01"),
+        Err(StoreError::InvalidReport)
+    ));
+    let _ = workspace.gst_report("2024-02-29", "2024-02-29").unwrap();
+    let _ = workspace
+        .finance_export("gst", "2026-12-01", "2026-12-31")
+        .unwrap();
+}

@@ -198,7 +198,7 @@ function randomChallenge(): Uint8Array<ArrayBuffer> {
  * server-side, because in local-first mode there is no server holding anything
  * to verify against. That is stated rather than hidden: this is a device
  * unlock, equivalent in trust to the PIN it sits beside, not a remote
- * authentication. When a deployment has real accounts, sign-in is Supabase's
+ * authentication. When a deployment has real accounts, sign-in is Neon's
  * job and this never becomes the thing standing between a stranger and a
  * business's data.
  */

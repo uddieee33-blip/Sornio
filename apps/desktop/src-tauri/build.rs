@@ -12,6 +12,7 @@ fn main() {
             "read_workstation_settings",
             "save_workstation_settings",
             "set_ui_language",
+            "set_ui_appearance",
             "list_local_printers",
             "restaurant_live",
             "hub_live",

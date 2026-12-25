@@ -263,7 +263,7 @@ export function buildPostureReport(input: PostureInput, facts: BrowserFacts | nu
       // because the *consequence* of a lost device is total, and an owner
       // should have decided that deliberately rather than by default.
       state: input.syncConfigured ? input.syncVerified ? 'pass' : 'unknown' : 'warn',
-      action: input.syncConfigured ? undefined : 'Export regularly from Reports, or connect Supabase to sync.',
+      action: input.syncConfigured ? undefined : 'Export regularly from Reports, or connect Neon to sync.',
       weight: 3,
       group: 'records',
     },

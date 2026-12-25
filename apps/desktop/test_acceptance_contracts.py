@@ -13,13 +13,44 @@ turned into checks that run in seconds. Each one is here because it cost a run:
 """
 import ast
 import importlib.util
+import os
 import re
 import unittest
 from pathlib import Path
 
+from acceptance_history import (
+    BASELINE_COMMIT,
+    LEGACY_REPAIR_COMMIT,
+    HistoricalSourceUnavailable,
+    source_at,
+)
+
 HERE = Path(__file__).resolve().parent
 NATIVE = HERE / "check-native.py"
 AUDIT = HERE / "check-purchasing-store.py"
+GST_SCENARIO = HERE / "native_gst_scenario.py"
+ROOT = HERE.parent.parent
+
+
+BASELINE_SOURCE_DIRS = (ROOT / "baseline-src", ROOT.parent / "baseline-src",
+                        Path(os.environ.get("SORNIO_BASELINE_SRC", "/nonexistent")))
+
+
+def baseline_source(name):
+    """Return one immutable 0.3.0 source file when available locally.
+
+    CI performs a fail-closed historical-source preflight before this suite, so
+    its baseline comparisons are never silently omitted. The optional result is
+    retained for standalone developer runs in intentionally shallow checkouts.
+    """
+    for directory in BASELINE_SOURCE_DIRS:
+        candidate = Path(directory) / "apps/desktop/src" / name
+        if candidate.exists():
+            return candidate.read_text(encoding="utf-8")
+    try:
+        return source_at(BASELINE_COMMIT, f"apps/desktop/src/{name}", root=ROOT)
+    except (OSError, HistoricalSourceUnavailable):
+        return None
 
 
 def module_assignments(path):
@@ -112,6 +143,314 @@ class GstReconciliationAudit(unittest.TestCase):
         retail["pending"]["request"]["action"]["refunds"][0]["paymentId"] = "different-payment"
         with self.assertRaisesRegex(AssertionError, "return allocated"):
             self.audit_module.verify_unsettled_upi_return(retail, ids, self.fixture)
+
+
+class WorkAreaNavigation(unittest.TestCase):
+    """Installed acceptance must navigate the Overview-first shell deliberately."""
+
+    def test_every_work_area_has_a_matching_stable_nav_and_panel_id(self):
+        source = (HERE / "src/main.tsx").read_text(encoding="utf-8")
+        match = re.search(r"type WorkArea = ([^;]+);", source)
+        self.assertIsNotNone(match, "the desktop WorkArea union is missing")
+        areas = re.findall(r"'([^']+)'", match.group(1))
+        self.assertEqual(areas[0], "overview", "Overview must remain the first work area")
+        self.assertIn("useState<WorkArea>('overview')", source)
+        for area in areas:
+            with self.subTest(area=area):
+                self.assertIn(f'id="area-{area}"', source)
+                self.assertIn('href={`#area-${id}`}', source)
+        self.assertIn('id={`nav-${id}`}', source, "rail links need stable native locators")
+
+    def test_unlock_verification_observes_the_visible_overview_landing_panel(self):
+        source = module_source(NATIVE)
+        body = source.split("def workspace_unlocked():", 1)[1].split("def submit_unlock_via_password():", 1)[0]
+        self.assertIn('auto_id="area-overview", visible_only=True', body)
+        self.assertLess(
+            body.index('auto_id="area-overview"'),
+            body.index('"Business name", "Search items for sale", "Saved invoice ID"'),
+            "the Overview-first landing proof must precede legacy baseline fallbacks",
+        )
+
+    def test_native_scenario_opens_overview_before_the_onboarding_editor(self):
+        source = (HERE / "native_gst_scenario.py").read_text(encoding="utf-8")
+        self.assertIn("ui.launch(setup=True)", source)
+        self.assertLess(source.index("ui.launch(setup=True)"), source.index("Edit shop & GST profile"))
+        self.assertIn("Registered / counter shop name", source)
+        self.assertIn('auto_id="area-overview"', module_source(NATIVE))
+
+    def test_native_transitions_do_not_assume_a_scroll_only_page(self):
+        source = module_source(NATIVE)
+        calls = re.findall(r'activate_work_area\("([^"]+)"\)', source)
+        self.assertTrue(calls)
+        self.assertEqual(set(calls), {
+            "counter", "stock", "customers", "suppliers", "operations", "settings",
+        }, "a native stage lost its explicit work-area navigation")
+        self.assertIn('auto_id=f"nav-{area}"', source)
+        self.assertIn('auto_id=f"area-{area}"', source)
+        self.assertIn('auto_id="area-overview"', source, "launch must verify the Overview-first landing panel")
+        navigation = source.split("def activate_work_area(area):", 1)[1].split("\ndef ", 1)[0]
+        self.assertIn("for attempt in range(2):", navigation)
+        self.assertIn('auto_id=f"area-{area}", visible_only=True', navigation)
+
+    def test_evidence_only_overview_capture_skips_the_scroll_only_baseline(self):
+        # The 0.3.0 baseline has no Overview panel and no nav-overview rail link,
+        # so the evidence capture must be skipped there rather than failing the
+        # genuine upgrade seed (run 49104262544 failed exactly this way).
+        source = module_source(NATIVE)
+        helper = source.split("def open_overview_for_evidence():", 1)[1].split("\ndef ", 1)[0]
+        self.assertIn("if BASELINE:", helper)
+        self.assertIn("return False", helper)
+        # The captures are conditional on the helper reporting a real panel, so
+        # a skipped build cannot write a mislabelled file.
+        self.assertIn('if open_overview_for_evidence():\n        window.capture_as_image().save(OUTPUT / "windows-empty-overview.png")', source)
+        self.assertIn('if open_overview_for_evidence():\n        window.capture_as_image().save(OUTPUT / "windows-overview.png")', source)
+
+    def test_native_balance_assertions_read_visible_work_areas_and_restore(self):
+        source = module_source(NATIVE)
+        balance = source.split("def assert_balances(cash, credit, stock):", 1)[1].split("\ndef ", 1)[0]
+        self.assertLess(balance.index('activate_work_area("counter")'), balance.index('Cash recorded:'))
+        self.assertLess(balance.index('Credit receivable:'), balance.index('activate_work_area("stock")'))
+        self.assertIn('activate_work_area("stock")', balance)
+        self.assertIn('activate_work_area(original_area)', balance)
+        self.assertIn("finally:", balance)
+        self.assertIn("CURRENT_AREA = area", source)
+
+    def test_balance_reads_wait_for_a_settled_read_but_never_consume_the_receipt(self):
+        # The till renders the previous figures (with its own warning) while a
+        # read is in flight, so the assertion gates on that having cleared.
+        source = module_source(NATIVE)
+        balance = source.split("def assert_balances(cash, credit, stock):", 1)[1].split("\ndef ", 1)[0]
+        self.assertIn('not message_visible("Balances need refresh.")', balance)
+        self.assertLess(balance.index("Balances need refresh"), balance.index("Cash recorded:"))
+        # It must not acknowledge a pending confirmation, though. That is the
+        # caller's own receipt: an earlier version acknowledged it here and
+        # silently consumed the sale receipt the next line was verifying, which
+        # is how the installed fixture failed at assert saved_invoice_id().
+        self.assertNotIn("acknowledge(", balance)
+        self.assertNotIn("Start next sale", balance)
+        self.assertNotIn("Start next retail operation", balance)
+        self.assertNotIn("def acknowledge_settled_operation", source)
+
+    def test_directory_rows_are_opened_through_the_one_helper_that_speaks_both_builds(self):
+        # The two directory panels announce rows by different fields, and the
+        # field CHANGED between the immutable 0.3.0 baseline and this candidate:
+        #   0.3.0  Open supplier {id}     Open customer {id}
+        #   0.4.0  Open supplier {name}   Open customer {name}
+        # Acceptance that hardcodes one scheme passes on one build and waits 45 s
+        # for a button the other never renders — which is exactly what happened
+        # in three separate stages of the Windows run. Both rows are opened
+        # through one helper that tries both, and that only accepts a row whose
+        # automation id carries the saved identifier, so it can never match a
+        # neighbouring record with a similar name.
+        source = module_source(NATIVE)
+        hardcoded = re.findall(r'activate\(\s*[\'"]Open (?:supplier|customer) [^\'"]+[\'"]', source)
+        self.assertEqual(
+            hardcoded, [],
+            "a directory row is opened by a hardcoded title instead of open_register_row()",
+        )
+        helper = source.split("def open_register_row(prefix, label, identifier):", 1)[1].split("\ndef ", 1)[0]
+        self.assertIn('f"{prefix} {label}"', helper)
+        self.assertIn('f"{prefix} {identifier}"', helper)
+        self.assertIn("native_activation.invoke_button(row.wrapper_object())", helper)
+        # Exact accessible-name matching: a substring match would accept a
+        # neighbouring "Native credit customer 2".
+        self.assertNotIn("partial=True", helper)
+        # The row's automation id is React's, not the saved id: requiring the
+        # saved id inside it rejected a row that was plainly on screen (run
+        # 48180532942). Identity is verified on the OPENED record instead, which
+        # the customer panel renders as `Account reference {id}`.
+        self.assertNotIn("automation_id", helper)
+        self.assertIn('identifier in "".join(ui_texts())', helper)
+        panel = (ROOT / "apps/desktop/src/CustomerPanel.tsx").read_text(encoding="utf-8")
+        self.assertIn("Account reference ${selected.id}", panel)
+        # Every call states both the visible label and the saved identifier.
+        calls = re.findall(r"(?<!def )open_register_row\(([^)]*)\)", source)
+        self.assertTrue(calls)
+        for call in calls:
+            self.assertEqual(len(re.findall(r'"[^"]+"', call)), 3, call)
+        for identifier in ("native-supplier-1", "native-customer-1"):
+            self.assertIn(f'"{identifier}")', source)
+        # Each value is the one the harness itself saved into that panel.
+        self.assertIn('fill("Supplier ID", "native-supplier-1")', source)
+        self.assertIn('fill("Customer ID", "native-customer-1")', source)
+
+        # The search lookups are a third scheme and stay as they are: they
+        # announce a result by id and are not directory rows.
+        lookup = (ROOT / "apps/desktop/src/CustomerLookup.tsx").read_text(encoding="utf-8")
+        self.assertIn("Use customer ${c.id", lookup)
+
+        # And the supplier register is proven to list the row before it is chosen.
+        scenario = module_source(GST_SCENARIO)
+        for block in scenario.split('activate("Open supplier GST review vendor")')[:-1]:
+            self.assertIn('wait("GST review vendor")', block[-400:])
+
+    def test_controls_renamed_since_the_03_baseline_are_resolved_not_hardcoded(self):
+        # 0.3.0 is immutable, and two of its controls are named differently from
+        # this candidate's. Hardcoding either name passes on one build and waits
+        # 45 s for a control the other never renders.
+        source = module_source(NATIVE)
+        refresh = source.split("def refresh_payment_register():", 1)[1].split("\ndef ", 1)[0]
+        self.assertIn('"Refresh records"', refresh)
+        self.assertIn('"Refresh payment records"', refresh)
+        self.assertIn("activate(label)", refresh)
+        self.assertEqual(re.findall(r'activate\("Refresh (?:payment )?records"\)', source), [],
+                         "the refresh control must be resolved, not hardcoded")
+        self.assertEqual(len(re.findall(r"^    refresh_payment_register\(\)$", source, re.M)), 5)
+
+    def test_every_copied_since_03_control_name_tolerates_the_baselines_name(self):
+        # The same audit found the saved-collection receipt: identical
+        # confirmation, different heading. One helper waits for either, so a
+        # future rename is a one-line change and no stage can be left waiting on
+        # a title that only one build renders.
+        source = module_source(NATIVE)
+        helper = source.split("def wait_customer_collection_saved():", 1)[1].split("\ndef ", 1)[0]
+        self.assertIn('message_visible("Customer collection saved")', helper)
+        self.assertIn('message_visible("Credit entry saved")', helper)
+        self.assertEqual(
+            len(re.findall(r"^    wait_customer_collection_saved\(\)$", source, re.M)), 3)
+        # And the baseline headings these tolerate are really in the baseline.
+        # Read from a checkout of that commit when one is present (the Phase 23
+        # upgrade job checks it out for this purpose), otherwise from git — and
+        # skip, never fail, when neither is available: a shallow CI checkout has
+        # no 0.3.0 object, and "cannot check" is not "the baseline disagrees".
+        baseline_customer = baseline_source("CustomerPanel.tsx")
+        baseline_retail = baseline_source("RetailPanel.tsx")
+        if baseline_customer is None or baseline_retail is None:
+            self.skipTest("no 0.3.0 source available in this checkout to compare against")
+        self.assertIn("Credit entry saved", baseline_customer)
+        self.assertIn("Refresh payment records", baseline_retail)
+
+    def test_a_disabled_account_must_be_refused_by_both_builds(self):
+        # The baseline renders no refusal sentence on the disabled-account path,
+        # so requiring one asserted behaviour 0.3.0 never had. What both builds
+        # must do is refuse: stay locked, with the gate idle rather than
+        # mid-submission. This candidate must also say why.
+        source = module_source(NATIVE)
+        stage = source[source.index('activate("Disable native-cashier")'):]
+        stage = stage[: stage.index("Retail operations use the real bundled IPC")]
+        self.assertIn("wait_until(30, 0.5, lambda: locked_refusal_visible())", stage)
+        self.assertIn("assert_locked()", stage)
+        self.assertIn("if not BASELINE:", stage)
+        self.assertIn("native_auth.REFUSAL", stage)
+        helper = source.split("def locked_refusal_visible():", 1)[1].split("\ndef ", 1)[0]
+        self.assertIn("workspace_locked()", helper)
+        self.assertIn("native_auth.IDLE_BUTTON", helper)
+        # One predicate decides "locked" for both the wait and the assertion.
+        locked = source.split("def assert_locked():", 1)[1].split("\ndef ", 1)[0]
+        self.assertIn("wait_until(15, 0.2, workspace_locked)", locked)
+
+    def test_a_receipt_is_identified_before_its_checkpoint_is_acknowledged(self):
+        # "Start next sale" exists whenever a checkpoint exists, saved or not,
+        # so acknowledging it is only sound once the saved receipt has been
+        # identified by fields that appear after the native write returned.
+        source = module_source(NATIVE)
+        stage = source[source.index('assert_saved_total("53.13")'):]
+        stage = stage[: stage.index('fill("Search items for sale", "NATIVE-RICE")')]
+        self.assertIn("assert saved_invoice_id() == cash_id", stage)
+        self.assertLess(stage.index("assert saved_invoice_id() == cash_id"),
+                        stage.index('activate("Start next sale")'))
+
+    def test_native_purchase_order_item_selection_is_verified(self):
+        source = module_source(NATIVE)
+        helper = source.split("def choose_item(label, name):", 1)[1].split("\ndef ", 1)[0]
+        self.assertIn("selected_text()", helper)
+        self.assertIn("for _ in range(3):", helper)
+        self.assertIn('choose_item("Item", "Sample native rice")\n    fill("Quantity", "2")', source)
+
+    def test_preserved_native_receipt_is_read_after_returning_to_counter(self):
+        source = module_source(NATIVE)
+        self.assertIn(
+            '# the product row instead of an unattributable rendered number.\n        activate_work_area("counter")\n        wait_until(30, 0.5, lambda: message_visible(\'Cash recorded: ₹701.64\'))',
+            source,
+            "the reinstall preservation stage must leave Settings before reading Counter balances",
+        )
+
+    def test_preserved_receipt_returns_to_settings_before_backup_controls(self):
+        source = module_source(NATIVE)
+        self.assertIn(
+            "assert_saved_total('1,000.00')\n        window.capture_as_image().save(OUTPUT / 'windows-installed-preserved.png')\n        activate_work_area(\"settings\")\n        window.child_window(title='Restore saved copy 3'",
+            source,
+            "preserved Counter receipt checks must finish before Settings backup controls are read",
+        )
+
+    def test_native_goods_receipt_selection_proves_the_return_fields(self):
+        source = module_source(NATIVE)
+        helper = source.split("def select_goods_receipt():", 1)[1].split("\ndef ", 1)[0]
+        self.assertIn("for _ in range(3):", helper)
+        self.assertIn("selected_text()", helper)
+        self.assertIn('title="Quantity to return"', helper)
+        self.assertIn("select_goods_receipt()\n    fill(\"Quantity to return\", \"0.25\")", source)
+
+    def test_assamese_receipt_checks_use_the_visible_counter_panel(self):
+        source = module_source(NATIVE)
+        receipt = source.split("def verify_assamese_receipt():", 1)[1].split("\ndef ", 1)[0]
+        self.assertIn(
+            'activate_work_area("counter")\n    # The business-name label belongs to Settings;',
+            receipt,
+        )
+        self.assertNotIn(
+            'activate_work_area("counter")\n    wait_until(30, 0.5, lambda: message_visible(AS_BUSINESS_NAME))',
+            receipt,
+        )
+        self.assertIn('wait_until(30, 0.5, lambda: message_visible(AS_RECEIPT_HEADING))', receipt)
+        self.assertIn('select_english()\n    activate_work_area("counter")', receipt)
+        self.assertIn(
+            'launch_assamese()\n    activate_work_area("settings")\n    wait_until(30, 0.5, lambda: message_visible(AS_BUSINESS_NAME))',
+            source,
+        )
+
+    def test_gst_scenario_navigates_every_hidden_work_area_in_order(self):
+        source = module_source(HERE / "native_gst_scenario.py")
+        calls = re.findall(r'activate_work_area\("([^"]+)"\)', source)
+        self.assertEqual(calls, [
+            "finance", "stock", "customers", "counter", "stock", "counter",
+            "operations", "suppliers", "suppliers", "suppliers",
+        ])
+
+    def test_late_native_stages_leave_the_previous_work_area_explicitly(self):
+        source = module_source(NATIVE)
+        self.assertIn(
+            'activate_work_area("counter")\n    assert saved_invoice_id() == credit_id, "Saved invoice changed after restart"',
+            source,
+            "the reopened receipt must be read in Counter, not the Settings panel left by the draft check",
+        )
+        self.assertIn(
+            'activate("Start next retail operation")\n    activate_work_area("counter")\n    activate("Refresh checkout")',
+            source,
+            "the mixed split sale must leave Payments & closing before using Checkout",
+        )
+        self.assertIn(
+            'activate_work_area("customers")\n    if window.child_window(title="Cancel customer edit"',
+            source,
+            "the Phase 5 customer must be created in the customer work area",
+        )
+        self.assertIn(
+            'activate_work_area("stock")\n    fill("Item name", "Phase 5 acceptance ghee")',
+            source,
+            "the Phase 5 item must be created in the stock work area",
+        )
+        self.assertIn(
+            'activate_work_area("counter")\n    activate("Start next sale")\n    activate("Refresh checkout")',
+            source,
+            "the Phase 5 sale must return to Checkout after item creation",
+        )
+        self.assertIn(
+            'activate_work_area("settings")\n    attach_backup_controls()\n    purchasing_backup',
+            source,
+            "purchasing backup controls live in Settings, not the supplier panel",
+        )
+        self.assertIn(
+            '"sha256": digest,\n    }) + "\\n", encoding="utf-8")\n    activate_work_area("suppliers")\n'
+            '    open_register_row("Open supplier", "Native supplier", "native-supplier-1")\n'
+            '    activate("Open order PO-1")\n    fill("Amount (₹)", "20")',
+            source,
+            "post-backup supplier payment must leave Settings and reopen the order",
+        )
+        self.assertIn(
+            'window.capture_as_image().save(OUTPUT / "windows-purchasing-settled.png")\n    activate_work_area("settings")\n    activate("Choose encrypted backup…")',
+            source,
+            "the purchasing restore picker must be opened from Settings",
+        )
 
 
 class StockArithmetic(unittest.TestCase):
@@ -534,10 +873,13 @@ class KeystrokeReliability(unittest.TestCase):
     def test_failure_annotation_keeps_the_full_dump_in_order(self):
         # Block-buffered stdout flushed after the stderr traceback, so the old
         # 40-line tail captured a reordered middle slice and hid the editor
-        # status. Unbuffered output plus a 200-line tail keeps the full dump.
+        # status. Focused failure markers now precede the bounded fallback dump.
         runner = (HERE / "lib" / "invoke-native-check.ps1").read_text(encoding="utf-8")
         self.assertIn("$env:PYTHONUNBUFFERED = '1'", runner)
         self.assertIn("Select-Object -Last 200", runner)
+        self.assertIn("PHASE23_RESTART_AFTER_", runner)
+        self.assertIn("$tracebackStart", runner)
+        self.assertIn("$focused.Count -gt 0", runner)
         self.assertNotIn("Select-Object -Last 40", runner)
         # The interpreter flag must not change the forwarded argv contract.
         self.assertIn("$cmd = @('apps/desktop/check-native.py') + $stageArgs", runner)
@@ -596,9 +938,48 @@ class AuditScheduling(unittest.TestCase):
 
 
 class BaselineUpgradeSeed(unittest.TestCase):
-    """The 0.3.0 seed runs this fixture against a build with no UI language picker."""
+    """The shared fixture must drive the immutable 0.3.0 UI without weakening 0.4.0 checks."""
 
     UPGRADE = HERE / "check-upgrade.ps1"
+
+    def test_phase23_upgrade_failure_is_checkpointed_before_failing_the_job(self):
+        workflow = (HERE.parent.parent / ".github/workflows/windows-local.yml").read_text(encoding="utf-8")
+        step = workflow[workflow.index("Verify genuine 0.3.0 -> 0.4.0 Windows in-place upgrade"):]
+        step = step[:step.index("      - name: Audit offline Windows installation")]
+        for required in (
+            "upgrade-preflight: resolve installers and audit bridges",
+            "-ErrorAction Stop",
+            "scripts/phase23-upgrade-diagnostics.py",
+            "installerEvidence",
+            "Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256",
+            "$env:GITHUB_STEP_SUMMARY",
+            "throw $failure",
+            "Sornio-Phase23-Evidence",
+            "if: always()",
+        ):
+            self.assertIn(required, workflow if required in ("Sornio-Phase23-Evidence", "if: always()") else step)
+        self.assertIn("upgrade-failure-checkpoint.json", (HERE.parent.parent / "scripts/phase23-upgrade-diagnostics.py").read_text(encoding="utf-8"))
+
+    def test_phase23_upgrade_splats_named_script_parameters(self):
+        workflow = (HERE.parent.parent / ".github/workflows/windows-local.yml").read_text(encoding="utf-8")
+        step = workflow[workflow.index("Verify genuine 0.3.0 -> 0.4.0 Windows in-place upgrade"):]
+        step = step[:step.index("      - name: Audit offline Windows installation")]
+        # Array splatting sends literal "-ParameterName" strings positionally
+        # to a PowerShell script; the keys below must be named bindings.
+        match = re.search(r"\$upgradeArgs\s*=\s*@\{\s*(.*?)\n\s*\}", step, re.S)
+        self.assertIsNotNone(match, "Upgrade invocation must use named hashtable splatting")
+        mapping = dict(re.findall(r"^\s*(\w+)\s*=\s*(.+?)\s*$", match.group(1), re.M))
+        self.assertEqual(mapping, {
+            "OldInstallerPath": "$old",
+            "NewInstallerPath": "$new",
+            "AuditBridgePath": "'apps/desktop/src-tauri/target/release/examples/cashier_review_bridge.exe'",
+            "BaselineAuditBridgePath": "'baseline-src/apps/desktop/src-tauri/target/release/examples/cashier_review_bridge.exe'",
+            "OutputDir": "$evidenceDir",
+        })
+        params = self.UPGRADE.read_text(encoding="utf-8").split("Set-StrictMode", 1)[0]
+        self.assertEqual(set(mapping), set(re.findall(r"\[string\]\s*\$(\w+)", params)))
+        self.assertIn("& ./apps/desktop/check-upgrade.ps1 @upgradeArgs 2>&1 | Tee-Object", step)
+        self.assertNotIn("$upgradeArgs = @(", step)
 
     def test_the_baseline_seed_declares_its_mode(self):
         script = self.UPGRADE.read_text(encoding="utf-8")
@@ -611,6 +992,54 @@ class BaselineUpgradeSeed(unittest.TestCase):
         source = module_source(NATIVE)
         self.assertIn("['--baseline']", source, "argv validation must accept --baseline")
         self.assertIn('BASELINE = "--baseline" in sys.argv', source)
+
+    def test_baseline_launch_proves_counter_instead_of_requiring_overview(self):
+        source = module_source(NATIVE)
+        launch = source[source.index("def launch(setup=False):"):]
+        launch = launch[: launch.index("\ndef ", 1)]
+        self.assertIn('landing_area = "counter" if BASELINE else "overview"', launch)
+        self.assertIn("CURRENT_AREA = landing_area", launch)
+        self.assertIn('auto_id=f"area-{landing_area}", visible_only=True', launch)
+        self.assertIn('landing_name = "baseline-counter" if BASELINE else "overview"', launch)
+
+    def test_baseline_panels_are_visible_without_invented_navigation(self):
+        source = module_source(NATIVE)
+        navigation = source[source.index("def activate_work_area(area):"):]
+        navigation = navigation[: navigation.index("\ndef ", 1)]
+        baseline = navigation.split("if BASELINE:", 1)[1].split(
+            "\n        return\n    for attempt", 1,
+        )[0]
+        self.assertIn('auto_id=f"area-{area}", visible_only=True', baseline)
+        self.assertIn("CURRENT_AREA = area", baseline)
+        self.assertIn("focus_control performs the real", baseline)
+        self.assertNotIn("nav-{area}", baseline)
+        self.assertNotIn("activate_link", source)
+
+    def test_supplier_seed_waits_for_the_enabled_form_not_the_refresh_copy(self):
+        # Run 51634206111 waited for a 0.4.0-only message on the genuine 0.3.0 UI.
+        seed = module_source(NATIVE).split('mark_purchasing_stage("supplier-form")', 1)[1]
+        before_input = seed.split('fill("Supplier ID"', 1)[0]
+        self.assertRegex(
+            before_input,
+            r'(?s)ensure_disclosure_open\("Add supplier", "Supplier ID"\).*?wait_enabled\("Save supplier"\)',
+        )
+        self.assertNotIn("message_visible(", before_input)
+
+        for version, panel in (
+            ("0.4.0", module_source(HERE / "src/SupplierPanel.tsx")),
+            ("0.3.0", baseline_source("SupplierPanel.tsx")),
+        ):
+            with self.subTest(version=version):
+                if panel is None:
+                    self.skipTest("Requires the pinned 0.3.0 source (checked by CI preflight)")
+                # The Save control must remain disabled until the native list read succeeds.
+                self.assertIn("const [ready, setReady] = useState(false);", panel)
+                self.assertIn("const blocked = disabled || busy || !ready;", panel)
+                form = panel.split('<form onSubmit={saveSupplier}>', 1)[1].split('</form>', 1)[0]
+                self.assertRegex(
+                    form,
+                    r'(?s)<fieldset disabled=\{blocked\}>.*?<button type="submit">Save supplier</button>.*?</fieldset>',
+                )
 
     def test_only_the_assamese_stages_are_skipped_on_the_baseline(self):
         tree = ast.parse(module_source(NATIVE))
@@ -804,6 +1233,7 @@ class TenderSelection(unittest.TestCase):
             ("UPI / card / split", "Split cash amount (₹)"),
             ("UPI / card / split", "Split cash amount (₹)"),
             ("UPI / card / split", "Split cash amount (₹)"),
+            ("UPI / card / split", "Split cash amount (₹)"),
         ], "every transaction-type selection must be verified against its own field")
         # No raw keystroke may drive that select outside the helper.
         helper = next(node for node in ast.walk(tree)
@@ -843,6 +1273,591 @@ class TenderSelection(unittest.TestCase):
         self.assertIn("{HOME}", body)
         self.assertIn("{DOWN}", body)
         self.assertIn("raise AssertionError", body)
+
+
+class InstalledAppearanceWiring(unittest.TestCase):
+    """R25 installed appearance stage must survive real radio and launch contracts."""
+
+    def test_launch_signature_is_stable_and_consumes_gate_tone_once(self):
+        tree = ast.parse(module_source(NATIVE))
+        launch = next(n for n in ast.walk(tree)
+                      if isinstance(n, ast.FunctionDef) and n.name == "launch")
+        args = [a.arg for a in launch.args.args]
+        self.assertEqual(args, ["setup"])
+        self.assertEqual(ast.unparse(launch.args.defaults[0]), "False")
+        body = ast.unparse(launch)
+        self.assertIn("global app, window, NEXT_GATE_TONE", body)
+        self.assertIn("gate_tone, NEXT_GATE_TONE = (NEXT_GATE_TONE, None)", body)
+        self.assertLess(body.index("capture_tone_matches(gate_png, gate_tone)"),
+                        body.index("refuse_wrong_password()"))
+
+    def test_assamese_quantity_reads_a_fresh_polled_handle(self):
+        tree = ast.parse(module_source(NATIVE))
+        stage = next(n for n in ast.walk(tree)
+                     if isinstance(n, ast.FunctionDef) and n.name == "verify_assamese_quantity")
+        body = ast.unparse(stage)
+        self.assertNotIn("qty.get_value()", body)
+        # R33 integration: R31's inline fresh-handle poll and R32's shared
+        # native_focus.wait_for_edit_value implement the same discipline
+        # (re-resolve on every poll, exact-value pass criterion); the merged
+        # harness uses the shared helper, whose polling semantics are unit
+        # tested in test_native_focus. Assert that form at equal strength.
+        self.assertIn("native_focus.wait_for_edit_value(", body)
+        self.assertIn("'1.250'", body)
+        self.assertIn("observed", body)
+
+    def test_appearance_radios_scroll_into_view_and_verify_every_saved_selection(self):
+        tree = ast.parse(module_source(NATIVE))
+        funcs = {n.name: ast.unparse(n) for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)}
+        self.assertIn("ScrollIntoView()", funcs["radio_control"])
+        self.assertIn("require_selected_radio(mode)", funcs["select_appearance"])
+        self.assertIn("appearance_radio_details()", funcs["require_selected_radio"])
+
+    def test_corrupt_sidecar_recovery_never_reclicks_an_already_checked_radio(self):
+        source = module_source(NATIVE)
+        tree = ast.parse(source)
+        stage = next(n for n in ast.walk(tree)
+                     if isinstance(n, ast.FunctionDef)
+                     and n.name == "verify_appearance_restart_and_recovery")
+        body = ast.unparse(stage)
+        self.assertIn("NEXT_GATE_TONE = 'dark'", body)
+        self.assertIn("NEXT_GATE_TONE = 'light'", body)
+        corrupt = body.index("sidecar.write_bytes(")
+        # After corruption the picker falls back to System in-session, so System
+        # is already checked; clicking it fires no React onChange. Verify UIA
+        # selection, then transition System -> Dark -> System with real changes.
+        self.assertLess(corrupt, body.index("selected_radio('system')"))
+        self.assertLess(body.index("selected_radio('system')"),
+                        body.index("select_appearance('dark')", corrupt))
+        self.assertLess(body.index("select_appearance('dark')", corrupt),
+                        body.index("select_appearance('system')", corrupt))
+
+
+
+class StockActionStages(unittest.TestCase):
+    """R28's stock stages must be driven as stages, not as an old disclosure.
+
+    R28.1 replaced the stock area's stacked forms — including the
+    "Bulk CSV product import (for shop setup)" <details> — with four ARIA
+    stages (add, count, GST details, bulk CSV). The installed GST fixture kept
+    addressing the removed summary and waited 45 s for a control the product had
+    deliberately replaced. These checks keep the harness and the product's stage
+    ids/names in step, and keep the last run's stale selector out.
+    """
+
+    def setUp(self):
+        self.source = module_source(NATIVE)
+        self.scenario = module_source(HERE / "native_gst_scenario.py")
+        self.inventory = (HERE / "src/InventoryPanel.tsx").read_text(encoding="utf-8")
+        self.workspace = (HERE / "src/StockWorkspace.tsx").read_text(encoding="utf-8")
+
+    def test_the_helper_reaches_a_stage_by_stable_automation_id(self):
+        tree = ast.parse(self.source)
+        helper = next(n for n in ast.walk(tree)
+                      if isinstance(n, ast.FunctionDef) and n.name == "open_stock_stage")
+        body = ast.unparse(helper)
+        self.assertIn("stock-tab-{stage}", body)
+        self.assertIn("auto_id=", body)
+        self.assertIn("TabItem", body)
+        self.assertIn("revealed_visible()", body)
+        self.assertIn("raise AssertionError", body)
+        self.assertIn("BASELINE", body, "the 0.3.0 baseline has no stock stages")
+
+    def test_every_declared_stage_exists_in_the_product_tab_list(self):
+        # The harness's stage table is the single place stage ids and names live.
+        tree = ast.parse(self.source)
+        stages = next(n.value for n in ast.walk(tree)
+                      if isinstance(n, ast.Assign)
+                      and any(isinstance(t, ast.Name) and t.id == "STOCK_STAGES" for t in n.targets))
+        pairs = [(e.elts[0].value, e.elts[1].value) for e in stages.elts]
+        # The product derives the tab id from the same label list, so each pair
+        # must appear with that exact label in the panel and that id prefix.
+        self.assertIn("idPrefix=\"stock\"", self.workspace)
+        tabbar = (HERE / "src/workspaceTabs.tsx").read_text(encoding="utf-8")
+        self.assertIn("id={`${idPrefix}-tab-${tab.id}`}", tabbar)
+        self.assertIn('role="tab"', tabbar)
+        for stage_id, label in pairs:
+            with self.subTest(stage=stage_id):
+                self.assertIn(f"id: '{stage_id}' as const, label: '{label}'", self.inventory)
+        self.assertEqual([sid for sid, _ in pairs], ["items", "receive", "gst", "import"],
+                         "the stage order must match the product's tab order")
+
+    def test_the_obsolete_csv_disclosure_is_not_addressed_any_more(self):
+        self.assertNotIn("Bulk CSV product import (for shop setup)", self.scenario,
+                         "the removed <summary> must not be addressed by installed acceptance")
+        self.assertNotIn("open_disclosure(\"Bulk CSV", self.scenario)
+        self.assertIn('open_stock_stage("import", "Paste CSV rows")', self.scenario)
+        call = self.scenario.index('open_stock_stage("import", "Paste CSV rows")')
+        self.assertLess(call, self.scenario.index('fill("Paste CSV rows"'),
+                        "the import stage must open before its field is filled")
+        self.assertLess(call, self.scenario.index('activate("Import CSV rows")'),
+                        "the rows must be imported through the stage the product exposes")
+
+    def test_the_gst_details_stage_is_opened_before_its_item_select(self):
+        calls = re.findall(r'open_stock_stage\("([^"]+)", "([^"]+)"', self.source + self.scenario)
+        self.assertIn(("receive", "Quantity change"), calls)
+        self.assertIn(("import", "Paste CSV rows"), calls)
+        self.assertIn(("gst", "Item to configure"), calls)
+        # A stage that is opened must name a control only that stage renders.
+        for stage, revealed in calls:
+            with self.subTest(stage=stage):
+                self.assertTrue(revealed)
+
+
+class PaymentRecordScope(unittest.TestCase):
+    """"Review manual match" repeats once per pending payment.
+
+    The installed retail stage reconciled a split bill. A title lookup for the
+    action alone finds whichever record rendered first and asserts nothing about
+    which payment was matched; the register now names each record (tender and
+    amount) and acceptance scopes the action to the intended one.
+    """
+
+    def setUp(self):
+        self.source = module_source(NATIVE)
+        self.retail = (HERE / "src/RetailPanel.tsx").read_text(encoding="utf-8")
+
+    def test_the_register_names_each_payment_and_refund_record(self):
+        self.assertIn(
+            'role="group" aria-label={`${p.method.toUpperCase()} payment ${money(p.amountPaise)}`}',
+            self.retail,
+        )
+        self.assertIn('role="group" aria-label={`Refund ${money(f.amountPaise)}`}', self.retail)
+
+    def test_the_match_is_driven_by_the_named_record_not_a_label_prefix(self):
+        self.assertNotIn('activate_prefix("Review manual match ")', self.source,
+                         "a title-prefix lookup cannot say which payment was matched")
+        tree = ast.parse(self.source)
+        helper = next(n for n in ast.walk(tree)
+                      if isinstance(n, ast.FunctionDef)
+                      and n.name == "activate_payment_action")
+        body = ast.unparse(helper)
+        self.assertIn('control_type=\'Group\'', body)
+        self.assertIn("descendants(control_type=\'Button\')", body)
+        self.assertIn("poll(", body)
+        self.assertIn("raise AssertionError", body)
+        # The intended record is the UPI half of the ₹5.00 + ₹5.63 split.
+        self.assertIn('activate_payment_action("UPI payment ₹5.63", "Review manual match")',
+                      self.source)
+        self.assertIn('fill("Bank statement amount (₹)", "5.63")', self.source)
+        # The reconciliation assertions that follow are preserved unchanged.
+        self.assertIn('retail_text("Manually matched — not externally verified")', self.source)
+        self.assertIn('retail_text("Externally verified: ₹0.00")', self.source)
+
+
+class NoUndefinedModuleNames(unittest.TestCase):
+    """The acceptance harness must not reference a name it never defines.
+
+    A NameError is the one breakage a static test can catch for free, and it is
+    the most expensive kind here: it fires 40 minutes into a Windows run, after
+    the installer has been built. Editing this file with block-level surgery
+    removed PURCHASING_STAGE along with an unrelated helper, and the only
+    symptom was `NameError: name 'PURCHASING_STAGE' is not defined` at the
+    purchasing stage of the next run.
+    """
+
+    MODULES = (NATIVE, GST_SCENARIO, AUDIT,
+               HERE / "check-purchasing-audit-regression.py", HERE / "native_auth.py")
+
+    def test_no_module_references_an_undefined_global(self):
+        import builtins
+        problems = []
+        for path in self.MODULES:
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+            # __file__, __name__ and friends are module attributes, not names.
+            defined = set(dir(builtins)) | {"__file__", "__name__", "__doc__", "__package__"}
+            for node in ast.walk(tree):
+                if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                    defined.add(node.name)
+                elif isinstance(node, ast.Name) and isinstance(node.ctx, (ast.Store, ast.Del)):
+                    defined.add(node.id)
+                elif isinstance(node, (ast.Import, ast.ImportFrom)):
+                    for alias in node.names:
+                        defined.add((alias.asname or alias.name).split(".")[0])
+                elif isinstance(node, ast.arg):
+                    defined.add(node.arg)
+                elif isinstance(node, ast.ExceptHandler) and node.name:
+                    defined.add(node.name)
+                elif isinstance(node, ast.Global):
+                    defined.update(node.names)
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load):
+                    if node.id not in defined:
+                        problems.append(f"{path.name}:{node.lineno}: {node.id}")
+        self.assertEqual(problems, [], "undefined names in the acceptance harness")
+
+    def test_the_stage_marker_path_is_defined_where_it_is_written(self):
+        source = module_source(NATIVE)
+        self.assertIn('PURCHASING_STAGE = OUTPUT / "purchasing-stage.json"', source)
+        self.assertLess(source.index('PURCHASING_STAGE = OUTPUT'),
+                        source.index("PURCHASING_STAGE.write_text"))
+
+
+class RetailRegisterSpeaksBothBuilds(unittest.TestCase):
+    """Reconciliation must run on the build that is installed.
+
+    0.3.0's payment register has no record group and appends the payment id to
+    its action; this candidate names the record and renders the bare action. The
+    harness resolves both from the register's own markup instead of branching on
+    the mode, because a branch is what let the baseline seed get as far as this
+    stage and then fail on a selector only this build has.
+    """
+
+    def test_the_candidate_record_contract_still_exists(self):
+        panel = (ROOT / "apps/desktop/src/RetailPanel.tsx").read_text(encoding="utf-8")
+        self.assertIn('role="group"', panel)
+        self.assertIn("aria-label", panel)
+        self.assertIn("Review manual match", panel)
+
+    def test_the_baseline_contracts_the_harness_tolerates_are_real(self):
+        panel = baseline_source("RetailPanel.tsx")
+        if panel is None:
+            self.skipTest("no 0.3.0 source available in this checkout to compare against")
+        # The baseline's own row, its action and the absence of a record group.
+        self.assertIn("Review manual match {p.id}", panel)
+        self.assertIn("Refund {f.id}", panel)
+        self.assertNotIn('aria-label={`${p.method.toUpperCase()} payment', panel)
+        types = baseline_source("retail-types.ts")
+        if types is not None:
+            self.assertIn("'Pending — unverified'", types)
+        # And the refusal copy the disabled-account check relies on is absent
+        # there, which is why that check tolerates its absence.
+        gate = baseline_source("AccessGate.tsx")
+        if gate is not None:
+            self.assertNotIn("That password did not unlock this workspace.", gate)
+
+    def test_the_harness_tries_the_candidate_record_then_the_baseline_action(self):
+        source = module_source(NATIVE)
+        self.assertIn("def baseline_record():", source)
+        self.assertIn("pending_record() or baseline_record()", source)
+        self.assertIn("or baseline_record() is not None", source)
+        self.assertIn("pending_upi_listed", source)
+        self.assertIn("legacy_payment_register_record", source)
+        self.assertIn("exact_manual_match_payment_id", source)
+        self.assertIn("def cashier_business_date():", source)
+        self.assertIn('datetime.strptime(value, "%Y-%m-%d")', source)
+        self.assertNotIn('focus_control("Cashier business date (IST)", "Edit")', source)
+        self.assertIn("retail_payment_id", source)
+        # The current app keeps its accessible group assertion; baseline requires
+        # a same-row fragmented Text/Button correlation and native SQLCipher audit.
+        self.assertIn('retail_row_ready("UPI payment ₹5.63")', source)
+        self.assertIn('"Manually matched — not externally verified"', source)
+        self.assertIn('audit_phase23_retail_store("pending"', source)
+        self.assertIn('audit_phase23_retail_store("reconciled"', source)
+        # The reconciliation itself asserts exactly as before on both builds.
+        for expected in ('retail_text("Manually matched — not externally verified")',
+                         'retail_text("Externally verified: ₹0.00")',
+                         'assert str(UUID(match_id)) == match_id'):
+            self.assertIn(expected, source)
+
+
+class PurchasingCompletion(unittest.TestCase):
+    """The supplier row the audit reads must be written before the audit runs.
+
+    A failed installed lifecycle was followed by an audit that reported
+    "supplier count: expected 1, store holds 0". The audit is correct and stays
+    correct: purchasing has to finish. Nothing here relaxes an expectation.
+    """
+
+    def setUp(self):
+        self.source = module_source(NATIVE)
+        self.audit = module_source(AUDIT)
+
+    def test_the_audit_still_requires_exactly_one_supplier(self):
+        self.assertIn('expect("supplier count", len(suppliers), 1)', self.audit)
+
+    def test_an_empty_store_is_only_excused_when_the_gui_stopped_early(self):
+        # The audit keeps its own exit status and its own demand for one
+        # supplier. It distinguishes an interrupted lifecycle from a store that
+        # lost a row; it never turns a lost row into a pass.
+        self.assertIn("read_purchasing_stage(", self.audit)
+        guard = self.audit.split("if not suppliers:", 1)[1].split('expect("supplier count"', 1)[0]
+        self.assertIn('stage.get("stage") not in ("supplier-saved", "complete")', guard)
+        self.assertIn('return finish("BLOCKED", detail)', guard)
+        # A store that never received a supplier must not be blamed on a
+        # purchasing stage that never ran, nor on a stage name that was invented.
+        self.assertIn('if reached in (None, "unknown")', guard)
+        self.assertIn("never reached supplier creation", guard)
+        self.assertIn('if reached in (None, "unknown")', guard)
+        self.assertNotIn('"PASS"', guard)
+
+    def test_the_installed_stage_runner_records_its_progress(self):
+        self.assertIn('mark_purchasing_stage("supplier-form")', self.source)
+        self.assertIn('mark_purchasing_stage("supplier-saved")', self.source)
+        self.assertIn('mark_purchasing_stage("complete")', self.source)
+        # Ordered markers: the saved marker must follow the form marker, and the
+        # completed marker must follow the final restored snapshot.
+        self.assertLess(self.source.index('mark_purchasing_stage("supplier-form")'),
+                        self.source.index('mark_purchasing_stage("supplier-saved")'))
+        self.assertLess(self.source.index('mark_purchasing_stage("supplier-saved")'),
+                        self.source.index('mark_purchasing_stage("complete")'))
+        # The marker records provenance and a stage name only.
+        helper = self.source.split("def mark_purchasing_stage(", 1)[1].split("\ndef ", 1)[0]
+        self.assertIn('"stage": stage', helper)
+        self.assertIn("SOURCE_SHA", helper)
+        self.assertNotIn("PASSWORD", helper)
+
+    def test_purchasing_is_created_and_completed_inside_the_lifecycle(self):
+        create = self.source.index('fill("Supplier ID", "native-supplier-1")')
+        save = self.source.index('activate("Save supplier")')
+        audit_tail = self.source.index('"dataset": {"suppliers": 1')
+        for marker in (
+            'activate("Create draft order")',
+            'activate("Approve order")',
+            'activate("Record invoice")',
+            'activate("Record payment")',
+            'activate("Record return")',
+            'activate("Close order")',
+        ):
+            with self.subTest(marker=marker):
+                self.assertLess(create, self.source.index(marker),
+                                f"{marker} must follow supplier creation")
+                self.assertLess(self.source.index(marker), audit_tail,
+                                f"{marker} must complete before the result is written")
+        self.assertLess(save, self.source.index('activate("Create draft order")'))
+        # The payable reaches exactly zero through the app, then the encrypted
+        # backup restores the 125.00 snapshot the audit expects.
+        self.assertIn('assert_closing_balance(0)', self.source)
+        self.assertIn('assert_closing_balance(12500)', self.source)
+        self.assertIn('assert_closing_balance(FIRST_RECEIPT_ACCRUAL)', self.source)
+
+    def test_a_failed_gui_stage_cannot_report_a_passing_purchasing_result(self):
+        # The purchasing result file is written after the last supplier
+        # assertion, so a stage that stops early leaves no PASS record behind.
+        tail = self.source.index('"purchasing-installed-result.json"')
+        last_assertion = self.source.index(
+            'wait_until(30, 0.5, lambda: message_visible("PO-1 · Closed"))')
+        self.assertLess(last_assertion, tail)
+        self.assertIn('"result": "PASS"', self.source[tail:])
+
+
+
+class RetailWindowDiscipline(unittest.TestCase):
+    """The till has two RetailPanel windows; reconciliation uses one of them.
+
+    CounterWorkspace renders six named counter jobs, and the RetailPanel it
+    mounts for "Take payment" is a DIFFERENT React instance from the one the
+    shell mounts in the Payments & closing work area. Both read and write the
+    same encrypted store, but they do not share mounted state, so acceptance
+    must reconcile a counter sale in one window rather than half in each.
+    """
+
+    def setUp(self):
+        self.source = module_source(NATIVE)
+        self.counter = (HERE / "src/CounterWorkspace.tsx").read_text(encoding="utf-8")
+        self.shell = (HERE / "src/main.tsx").read_text(encoding="utf-8")
+        self.retail = (HERE / "src/RetailPanel.tsx").read_text(encoding="utf-8")
+
+    def test_the_counter_names_six_jobs_including_its_own_payments_stage(self):
+        for label in ("'Sell'", "'Take payment'", "'Find a customer'",
+                      "'Correct an item'", "'Saved copies'", "'Cashier activity'"):
+            with self.subTest(label=label):
+                self.assertIn(f"label: t({label})", self.counter)
+        self.assertIn('<WorkspacePanel id="payments" activeId={tab}', self.counter)
+        self.assertIn("<RetailPanel session={session}", self.counter)
+
+    def test_both_windows_mount_a_retail_panel(self):
+        # The two mount points are what make window discipline matter.
+        self.assertIn('<section id="area-operations"', self.shell)
+        self.assertIn("onChanged={retailChanged}", self.shell)
+
+    def test_every_reconciliation_step_uses_the_shell_operations_window(self):
+        # Nothing in the reconciliation stage activates the counter's stage,
+        # which would hand the following steps to a second panel instance.
+        start = self.source.index('retail_invoice = saved_invoice_id()')
+        end = self.source.index('fill("Return quantity for line 1: Sample native rice (pcs)", "0.250")')
+        stage = self.source[start:end]
+        self.assertNotIn("open_counter_stage(", stage)
+        # The refresh control is named differently by 0.3.0 ("Refresh payment
+        # records") and this candidate ("Refresh records"), so it is reached
+        # through the helper that resolves whichever name the build renders.
+        self.assertIn('activate_work_area("operations")\n    fill("Invoice ID for payment records", retail_invoice)', stage)
+        self.assertIn('fill("Invoice ID for payment records", retail_invoice)', stage)
+        self.assertIn('activate_payment_action("UPI payment ₹5.63", "Review manual match")', stage)
+
+    def test_lookup_precedes_refresh_on_legacy_and_current_registers(self):
+        start = self.source.index('retail_invoice = saved_invoice_id()')
+        end = self.source.index('fill("Return quantity for line 1: Sample native rice (pcs)", "0.250")')
+        stage = self.source[start:end]
+        lookups = [pos for pos in range(len(stage))
+                   if stage.startswith('fill("Invoice ID for payment records", retail_invoice)', pos)]
+        refreshes = [pos for pos in range(len(stage))
+                     if stage.startswith("refresh_payment_register()", pos)]
+        self.assertEqual(len(lookups), 3)
+        self.assertEqual(len(refreshes), 3)
+        for lookup, refresh in zip(lookups, refreshes):
+            self.assertLess(lookup, refresh,
+                            "the invoice filter clears the register view; refresh only after typing")
+        acknowledge = stage.index('activate("Start next retail operation")')
+        self.assertLess(acknowledge, lookups[2])
+        # Both versions use the invoice filter as input state and expose an
+        # explicit refresh action. The harness must enter the intended ID before
+        # asking that action to read the register, independent of effect timing.
+        legacy = baseline_source("RetailPanel.tsx")
+        if legacy is not None:
+            self.assertIn('onClick={() => void run(load)}>Refresh payment records', legacy)
+            self.assertIn('setInvoiceId(e.target.value)', legacy)
+        self.assertIn('setInvoiceId(e.target.value)', self.retail)
+        self.assertIn('"receipt_saved_total_verified_before_lookup"', self.source)
+        self.assertIn('"lookup_value_matches_expected"', self.source)
+        self.assertIn('"transaction_returned_for_expected_invoice"', self.source)
+        # The record is proven listed before its action is chased.
+        row = self.source.index('retail_row_ready("UPI payment ₹5.63")')
+        action = self.source.index('activate_payment_action("UPI payment ₹5.63", "Review manual match")')
+        self.assertLess(row, action)
+        self.assertIn('if not poll(45, 0.5, pending_upi_listed)', self.source)
+        self.assertIn('"reconciled-lookup-refreshed"', self.source)
+
+    def test_legacy_register_repair_keeps_downstream_financial_acceptance(self):
+        # This exact historical source is part of the contract, not an optional
+        # baseline comparison. Missing history must fail with a useful message;
+        # CI preflights the pinned commit before any expensive build starts.
+        r27 = source_at(LEGACY_REPAIR_COMMIT, "apps/desktop/check-native.py", root=ROOT)
+        downstream = (
+            'wait_until(30, 0.5, lambda: retail_text("Digital refund pending ₹5.63"))',
+            'activate("Review invoice return")',
+            'assert_balances("95.64", "0.00", "1.75")',
+            'activate("Save CA settlement CSV")',
+            'activate("Review cashier closing")',
+            'retail_text("Manually matched — not externally verified")',
+            'retail_text("Externally verified: ₹0.00")',
+        )
+        for assertion in downstream:
+            with self.subTest(assertion=assertion):
+                self.assertIn(assertion, r27)
+                self.assertIn(assertion, self.source)
+
+    def test_historical_source_preflight_and_contracts_precede_expensive_windows_builds(self):
+        workflow = (ROOT / ".github/workflows/windows-local.yml").read_text(encoding="utf-8")
+        self.assertIn("fetch-depth: 0", workflow)
+        historical = workflow.index("Verify pinned historical source for acceptance contracts")
+        contracts = workflow.index("Test source-only installed acceptance contracts")
+        accessibility = workflow.index("Test native payment-register accessibility row semantics")
+        release_rust = workflow.index("Test encrypted storage, Windows vault and restart behavior")
+        debug_rust = workflow.index("Test encrypted storage in the debug profile")
+        installer = workflow.index("Build independent Windows installer")
+        self.assertLess(historical, contracts)
+        self.assertLess(contracts, accessibility)
+        self.assertLess(accessibility, release_rust)
+        self.assertLess(release_rust, debug_rust)
+        self.assertLess(debug_rust, installer)
+
+    def test_phase23_failure_keeps_native_lookup_evidence(self):
+        sale = self.source.index('retail_invoice = saved_invoice_id()')
+        saved_total = self.source.index('assert_saved_total("10.63")', sale)
+        first_lookup = self.source.index('fill("Invoice ID for payment records", retail_invoice)', sale)
+        self.assertLess(saved_total, first_lookup,
+                        "the receipt total must be proven before the register lookup")
+        for evidence_field in (
+            '"lookup_value_matches_expected"',
+            '"current_work_area"',
+            '"work_area_visible"',
+            '"saved_total_returned"',
+            '"legacy_payment_id_rendered"',
+            '"empty_register_copy_expected": not BASELINE',
+            'row_evidence.get("payment_id_label_match")',
+            '"current_accessible_upi_group_returned"',
+            '"transaction_returned_for_expected_invoice"',
+        ):
+            with self.subTest(evidence_field=evidence_field):
+                self.assertIn(evidence_field, self.source)
+        self.assertIn('"windows-phase23-payment-register-diagnostic.png"', self.source)
+        self.assertIn('"child_control_type_counts"', self.source)
+        self.assertIn('"safe_fragments"', self.source)
+        self.assertIn('"phase23-retail-identity.json"', self.source)
+        self.assertIn("--phase23-retail-only", self.source)
+        diagnostic_workflow = (ROOT / ".github/workflows/windows-phase23-retail-diagnostic.yml").read_text(encoding="utf-8")
+        self.assertIn("workflow_dispatch:", diagnostic_workflow)
+        self.assertIn("workflow_call:", diagnostic_workflow)
+        self.assertIn(BASELINE_COMMIT, diagnostic_workflow)
+        windows_workflow = (ROOT / ".github/workflows/windows-local.yml").read_text(encoding="utf-8")
+        self.assertIn("ref: 0a9ec374b3a8d877c6332f33d5ba1d23e5f8c0f9", windows_workflow)
+        self.assertIn("Apply read-only overlay to the immutable 0.3.0 audit bridge", windows_workflow)
+        self.assertIn("Build schema-23 read-only auditor for genuine 0.3.0 seed checks", windows_workflow)
+        self.assertIn("BaselineAuditBridgePath = 'baseline-src/apps/desktop/src-tauri/target/release/examples/cashier_review_bridge.exe'", windows_workflow)
+        phase23_job = windows_workflow.split("  phase23-upgrade-offline-scale:", 1)[1].split("\n  source-recovery:", 1)[0]
+        staged = phase23_job.index("Verify and stage the rebuilt 0.3.0 baseline installer")
+        overlay_step = phase23_job.index("Apply read-only overlay to the Phase 23 baseline audit bridge")
+        bridge_step = phase23_job.index("Build Phase 23 baseline read-only audit bridge")
+        upgrade_step = phase23_job.index("Verify genuine 0.3.0 -> 0.4.0 Windows in-place upgrade")
+        self.assertLess(staged, overlay_step)
+        self.assertLess(overlay_step, bridge_step)
+        self.assertLess(bridge_step, upgrade_step)
+        self.assertIn("cargo build --release --locked --manifest-path baseline-src/packages/local-store/Cargo.toml --example cashier_review_bridge --target-dir baseline-src/apps/desktop/src-tauri/target", phase23_job)
+        self.assertIn("phase23_retail_diagnostic_only", windows_workflow)
+        self.assertIn("uses: ./.github/workflows/windows-phase23-retail-diagnostic.yml", windows_workflow)
+        self.assertIn("if: ${{ !inputs.phase23_retail_diagnostic_only }}", windows_workflow)
+        self.assertIn("check-phase23-retail-diagnostic.ps1", diagnostic_workflow)
+        self.assertNotIn("run-phase23-workload.py", diagnostic_workflow)
+        diagnostic_ps = (HERE / "check-phase23-retail-diagnostic.ps1").read_text(encoding="utf-8")
+        for failure_artifact in (
+            "native-diagnostic.json", "windows-local-failure.png",
+            "windows-local-failure-labels.txt",
+        ):
+            self.assertIn(failure_artifact, diagnostic_ps)
+        audit = (HERE / "check-phase23-retail-store.py").read_text(encoding="utf-8")
+        overlay = (HERE / "apply-phase23-readonly-audit-overlay.py").read_text(encoding="utf-8")
+        for read_only_contract in (
+            "OpenFlags::SQLITE_OPEN_READ_ONLY",
+            "pub fn login_read_only",
+            "initialize_read_only",
+            "SORNIO_REVIEW_READONLY_AUDIT",
+            "The immutable installer must be built and version-checked before this overlay is",
+        ):
+            self.assertIn(read_only_contract, overlay)
+        for source_immutability in (
+            "workspace_snapshot_hashes(source_dir)",
+            "source_files_after != source_files_before",
+            "tempfile.TemporaryDirectory",
+            "auditReadOnly",
+            "sourceWorkspaceUnchanged",
+        ):
+            self.assertIn(source_immutability, audit)
+        self.assertLess(
+            diagnostic_workflow.index("Verify and build immutable 0.3.0 baseline installer"),
+            diagnostic_workflow.index("Add read-only native audit bridge overlay"),
+        )
+        self.assertIn("baseline-src/apps/desktop/src-tauri/target/release/examples/cashier_review_bridge.exe", diagnostic_workflow)
+        self.assertNotIn("--manifest-path packages/local-store/Cargo.toml --example cashier_review_bridge", diagnostic_workflow)
+        for independent_assertion in (
+            'invoice.get("totalPaise") != 1063',
+            'cash.get("amountPaise") != 500',
+            'upi.get("amountPaise") != 563',
+            'upi.get("invoiceId") != args.invoice_id',
+            'upi.get("status") != expected_upi_status',
+            'result["matchedPaiseDelta"] != 563',
+            'result["pendingPaiseDelta"] != -563',
+            'request.get("operationId") != args.operation_id',
+            'receipt.get("operationId") != args.operation_id',
+            'action.get("paymentId") != args.payment_id',
+            'action.get("statementAmountPaise") != 563',
+            'result["replayedOperationIdentityVerified"] = True',
+        ):
+            self.assertIn(independent_assertion, audit)
+        upgrade = (HERE / "check-upgrade.ps1").read_text(encoding="utf-8")
+        seed = upgrade.index("Invoke-NativeCheck 'seed 0.3.0 installed workspace'")
+        capture = upgrade.index("Copy-Item -LiteralPath $diagnostic -Destination $OutputDir", seed)
+        self.assertLess(seed, capture)
+        self.assertIn("finally {", upgrade[seed:capture])
+        self.assertIn("$env:SORNIO_REVIEW_BRIDGE = $baselineAuditBridge", upgrade)
+        self.assertIn("$env:SORNIO_REVIEW_BRIDGE = $auditBridge", upgrade)
+        self.assertIn("[string] $BaselineAuditBridgePath", upgrade)
+        self.assertIn("schema 23", upgrade)
+        for screenshot in (
+            "windows-retail-pending-payment.png",
+            "windows-retail-reconciliation.png",
+            "windows-phase23-retail-pending.png",
+            "windows-phase23-retail-reconciled.png",
+        ):
+            self.assertIn(screenshot, upgrade)
+        # Source-level finance and reconciliation assertions remain unchanged.
+        for required in (
+            'retail_text("Manually matched — not externally verified")',
+            'retail_text("Externally verified: ₹0.00")',
+            'assert str(UUID(match_id)) == match_id',
+            'assert_balances("95.64", "0.00", "1.75")',
+        ):
+            self.assertIn(required, self.source)
 
 
 if __name__ == "__main__":

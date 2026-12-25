@@ -135,7 +135,7 @@ async function writeSnapshot<T>(key: string, data: T): Promise<VaultWriteResult>
   if (bytes > MAX_BYTES) {
     return {
       ok: false,
-      error: 'This business has grown past local storage limits — connect Supabase to keep syncing.',
+      error: 'This business has grown past local storage limits — connect Neon to keep syncing.',
     };
   }
 

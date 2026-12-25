@@ -20,6 +20,10 @@ import { portalIcon } from '@/lib/portals/icons';
 import { disabledModules, portalForTemplate } from '@/lib/portals/registry';
 import { usePortal } from '@/lib/portals/portal-provider';
 import { buildUpiDeepLink, isValidUpiId } from '@/lib/upi';
+import { useStepUp } from '@/components/security/step-up-provider';
+import { saveStoredProfile } from '@/lib/sync/profile-sync';
+import { snapshotFromProfile } from '@/lib/sync/profile';
+import { currentSyncMode } from '@/lib/neon/config';
 
 /** The words an owner uses for each capture channel, not the API's words. */
 const CHANNEL_LABELS: Record<'barcode' | 'qr' | 'keypad' | 'fingerprint', string> = {
@@ -32,6 +36,7 @@ export default function BusinessPage() {
   const { state, actions } = useDukaanStore();
   const { portal, nav } = usePortal();
   const { role, modal: gateModal, requestOwner } = useOwnerGate();
+  const { runWithStepUp } = useStepUp();
   const profile = state.profile;
   const gated = role !== 'owner';
 
@@ -48,6 +53,7 @@ export default function BusinessPage() {
   const [ifsc, setIfsc] = useState(profile.bank?.ifsc ?? '');
   const [message, setMessage] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
   const [templateFlash, setTemplateFlash] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
 
   const flash = (tone: 'ok' | 'error', text: string) => {
     setMessage({ tone, text });
@@ -55,25 +61,40 @@ export default function BusinessPage() {
   };
 
   const saveProfile = () => {
-    // The profile carries the collection UPI ID — whoever edits it reroutes
-    // the shop's money. Non-owners prove ownership with the password first.
     requestOwner('This profile carries your collection UPI ID and bank details — the owner password confirms the change.', () => {
-      const result = actions.updateProfile({
-        name,
-        description,
-        gstin: gstin.trim().toUpperCase(),
-        currency,
-        timezone,
-        upiId: upiId.trim() || undefined,
-        bank: {
+      void (async () => {
+        setSaving(true);
+        const patch = {
+          name,
+          description,
+          gstin: gstin.trim().toUpperCase(),
+          currency,
+          timezone,
           upiId: upiId.trim() || undefined,
-          bankName: bankName.trim() || undefined,
-          accountHolder: accountHolder.trim() || undefined,
-          accountNumber: accountNumber.trim() || undefined,
-          ifsc: ifsc.trim().toUpperCase() || undefined,
-        },
+          bank: {
+            upiId: upiId.trim() || undefined,
+            bankName: bankName.trim() || undefined,
+            accountHolder: accountHolder.trim() || undefined,
+            accountNumber: accountNumber.trim() || undefined,
+            ifsc: ifsc.trim().toUpperCase() || undefined,
+          },
+        };
+        if (currentSyncMode() !== 'local') {
+          const snapshot = snapshotFromProfile({ ...profile, ...patch, updatedAt: new Date().toISOString() });
+          const saved = await runWithStepUp(() => saveStoredProfile(snapshot));
+          if (!saved.ok || saved.mode !== 'neon') {
+            flash('error', saved.error ?? 'Could not save the account profile.');
+            setSaving(false);
+            return;
+          }
+        }
+        const result = actions.updateProfile(patch);
+        flash(result.ok ? 'ok' : 'error', result.ok ? 'Business profile saved — receipts, reminders, and the desk collection panels now use it.' : result.error ?? 'Could not save.');
+        setSaving(false);
+      })().catch(() => {
+        flash('error', 'Could not save the account profile.');
+        setSaving(false);
       });
-      flash(result.ok ? 'ok' : 'error', result.ok ? 'Business profile saved — receipts, reminders, and the desk collection panels now use it.' : result.error ?? 'Could not save.');
     });
   };
 
@@ -108,7 +129,7 @@ export default function BusinessPage() {
         <Card className="animate-fade-up h-fit">
           <div className="mb-5 flex items-center justify-between">
             <CardTitle icon={<Building2 size={17} />}>Business details</CardTitle>
-            <Button variant="secondary" onClick={saveProfile}>{gated ? <Lock size={15} /> : <Save size={15} />} Save</Button>
+            <Button variant="secondary" onClick={saveProfile} disabled={saving}>{saving ? <Save size={15} className="animate-pulse" /> : gated ? <Lock size={15} /> : <Save size={15} />}{saving ? 'Saving…' : 'Save'}</Button>
           </div>
           <div className="grid gap-4 md:grid-cols-2">
             <Field>

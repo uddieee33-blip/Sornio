@@ -581,11 +581,7 @@ pub(crate) fn persist_product_tax(
     load_product_tax(tx, &input.product_id)?.ok_or(StoreError::GstStorage)
 }
 
-pub(crate) fn is_enabled(tx: &Transaction<'_>) -> Result<bool, StoreError> {
-    Ok(load_config(tx)?.enabled)
-}
-
-fn load_config(tx: &Transaction<'_>) -> Result<GstConfig, StoreError> {
+pub(crate) fn load_config(tx: &Transaction<'_>) -> Result<GstConfig, StoreError> {
     tx.query_row(
         "SELECT enabled,pricing_mode,default_rate_bps,default_cess_bps,default_cess_fixed_paise,revision,updated_at
          FROM local_gst_config WHERE singleton=1",
@@ -2263,9 +2259,6 @@ fn validate_supplier_tax(input: &SupplierTaxInput) -> Result<(), StoreError> {
             return Err(StoreError::InvalidGst);
         }
     }
-    if input.invoice_date.len() != 10 {
-        return Err(StoreError::InvalidGst);
-    }
     Ok(())
 }
 
@@ -2427,9 +2420,7 @@ impl Store {
         from: &str,
         to: &str,
     ) -> Result<GstReport, StoreError> {
-        if from.len() != 10 || to.len() != 10 || from > to {
-            return Err(StoreError::InvalidReport);
-        }
+        crate::finance::valid_range(&self.0, from, to)?;
         let tx = self.0.unchecked_transaction()?;
         identity::verify(&tx, session, Permission::FinanceRead)?;
         let mut stmt = tx.prepare(
@@ -2535,9 +2526,7 @@ pub(crate) fn gst_export_rows(
     from: &str,
     to: &str,
 ) -> Result<Vec<Vec<String>>, StoreError> {
-    if from.len() != 10 || to.len() != 10 || from > to {
-        return Err(StoreError::InvalidReport);
-    }
+    crate::finance::valid_range(db, from, to)?;
     let mut stmt = db.prepare(
         "SELECT d.document_id,d.kind,d.business_date,COALESCE(d.source_id,''),d.supply,
                 COALESCE(l.hsn_sac,''),COALESCE(l.classification,'unknown'),COALESCE(l.rate_bps,0),

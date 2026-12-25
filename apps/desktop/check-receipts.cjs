@@ -43,6 +43,12 @@ function bridge() {
   });
   const button = name => page.getByRole('button', { name, exact: true }), label = name => page.getByLabel(name, { exact: true });
   const saved = () => page.getByRole('heading', { name: 'Sale saved on this PC', exact: true });
+  const nav = area => page.locator(`.rail nav a[data-work-area="${area}"]`);
+  const navigate = async area => {
+    await page.waitForFunction(()=>document.querySelector('#main')?.getAttribute('aria-busy')==='false');
+    await nav(area).click();
+    await page.waitForFunction(id=>document.querySelector(`#area-${id}`)?.hidden===false,area);
+  };
   await page.goto(process.argv[2] || 'http://127.0.0.1:1420');
   await label('Business name for setup').fill('Immutable original shop'); await label('Owner name').fill('Receipt owner');
   await label('Local password').fill(password); await label('Confirm password').fill(password); await button('Set up local access').click();
@@ -54,6 +60,7 @@ function bridge() {
     await native('add_local_product', { request: { operationId: id, name, sku, unit: 'kg', unitPricePaise: 4250, openingStockMilli: 10000 } });
     await native('acknowledge_local_inventory', { operationId: id });
   }
+  await navigate('counter');
   await button('Refresh checkout').click();
   // Empty/ambiguous Enter and key repeats never silently select another item.
   await label('Search items for sale').fill(''); await label('Search items for sale').press('Enter');
@@ -116,8 +123,11 @@ function bridge() {
   await label('Receipt language / ਰਸੀਦ ਦੀ ਭਾਸ਼ਾ').selectOption('en'); await saved().waitFor();
   assert.deepEqual(await state(), before); assert.equal(calls.filter(c => c.command.startsWith('post_')).length, posts);
   // Browse/reopen uses persisted snapshots rather than today's editable shop draft.
-  await button('Start next sale').click(); await label('Business name').fill('Renamed draft after sale'); await button('Save local draft').click();
+  await button('Start next sale').click();
+  await navigate('settings');
+  await label('Business name').fill('Renamed draft after sale'); await button('Save local draft').click();
   await page.getByText('Saved to this PC. You can close and reopen Sornio.', { exact: true }).waitFor();
+  await navigate('counter');
   await button('Find saved receipt').click(); await button('Browse saved receipts').click();
   await page.getByRole('region', { name: 'Saved receipts', exact: true }).getByRole('button').filter({ hasText: cashId }).click(); await saved().waitFor();
   assert.equal(await page.locator('.receipt-paper').getByText('Immutable original shop', { exact: true }).count(), 1);
@@ -251,6 +261,7 @@ function bridge() {
   await button('Remove Atta 20kg from sale').click();
 
   await button('Lock workspace').click(); await label('Account name').fill('cashier'); await label('Local password').fill(password); await button('Unlock workspace').click();
+  await navigate('counter');
   await button('Refresh checkout').waitFor(); await label('Search items for sale').fill('RICE'); await label('Search items for sale').press('Enter'); await label('Quantity for Rice (kg)').fill('0.250'); await button('Review sale').click(); await button('Confirm sale').click(); await saved().waitFor();
   const ownId = await label('Saved invoice ID').inputValue(); await button('Start next sale').click(); await button('Find saved receipt').click();
   assert.equal(await button('Browse saved receipts').count(), 0);

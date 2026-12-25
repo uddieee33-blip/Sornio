@@ -49,6 +49,9 @@
    "local_cost_journal_account"
   ],
   [
+   "local_discount_events_document"
+  ],
+  [
    "local_expenses_date"
   ],
   [
@@ -59,6 +62,12 @@
   ],
   [
    "local_finance_ops_date"
+  ],
+  [
+   "local_gst_documents_date"
+  ],
+  [
+   "local_gst_documents_source"
   ],
   [
    "local_held_bills_one_active"
@@ -171,6 +180,15 @@
    "last_backup_sha256:TEXT:NOTNULL:0",
    "revision:INTEGER:NOTNULL:0",
    "updated_at:TEXT:NOTNULL:0"
+  ],
+  "local_backup_verifications": [
+   "sequence:INTEGER:null:1",
+   "backup_id:TEXT:NOTNULL:0",
+   "kind:TEXT:NOTNULL:0",
+   "file_sha256:TEXT:NOTNULL:0",
+   "schema_version:INTEGER:NOTNULL:0",
+   "detail:TEXT:NOTNULL:0",
+   "created_at:TEXT:NOTNULL:0"
   ],
   "local_billing_audit": [
    "invoice_id:TEXT:null:1",
@@ -298,6 +316,19 @@
    "credit_days:INTEGER:NOTNULL:0",
    "revision:INTEGER:NOTNULL:0"
   ],
+  "local_discount_events": [
+   "sequence:INTEGER:null:1",
+   "operation_id:TEXT:NOTNULL:0",
+   "document_id:TEXT:NOTNULL:0",
+   "line_index:INTEGER:null:0",
+   "kind:TEXT:NOTNULL:0",
+   "basis_points:INTEGER:null:0",
+   "requested_paise:INTEGER:NOTNULL:0",
+   "allocated_paise:INTEGER:NOTNULL:0",
+   "authorized_by:TEXT:null:0",
+   "reason:TEXT:NOTNULL:0",
+   "created_at:TEXT:NOTNULL:0"
+  ],
   "local_expense_reversals": [
    "operation_id:TEXT:NOTNULL:1",
    "expense_id:TEXT:NOTNULL:0",
@@ -354,6 +385,88 @@
    "damaged_total_paise:INTEGER:NOTNULL:0",
    "created_by:TEXT:null:0",
    "created_at:TEXT:NOTNULL:0"
+  ],
+  "local_gst_config": [
+   "singleton:INTEGER:null:1",
+   "enabled:INTEGER:NOTNULL:0",
+   "pricing_mode:TEXT:NOTNULL:0",
+   "default_rate_bps:INTEGER:NOTNULL:0",
+   "default_cess_bps:INTEGER:NOTNULL:0",
+   "default_cess_fixed_paise:INTEGER:NOTNULL:0",
+   "revision:INTEGER:NOTNULL:0",
+   "updated_at:TEXT:NOTNULL:0",
+   "updated_by:TEXT:null:0"
+  ],
+  "local_gst_documents": [
+   "document_id:TEXT:NOTNULL:1",
+   "kind:TEXT:NOTNULL:0",
+   "source_id:TEXT:null:0",
+   "business_date:TEXT:NOTNULL:0",
+   "pricing_mode:TEXT:NOTNULL:0",
+   "supply:TEXT:NOTNULL:0",
+   "place_of_supply:TEXT:NOTNULL:0",
+   "shop_state:TEXT:NOTNULL:0",
+   "counterparty_gstin:TEXT:NOTNULL:0",
+   "gstin_state_consistent:INTEGER:NOTNULL:0",
+   "components_known:INTEGER:NOTNULL:0",
+   "taxable_paise:INTEGER:NOTNULL:0",
+   "cgst_paise:INTEGER:NOTNULL:0",
+   "sgst_paise:INTEGER:NOTNULL:0",
+   "igst_paise:INTEGER:NOTNULL:0",
+   "cess_paise:INTEGER:NOTNULL:0",
+   "exempt_paise:INTEGER:NOTNULL:0",
+   "nil_paise:INTEGER:NOTNULL:0",
+   "zero_rated_paise:INTEGER:NOTNULL:0",
+   "non_gst_paise:INTEGER:NOTNULL:0",
+   "discount_paise:INTEGER:NOTNULL:0",
+   "gross_paise:INTEGER:NOTNULL:0",
+   "itc_eligibility:TEXT:NOTNULL:0",
+   "reconciliation_status:TEXT:NOTNULL:0",
+   "rate_snapshot:TEXT:NOTNULL:0",
+   "created_at:TEXT:NOTNULL:0"
+  ],
+  "local_gst_journal": [
+   "sequence:INTEGER:null:1",
+   "operation_id:TEXT:NOTNULL:0",
+   "account:TEXT:NOTNULL:0",
+   "amount_paise:INTEGER:NOTNULL:0"
+  ],
+  "local_gst_lines": [
+   "document_id:TEXT:NOTNULL:1",
+   "line_index:INTEGER:NOTNULL:2",
+   "product_id:TEXT:NOTNULL:0",
+   "hsn_sac:TEXT:NOTNULL:0",
+   "classification:TEXT:NOTNULL:0",
+   "rate_bps:INTEGER:NOTNULL:0",
+   "cess_bps:INTEGER:NOTNULL:0",
+   "quantity_milli:INTEGER:NOTNULL:0",
+   "shelf_paise:INTEGER:NOTNULL:0",
+   "discount_paise:INTEGER:NOTNULL:0",
+   "taxable_paise:INTEGER:NOTNULL:0",
+   "cgst_paise:INTEGER:NOTNULL:0",
+   "sgst_paise:INTEGER:NOTNULL:0",
+   "igst_paise:INTEGER:NOTNULL:0",
+   "cess_paise:INTEGER:NOTNULL:0",
+   "exempt_paise:INTEGER:NOTNULL:0",
+   "nil_paise:INTEGER:NOTNULL:0",
+   "zero_rated_paise:INTEGER:NOTNULL:0",
+   "non_gst_paise:INTEGER:NOTNULL:0"
+  ],
+  "local_gst_ops": [
+   "operation_id:TEXT:NOTNULL:1",
+   "kind:TEXT:NOTNULL:0",
+   "request:TEXT:NOTNULL:0",
+   "payload:TEXT:NOTNULL:0",
+   "actor_id:TEXT:null:0",
+   "business_date:TEXT:NOTNULL:0",
+   "created_at:TEXT:NOTNULL:0"
+  ],
+  "local_gst_sale_stage": [
+   "operation_id:TEXT:NOTNULL:1",
+   "subtotal_paise:INTEGER:NOTNULL:0",
+   "tax_paise:INTEGER:NOTNULL:0",
+   "line_totals:TEXT:NOTNULL:0",
+   "gst_json:TEXT:NOTNULL:0"
   ],
   "local_held_bills": [
    "id:TEXT:NOTNULL:1",
@@ -563,6 +676,16 @@
    "product_id:TEXT:NOTNULL:1",
    "category:TEXT:NOTNULL:0",
    "purchase_price_paise:INTEGER:null:0",
+   "updated_at:TEXT:NOTNULL:0"
+  ],
+  "local_product_tax": [
+   "product_id:TEXT:NOTNULL:1",
+   "hsn_sac:TEXT:NOTNULL:0",
+   "classification:TEXT:NOTNULL:0",
+   "rate_bps:INTEGER:NOTNULL:0",
+   "cess_bps:INTEGER:NOTNULL:0",
+   "cess_fixed_paise:INTEGER:NOTNULL:0",
+   "revision:INTEGER:NOTNULL:0",
    "updated_at:TEXT:NOTNULL:0"
   ],
   "local_products": [
@@ -893,6 +1016,24 @@
    "operation_id:TEXT:NOTNULL:0",
    "request:TEXT:NOTNULL:0"
   ],
+  "local_supplier_tax": [
+   "invoice_id:TEXT:NOTNULL:1",
+   "supplier_gstin:TEXT:NOTNULL:0",
+   "invoice_date:TEXT:NOTNULL:0",
+   "taxable_paise:INTEGER:NOTNULL:0",
+   "cgst_paise:INTEGER:NOTNULL:0",
+   "sgst_paise:INTEGER:NOTNULL:0",
+   "igst_paise:INTEGER:NOTNULL:0",
+   "cess_paise:INTEGER:NOTNULL:0",
+   "exempt_paise:INTEGER:NOTNULL:0",
+   "nil_paise:INTEGER:NOTNULL:0",
+   "zero_rated_paise:INTEGER:NOTNULL:0",
+   "non_gst_paise:INTEGER:NOTNULL:0",
+   "gross_paise:INTEGER:NOTNULL:0",
+   "itc_eligibility:TEXT:NOTNULL:0",
+   "reconciliation_status:TEXT:NOTNULL:0",
+   "components_known:INTEGER:NOTNULL:0"
+  ],
   "local_suppliers": [
    "id:TEXT:NOTNULL:1",
    "name:TEXT:NOTNULL:0",
@@ -1008,6 +1149,12 @@
    "local_backup_config_no_delete"
   ],
   [
+   "local_backup_verifications_no_delete"
+  ],
+  [
+   "local_backup_verifications_no_update"
+  ],
+  [
    "local_billing_audit_no_DELETE"
   ],
   [
@@ -1098,6 +1245,12 @@
    "local_customer_outbox_no_UPDATE"
   ],
   [
+   "local_discount_events_no_delete"
+  ],
+  [
+   "local_discount_events_no_update"
+  ],
+  [
    "local_expense_reversals_no_delete"
   ],
   [
@@ -1120,6 +1273,30 @@
   ],
   [
    "local_finance_ops_no_update"
+  ],
+  [
+   "local_gst_documents_no_delete"
+  ],
+  [
+   "local_gst_documents_no_update"
+  ],
+  [
+   "local_gst_journal_no_delete"
+  ],
+  [
+   "local_gst_journal_no_update"
+  ],
+  [
+   "local_gst_lines_no_delete"
+  ],
+  [
+   "local_gst_lines_no_update"
+  ],
+  [
+   "local_gst_ops_no_delete"
+  ],
+  [
+   "local_gst_ops_no_update"
   ],
   [
    "local_held_bills_no_delete"
@@ -1174,6 +1351,9 @@
   ],
   [
    "local_product_details_no_delete"
+  ],
+  [
+   "local_product_tax_no_delete"
   ],
   [
    "local_recovery_audit_no_delete"
@@ -1300,6 +1480,12 @@
   ],
   [
    "local_shop_profile_no_delete"
+  ],
+  [
+   "local_supplier_tax_no_delete"
+  ],
+  [
+   "local_supplier_tax_no_update"
   ],
   [
    "owner_no_change"

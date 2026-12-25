@@ -5,16 +5,15 @@ export { ingestEnvelope } from './ingest';
 export { projectEvent } from './project';
 export { CloudStore } from './store';
 export {
-  ingestEnvelopeSql,
   ingestDurable,
+  ingestCredentialBound,
   hydrateFromPostgres,
   applyReplicationMigration,
-  enrollSql,
   enrollPrivileged,
   revokePrivileged,
-  setJwtClaims,
   setJwtClaimsLocal,
   snapshotFromPostgres,
+  preflightRestoreFromPostgres,
 } from './postgres';
 export { issueStagingToken, verifyStagingToken, listenStagingIngest, postStagingIngest } from './https';
 export { buildCompanionSnapshot, toSyncEnvelope } from './snapshot';
@@ -40,3 +39,6 @@ export {
   type StreamName,
   type IngestAck,
 } from './types';
+
+export { restoreManifestDigest, restoreProjectionDigest, verifyRestoreCandidate, type RestoreManifest, type RestoreEvidence, type RestoreCheckpoint, type RestorePreflight } from './restore';
+export type { NativeRestoreEvidence } from './native-restore-evidence';

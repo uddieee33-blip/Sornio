@@ -1,8 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { invoke } from './native';
-import punjabi from './locales/pa.json';
-import assamese from './locales/as.json';
-import { getActiveLanguage } from './i18n/state';
+import { translateStatic as translate } from './i18n/state';
 import { allocateNativeDiscounts, calculateNativeInvoice, validateNativeInvoiceRequest } from '../../../packages/business-domain/src/native-invoice';
 import type { NativeDiscount } from '../../../packages/business-domain/src/native-invoice';
 import { indianDay } from './retail-types';
@@ -13,7 +11,7 @@ import { formatPaiseInput, money, quantity, quantityInput } from './billing-type
 import type { CashierState, Invoice, Product } from './billing-types';
 import { CustomerLookup } from './CustomerLookup';
 import type { ResolvedCreditCustomer } from './CustomerLookup';
-import { allocationPreview, paymentMethods, remainingForMethod } from './payment-allocation';
+import { allocationPreview, cashTenderPreview, paymentMethods, remainingForMethod } from './payment-allocation';
 import { SavedInvoice } from './SavedInvoice';
 import type { ReceiptPayment } from './SavedInvoice';
 import { buildSkuIndex, detectBarcodeInQuantityField, findCodeIndexed, matchesBarcodeSuffix, normalizeScannedBarcode, scanNeedsQuantity } from './scan';
@@ -25,6 +23,7 @@ import type { ShopProfile } from './shop-types';
 import {
   buildCheckoutRequestFromReview,
   buildTransactionKey,
+  checkoutTotalsBreakdown,
   classifyQuoteError,
   isReviewedSaleInvalidatedByQuote,
   isReviewedSaleInvalidatedByState,
@@ -35,16 +34,10 @@ import type {
   PendingReviewRequest,
   ReviewedRetailPayment,
   ReviewedSaleSnapshot,
+  PricingMode,
 } from './checkout-review';
 
 type InvoicePreview = NativeQuotePreview;
-const translate = (label: keyof typeof punjabi) => {
-  const active = getActiveLanguage();
-  if (active === 'as' || (active === 'en' && navigator.language.toLowerCase().startsWith('as'))) {
-    return (assamese as Record<string, string>)[label] ?? label;
-  }
-  return navigator.language.toLowerCase().startsWith('pa') ? punjabi[label] : label;
-};
 
 type CartLine = { productId: string; typedQuantity: string };
 type FocusTarget =
@@ -71,7 +64,10 @@ function describeDiscount(discount: NativeDiscount, lineName: (index: number) =>
     : `${amount} the bill`;
 }
 
-export function CheckoutPanel({ username, disabled, refreshToken, customerRefreshToken, workstationSettings, printers, shopProfile, onLocked, onDirtyChange, onBusyChange, onPosted }: {
+export function CheckoutPanel({ active = true, openReceipts = 0, username, disabled, refreshToken, customerRefreshToken, workstationSettings, printers, shopProfile, onLocked, onDirtyChange, onBusyChange, onPosted }: {
+  active?: boolean;
+  /** Increments when another surface asks for the saved-receipt panel. */
+  openReceipts?: number;
   username: string; disabled: boolean; refreshToken: number; customerRefreshToken: number;
   workstationSettings?: WorkstationSettings; printers?: readonly LocalPrinterInfo[];
   shopProfile?: ShopProfile | null;
@@ -104,6 +100,7 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
   const defaultTaxStr = formatBasisPointsInput(shopProfile?.defaultTaxBps ?? 0);
   const [cart, setCart] = useState<CartLine[]>([]);
   const [gstEnabled, setGstEnabled] = useState(false);
+  const [pricingMode, setPricingMode] = useState<PricingMode>('exclusive');
   const [canApproveDiscounts, setCanApproveDiscounts] = useState(false);
   const [discounts, setDiscounts] = useState<NativeDiscount[]>([]);
   const [discountKind, setDiscountKind] = useState<NativeDiscount['kind']>('item_percent');
@@ -111,6 +108,12 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
   const [discountValue, setDiscountValue] = useState('');
   const [discountReason, setDiscountReason] = useState('');
   const [discountApprover, setDiscountApprover] = useState('');
+  /**
+   * R28.5 progressive disclosure: the optional discount form is collapsed until
+   * the cashier asks for it. A 350px form on every sale made the till look
+   * complicated; the common no-discount sale now shows one quiet action.
+   */
+  const [discountFormOpen, setDiscountFormOpen] = useState(false);
   const [clearCartPrompt, setClearCartPrompt] = useState(false);
   const [search, setSearch] = useState('');
   const [taxDraft, setTaxDraft] = useState<{ baseDefault: string; value: string } | null>(null);
@@ -129,6 +132,8 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
   const creditCustomer = creditCustomerSnapshot?.refreshToken === creditRefreshKey && creditCustomerSnapshot.customer.id === customer
     ? creditCustomerSnapshot.customer : null;
   const [paymentAmounts, setPaymentAmounts] = useState({ cash: '', upi: '', card: '', credit: '' });
+  // Tender handling is deliberately ephemeral: it is never sent to the native ledger.
+  const [cashReceived, setCashReceived] = useState('');
   const [paymentReferences, setPaymentReferences] = useState({ upi: '', card: '' });
   const retailRef = useRef<RetailRequest | null>(null);
   const [pending, setPending] = useState<CheckoutRequest | null>(null);
@@ -156,16 +161,16 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
   const [failed, setFailed] = useState(false);
   const [message, setMessage] = useState('Opening checkout…');
 
-  useEffect(() => { if (review) confirmButton.current?.focus(); }, [review]);
+  useEffect(() => { if (active && review) confirmButton.current?.focus(); }, [active, review]);
   useEffect(() => {
-    if (pending && !invoice && !busy) {
-      const active = document.activeElement;
-      if (!active || active === document.body || active === document.documentElement) retryButton.current?.focus();
+    if (active && pending && !invoice && !busy) {
+      const focused = document.activeElement;
+      if (!focused || focused === document.body || focused === document.documentElement) retryButton.current?.focus();
     }
-  }, [pending, invoice, busy]);
+  }, [active, pending, invoice, busy]);
   useEffect(() => {
     const target = pendingFocus.current;
-    if (!target || busy) return;
+    if (!active || !target || busy) return;
     if (target.kind === 'search' && !review && !historyOpen && !pending && !invoice && searchInput.current && !searchInput.current.disabled) {
       pendingFocus.current = null;
       searchInput.current.focus();
@@ -183,17 +188,17 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
     }
   });
   useEffect(() => {
-    if (!ready || busy || invoice || pending || historyOpen) return;
-    const searchEl = searchInput.current, active = document.activeElement;
+    if (!active || !ready || busy || invoice || pending || historyOpen || review) return;
+    const searchEl = searchInput.current, focusedElement = document.activeElement;
     if (!searchEl) return;
     // A delayed read must not redirect typing from another form or an active
     // checkout editor. Initial entry and explicit cashier actions can focus search.
-    if (active && active !== document.body && active !== document.documentElement) {
-      if (!searchEl.closest('#checkout')?.contains(active)) return;
-      if (active !== searchEl && (active.matches('input, textarea, select') || active instanceof HTMLElement && active.isContentEditable)) return;
+    if (focusedElement && focusedElement !== document.body && focusedElement !== document.documentElement) {
+      if (!searchEl.closest('#checkout')?.contains(focusedElement)) return;
+      if (focusedElement !== searchEl && (focusedElement.matches('input, textarea, select') || focusedElement instanceof HTMLElement && focusedElement.isContentEditable)) return;
     }
     searchEl.focus();
-  }, [ready, busy, invoice, pending, historyOpen]);
+  }, [active, ready, busy, invoice, pending, historyOpen, review]);
 
   const submitting = useRef(false);
   const readGeneration = useRef(0);
@@ -203,6 +208,15 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
   }, []);
   const mounted = useRef(false);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  useEffect(() => {
+    // Shell quick action: bring the counter search up from anywhere in the app.
+    const focusSearch = () => {
+      const element = searchInput.current;
+      if (active && element && !element.disabled) { element.focus(); element.select(); }
+    };
+    window.addEventListener('sornio-focus-checkout-search', focusSearch);
+    return () => window.removeEventListener('sornio-focus-checkout-search', focusSearch);
+  }, [active]);
   useEffect(() => { onDirtyChange(cart.length > 0 && pending === null); }, [cart.length, pending, onDirtyChange]);
 
   const clearHeldContext = useCallback(() => {
@@ -210,9 +224,10 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
     setHeldActive(null); setHeldNote(''); setHeldWarnings([]);
   }, []);
   const emptyBill = useCallback(() => {
-    setClearCartPrompt(false); setCart([]); setTax(defaultTaxStr); setTender('cash'); setCustomer(''); setSearch('');
+    setClearCartPrompt(false); setCart([]); setTax(defaultTaxStr); setTender('cash'); setCustomer(''); setSearch(''); setCashReceived('');
     setPaymentAmounts({ cash: '', upi: '', card: '', credit: '' }); setPaymentReferences({ upi: '', card: '' });
     setCreditCustomer(null); setDiscounts([]); setDiscountApprover(''); setDiscountValue(''); setDiscountReason('');
+    setDiscountFormOpen(false);
     setFrozenReview(null); updatePendingReview(null); clearHeldContext();
   }, [clearHeldContext, defaultTaxStr, setTax, setFrozenReview, updatePendingReview]);
   const restoreHeld = useCallback((resumed: ResumedBill) => {
@@ -223,7 +238,7 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
     setTax(formatBasisPointsInput(input.taxBasisPoints)); setTender(input.tender); setCustomer(input.customerId ?? ''); setDiscounts(input.discounts ?? []); setDiscountApprover(input.authorizedBy ?? '');
     setPaymentAmounts(Object.fromEntries(paymentMethods.map(method => [method, formatPaiseInput(input.payments.filter(p => p.method === method).reduce((sum,p) => sum + p.amountPaise, 0))])) as typeof paymentAmounts);
     setPaymentReferences({ upi: input.payments.find(p => p.method === 'upi')?.reference ?? '', card: input.payments.find(p => p.method === 'card')?.reference ?? '' });
-    setSearch(''); setFrozenReview(null); updatePendingReview(null); setHistoryOpen(false); setHeldOpen(false);
+    setSearch(''); setCashReceived(''); setFrozenReview(null); updatePendingReview(null); setHistoryOpen(false); setHeldOpen(false);
     pendingFocus.current = { kind: 'search', select: false };
   }, [setTax, setFrozenReview, updatePendingReview]);
 
@@ -233,11 +248,12 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
     immediateQuoteEpochRef.current = nextEpoch;
     setQuoteEpoch(nextEpoch);
     updatePendingReview(null);
-    setReportsAllowed(state.reportsAllowed); setGstEnabled(Boolean(state.gstEnabled)); setCanApproveDiscounts(Boolean(state.canApproveDiscounts)); setProducts(state.products); setBalances(state.balances); setReady(true);
+    setReportsAllowed(state.reportsAllowed); setGstEnabled(Boolean(state.gstEnabled)); setPricingMode(state.pricingMode === 'inclusive' ? 'inclusive' : 'exclusive'); setCanApproveDiscounts(Boolean(state.canApproveDiscounts)); setProducts(state.products); setBalances(state.balances); setReady(true);
     if (state.checkout) {
       setFrozenReview(null);
       clearHeldContext();
       const { request, invoice: saved, retailRequest } = state.checkout;
+      if (pendingRef.current?.operationId !== request.operationId) setCashReceived('');
       retailRef.current = retailRequest ?? null;
       if (retailRequest?.action.kind === 'sale') {
         const parts = retailRequest.action.payments;
@@ -269,7 +285,7 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
       if (heldActiveRef.current) emptyBill();
       // Another window may have completed/canceled this checkpoint. Never turn
       // its old uncertain cart into a fresh sale with a new operation ID.
-      if (pendingRef.current) { setCart([]); setTax(defaultTaxStr); setTender('cash'); setCustomer(''); setPaymentAmounts({ cash: '', upi: '', card: '', credit: '' }); setPaymentReferences({ upi: '', card: '' }); }
+      if (pendingRef.current) { setCashReceived(''); setCart([]); setTax(defaultTaxStr); setTender('cash'); setCustomer(''); setPaymentAmounts({ cash: '', upi: '', card: '', credit: '' }); setPaymentReferences({ upi: '', card: '' }); }
       remember(null); setInvoice(null); setInvoicePayments([]);
       const activeReview = reviewedSaleRef.current;
       if (activeReview) {
@@ -287,6 +303,7 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
   }, [remember, restoreHeld, emptyBill, clearHeldContext, defaultTaxStr, setTax, setFrozenReview, updatePendingReview]);
 
   useEffect(() => {
+    if (!active) return;
     let current = true;
     const generation = ++readGeneration.current;
     invoke<CashierState>('read_cashier_state').then(state => { if (current && generation === readGeneration.current) { apply(state); } }).catch((error: unknown) => {
@@ -295,7 +312,7 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
       setReady(false); setFailed(true); setMessage(errorMessage(error, 'Checkout could not be opened. Refresh checkout to retry.'));
     });
     return () => { current = false; };
-  }, [refreshToken, onLocked, apply]);
+  }, [active, refreshToken, onLocked, apply]);
 
   async function listHeld() {
     if (submitting.current || disabled || pending || heldPending) return;
@@ -460,7 +477,7 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
       try {
         const state = await invoke<CashierState>('read_cashier_state');
         if (!mounted.current) return;
-        setReportsAllowed(state.reportsAllowed); setGstEnabled(Boolean(state.gstEnabled)); setProducts(state.products); setBalances(state.balances); setReady(true);
+        setReportsAllowed(state.reportsAllowed); setGstEnabled(Boolean(state.gstEnabled)); setPricingMode(state.pricingMode === 'inclusive' ? 'inclusive' : 'exclusive'); setProducts(state.products); setBalances(state.balances); setReady(true);
         setMessage('Sale saved on this PC. Stock and balances are up to date.');
       } catch (error: unknown) {
         if (!mounted.current) return;
@@ -497,9 +514,15 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
       if (!mounted.current) return;
       remember(null); setInvoice(null); setInvoicePayments([]); setFrozenReview(null); setRefused(false);
       pendingFocus.current = { kind: 'search', select: false };
-      if (saved) { clearHeldContext(); setPaymentAmounts({ cash: '', upi: '', card: '', credit: '' }); setPaymentReferences({ upi: '', card: '' }); setCart([]); setTax(defaultTaxStr); setTender('cash'); setCustomer(''); setSearch(''); setDiscounts([]); setDiscountApprover(''); }
+      if (saved) { clearHeldContext(); setCashReceived(''); setPaymentAmounts({ cash: '', upi: '', card: '', credit: '' }); setPaymentReferences({ upi: '', card: '' }); setCart([]); setTax(defaultTaxStr); setTender('cash'); setCustomer(''); setSearch(''); setDiscounts([]); setDiscountApprover(''); setDiscountFormOpen(false); }
       const state = await invoke<CashierState>('read_cashier_state');
-      if (mounted.current) { apply(state, { explicitRefresh: true }); setFailed(false); if (pending.tender === 'retail') onPosted(); }
+      if (mounted.current) {
+        apply(state, { explicitRefresh: true }); setFailed(false);
+        // A lost post reply leaves no saved invoice in React even though the
+        // native write committed. Clearing that pending request must refresh
+        // stock/customer panels just like the original successful post.
+        if (saved && (pending.tender === 'retail' || !invoice)) onPosted();
+      }
     } catch (error: unknown) {
       if (!mounted.current) return;
       if (errorCode(error) === 'locked') { onLocked(); return; }
@@ -536,8 +559,9 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
       customer,
       paymentAmounts,
       paymentReferences,
+      cashReceived,
     }),
-    [nativeQuoteRequestKey, quoteEpoch, tender, customer, paymentAmounts, paymentReferences],
+    [nativeQuoteRequestKey, quoteEpoch, tender, customer, paymentAmounts, paymentReferences, cashReceived],
   );
   const [nativeQuote, setNativeQuote] = useState<NativeQuoteState | null>(null);
   const quoteTimerRef = useRef<number | null>(null);
@@ -584,7 +608,7 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
     const reason = discountReason.trim();
     if (!reason) { setFailed(true); setMessage('Give the discount a reason.'); return; }
     setDiscounts(list => [...list, { lineIndex, kind: discountKind, basisPoints, amountPaise, reason }]);
-    setDiscountValue(''); setDiscountReason('');
+    setDiscountValue(''); setDiscountReason(''); setDiscountFormOpen(false);
   }, [discountKind, discountLine, discountValue, discountReason, cart.length]);
   const removeDiscount = useCallback((index: number) => setDiscounts(list => list.filter((_, i) => i !== index)), []);
 
@@ -606,6 +630,15 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
         : `Allocated too much: ${money(-nextAllocation.remainingPaise)}. Reduce a payment amount.`;
       fieldId = `split-${nextAllocation.invalidMethod ?? 'cash'}`;
     }
+    const cashPart = tender === 'cash' ? computed.totalPaise : tender === 'retail' ? nextAllocation.parts.find(part => part.method === 'cash')?.amountPaise ?? 0 : 0;
+    const cashTender = cashTenderPreview(cashPart, cashReceived);
+    if (!nextProblem && cashTender.status === 'invalid') {
+      nextProblem = translate('Enter cash received with up to 2 decimal places.');
+      fieldId = 'cash-received';
+    } else if (!nextProblem && cashTender.status === 'insufficient') {
+      nextProblem = translate('Cash received is less than the cash allocation.');
+      fieldId = 'cash-received';
+    }
     if (!nextProblem && discounts.length && !canApproveDiscounts) {
       nextProblem = 'Only a signed-in owner or manager can complete a discounted sale. Remove the discount or ask them to sign in.';
       fieldId = 'sale-discount-value';
@@ -622,7 +655,7 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
       }
     }
     return { problem: nextProblem, problemFieldId: fieldId };
-  }, [paymentAmounts, tender, discounts.length, canApproveDiscounts, customer, creditCustomer]);
+  }, [paymentAmounts, tender, discounts.length, canApproveDiscounts, customer, creditCustomer, cashReceived]);
 
   const { preview, problem, problemFieldId } = useMemo(() => {
     if (!cart.length) return { preview: null as InvoicePreview | null, problem: '', problemFieldId: '' };
@@ -669,7 +702,24 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
     }
   }, [cart, productMap, taxBasisPoints, currentQuoteMatch, evaluateQuotePreconditions]);
   const allocation = allocationPreview(preview?.totalPaise ?? 0, paymentAmounts);
+  const cashPart = tender === 'cash' ? preview?.totalPaise ?? 0 : tender === 'retail' ? allocation.parts.find(part => part.method === 'cash')?.amountPaise ?? 0 : 0;
+  const cashTender = cashTenderPreview(cashPart, cashReceived);
   const needsCreditCustomer = tender === 'credit' || (tender === 'retail' && allocation.creditPaise > 0);
+  // Another surface asked for the saved-receipt panel (the counter's own
+  // "Saved copies" job). The panel is told, never reach around: it still checks
+  // its own permission and readiness before showing anything.
+  const receiptRequest = useRef(openReceipts);
+  useEffect(() => {
+    if (openReceipts === receiptRequest.current) return;
+    receiptRequest.current = openReceipts;
+    if (!active || historyOpen) return;
+    // `receipts` is a plain closure over the newest props; the request guard
+    // above means this effect acts exactly once per request, so it must not be
+    // re-run for a new identity of that closure.
+    void receipts();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- guarded by receiptRequest.current
+  }, [openReceipts, active, historyOpen]);
+
   const blocked = disabled || busy || !ready || pending !== null || historyOpen || heldPending !== null;
 
   const buildReviewedSnapshot = useCallback((computed: InvoicePreview, key: string, epoch: number): ReviewedSaleSnapshot | null => {
@@ -703,12 +753,16 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
       })
       : [];
     const creditSplitPaise = parseFixedDecimal(paymentAmounts.credit || '0', 2) ?? 0;
+    const cashPart = tender === 'cash' ? computed.totalPaise : tender === 'retail' ? parseFixedDecimal(paymentAmounts.cash || '0', 2) ?? 0 : 0;
+    const cashTender = cashTenderPreview(cashPart, cashReceived);
+    if (cashTender.status === 'invalid' || cashTender.status === 'insufficient') return null;
     return {
       quoteKey: key,
       quoteEpoch: epoch,
       transactionKey,
       taxBasisPoints,
       gstEnabled,
+      pricingMode,
       preview: { ...computed, lineTotalsPaise: [...computed.lineTotalsPaise] },
       lines,
       discounts: discounts.map(discount => ({ ...discount })),
@@ -720,8 +774,9 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
       customerName: creditCustomer?.name ?? null,
       creditSplitPaise,
       retailPayments,
+      cashTender: cashTender.status === 'ready' ? cashTender : null,
     };
-  }, [cart, productMap, taxBasisPoints, transactionKey, gstEnabled, discounts, discountTotalPaise, canApproveDiscounts, discountApprover, tender, paymentAmounts, paymentReferences, customer, creditCustomer]);
+  }, [cart, productMap, taxBasisPoints, transactionKey, gstEnabled, pricingMode, discounts, discountTotalPaise, canApproveDiscounts, discountApprover, tender, paymentAmounts, paymentReferences, customer, creditCustomer, cashReceived]);
 
   const fulfillPendingReviewRef = useRef<((computed: InvoicePreview, key: string, epoch: number) => void) | null>(null);
   const blockedRef = useRef(blocked);
@@ -953,7 +1008,7 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
 
   useEffect(() => {
     function handleWindowKeyDown(event: KeyboardEvent) {
-      if (event.defaultPrevented || disabled || busy || heldPending) return;
+      if (!active || event.defaultPrevented || disabled || busy || heldPending) return;
       // Do not intercept Command shortcuts while another workspace form has focus.
       if (event.metaKey && !searchInput.current?.closest('#checkout')?.contains(document.activeElement)) return;
       const key = cashierNavigationKey(event); if (!key) return;
@@ -1025,15 +1080,23 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
 
   const displayedPreview = reviewedSale ? reviewedSale.preview : preview;
   const displayedGstEnabled = reviewedSale ? reviewedSale.gstEnabled : gstEnabled;
+  const displayedPricingMode = reviewedSale ? (reviewedSale.pricingMode ?? 'exclusive') : pricingMode;
+  const displayedDiscountTotal = reviewedSale ? reviewedSale.discountTotalPaise : discountTotalPaise;
+  const totalsBreakdown = displayedPreview
+    ? checkoutTotalsBreakdown(displayedPreview, displayedDiscountTotal, displayedGstEnabled, displayedPricingMode)
+    : null;
 
   return <section className="panel checkout-panel" id="checkout" aria-labelledby="checkout-heading">
     <div className="panel-heading"><div><p className="eyebrow">LOCAL CASHIER</p><h2 id="checkout-heading">Checkout</h2></div>
       <button type="button" className="quiet-button" disabled={busy || disabled} onClick={() => void refresh()}>Refresh checkout</button></div>
-    <p className="muted">F2 / Command+F: find item · F3: edit quantity · Enter: add exact code · F4 / Command+B: review · Alt+Enter / Command+Enter: confirm when focused · F8: recover pending sale</p>
+    <div className="checkout-status-strip">
+    <details className="checkout-shortcuts"><summary>Keyboard shortcuts</summary><p className="muted">F2 / Command+F: find item · F3: edit quantity · Enter: add exact code · F4 / Command+B: review · Alt+Enter / Command+Enter: confirm when focused · F8: recover pending sale</p></details>
     {reportsAllowed ? <div className="checkout-balances" aria-label="Local ledger balances" aria-busy={!ready}><p>{`Cash recorded: ${money(balances.cashPaise)}`}</p><p>{`Credit receivable: ${money(balances.creditPaise)}`}</p>{!ready ? <p>Balances need refresh.</p> : null}</div> : null}
     <p role={failed ? 'alert' : 'status'} aria-live="polite">{message}</p>
+    </div>
     {!invoice && !pending ? <div className="held-bill-toolbar">
       <button type="button" className="quiet-button" disabled={busy || disabled || heldPending !== null} onClick={() => { if (heldOpen) setHeldOpen(false); else void listHeld(); }}>{heldOpen ? 'Close held bills' : 'Held bills'}</button>
+      <button type="button" className="quiet-button" disabled={busy || disabled} onClick={() => { setHistoryOpen(true); setHistoricInvoice(null); setHistoricPayments([]); setHistory([]); pendingFocus.current = { kind: 'receipt-lookup' }; }}>Find saved receipt</button>
       {cart.length > 0 ? <><label htmlFor="held-bill-note">Bill note (optional)</label><input id="held-bill-note" maxLength={80} value={heldNote} disabled={blocked || review} placeholder="Customer name or short note" onChange={e => setHeldNote(e.target.value)}/>
         <button type="button" disabled={blocked || review} onClick={holdBill}>Hold bill</button></> : null}
     </div> : null}
@@ -1053,7 +1116,6 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
       </li>)}</ul>}
       {cart.length > 0 ? <p>Hold or finish the current bill before resuming another.</p> : null}
     </section> : null}
-    {!invoice && !pending ? <button type="button" disabled={busy || disabled} onClick={() => { setHistoryOpen(true); setHistoricInvoice(null); setHistoricPayments([]); setHistory([]); pendingFocus.current = { kind: 'receipt-lookup' }; }}>Find saved receipt</button> : null}
     {historyOpen && !invoice && !pending ? <section aria-label="Saved receipts">
       <button type="button" disabled={busy || disabled} onClick={closeHistory}>Back to checkout</button>
       <label htmlFor="receipt-lookup">Receipt ID to reopen</label><input ref={receiptLookupInput} id="receipt-lookup" maxLength={80} value={receiptId} disabled={busy || disabled} onChange={e => setReceiptId(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && !e.repeat && !e.nativeEvent.isComposing && receiptId.trim()) { e.preventDefault(); void openReceipt(receiptId); } }}/>
@@ -1062,12 +1124,17 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
       {historicInvoice ? <SavedInvoice key={historicInvoice.id} invoice={historicInvoice} payments={historicPayments} username={username} workstationSettings={workstationSettings} printers={printers} shopProfile={shopProfile} isReprint/> : null}
       {reportsAllowed && history.length ? <><p>Saved receipts, oldest first. Opening or printing does not create a sale.</p><ul>{history.map(record => <li key={record.invoice.id}><button type="button" disabled={busy || disabled} onClick={() => void openReceipt(record.invoice.id)}>{record.invoice.id} · {money(record.invoice.totalPaise)}</button></li>)}</ul>{history.length === 100 ? <button type="button" disabled={busy || disabled} onClick={() => void receipts(history[history.length - 1].sequence)}>Next receipts</button> : null}</> : null}
     </section> : null}
-    {invoice ? <><SavedInvoice key={invoice.id} invoice={invoice} payments={invoicePayments} username={username} workstationSettings={workstationSettings} printers={printers} shopProfile={shopProfile}/><button type="button" disabled={busy || disabled || !ready} onClick={() => void release(true)}>Start next sale</button></> : <>
-      {pending ? <div className="pending-stock"><p>Confirmation ID: <span className="operation-id">{pending.operationId}</span></p><p>The exact request is kept on this PC. Locking or reopening the app preserves it (press F8 to retry).</p>
+    {invoice ? <><div className="checkout-complete" role="status">
+      <div><strong>Sale saved on this PC</strong><p>Reference: {invoice.invoiceNumber ?? invoice.id}</p><p>Recorded total: {money(invoice.totalPaise)}</p><p>{invoice.tender === 'retail' ? 'UPI and card amounts, if used, remain unverified until reconciled.' : invoice.tender === 'credit' ? 'Customer credit is outstanding on the account.' : 'Cash sale recorded.'}</p></div>
+      <button type="button" disabled={busy || disabled || !ready} onClick={() => void release(true)}>Start next sale</button>
+    </div><SavedInvoice key={invoice.id} invoice={invoice} payments={invoicePayments} username={username} workstationSettings={workstationSettings} printers={printers} shopProfile={shopProfile}/></> : <>
+      {pending ? <div className="pending-stock"><p>Confirmation ID: <span className="operation-id">{pending.operationId}</span></p><p>The exact request is kept on this PC. Locking or reopening the app preserves it (press F8 to retry).</p><p>{translate('Cash received and change are not saved. Check the cash given and returned before completing recovery.')}</p>
         <button ref={retryButton} aria-keyshortcuts="Alt+Enter Meta+Enter" type="button" disabled={busy || disabled} onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); if (deliberateCheckoutConfirm({key:event.key,altKey:event.altKey,metaKey:event.metaKey,ctrlKey:event.ctrlKey,shiftKey:event.shiftKey,repeat:event.repeat,isComposing:event.nativeEvent.isComposing})) void confirm(pending); } }} onClick={() => void confirm(pending)}>Retry same sale</button>
         {refused ? <button type="button" className="quiet-button" disabled={busy || disabled} onClick={() => void release(false)}>Edit refused sale</button> : null}
       </div> : null}
-      <fieldset disabled={blocked || review}>
+      <div className={`checkout-workbench${reviewedSale ? " is-reviewing" : ""}`}>
+      <fieldset className="checkout-compose" disabled={blocked || review}>
+        <div className="checkout-discovery"><div className="checkout-stage"><p className="checkout-stage-label">{translate('1 · Items')}</p>
         <label htmlFor="checkout-search">Search items for sale</label><input ref={searchInput} id="checkout-search" onKeyDown={event => {
           const suffixMode = workstationSettings?.barcodeSuffix ?? 'enter_or_tab';
           if (event.repeat || event.nativeEvent.isComposing || blocked || review) return;
@@ -1092,10 +1159,13 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
         }} type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder="Item name or code"/>
         <ul className="checkout-results" aria-label="Items available for sale">{matching.slice(0, 50).map(product => <li key={product.id}>
           <div><strong>{product.name}</strong><span>{product.sku} · {quantity(product.stockMilli)} {product.unit} available · {money(product.unitPricePaise)} / {product.unit}</span></div>
-          <button type="button" disabled={product.stockMilli === 0} aria-label={`Add ${product.name} to sale`} onClick={() => add(product)}>{cart.some(line => line.productId === product.id) ? 'In sale' : 'Add'}</button>
+          <button type="button" disabled={product.stockMilli === 0} aria-label={`Add ${product.name} to sale`} onClick={() => add(product)}>{product.stockMilli === 0 ? 'Out of stock' : cart.some(line => line.productId === product.id) ? 'In sale' : 'Add'}</button>
         </li>)}</ul>
         {matching.length > 50 ? <p className="muted">Showing the first 50 matches. Refine the search.</p> : null}
         {matching.length === 0 ? <p className="muted">No matching sale items.</p> : null}
+        </div>
+        </div>
+        <div className="checkout-composition"><div className="checkout-stage"><p className="checkout-stage-label">{translate('2 · Current sale')}</p>
         {cart.length > 0 && !heldActive ? (
           <div className="checkout-cart-actions">
             {clearCartPrompt ? <>
@@ -1108,6 +1178,7 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
             </> : <button type="button" className="quiet-button" onClick={() => setClearCartPrompt(true)}>{translate('Clear cart')}</button>}
           </div>
         ) : null}
+        {cart.length === 0 ? <p className="muted">No items yet. Search or scan an item to start.</p> : null}
         <ul className="checkout-cart" aria-label="Current sale items">{cart.map((line, index) => {
           const product = productMap.get(line.productId);
           const currentQuantity = parseFixedDecimal(line.typedQuantity, 3);
@@ -1221,11 +1292,14 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
             <button type="button" className="quiet-button" aria-label={`Remove ${product?.name ?? line.productId} from sale`} onClick={() => { pendingFocus.current = { kind: 'search', select: false }; setCart(lines => lines.filter(entry => entry.productId !== line.productId)); setDiscounts(list => list.flatMap(entry => entry.lineIndex === null ? [entry] : entry.lineIndex === index ? [] : entry.lineIndex > index ? [{ ...entry, lineIndex: entry.lineIndex - 1 }] : [entry])); }}>Remove</button>
           </div></li>;
         })}</ul>
+        </div>
+        <div className="checkout-stage"><p className="checkout-stage-label">{translate('3 · Customer & totals')}</p>
         <div className="checkout-options">{gstEnabled ? <p>{translate('GST uses shop defaults and item overrides.')}</p> : <div><label htmlFor="sale-tax">Tax (%)</label><input id="sale-tax" inputMode="decimal" maxLength={8} value={tax} onChange={event => setTax(event.target.value)}/></div>}
           <div><label htmlFor="sale-tender">Transaction type</label><select id="sale-tender" value={tender} onChange={event => setTender(event.target.value as 'cash' | 'credit' | 'retail')}><option value="cash">Cash</option><option value="retail">UPI / card / split</option><option value="credit">Credit</option></select></div>
           {needsCreditCustomer ? <div><CustomerLookup disabled={blocked || review} refreshToken={creditRefreshKey} selectedId={customer} onSelect={setCustomer} onResolved={setCreditCustomer}/><label htmlFor="sale-customer">{tender === 'credit' ? 'Credit customer reference' : 'Customer reference for a credit split (optional)'}</label><input id="sale-customer" maxLength={80} value={customer} onChange={event => setCustomer(event.target.value)}/><small>Choose an existing customer above. Their reference is filled automatically.</small></div> : null}
         </div>
-        {tender === 'retail' ? <fieldset className="payment-allocation"><legend>Allocate payment</legend>
+        </div>
+        {tender === 'retail' ? <div className="checkout-stage"><p className="checkout-stage-label">{translate('4 · Payment')}</p><fieldset className="payment-allocation"><legend>Allocate payment</legend>
           <div className="allocation-totals" aria-live="polite">
             <p>Payable<strong>{preview ? money(preview.totalPaise) : '—'}</strong></p>
             <p>Allocated<strong>{allocation.invalidMethod ? '—' : money(allocation.allocatedPaise)}</strong></p>
@@ -1242,7 +1316,16 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
               {method === 'upi' || method === 'card' ? <><label htmlFor={`split-ref-${method}`}>{method === 'upi' ? 'UPI' : 'Card terminal'} reference (optional, unverified)</label><input id={`split-ref-${method}`} maxLength={80} value={paymentReferences[method]} onChange={e => setPaymentReferences(previous => ({ ...previous, [method]: e.target.value }))}/></> : null}
             </div>;
           })}</div>
-        </fieldset> : null}
+        </fieldset></div> : null}
+        {cashPart > 0 ? <div className="checkout-stage cash-tender" aria-label={translate('Cash handling')}>
+          <h3>{translate('Cash handling')}</h3>
+          <p>{translate('Cash allocation')}: <strong>{money(cashPart)}</strong></p>
+          <label htmlFor="cash-received">{translate('Cash received from customer (₹)')}</label>
+          <input id="cash-received" inputMode="decimal" maxLength={24} value={cashReceived} aria-describedby="cash-tender-hint cash-tender-result" aria-invalid={cashTender.status === 'invalid' || cashTender.status === 'insufficient'} onChange={event => setCashReceived(event.target.value)} placeholder={formatPaiseInput(cashPart, '0')}/>
+          <small id="cash-tender-hint">{translate('Leave blank for exact cash. Received and change are not saved; only the cash allocation is recorded.')}</small>
+          <p id="cash-tender-result" aria-live="polite">{cashTender.status === 'ready' ? <>{translate('Cash received')}: {money(cashTender.receivedPaise)} · {translate('Change to return')}: <strong>{money(cashTender.changePaise)}</strong></> : cashTender.status === 'insufficient' ? <>{translate('Cash received is less than the cash allocation.')} {money(cashTender.shortPaise)}</> : cashTender.status === 'invalid' ? translate('Enter cash received with up to 2 decimal places.') : null}</p>
+        </div> : null}
+        <div className="checkout-stage"><p className="checkout-stage-label">{translate(tender === 'retail' ? '5 · Discounts' : '4 · Discounts')}</p>
         <fieldset className="discount-entry"><legend>Discount (optional)</legend>
           {discounts.length > 0 ? <ul aria-label="Discounts on this sale">{discounts.map((discount, index) => (
             <li key={index}>
@@ -1251,8 +1334,7 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
               <button type="button" className="quiet-button" aria-label={`Remove discount ${index + 1}`} onClick={() => removeDiscount(index)}>Remove</button>
             </li>
           ))}</ul> : <p className="muted">No discounts on this sale.</p>}
-          {discountTotalPaise > 0 ? <p className="checkout-total">Discount total: −{money(discountTotalPaise)}</p> : null}
-          <div className="discount-form">
+          {discountFormOpen ? <div className="discount-form">
             <label htmlFor="discount-kind">Discount type</label>
             <select id="discount-kind" value={discountKind} onChange={event => setDiscountKind(event.target.value as NativeDiscount['kind'])}>
               <option value="item_percent">Item · % off</option>
@@ -1266,19 +1348,33 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
             <input id="sale-discount-value" inputMode="decimal" maxLength={24} value={discountValue} onChange={event => setDiscountValue(event.target.value)} placeholder={discountKind.endsWith('_percent') ? '0' : '0.00'}/>
             <label htmlFor="sale-discount-reason">Reason (required)</label>
             <input id="sale-discount-reason" maxLength={500} value={discountReason} onChange={event => setDiscountReason(event.target.value)} placeholder="e.g. Damaged packaging"/>
-            <button type="button" disabled={cart.length === 0} onClick={addDiscount}>Add discount</button>
-          </div>
+            <div className="discount-form-actions">
+              <button type="button" disabled={cart.length === 0} onClick={addDiscount}>Apply discount</button>
+              <button type="button" className="quiet-button" onClick={() => setDiscountFormOpen(false)}>Cancel</button>
+            </div>
+          </div> : <button type="button" className="quiet-button" onClick={() => setDiscountFormOpen(true)}>Add discount</button>}
           {!canApproveDiscounts ? <p className="field-hint">Only a signed-in owner or manager can complete a discounted sale. Remove the discount or ask them to sign in.</p> : <p className="field-hint">You can authorise this discount. It is recorded with the sale.</p>}
         </fieldset>
+        </div>
+        </div>
       </fieldset>
-      {!pending && cart.length ? <>
+      {!pending ? <aside className={`checkout-summary${reviewedSale ? " is-reviewing" : ""}`} aria-label="Sale summary">
+      {!cart.length ? <><h3>Sale summary</h3><p className="muted">Add an item to see the total and review the sale.</p></> : <>
         {currentQuoteError && !review ? <div className="checkout-quote-error" role="alert">
           <p>{currentQuoteError.message}</p>
           <button type="button" className="quiet-button" disabled={busy || disabled} onClick={() => void refresh()}>{translate('Refresh prices, stock and tax')}</button>
         </div> : <p className="muted">{activePendingReview ? translate('Calculating authoritative totals before review…') : problem || 'Preview only. The native store checks prices, stock and totals before saving.'}</p>}
-        {displayedPreview ? <p className="checkout-total">Subtotal: {money(displayedPreview.subtotalPaise)} · {displayedGstEnabled ? translate('GST') : 'Tax'} {money(displayedPreview.taxPaise)}<br/><output aria-live="polite">Total: {money(displayedPreview.totalPaise)}</output></p> : null}
+        {displayedPreview ? <div className="checkout-totals">
+          <p className="checkout-total-row"><span className="checkout-total-label">{totalsBreakdown?.taxIncluded ? translate('Items total (GST included)') : translate('Items total')}</span><strong>{money(totalsBreakdown?.itemsTotalPaise ?? 0)}</strong></p>
+          {(totalsBreakdown?.discountPaise ?? 0) > 0 ? <p className="checkout-total-row"><span className="checkout-total-label">{translate('Discount total')}</span><strong>−{money(totalsBreakdown?.discountPaise ?? 0)}</strong></p> : null}
+          <p className="checkout-total-row"><span className="checkout-total-label">{translate('Taxable value')}</span><strong>{money(displayedPreview.subtotalPaise)}</strong></p>
+          <p className="checkout-total-row"><span className="checkout-total-label">{displayedGstEnabled ? translate('GST') : translate('Tax')}{totalsBreakdown?.taxIncluded ? ` (${translate('included in price')})` : ''}</span><strong>{money(displayedPreview.taxPaise)}</strong></p>
+          {totalsBreakdown?.taxIncluded ? <p className="checkout-tax-note muted">{translate('GST is included in the item prices above.')}</p> : null}
+          {totalsBreakdown && !totalsBreakdown.reconciles ? <p className="checkout-tax-note error-text" role="alert">{translate('Totals do not reconcile. Refresh checkout before saving.')}</p> : null}
+          <p className="checkout-total"><span>{translate('Payable now')}</span><output aria-live="polite"><span className="checkout-total-prefix">Total: </span>{money(displayedPreview.totalPaise)}</output></p>
+        </div> : null}
         {reviewedSale ? <div role="group" aria-label="Confirm sale">
-          <div className="checkout-review-summary">
+          <h3>Review sale</h3><div className="checkout-review-summary">
             <ul aria-label="Review sale items">{reviewedSale.lines.map(line => (
               <li key={line.productId}>
                 <span>{line.name} · {quantity(line.quantityMilli)} {line.unit} × {money(line.unitPricePaise)}</span>
@@ -1286,6 +1382,7 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
               </li>
             ))}</ul>
             {reviewedSale.discounts.length > 0 ? <p>Discount total: −{money(reviewedSale.discountTotalPaise)}{reviewedSale.canApproveDiscounts ? ' · Authorised by you (recorded with the sale)' : ' · Owner or manager sign-in required'}</p> : null}
+            {reviewedSale.cashTender ? <p>{translate('Cash received')}: {money(reviewedSale.cashTender.receivedPaise)} · {translate('Change to return')}: {money(reviewedSale.cashTender.changePaise)}. {translate('Tender details are not saved.')}</p> : null}
             {reviewedSale.tender === 'cash' ? <p>Payment allocation: Cash · {money(reviewedSale.preview.totalPaise)}</p>
               : reviewedSale.tender === 'credit' ? <p>Payment allocation: Customer credit · Customer: {reviewedSale.customerName} ({reviewedSale.customerId}) · Credit amount: {money(reviewedSale.preview.totalPaise)}</p>
               : <>
@@ -1298,7 +1395,9 @@ export function CheckoutPanel({ username, disabled, refreshToken, customerRefres
           <button type="button" className="quiet-button" disabled={disabled || busy} onClick={cancelReview}>Edit sale</button>
         </div>
           : <button type="button" aria-busy={Boolean(activePendingReview)} disabled={blocked || !preview || Boolean(problem)} onClick={() => startConfirmation(false)}>Review sale</button>}
-      </> : null}
+      </>}
+      </aside> : null}
+      </div>
     </>}
   </section>;
 }

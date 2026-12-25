@@ -731,7 +731,13 @@ fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
     let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
     era * 146097 + doe - 719468
 }
-fn days_past_due(due: &str, today: &str) -> Result<i64, StoreError> {
+fn days_past_due(db: &Connection, due: &str, today: &str) -> Result<i64, StoreError> {
+    // Calendar validity, not just ten characters: "2026-02-31" and
+    // "2026-2-01" are refused here exactly as every other dated write refuses
+    // them, so aging can never quietly bucket a date that does not exist.
+    if !valid_date(db, due)? || !valid_date(db, today)? {
+        return Err(StoreError::InvalidPurchase);
+    }
     let parse = |value: &str| -> Result<i64, StoreError> {
         let bytes = value.as_bytes();
         if bytes.len() != 10 {
@@ -820,7 +826,7 @@ fn aging(db: &Connection, id: &str) -> Result<AgingBuckets, StoreError> {
         if open <= 0 {
             continue;
         }
-        let past = days_past_due(&due, &today)?;
+        let past = days_past_due(db, &due, &today)?;
         if past <= 0 {
             buckets.current += open;
         } else if past <= 30 {

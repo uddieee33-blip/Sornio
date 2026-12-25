@@ -47,7 +47,7 @@ const originalLoad = Module._load;
 Module._load = function(spec, parent, main) {
   if (spec === 'react') return react;
   if (spec === 'react/jsx-runtime') return { jsx: (type, props) => ({ type, props }), jsxs: (type, props) => ({ type, props }) };
-  if (spec === '@/lib/supabase/config') return { currentSyncMode: () => 'local' };
+  if (spec === '@/lib/neon/config') return { currentSyncMode: () => 'local' };
   if (spec === '@/lib/security/vault') return {
     vaultRead: async key => { reads++; firstKey ??= key; return snapshots.has(key) ? { ok: true, data: structuredClone(snapshots.get(key)), encrypted: true } : { ok: false, error: 'No saved data yet.' }; },
     vaultRestoreBackup: async () => ({ ok: false, error: 'No backup snapshot available.' }),

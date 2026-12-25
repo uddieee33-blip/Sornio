@@ -1,7 +1,7 @@
 /**
  * The DukaanOS session cookie — issued at sign-in, read at the edge.
  *
- * Why an app cookie at all when Supabase already sets one: three things the
+ * Why an app cookie at all when Neon Auth already sets one: three things the
  * console needs are not in a provider token. The **tenant** this device is
  * working on, the **role** that decides whether a change asks for the owner
  * password, and the **display name** every audit entry is attributed to. Reading
@@ -45,15 +45,16 @@ import type { CookieTransport } from '@/lib/security/cookies';
 export const AUTH_COOKIE = SESSION_COOKIE;
 
 /** Where this session came from. `local` means "this device, no provider". */
-export type SessionProvider = 'supabase' | 'local';
+export type SessionProvider = 'neon' | 'local';
 
 export type OwnerSession = {
-  /** Supabase uuid, or a device-bound id in local-first mode. */
+  /** Mapped principal uuid, or a device-bound id in local-first mode. */
   userId: string;
   tenantId: string;
   role: Role;
   displayName: string;
   remember: boolean;
+  providerSessionId?: string;
 };
 
 export type IssuedSession = {
@@ -88,6 +89,7 @@ export async function sealOwnerSession(
       role: session.role,
       displayName: session.displayName,
       ttlSeconds: ttl,
+      providerSessionId: session.providerSessionId,
     },
     options.secret ?? resolveSessionSecret(),
   );
@@ -127,8 +129,9 @@ export async function sessionFromCookies(cookies: {
  * `local_`, so the claims stay exactly the shape `lib/security/session.ts`
  * declares and a forged cookie cannot relabel itself as provider-backed.
  */
-export function providerForClaims(claims: Pick<SessionClaims, 'userId'>): SessionProvider {
-  return claims.userId.startsWith('local_') ? 'local' : 'supabase';
+export function providerForClaims(claims: Pick<SessionClaims, 'userId' | 'providerSessionId'>): SessionProvider | null {
+  if (claims.userId.startsWith('local_')) return claims.providerSessionId ? null : 'local';
+  return claims.providerSessionId ? 'neon' : null;
 }
 
 /**

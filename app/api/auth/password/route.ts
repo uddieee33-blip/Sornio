@@ -1,3 +1,10 @@
+import { appOrigin } from '@/lib/auth/origin';
+import { detachedNeonAuth } from '@/lib/neon/hosted';
+import { STEP_UP_COOKIE } from '@/lib/auth/step-up';
+import { PLAN_COOKIE, planCookieOptions } from '@/lib/plans';
+import { clearedOwnerSession } from '@/lib/auth/cookie';
+import { cleanLine, isEmail } from '@/lib/security/validation';
+import { isNeonHosted } from '@/lib/neon/config';
 /**
  * Setting a new password on an account.
  *
@@ -27,22 +34,16 @@
 
 import { NextResponse } from 'next/server';
 
-import { getGuardedServerClient } from '@/lib/security/guard';
 import { sessionSecretConfigError, sessionVerificationSecret } from '@/lib/security/session';
 import { transportForRequest } from '@/lib/security/transport';
 import { LIMITS, passwordStrength } from '@/lib/security/validation';
 import {
   AUTH_COOKIE,
-  actorNameFor,
-  ownerSessionCookie,
-  resolveMembership,
-  sealOwnerSession,
 } from '@/lib/auth';
 
 const MAX_BODY_BYTES = 4 * 1024;
 
 /** A changed password should not inherit the session that came in with it. */
-const NEW_SESSION_TTL_REMEMBER = true;
 
 function json(body: unknown, status = 200): NextResponse {
   const response = NextResponse.json(body, { status });
@@ -70,50 +71,32 @@ export async function POST(request: Request) {
     return json({ ok: false, code: 'sessions-disabled', error: sessionSecretConfigError() }, 503);
   }
 
-  const password = typeof (payload as { password?: unknown } | null)?.password === 'string'
-    ? String((payload as { password: string }).password)
-    : '';
-
-  // The same bar as the sign-up form, checked here too — a client that skips the
-  // form must not be able to set `password123` on a business's account.
-  if (password.length < LIMITS.minPassword) {
-    return json({ ok: false, error: `Password must be at least ${LIMITS.minPassword} characters.` }, 422);
+  if (isNeonHosted()) {
+    const body = payload as { action?: unknown; email?: unknown; otp?: unknown; password?: unknown } | null;
+    const email = cleanLine(body?.email, 254);
+    const otp = typeof body?.otp === 'string' ? body.otp.trim() : '';
+    if (!isEmail(email) || !/^\d{6,8}$/.test(otp)) return json({ ok: false, error: 'Enter a valid email and verification code.' }, 422);
+    try {
+      const auth = detachedNeonAuth(appOrigin(request));
+      if (body?.action === 'verify-email') {
+        const result = await auth.emailOtp.verifyEmail({ email, otp });
+        // This never mints an app session, even if the provider verifies email.
+        return result.error || !result.data ? json({ ok: false, error: 'The code is invalid or expired.' }, 400) : json({ ok: true });
+      }
+      if (body?.action !== 'reset-password') return json({ ok: false, error: 'Choose a recovery action.' }, 422);
+      const password = typeof body.password === 'string' ? body.password : '';
+      if (password.length < LIMITS.minPassword || password.length > 128 || passwordStrength(password).score < 2)
+        return json({ ok: false, error: 'Choose a stronger password (8–128 characters).' }, 422);
+      const result = await auth.emailOtp.resetPassword({ email, otp, password });
+      if (result.error || !result.data?.success) return json({ ok: false, error: 'The code is invalid or expired, or the password could not be reset.' }, 400);
+      const transport = transportForRequest(request);
+      const response = json({ ok: true, message: 'Password changed. Sign in again.' });
+      response.cookies.set(AUTH_COOKIE, '', clearedOwnerSession(transport));
+      response.cookies.set(STEP_UP_COOKIE, '', clearedOwnerSession(transport));
+      response.cookies.set(PLAN_COOKIE, '', { ...planCookieOptions(transport), maxAge: 0 });
+      return response;
+    } catch { return json({ ok: false, error: 'Account recovery is temporarily unavailable.' }, 503); }
   }
-  if (passwordStrength(password).score < 2) {
-    return json({ ok: false, error: 'Choose something stronger. Mix upper case, a number, and a symbol.' }, 422);
-  }
 
-  const client = await getGuardedServerClient();
-  if (!client) {
-    return json({
-      ok: false,
-      code: 'no-provider',
-      error: 'This build has no account to change. The secret on this device is the counter PIN, which is set below.',
-    }, 409);
-  }
-
-  try {
-    const { data, error } = await client.auth.updateUser({ password });
-    if (error) {
-      return json({ ok: false, error: 'The password could not be changed. Request a fresh reset link and try again.' }, 400);
-    }
-
-    const userId = data.user?.id;
-    if (!userId) return json({ ok: false, error: 'The password could not be changed. Request a fresh reset link and try again.' }, 400);
-
-    const membership = await resolveMembership(userId);
-    const issued = await sealOwnerSession({
-      userId,
-      tenantId: membership?.tenantId ?? '',
-      role: membership?.role ?? 'owner',
-      displayName: actorNameFor(data.user?.email),
-      remember: NEW_SESSION_TTL_REMEMBER,
-    });
-
-    const response = json({ ok: true, changed: true });
-    response.cookies.set(AUTH_COOKIE, issued.value, ownerSessionCookie(transportForRequest(request), issued.maxAge));
-    return response;
-  } catch {
-    return json({ ok: false, code: 'unreachable', error: 'Could not reach the authentication service. Please try again.' }, 503);
-  }
+  return json({ ok: false, code: 'no-provider', error: 'This device has no hosted account password. Use its console passcode.' }, 409);
 }

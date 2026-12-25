@@ -107,7 +107,7 @@ export function DeviceLockCard() {
       <p className="mt-3 rounded-xl border border-stone-200 bg-stone-50 p-3 text-xs leading-relaxed text-stone-600">
         <strong className="text-stone-800">What this does and does not do.</strong> It stops a customer, a delivery
         person or a curious neighbour from opening your console. It does not stop somebody who takes the device away and
-        has an hour and a laptop — for that, sign in with your Supabase account, which lives on the server and cannot be
+        has an hour and a laptop — for that, sign in with your Neon account, which lives on the server and cannot be
         rewritten on the device.
       </p>
 

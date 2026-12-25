@@ -82,6 +82,12 @@ function bridge() {
 
     const label = name => page.getByLabel(name, { exact: true });
     const button = name => page.getByRole('button', { name, exact: true });
+    const nav = area => page.locator(`.rail nav a[data-work-area="${area}"]`);
+    const navigate = async area => {
+      await page.waitForFunction(()=>document.querySelector('#main')?.getAttribute('aria-busy')==='false');
+      await nav(area).click();
+      await page.waitForFunction(id=>document.querySelector(`#area-${id}`)?.hidden===false,area);
+    };
     const password = 'Synthetic staff password 2026';
 
     await page.goto(process.argv[2] || 'http://127.0.0.1:1420');
@@ -91,7 +97,7 @@ function bridge() {
     await label('Confirm password').fill(password);
     await button('Set up local access').click();
 
-    await page.getByRole('link', { name: 'Finance', exact: true }).click();
+    await navigate('finance');
     const panel = page.locator('#area-finance');
     await panel.getByRole('heading', { name: 'Financial management', exact: true }).waitFor();
 
@@ -176,7 +182,7 @@ function bridge() {
     await label('Account name').fill('manager');
     await label('Local password').fill(password);
     await button('Unlock workspace').click();
-    await page.getByRole('link', { name: 'Finance', exact: true }).click();
+    await navigate('finance');
     await panel.getByRole('heading', { name: 'Financial management', exact: true }).waitFor();
     await panel.getByRole('tab', { name: 'Expenses', exact: true }).click();
     assert.equal(await panel.getByRole('button', { name: 'Review expense reversal', exact: true }).count(), 0);
@@ -189,6 +195,7 @@ function bridge() {
     await label('Account name').fill('owner');
     await label('Local password').fill(password);
     await button('Unlock workspace').click();
+    await navigate('finance');
     await panel.getByRole('tab', { name: 'GST', exact: true }).click();
     await button('Edit GST settings').click();
     await label('Default GST (%)').fill('5');

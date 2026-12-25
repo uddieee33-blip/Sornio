@@ -38,6 +38,7 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from 'react';
+import type { CookieTransport } from '@/lib/security/cookies';
 import {
   APPEARANCE_COOKIE,
   APPEARANCE_COOKIE_MAX_AGE,
@@ -110,14 +111,23 @@ function usePrefersDark(): boolean {
 
 /* --------------------------------------------------------------- persistence */
 
-function writeCookie(appearance: Appearance) {
-  // Lax, not Strict: a link into the console from a WhatsApp renewal reminder
-  // should still arrive painted correctly. Not httpOnly and not signed on
-  // purpose — see the note in palettes.ts; this cookie carries no authority.
-  const secure = window.location.protocol === 'https:' ? '; Secure' : '';
-  document.cookie = `${APPEARANCE_COOKIE}=${encodeURIComponent(
-    encodeAppearance(appearance),
-  )}; Path=/; Max-Age=${APPEARANCE_COOKIE_MAX_AGE}; SameSite=Lax${secure}`;
+function writeCookie(appearance: Appearance, transport: CookieTransport) {
+  // The shape is the request's, decided once by the server and passed down —
+  // the same `CookieTransport` every other cookie in this app takes. A framed
+  // preview needs `SameSite=None; Secure; Partitioned` or the browser refuses
+  // the write outright; a real deployment keeps the tighter `Lax`. Not httpOnly
+  // and not signed on purpose — see the note in palettes.ts; this cookie carries
+  // no authority, so the worst a rewritten value can do is repaint the owner's
+  // own console a colour they did not pick.
+  const parts = [
+    `${APPEARANCE_COOKIE}=${encodeURIComponent(encodeAppearance(appearance))}`,
+    'Path=/',
+    `Max-Age=${APPEARANCE_COOKIE_MAX_AGE}`,
+    `SameSite=${transport.sameSite === 'none' ? 'None' : 'Lax'}`,
+  ];
+  if (transport.secure) parts.push('Secure');
+  if (transport.partitioned) parts.push('Partitioned');
+  document.cookie = parts.join('; ');
 }
 
 function readStoredAppearance(): Appearance | null {
@@ -192,10 +202,13 @@ function publishStored(next: Appearance) {
 export function AppearanceProvider({
   children,
   initial,
+  transport,
 }: {
   children: ReactNode;
   /** Decoded from the cookie on the server, so the first paint is correct. */
   initial?: Appearance;
+  /** The request's cookie shape, so a rewritten cookie is accepted in a frame. */
+  transport: CookieTransport;
 }) {
   // `localStorage` is the device's memory and the cookie is the server's. They
   // agree almost always; when they do not (cookies cleared, a second browser
@@ -273,15 +286,18 @@ export function AppearanceProvider({
     latest.current = appearance;
   }, [appearance]);
 
-  const commit = useCallback((next: Appearance) => {
-    const safe = normalizeAppearance(next);
-    // Set before publishing so a second setter called in the same tick (a
-    // settings panel flipping two switches at once) reads the new value.
-    latest.current = safe;
-    writeStoredAppearance(safe);
-    writeCookie(safe);
-    publishStored(safe);
-  }, []);
+  const commit = useCallback(
+    (next: Appearance) => {
+      const safe = normalizeAppearance(next);
+      // Set before publishing so a second setter called in the same tick (a
+      // settings panel flipping two switches at once) reads the new value.
+      latest.current = safe;
+      writeStoredAppearance(safe);
+      writeCookie(safe, transport);
+      publishStored(safe);
+    },
+    [transport],
+  );
 
   const update = useCallback(
     (patch: Partial<Appearance>) => commit({ ...latest.current, ...patch }),

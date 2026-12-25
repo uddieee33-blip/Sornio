@@ -17,7 +17,8 @@ CASES = {
     "windows-installer": ("windows-local.yml", "Build independent Windows installer"),
     "browser-native-debug": ("workspace-browser.yml", "Test native billing and inventory in debug and release"),
     "browser-native-release": ("workspace-browser.yml", "Test native billing and inventory in debug and release"),
-    "browser-acceptance": ("workspace-browser.yml", "Run browser acceptance"),
+    "browser-production-denial": ("workspace-browser.yml", "Run browser acceptance"),
+    "browser-local-workspace": ("workspace-browser.yml", "Run browser acceptance"),
     "desktop-browser": ("workspace-browser.yml", "Build and review local desktop access UI"),
 }
 INJECTIONS = [(0, 0), (1, 0), (23, 0), (0, 19), (23, 19)]
@@ -50,14 +51,14 @@ set -u
 name=${0##*/}
 case "$name:$*" in
   "curl:"*) exit 0 ;;
-  "npm:run start"*|"npm:run dev"*) exec sleep 30 ;;
+  "node:node_modules/next/dist/bin/next "*|"npm:run dev"*) exec sleep 30 ;;
 esac
 selected=0
 case "$PROBE_CASE:$name:$*" in
   windows-release:cargo:*--release*|windows-debug:cargo:*|windows-installer:npm:run\ desktop:build*) selected=1 ;;
   browser-native-debug:cargo:*) [[ " $* " == *" --release "* ]] || selected=1 ;;
   browser-native-release:cargo:*--release*) selected=1 ;;
-  browser-acceptance:node:*verify-workspace-browser.cjs*) selected=1 ;;
+  browser-production-denial:node:*verify-workspace-browser.cjs*--production-denial|browser-local-workspace:node:*verify-workspace-browser.cjs*--local-workspace) selected=1 ;;
   desktop-browser:node:*check-focus.cjs*) selected=1 ;;
 esac
 if (( selected )); then

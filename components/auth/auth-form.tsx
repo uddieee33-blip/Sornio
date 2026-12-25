@@ -5,10 +5,10 @@
  *
  * One form, two modes, and one rule that outranks both: **the password is sent to
  * this origin and nowhere else in the app.** `POST /api/auth/session` performs the
- * exchange with a server-bound Supabase client, so the auth cookie is set by the
+ * exchange with a server-bound Neon Auth client, so the auth cookie is set by the
  * server with the server's attributes, the DukaanOS session is minted beside it,
  * and no token ever lands in a place page script can reach. The version of this
- * screen that called the browser Supabase client directly looked identical and was
+ * screen that called the browser Neon Auth client directly looked identical and was
  * not: the session lived in `localStorage`, the edge could not see it, and a reload
  * forgot who was at the counter.
  *
@@ -50,10 +50,11 @@ import { LIMITS, cleanLine, isEmail, passwordStrength } from '@/lib/security/val
 import { sessionSecretConfigError } from '@/lib/security/session';
 import { consume } from '@/lib/security/rate-limit';
 import { doorNeedsConfirmation, signInNextParam, welcomeDestination } from '@/lib/auth/routes';
-import { confirmConsoleAccess, requestPasswordReset, signOutAndLeave, submitCredentials, type RenderedIdentity } from '@/lib/auth/client';
+import { confirmConsoleAccess, submitCredentials, type RenderedIdentity } from '@/lib/auth/client';
 import { PIN_LENGTH, markUnlocked, readLockRecord, verifyPin, writeLockRecord, type LockRecord } from '@/lib/security/lock';
 import { snapshotFromProfile } from '@/lib/sync/profile';
 import { useDukaanStore } from '@/lib/store';
+import { useSignOut } from '@/lib/auth/use-sign-out';
 import type { AuthFailureNotice } from '@/lib/auth/types';
 
 const inputClass =
@@ -78,8 +79,8 @@ function endsAt(epochSeconds: number): string {
 }
 
 export type AuthFormProps = {
-  /** True when real Supabase credentials exist for this deployment. */
-  supabaseReady: boolean;
+  /** True when real Neon Auth credentials exist for this deployment. */
+  hostedReady: boolean;
   initialMode?: 'signin' | 'signup';
   /**
    * The destination the *caller* asked for — a bookmarked `?next=`, a price they
@@ -97,15 +98,13 @@ export type AuthFormProps = {
 /** What the "Welcome back" door is waiting for before it opens. */
 type Gate = 'closed' | 'password' | 'passcode';
 
-export default function AuthForm({ supabaseReady, requested, accountSetupComplete, notice, identity, initialMode = 'signin' }: AuthFormProps) {
+export default function AuthForm({ hostedReady, requested, accountSetupComplete, notice, identity, initialMode = 'signin' }: AuthFormProps) {
+  const { leave, signingOut } = useSignOut();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [remember, setRemember] = useState(true);
   const [mode, setMode] = useState<'signin' | 'signup'>(initialMode);
-  // A boolean rather than a named panel: 'form' / 'forgot' as string states are
-  // values, and a value extractor cannot tell them apart from a label.
-  const [forgotOpen, setForgotOpen] = useState(false);
   const [status, setStatus] = useState<'idle' | 'working' | 'success'>('idle');
   const [errors, setErrors] = useState<{ email?: string; password?: string; form?: string; note?: string }>(
     notice ? { form: NOTICES[notice] } : {},
@@ -144,14 +143,14 @@ export default function AuthForm({ supabaseReady, requested, accountSetupComplet
    * the two answers cannot mean different things.
    */
   const deviceSetupComplete = useMemo(
-    () => !supabaseReady && hydrated && snapshotFromProfile(state.profile).setupComplete,
-    [supabaseReady, hydrated, state.profile],
+    () => !hostedReady && hydrated && snapshotFromProfile(state.profile).setupComplete,
+    [hostedReady, hydrated, state.profile],
   );
 
   // A device vault can belong to a different account that signed in earlier.
   // On hosted deployments the authenticated account's stored profile decides
   // whether setup is finished; only local-first mode may trust device state.
-  const doors = { requested, accountSetupComplete, deviceSetupComplete: !supabaseReady && deviceSetupComplete };
+  const doors = { requested, accountSetupComplete, deviceSetupComplete: !hostedReady && deviceSetupComplete };
   const destination = welcomeDestination(doors);
   /** `undefined` means "you decide" — the endpoint knows the account, this browser only knows the device. */
   const nextParam = signInNextParam(doors);
@@ -234,7 +233,7 @@ export default function AuthForm({ supabaseReady, requested, accountSetupComplet
       return;
     }
     setGateError(null);
-    if (identity.provider === 'supabase') {
+    if (identity.provider !== 'local') {
       setGate('password');
       return;
     }
@@ -377,37 +376,6 @@ export default function AuthForm({ supabaseReady, requested, accountSetupComplet
     openConsole(result.next ?? destination);
   };
 
-  const submitReset = async (event: React.FormEvent) => {
-    event.preventDefault();
-    if (status !== 'idle') return;
-    const candidate = cleanLine(email, 254);
-    if (!isEmail(candidate)) {
-      setErrors({ email: 'Enter a valid email address.' });
-      return;
-    }
-    setStatus('working');
-    const result = await requestPasswordReset(candidate);
-    setStatus('idle');
-    if (!result.ok) {
-      setErrors({ form: result.error });
-      return;
-    }
-    /*
-     * Hosted: one flat confirmation for every outcome, because the server made
-     * sure the answer cannot reveal whether an account exists. Local: the same
-     * field carries the refusal, and it goes in the error box — a green tick
-     * next to "no mail was sent" is the kind of UI that teaches people to
-     * distrust green ticks.
-     */
-    const text = result.message ?? '';
-    if (result.delivered) {
-      setErrors({ note: text, form: undefined });
-      setForgotOpen(false);
-    } else {
-      setErrors({ note: undefined, form: text });
-    }
-  };
-
   const fieldError = (message?: string, id?: string) =>
     message ? (
       <p id={id} role="alert" className="mt-1.5 flex items-center gap-1.5 text-xs font-semibold text-red-700">
@@ -419,8 +387,8 @@ export default function AuthForm({ supabaseReady, requested, accountSetupComplet
    * Already signed in on this device: the useful screen is the door, not the form.
    *
    * A door, not an open doorway. `fullForm` is the one way past it — an owner the
-   * account session has stranded, or one who needs the recovery panel — and both
-   * routes land on a screen that asks for strictly more than the gate did.
+   * account session has stranded lands on a screen that asks for full credentials.
+   * Hosted recovery has its own separately gated route.
    */
   if (identity && !fullForm) {
     // Booleans, computed here rather than compared in the markup: the copy
@@ -545,24 +513,13 @@ export default function AuthForm({ supabaseReady, requested, accountSetupComplet
               )}
             </button>
             <div className="flex items-center justify-between text-xs">
-              <button
-                type="button"
-                onClick={() => {
-                  // Recovery needs the address, and the address lives on the full
-                  // form: the door deliberately never had one to offer.
-                  setGate('closed');
-                  setGateError(null);
-                  setFullForm(true);
-                  setForgotOpen(true);
-                  setErrors({});
-                }}
-                className="font-semibold text-brand-600 hover:underline"
-              >
+              <Link href="/auth/reset" prefetch={false} className="font-semibold text-brand-600 hover:underline">
                 Forgot password?
-              </button>
+              </Link>
               <button
                 type="button"
-                onClick={() => void signOutAndLeave()}
+                onClick={() => void leave()}
+                disabled={signingOut}
                 className="inline-flex items-center gap-1.5 font-semibold text-stone-600 transition hover:text-stone-900"
               >
                 <LogOut size={12} /> Sign out
@@ -632,7 +589,8 @@ export default function AuthForm({ supabaseReady, requested, accountSetupComplet
               </span>
               <button
                 type="button"
-                onClick={() => void signOutAndLeave()}
+                onClick={() => void leave()}
+                disabled={signingOut}
                 className="inline-flex items-center gap-1.5 font-semibold text-stone-600 transition hover:text-stone-900"
               >
                 <LogOut size={12} /> Sign out
@@ -665,11 +623,11 @@ export default function AuthForm({ supabaseReady, requested, accountSetupComplet
       className="sornio-auth-form" aria-labelledby="auth-title"
     >
       <div className="sornio-auth-heading">
-        <h1 id="auth-title">{forgotOpen ? 'Reset your password' : mode === 'signup' ? 'Your next chapter starts here.' : 'Welcome back.'}</h1>
-        <p>{forgotOpen ? 'Let’s get you back to your business.' : mode === 'signup' ? 'Create your account. Make Sornio yours.' : 'Sign in to your Sornio workspace.'}</p>
+        <h1 id="auth-title">{mode === 'signup' ? 'Your next chapter starts here.' : 'Welcome back.'}</h1>
+        <p>{mode === 'signup' ? 'Create your account. Make Sornio yours.' : 'Sign in to your Sornio workspace.'}</p>
       </div>
       <div className="sornio-auth-modes" role="group" aria-label="Account access">
-        {(['signin', 'signup'] as const).map(option => <button key={option} type="button" aria-pressed={mode === option && !forgotOpen} disabled={status !== 'idle'} onClick={() => { setMode(option); setForgotOpen(false); setErrors({}); }}>{option === 'signin' ? 'Sign in' : 'Create account'}</button>)}
+        {(['signin', 'signup'] as const).map(option => <button key={option} type="button" aria-pressed={mode === option} disabled={status !== 'idle'} onClick={() => { setMode(option); setErrors({}); }}>{option === 'signin' ? 'Sign in' : 'Create account'}</button>)}
       </div>
       {errors.form ? (
         <div role="alert" className="animate-fade-in mb-4 flex items-start gap-2 rounded-xl bg-red-500/10 px-3.5 py-2.5 text-xs font-semibold text-red-700 ring-1 ring-inset ring-red-500/20">
@@ -683,211 +641,142 @@ export default function AuthForm({ supabaseReady, requested, accountSetupComplet
         </div>
       ) : null}
 
-      {!supabaseReady ? (
+      {!hostedReady ? (
         <div className="sornio-auth-demo">
-          Demo mode — Supabase credentials are not set, so sign-in is simulated on this device.
+          Local development demo — sign-in is simulated on this device.
         </div>
       ) : null}
 
-      {forgotOpen ? (
-        /* Recovery is a panel of this form rather than a route: the address is
-           already typed, and a page change would throw it away. */
-        <div className="space-y-4">
-          <div>
-            <label htmlFor="auth-email" className="sornio-auth-label">Email address</label>
-            <div className="relative">
-              <Mail size={16} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-stone-600" />
-              <input
-                id="auth-email"
-                name="email"
-                aria-invalid={!!errors.email}
-                aria-describedby={errors.email ? 'auth-email-error' : undefined}
-                type="email"
-                autoComplete="email"
-                suppressHydrationWarning
-                placeholder="you@business.com"
-                value={email}
-                onChange={(e) => {
-                  setEmail(e.target.value);
-                  if (errors.email) setErrors((current) => ({ ...current, email: undefined }));
-                }}
-                className={`${inputClass} ${errors.email ? 'border-red-500/50' : ''}`}
-              />
-            </div>
-            {fieldError(errors.email, 'auth-email-error')}
+      <div className="space-y-4">
+        <div>
+          <label htmlFor="auth-email" className="sornio-auth-label">Email address</label>
+          <div className="relative">
+            <Mail size={16} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-stone-600" />
+            <input
+              id="auth-email"
+              name="email"
+              aria-invalid={!!errors.email}
+              aria-describedby={errors.email ? 'auth-email-error' : undefined}
+              type="email"
+              autoComplete="email"
+              suppressHydrationWarning
+              placeholder="you@business.com"
+              value={email}
+              onChange={(e) => {
+                setEmail(e.target.value);
+                if (errors.email) setErrors((current) => ({ ...current, email: undefined }));
+              }}
+              className={`${inputClass} ${errors.email ? 'border-red-500/50' : ''}`}
+            />
           </div>
-          <p className="text-xs leading-relaxed text-stone-600">
-            We send a link to that address if an account uses it. It opens the console once and lets you set a new
-            password — the old one stops working at that moment, not before.
-          </p>
-          <button
-            type="submit"
-            onClick={submitReset}
-            disabled={status !== 'idle'}
-            className="flex w-full items-center justify-center gap-2 rounded-xl bg-brand-gradient px-4 py-3 text-sm font-bold text-white shadow-glow transition hover:brightness-110 disabled:cursor-wait"
-          >
-            {status === 'working' ? (
-              <>
-                <Loader2 size={16} className="animate-spin" /> Checking…
-              </>
-            ) : (
-              <>
-                Send reset link <ArrowRight size={16} />
-              </>
-            )}
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setForgotOpen(false);
-              setErrors({});
-            }}
-            className="w-full text-center text-xs font-semibold text-stone-600 transition hover:text-stone-900"
-          >
-            Back to sign in
-          </button>
+          {fieldError(errors.email, 'auth-email-error')}
         </div>
-      ) : (
-        <>
-          <div className="space-y-4">
-            <div>
-              <label htmlFor="auth-email" className="sornio-auth-label">Email address</label>
-              <div className="relative">
-                <Mail size={16} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-stone-600" />
-                <input
-                  id="auth-email"
-                  name="email"
-                  aria-invalid={!!errors.email}
-                  aria-describedby={errors.email ? 'auth-email-error' : undefined}
-                  type="email"
-                  autoComplete="email"
-                  suppressHydrationWarning
-                  placeholder="you@business.com"
-                  value={email}
-                  onChange={(e) => {
-                    setEmail(e.target.value);
-                    if (errors.email) setErrors((current) => ({ ...current, email: undefined }));
-                  }}
-                  className={`${inputClass} ${errors.email ? 'border-red-500/50' : ''}`}
-                />
-              </div>
-              {fieldError(errors.email, 'auth-email-error')}
-            </div>
 
-            <div>
-              <label htmlFor="auth-password" className="sornio-auth-label">Password</label>
-              <div className="relative">
-                <Lock size={16} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-stone-600" />
-                <input
-                  id="auth-password"
-                  name="password"
-                  aria-invalid={!!errors.password}
-                  aria-describedby={errors.password ? 'auth-password-error' : undefined}
-                  type={showPassword ? 'text' : 'password'}
-                  autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
-                  suppressHydrationWarning
-                  placeholder={`Password (${LIMITS.minPassword}+ characters)`}
-                  value={password}
-                  onChange={(e) => {
-                    setPassword(e.target.value);
-                    if (errors.password) setErrors((current) => ({ ...current, password: undefined }));
-                  }}
-                  className={`${inputClass} ${errors.password ? 'border-red-500/50' : ''}`}
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword((value) => !value)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-stone-600 transition hover:bg-stone-100 hover:text-stone-700"
-                  aria-label={showPassword ? 'Hide password' : 'Show password'}
-                >
-                  {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
-                </button>
-              </div>
-              {fieldError(errors.password, 'auth-password-error')}
-
-              {mode === 'signup' && password ? (
-                <div className="mt-2.5" aria-live="polite">
-                  <div className="flex gap-1.5" aria-hidden>
-                    {[0, 1, 2, 3].map((step) => (
-                      <span
-                        key={step}
-                        className={`h-1 flex-1 rounded-full transition-colors duration-300 ${
-                          strength.score > step
-                            ? strength.score >= 3
-                              ? 'bg-emerald-400'
-                              : strength.score === 2
-                                ? 'bg-amber-400'
-                                : 'bg-red-400'
-                            : 'bg-stone-100'
-                        }`}
-                      />
-                    ))}
-                  </div>
-                  <p className="mt-1.5 text-[11px] text-stone-600">
-                    {strength.score >= 3 ? 'Strong password.' : strength.advice}
-                  </p>
-                </div>
-              ) : null}
-            </div>
+        <div>
+          <label htmlFor="auth-password" className="sornio-auth-label">Password</label>
+          <div className="relative">
+            <Lock size={16} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-stone-600" />
+            <input
+              id="auth-password"
+              name="password"
+              aria-invalid={!!errors.password}
+              aria-describedby={errors.password ? 'auth-password-error' : undefined}
+              type={showPassword ? 'text' : 'password'}
+              autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
+              suppressHydrationWarning
+              placeholder={`Password (${LIMITS.minPassword}+ characters)`}
+              value={password}
+              onChange={(e) => {
+                setPassword(e.target.value);
+                if (errors.password) setErrors((current) => ({ ...current, password: undefined }));
+              }}
+              className={`${inputClass} ${errors.password ? 'border-red-500/50' : ''}`}
+            />
+            <button
+              type="button"
+              onClick={() => setShowPassword((value) => !value)}
+              className="absolute right-3 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-stone-600 transition hover:bg-stone-100 hover:text-stone-700"
+              aria-label={showPassword ? 'Hide password' : 'Show password'}
+            >
+              {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+            </button>
           </div>
+          {fieldError(errors.password, 'auth-password-error')}
 
-          <div className="mt-4 flex items-center justify-between text-xs">
-            <label className="flex cursor-pointer items-center gap-2 text-stone-600">
-              <input
-                type="checkbox"
-                checked={remember}
-                onChange={(e) => setRemember(e.target.checked)}
-                className="h-3.5 w-3.5 rounded accent-indigo-500"
-              />
-              Keep me signed in
-            </label>
-            {supabaseReady ? (
-              <button
-                type="button"
-                onClick={() => {
-                  setForgotOpen(true);
-                  setErrors({});
-                }}
-                className="font-semibold text-brand-600 hover:underline"
-              >
-                Forgot password?
-              </button>
-            ) : (
-              <span className="flex items-center gap-1 text-stone-500">
-                <Clock size={11} /> 12 hours idle
-              </span>
-            )}
-          </div>
+          {mode === 'signup' && password ? (
+            <div className="mt-2.5" aria-live="polite">
+              <div className="flex gap-1.5" aria-hidden>
+                {[0, 1, 2, 3].map((step) => (
+                  <span
+                    key={step}
+                    className={`h-1 flex-1 rounded-full transition-colors duration-300 ${
+                      strength.score > step
+                        ? strength.score >= 3
+                          ? 'bg-emerald-400'
+                          : strength.score === 2
+                            ? 'bg-amber-400'
+                            : 'bg-red-400'
+                        : 'bg-stone-100'
+                    }`}
+                  />
+                ))}
+              </div>
+              <p className="mt-1.5 text-[11px] text-stone-600">
+                {strength.score >= 3 ? 'Strong password.' : strength.advice}
+              </p>
+            </div>
+          ) : null}
+        </div>
+      </div>
 
-          <button
-            type="submit"
-            disabled={status !== 'idle'}
-            className={`mt-6 flex w-full items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-bold text-white shadow-glow transition ${status === 'success' ? 'bg-emerald-500' : 'bg-brand-gradient hover:brightness-110'} ${status !== 'idle' ? 'cursor-wait' : ''}`}
-          >
-            {status === 'idle' && (
-              <>
-                {mode === 'signup' ? 'Create account' : 'Sign in'} <ArrowRight size={16} />
-              </>
-            )}
-            {status === 'working' && (
-              <>
-                <Loader2 size={16} className="animate-spin" /> Verifying credentials…
-              </>
-            )}
-            {status === 'success' && (
-              <>
-                <Check size={16} /> Signed in. Opening your workspace…
-              </>
-            )}
-          </button>
+      <div className="mt-4 flex items-center justify-between text-xs">
+        <label className="flex cursor-pointer items-center gap-2 text-stone-600">
+          <input
+            type="checkbox"
+            checked={remember}
+            onChange={(e) => setRemember(e.target.checked)}
+            className="h-3.5 w-3.5 rounded accent-indigo-500"
+          />
+          Keep me signed in
+        </label>
+        {hostedReady ? (
+          <Link href="/auth/reset" prefetch={false} className="font-semibold text-brand-600 hover:underline">
+            Forgot password?
+          </Link>
+        ) : (
+          <span className="flex items-center gap-1 text-stone-500">
+            <Clock size={11} /> 12 hours idle
+          </span>
+        )}
+      </div>
 
-          <p className="mt-4 text-center text-xs text-stone-600">
-            {supabaseReady
-              ? 'Your account. Your business. One workspace.'
-              : `Demo build — any valid email + a ${LIMITS.minPassword}-character password opens the console${remember ? ' and stays signed in on this device' : ''}.`}
-          </p>
-        </>
-      )}
+      <button
+        type="submit"
+        disabled={status !== 'idle'}
+        className={`mt-6 flex w-full items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-bold text-white shadow-glow transition ${status === 'success' ? 'bg-emerald-500' : 'bg-brand-gradient hover:brightness-110'} ${status !== 'idle' ? 'cursor-wait' : ''}`}
+      >
+        {status === 'idle' && (
+          <>
+            {mode === 'signup' ? 'Create account' : 'Sign in'} <ArrowRight size={16} />
+          </>
+        )}
+        {status === 'working' && (
+          <>
+            <Loader2 size={16} className="animate-spin" /> Verifying credentials…
+          </>
+        )}
+        {status === 'success' && (
+          <>
+            <Check size={16} /> Signed in. Opening your workspace…
+          </>
+        )}
+      </button>
+
+      <p className="mt-4 text-center text-xs text-stone-600">
+        {hostedReady
+          ? 'Your account. Your business. One workspace.'
+          : `Demo build — any valid email + a ${LIMITS.minPassword}-character password opens the console${remember ? ' and stays signed in on this device' : ''}.`}
+      </p>
     </form>
   );
 }

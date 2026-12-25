@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -99,13 +99,17 @@ try {
     toSyncEnvelope,
     checkoutProceedsIfCloudDown,
     applyReplicationMigration,
-    enrollSql,
     enrollPrivileged,
     revokePrivileged,
-    setJwtClaims,
+    setJwtClaimsLocal,
     ingestDurable,
+    ingestCredentialBound,
     hydrateFromPostgres,
     snapshotFromPostgres,
+    preflightRestoreFromPostgres,
+    restoreManifestDigest,
+    restoreProjectionDigest,
+    verifyRestoreCandidate,
     issueStagingToken,
     verifyStagingToken,
     listenStagingIngest,
@@ -274,6 +278,84 @@ try {
   };
 
   check(STREAMS.join(',') === 'billing,customer,retail,inventory', 'four independent streams');
+  {
+    const oldPublisher=actor('publisher',{businessId:'restore-all-streams',deviceId:'restore-fixture-device'});
+    const newPublisher={...oldPublisher,restoreGeneration:'gen-2'};
+    const oldStore=new CloudStore(); enroll(oldStore,oldPublisher);
+    const rows=[
+      productRow(1),customerRow(1),
+      invoiceRow(1,{id:'restore-split-bill'}),
+      retailSale(1,'restore-split-bill',[{id:'restore-cash',method:'cash',amountPaise:60000},{id:'restore-credit',method:'credit',amountPaise:40000}]),
+      creditLinked(2,40000),
+    ];
+    for(const row of rows) publish(oldStore,oldPublisher,row);
+    const heads={billing:'1',customer:'2',retail:'1',inventory:'1'};
+    const manifest={version:1,businessId:oldPublisher.businessId,deviceId:newPublisher.deviceId,fromGeneration:'gen-1',toGeneration:'gen-2',baseCursor:'5',heads,events:rows.map(row=>buildEnvelope(newPublisher,row,digest))};
+    const checkpoint={businessId:oldPublisher.businessId,generation:'gen-1',cursor:'5',heads,events:oldStore.events,projectionDigest:restoreProjectionDigest(oldStore,oldPublisher.businessId)};
+    const evidence={manifestDigest:restoreManifestDigest(manifest),projectionDigest:checkpoint.projectionDigest};
+    check(verifyRestoreCandidate(manifest,checkpoint,evidence).eventCount===5,'restore replay covers all four streams including split tenders, stock and credit');
+    check(oldStore.inventory.values().next().value.quantityMilli===4000n && oldStore.customers.values().next().value.outstandingPaise===40000n,'restore preflight leaves original stock and customer credit unchanged');
+    // Independent scalar rows from the native facts SQL fixture, not derived from the cloud store.
+    const vector=JSON.parse(readFileSync(join(root,'packages/local-store/fixtures/native-restore-facts-v1.json'),'utf8'));
+    const nativeFacts=vector.facts;
+    const hashFrames=frames=>digest(frames.map(frame=>JSON.stringify(frame)+'\n').join(''));
+    const source={
+      version:1,businessId:oldPublisher.businessId,restoreGeneration:'gen-2',
+      orderAuthority:'per-stream-only',heads:['1','2','1','1'],eventCount:5,factCount:3,
+      outboxDigest:hashFrames([['sornio-native-outbox-v1',oldPublisher.businessId,'gen-2'],
+        ...STREAMS.flatMap(stream=>manifest.events.filter(e=>e.stream===stream).map(e=>[
+          stream,e.streamSequence,e.operationId,e.eventType,e.occurredAtIso,e.payloadSha256,
+        ]))]),
+      factsDigest:vector.factsDigest,
+    };
+    const matched=verifyRestoreCandidate(manifest,checkpoint,evidence,source);
+    check(matched.nativeSourceFactsMatched && matched.status==='verified-candidate-only','independent native source facts match candidate without granting publication');
+    check(!verifyRestoreCandidate(manifest,checkpoint,evidence).nativeSourceFactsMatched,'cloud-only replay cannot claim native evidence');
+    const rebased = {...manifest,baseCursor:'6'};
+    expectCode('CONFLICT',()=>verifyRestoreCandidate(rebased,{
+      ...checkpoint,cursor:'6',events:checkpoint.events.map(event=>({...event,cursor:String(Number(event.cursor)+1)})),
+    },{...evidence,manifestDigest:restoreManifestDigest(rebased)}));
+    const first = checkpoint.events[0];
+    const reorderedPayload = Object.fromEntries(Object.entries(first.payload).reverse());
+    check(verifyRestoreCandidate(manifest,{...checkpoint,events:[{...first,payload:reorderedPayload},...checkpoint.events.slice(1)]},evidence).eventCount === 5,
+      'acknowledged JSONB with different object key order still matches');
+    for (const altered of [{...first,deviceId:'another-publisher'},{...first,payload:{...first.payload,unexpectedField:'different'}}]) {
+      expectCode('CONFLICT',()=>verifyRestoreCandidate(manifest,{...checkpoint,events:[altered,...checkpoint.events.slice(1)]},evidence));
+    }
+    for(const corrupt of [
+      {businessId:'another-native-shop'},
+      {restoreGeneration:'gen-old'},
+      {orderAuthority:'global'},
+      {heads:['1','1','1','1']},
+      {eventCount:4},
+      {factCount:2},
+      {outboxDigest:'0'.repeat(64)},
+      {factsDigest:hashFrames([['sornio-native-facts-v1',oldPublisher.businessId],
+        ...nativeFacts.slice(0,-1),['stock','atta-001','3999']])},
+    ]) expectCode('CONFLICT',()=>verifyRestoreCandidate(manifest,checkpoint,evidence,{...source,...corrupt}));
+
+    for(const corrupt of [
+      store=>{store.inventory.values().next().value.quantityMilli+=1n;},
+      store=>{store.customers.values().next().value.phone='changed';},
+      store=>{store.statements.values().next().value[0].amountPaise+=1n;},
+      store=>{store.invoices.values().next().value.cashPaise+=1n;},
+    ]){
+      const tampered=oldStore.clone();corrupt(tampered);
+      const projectionDigest=restoreProjectionDigest(tampered,oldPublisher.businessId);
+      expectCode('CONFLICT',()=>verifyRestoreCandidate(manifest,checkpoint,{...evidence,projectionDigest}));
+    }
+    const pendingRow=invoiceRow(2,{id:'restore-unallocated'});
+    const pendingManifest={...manifest,heads:{...heads,billing:'2'},events:[...manifest.events,buildEnvelope(newPublisher,pendingRow,digest)]};
+    expectCode('CONFLICT',()=>verifyRestoreCandidate(pendingManifest,checkpoint,{...evidence,manifestDigest:restoreManifestDigest(pendingManifest)}));
+    const pendingStore = new CloudStore(); enroll(pendingStore,newPublisher);
+    for (const event of pendingManifest.events) ingestEnvelope(pendingStore,newPublisher,event,digest,NOW);
+    const pendingProjection = restoreProjectionDigest(pendingStore,oldPublisher.businessId);
+    const pendingCheckpoint = {...checkpoint,cursor:'6',heads:pendingManifest.heads,events:pendingStore.events,projectionDigest:pendingProjection};
+    expectCode('CONFLICT',()=>verifyRestoreCandidate({...pendingManifest,baseCursor:'6'},pendingCheckpoint,{
+      manifestDigest:restoreManifestDigest({...pendingManifest,baseCursor:'6'}),projectionDigest:pendingProjection,
+    }));
+  }
+
   const productionSrc = readFileSync(join(root, 'packages/mobile-contracts/src/production.ts'), 'utf8');
   check(productionSrc.includes("PRODUCTION_SYNC_PATH = '/v1/mobile/snapshot'"), 'production path unchanged');
   const productionFlag = readFileSync(join(root, 'apps/mobile/app.json'), 'utf8');
@@ -507,6 +589,34 @@ try {
 
   const again = publish(store, publisher, invoiceRow(1, { id: 'bill-later', tender: 'retail', customerId: null, customerName: 'Walk-in' }));
   check(again.duplicate === true, 'identical replay is idempotent');
+  const original = buildEnvelope(publisher, invoiceRow(1, { id: 'bill-later', tender: 'retail', customerId: null, customerName: 'Walk-in' }), digest);
+  for (const changed of [
+    { streamSequence: '9' },
+    { eventType: 'another.event' },
+    { occurredAtIso: '2026-11-03T10:01:00.000Z' },
+  ]) {
+    expectCode('CONFLICT', () => ingestEnvelope(store, publisher, { ...original, ...changed }, digest, NOW));
+  }
+  const sameNativeOperation = new CloudStore();
+  enroll(sameNativeOperation, publisher);
+  enroll(sameNativeOperation, owner);
+  const sharedId = 'bill-shared-operation';
+  publish(sameNativeOperation, publisher, invoiceRow(1, { id: sharedId, tender: 'retail', customerId: null, lines: [] }));
+  const sharedRetail = retailSale(1, sharedId, [{ id: 'pay-shared', method: 'cash', amountPaise: TOTAL }]);
+  sharedRetail.operationId = sharedId;
+  sharedRetail.payload.receipt.operationId = sharedId;
+  check(!publish(sameNativeOperation, publisher, sharedRetail).duplicate, 'billing and retail may share an operation id');
+  check(snapshotOf(sameNativeOperation, owner).activity[0].cashPaise === '100000', 'same-id retail completes billing allocation exactly once');
+  check(publish(sameNativeOperation, publisher, sharedRetail).duplicate, 'same-id retail retry remains idempotent after clone');
+  const nextPublisher = { ...publisher, restoreGeneration: 'gen-2' };
+  sameNativeOperation.rotateGeneration(publisher.businessId, 'gen-2');
+  expectCode('STALE_GENERATION', () => snapshotOf(sameNativeOperation, owner));
+  const nextOwner = { ...owner, restoreGeneration: 'gen-2' };
+  enroll(sameNativeOperation, nextOwner);
+  expectCode('STALE_GENERATION', () => snapshotOf(sameNativeOperation, nextOwner));
+  expectCode('STALE_GENERATION', () => publish(sameNativeOperation, nextPublisher, invoiceRow(1, { id: sharedId, tender: 'cash', customerId: null, lines: [] })));
+  check(sameNativeOperation.cursor(publisher.businessId) === 2n, 'unreconciled restore never advances cursor');
+
   expectCode('CONFLICT', () => publish(store, publisher, invoiceRow(9, { id: 'bill-later', tender: 'cash', customerId: null, totalPaise: 1, lines: [] })));
 
   expectCode('GAP', () => publish(store, publisher, invoiceRow(3, { id: 'bill-gap', tender: 'cash', customerId: null, lines: [] })));
@@ -604,10 +714,201 @@ try {
   const postgresSrc = readFileSync(join(root, 'packages/replication-cloud/src/postgres.ts'), 'utf8');
   check(postgresSrc.includes("set_config('request.jwt.claims'"), 'JWT claims are set through set_config');
   check(postgresSrc.includes(', true)'), 'JWT claims are transaction-local');
+  check(
+    postgresSrc.includes("set_config('request.jwt.claims', $1, true)") &&
+      !/replace\(\/'\/g/.test(postgresSrc),
+    'JWT claims are bound as a parameter, never interpolated into the SQL text',
+  );
   check(postgresSrc.includes('hydrateFromPostgres'), 'projections hydrate from PostgreSQL');
   check(postgresSrc.includes('persistProjections'), 'all stream projections persist in the ingest transaction');
 
   const { PGlite } = await import('@electric-sql/pglite');
+  // Exercise the exact locked Neon schema separately from the historical
+  // GUC/role migrations. The synthetic admin is fixture-only.
+  {
+    const lockedNeon = new PGlite();
+    try {
+      await applyReplicationMigration(lockedNeon, readFileSync(join(root, 'neon/migrations/0002_locked_native_replication.sql'), 'utf8'));
+      const lockedTables = await lockedNeon.query(`SELECT count(*)::int AS n FROM pg_class c
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = 'native_replication' AND c.relkind = 'r'
+          AND c.relrowsecurity AND c.relforcerowsecurity`);
+      check(lockedTables.rows[0].n === 11, 'exact Neon migration preserves forced RLS on all 11 tables');
+      const policies = await lockedNeon.query("SELECT count(*)::int AS n FROM pg_policies WHERE schemaname = 'native_replication'");
+      check(policies.rows[0].n === 0, 'locked Neon migration has no legacy claim-based policies');
+      const neonPub = actor('publisher', { businessId: 'biz-neon-fixture', deviceId: 'device-neon-fixture' });
+      const neonOwn = actor('owner', { businessId: neonPub.businessId, deviceId: 'device-neon-reader' });
+      await enrollPrivileged(lockedNeon, neonPub);
+      await enrollPrivileged(lockedNeon, neonOwn);
+      const billing = buildEnvelope(neonPub, invoiceRow(1, { id: sharedId, tender: 'retail', customerId: null, lines: [] }), digest);
+      const retail = buildEnvelope(neonPub, sharedRetail, digest);
+      await ingestDurable(lockedNeon, neonPub, billing, digest, NOW);
+      const retailAck = await ingestDurable(lockedNeon, neonPub, retail, digest, NOW);
+      check((await ingestDurable(lockedNeon, neonPub, retail, digest, NOW)).cursor === retailAck.cursor, 'exact Neon schema preserves stream-scoped ack on retry');
+      await assert.rejects(ingestDurable(lockedNeon, neonPub, { ...retail, streamSequence: '2' }, digest, NOW), (error) => error instanceof ReplicationError && error.code === 'CONFLICT');
+      const snap = await snapshotFromPostgres(lockedNeon, neonOwn, ISO, NOW, buildCompanionSnapshot);
+      check(parseCompanionSnapshot(snap).activity[0].cashPaise === '100000', 'exact Neon schema projects correlated financial event once');
+      await lockedNeon.query('UPDATE native_replication.devices SET restore_generation = $2 WHERE device_id = $1', [neonPub.deviceId, 'gen-2']);
+      const neonRestored = { ...neonPub, restoreGeneration: 'gen-2' };
+      // Preflight must preserve committed ack order and stream heads, and rebuild
+      // from scratch without altering durable events, acks, devices or projections.
+      const restoredBilling = {...billing, restoreGeneration:'gen-2'};
+      const restoredRetail = {...retail, restoreGeneration:'gen-2'};
+      const manifest = {
+        version:1, businessId:neonPub.businessId, deviceId:neonPub.deviceId,
+        fromGeneration:'gen-1', toGeneration:'gen-2', baseCursor:retailAck.cursor,
+        heads:{billing:'1',customer:'0',retail:'1',inventory:'0'},
+        events:[restoredBilling,restoredRetail],
+      };
+      const checkpointStore=await hydrateFromPostgres(lockedNeon,neonPub.businessId);
+      const checkpoint={
+        businessId:neonPub.businessId,generation:'gen-1',cursor:retailAck.cursor,
+        heads:manifest.heads,events:[...checkpointStore.events].sort((a,b)=>Number(a.cursor)-Number(b.cursor)),
+        projectionDigest:restoreProjectionDigest(checkpointStore,neonPub.businessId),
+      };
+      const evidence={manifestDigest:restoreManifestDigest(manifest),projectionDigest:checkpoint.projectionDigest};
+      const verified=await preflightRestoreFromPostgres(lockedNeon,manifest,evidence);
+      check(verified.status==='verified-candidate-only' && verified.eventCount===2 && verified.committedEventCount===2,'exact Neon restore preflight proves unchanged history without publication');
+      const sourceFrames=rows=>digest(rows.map(row=>JSON.stringify(row)+'\n').join(''));
+      const sourceEvidence={
+        version:1,businessId:neonPub.businessId,restoreGeneration:'gen-2',orderAuthority:'per-stream-only',
+        heads:['1','0','1','0'],eventCount:2,factCount:1,
+        outboxDigest:sourceFrames([['sornio-native-outbox-v1',neonPub.businessId,'gen-2'],
+          ...manifest.events.map(e=>[e.stream,e.streamSequence,e.operationId,e.eventType,e.occurredAtIso,e.payloadSha256])]),
+        factsDigest:sourceFrames([['sornio-native-facts-v1',neonPub.businessId],['invoice',sharedId,'100000','100000','0','0','retail','']]),
+      };
+      check((await preflightRestoreFromPostgres(lockedNeon,manifest,evidence,sourceEvidence)).nativeSourceFactsMatched,'durable preflight compares the separate native facts under one read snapshot');
+      await assert.rejects(preflightRestoreFromPostgres(lockedNeon,manifest,evidence,{...sourceEvidence,outboxDigest:'0'.repeat(64)}),e=>e instanceof ReplicationError && e.code==='CONFLICT');
+      check(true,'durable preflight rejects mismatched native outbox evidence');
+
+      check(Object.isFrozen(verified) && Object.isFrozen(verified.heads),'restore preflight report cannot be mutated into authorization');
+      const oldState=await lockedNeon.query('SELECT cursor,restore_generation FROM native_replication.projection_cursor WHERE business_id=$1',[neonPub.businessId]);
+      check(oldState.rows[0].cursor===retailAck.cursor && oldState.rows[0].restore_generation==='gen-1','verified preflight leaves committed cursor and generation unchanged');
+      check((await lockedNeon.query('SELECT count(*)::int AS n FROM native_replication.acks')).rows[0].n===2,'verified preflight preserves old acknowledgements');
+      const compare=(candidate)=>({...evidence,manifestDigest:restoreManifestDigest(candidate)});
+      const omitted={...manifest,heads:{...manifest.heads,retail:'0'},events:[restoredBilling]};
+      await assert.rejects(preflightRestoreFromPostgres(lockedNeon,omitted,compare(omitted)),e=>e instanceof ReplicationError && e.code==='CONFLICT');
+      check(true,'restored backup missing committed event is denied');
+      const reversed={...manifest,events:[restoredRetail,restoredBilling]};
+      await assert.rejects(preflightRestoreFromPostgres(lockedNeon,reversed,compare(reversed)),e=>e instanceof ReplicationError && e.code==='CONFLICT');
+      check(true,'restore cannot guess cross-stream order or reorder committed events');
+      const different=buildEnvelope(neonRestored,invoiceRow(1,{id:sharedId,tender:'cash',customerId:null,lines:[]}),digest);
+      const changed={...manifest,events:[different,restoredRetail]};
+      await assert.rejects(preflightRestoreFromPostgres(lockedNeon,changed,compare(changed)),e=>e instanceof ReplicationError && e.code==='CONFLICT');
+      check(true,'restore changed committed native payload rejected even with matching manifest digest');
+      await assert.rejects(preflightRestoreFromPostgres(lockedNeon,manifest,{...evidence,projectionDigest:'0'.repeat(64)}),e=>e instanceof ReplicationError && e.code==='CONFLICT');
+      check(true,'independent native state digest must match rebuilt projection');
+      await assert.rejects(preflightRestoreFromPostgres(lockedNeon,manifest,{...evidence,manifestDigest:'0'.repeat(64)}),e=>e instanceof ReplicationError && e.code==='CONFLICT');
+      check(true,'manifest digest must match independently verified evidence');
+      const gap={...manifest,events:[{...restoredBilling,streamSequence:'2'},restoredRetail]};
+      expectCode('CONFLICT',()=>restoreManifestDigest(gap));
+      const foreign={...manifest,events:[{...restoredBilling,businessId:'foreign-shop-01'},restoredRetail]};
+      expectCode('CONFLICT',()=>restoreManifestDigest(foreign));
+      const noText={...manifest,events:[{...restoredBilling,payloadText:undefined},restoredRetail]};
+      expectCode('CONFLICT',()=>restoreManifestDigest(noText));
+      const duplicateOp={...manifest,heads:{...manifest.heads,billing:'2'},events:[restoredBilling,restoredRetail,{...restoredBilling,streamSequence:'2'}]};
+      expectCode('CONFLICT',()=>restoreManifestDigest(duplicateOp));
+      const invalidDate={...manifest,events:[{...restoredBilling,occurredAtIso:'2026-02-30T10:00:00Z'},restoredRetail]};
+      expectCode('INVALID_ENVELOPE',()=>restoreManifestDigest(invalidDate));
+      const overflow={...manifest,events:[{...restoredBilling,streamSequence:'9223372036854775808'},restoredRetail]};
+      expectCode('INVALID_ENVELOPE',()=>restoreManifestDigest(overflow));
+      expectCode('EXPIRED',()=>requirePublisherRole({...neonPub,expiresAtMs:NaN},NOW));
+      expectCode('INVALID_ENVELOPE',()=>buildEnvelope(neonPub,{...invoiceRow(1),sequence:Number.MAX_SAFE_INTEGER+1},digest));
+
+      const extra=buildEnvelope(neonRestored,invoiceRow(2,{id:'restore-new-cash-bill',tender:'cash',customerId:null,lines:[]}),digest);
+      const extended={...manifest,heads:{...manifest.heads,billing:'2'},events:[...manifest.events,extra]};
+      const independentStore=new CloudStore(); enroll(independentStore,neonRestored);
+      for(const event of extended.events) ingestEnvelope(independentStore,neonRestored,event,digest,NOW);
+      const extendedEvidence={manifestDigest:restoreManifestDigest(extended),projectionDigest:restoreProjectionDigest(independentStore,neonPub.businessId)};
+      expectCode('CONFLICT',()=>verifyRestoreCandidate(extended,checkpoint,extendedEvidence));
+      await assert.rejects(preflightRestoreFromPostgres(lockedNeon,extended,extendedEvidence),e=>e instanceof ReplicationError && e.code==='CONFLICT');
+      check(true,'restore rejects an unacknowledged suffix even when the cloud replay matches the supplied projection digest');
+      await lockedNeon.query('UPDATE native_replication.invoices SET counterparty=$2 WHERE business_id=$1',[neonPub.businessId,'mismatched projection']);
+      await assert.rejects(preflightRestoreFromPostgres(lockedNeon,manifest,evidence),e=>e instanceof ReplicationError && e.code==='CONFLICT');
+      check(true,'restore detects existing projection drift instead of silently repairing it');
+      await lockedNeon.query('UPDATE native_replication.invoices SET counterparty=$2 WHERE business_id=$1',[neonPub.businessId,checkpointStore.invoices.values().next().value.counterparty]);
+
+      await assert.rejects(ingestDurable(lockedNeon, neonRestored, { ...billing, restoreGeneration: 'gen-2' }, digest, NOW), (error) => error instanceof ReplicationError && error.code === 'STALE_GENERATION');
+      await assert.rejects(snapshotFromPostgres(lockedNeon, neonOwn, ISO, NOW, buildCompanionSnapshot), (error) => error instanceof ReplicationError && error.code === 'STALE_GENERATION');
+      check(true, 'exact Neon schema refuses unreconciled restore writes and reads');
+      await lockedNeon.exec('CREATE ROLE replication_fixture_client NOLOGIN NOBYPASSRLS; SET ROLE replication_fixture_client');
+      try {
+        await assert.rejects(lockedNeon.query('SELECT * FROM native_replication.events'), (error) => error.code === '42501');
+        check(true, 'unprivileged Neon fixture client cannot read replication data');
+      } finally {
+        await lockedNeon.exec('RESET ROLE');
+      }
+    } finally {
+      await lockedNeon.close();
+    }
+  }
+  // End-to-end synthetic admission + exact staged SQL + durable financial writer.
+  // The fixture administrator simulates a future transaction-pinned adapter;
+  // no real service role or runtime grant is installed.
+  {
+    const { setupNeonFixture, asFixtureRole, ids, neon, A, token: providerToken } = await import('../neon/tests/fixture.mjs');
+    const { mintNativePublisherCredential } = require(join(out, 'replication-cloud/src/credential.js'));
+    const fixture = new PGlite();
+    try {
+      await setupNeonFixture(fixture);
+      const publisher = actor('publisher', { businessId: 'native-credential-fixture', deviceId: 'device-credential-fixture' });
+      const ownerSession = (await fixture.query('SELECT id FROM neon_auth.session WHERE "userId"=$1',[neon.owner])).rows[0].id;
+      const args = [providerToken('owner'),neon.owner,A,ownerSession,ids.owner,publisher.deviceId];
+      await fixture.query("INSERT INTO native_replication.businesses(business_id,business_name,portal_id) VALUES($1,'Credential fixture','kirana')",[publisher.businessId]);
+      await fixture.query('INSERT INTO native_replication.tenant_links VALUES($1,$2)',[A,publisher.businessId]);
+      const issue=(credential,revision)=>asFixtureRole(fixture,'sornio_neon_device_owner',
+        'SELECT sornio_api.issue_native_publisher($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) AS result',
+        [...args,publisher.restoreGeneration,credential.digest,revision,true]);
+      const first=mintNativePublisherCredential();
+      await issue(first,0);
+      const operations=[];
+      const observed={
+        exec: async sql=>{operations.push({sql}); return fixture.exec(sql);},
+        query: async(sql,params)=>{operations.push({sql,params}); return fixture.query(sql,params);},
+      };
+      const billing=buildEnvelope(publisher,invoiceRow(1,{id:'bill-credential-bound',tender:'cash',customerId:null,lines:[]}),digest);
+      await assert.rejects(ingestCredentialBound(observed,'invalid',billing), e=>e instanceof ReplicationError && e.code==='UNAUTHENTICATED');
+      check(operations.length===0,'malformed credential does not touch database');
+      const failedOps=[];
+      const failedDb={
+        exec:async sql=>{failedOps.push(sql);},
+        query:async()=>{throw new Error(first.token);},
+      };
+      await assert.rejects(ingestCredentialBound(failedDb,first.token,billing), e=>e.message==='Publisher replication temporarily unavailable.' && !e.cause);
+      check(failedOps.join(',')==='BEGIN,ROLLBACK','unexpected credential database failure is rolled back and redacted');
+
+      await assert.rejects(ingestCredentialBound(observed,first.token,{...billing,businessId:'another-native-shop'}), e=>e instanceof ReplicationError && e.code==='UNAUTHENTICATED');
+      check((await fixture.query('SELECT count(*)::int AS n FROM native_replication.events')).rows[0].n===0,'foreign credential writes no event');
+      operations.length=0;
+      const ack=await ingestCredentialBound(observed,first.token,billing);
+      check(operations[0].sql==='BEGIN' && operations[1].sql.includes('resolve_native_publisher') && operations.at(-1).sql==='COMMIT','credential admission and event commit use one transaction');
+      check(operations[1].params[0]===first.digest && !JSON.stringify(operations).includes(first.token),'raw publisher secret never reaches SQL');
+      check(!ack.duplicate && (await ingestCredentialBound(observed,first.token,billing)).duplicate,'credential-bound ingest preserves exact replay');
+      let admissions=0;
+      const retryDb={
+        exec:sql=>fixture.exec(sql),
+        query:(sql,params)=>{
+          if (sql.includes('resolve_native_publisher') && ++admissions===1) {
+            throw Object.assign(new Error('synthetic deadlock'),{code:'40P01'});
+          }
+          return fixture.query(sql,params);
+        },
+      };
+      check((await ingestCredentialBound(retryDb,first.token,billing)).duplicate && admissions===2,'transaction retry repeats credential admission');
+
+      const next=mintNativePublisherCredential();
+      await issue(next,1);
+      await assert.rejects(ingestCredentialBound(observed,first.token,billing), e=>e instanceof ReplicationError && e.code==='UNAUTHENTICATED');
+      check((await ingestCredentialBound(observed,next.token,billing)).cursor===ack.cursor,'rotated credential retrieves original ack; old credential denied');
+      const revoked=await asFixtureRole(fixture,'sornio_neon_device_owner',
+        'SELECT sornio_api.revoke_native_publisher($1,$2,$3,$4,$5,$6,$7) AS result',[...args,true]);
+      check(revoked.changed,'publisher revoke committed');
+      await assert.rejects(ingestCredentialBound(observed,next.token,billing), e=>e instanceof ReplicationError && e.code==='UNAUTHENTICATED');
+      const committed=await fixture.query('SELECT count(*)::int AS n FROM native_replication.acks');
+      check(committed.rows[0].n===1,'rotation and revocation do not duplicate or delete committed acknowledgements');
+      check((await fixture.query("SELECT total_paise::text AS total FROM native_replication.invoices WHERE invoice_id='bill-credential-bound'")).rows[0].total==='100000','credential operations leave financial projection intact');
+    } finally { await fixture.close(); }
+  }
   const pg = new PGlite();
   // Fresh installation: base migration followed by the forward RLS hardening.
   await applyReplicationMigration(pg, sql + '\n' + hardeningSql);
@@ -681,7 +982,7 @@ try {
     const visibleTargetRows = async (db, jwtBusiness, table) => {
       await db.exec('BEGIN');
       try {
-        await setJwtClaims(db, { business_id: jwtBusiness, role: 'owner' });
+        await setJwtClaimsLocal(db, { business_id: jwtBusiness, role: 'owner' });
         await db.exec('SET LOCAL ROLE sornio_owner');
         const res = await db.query(
           `SELECT COUNT(*)::int AS n FROM native_replication.${table} WHERE business_id = 'biz-upgrade-01'`,
@@ -700,8 +1001,8 @@ try {
     await upgraded.close();
   }
 
-  await enrollSql(pg, publisher);
-  await setJwtClaims(pg, { business_id: 'biz-kirana-01', role: 'owner' });
+  await enrollPrivileged(pg, publisher);
+  await setJwtClaimsLocal(pg, { business_id: 'biz-kirana-01', role: 'owner' });
   await pg.query(
     `INSERT INTO native_replication.invoices (
        business_id, invoice_id, billing_operation_id, occurred_at, counterparty, tender,
@@ -725,6 +1026,15 @@ try {
 
   // Exercise the same cash/customer case through the durable database path,
   // including its acknowledgement, exact retry and restart hydration.
+  const sharedDurablePub = actor('publisher', { businessId: 'biz-shared-operation', deviceId: 'device-shared-operation' });
+  await enrollPrivileged(pg, sharedDurablePub);
+  const sharedDurableBilling = invoiceRow(1, { id: sharedId, tender: 'retail', customerId: null, lines: [] });
+  const sharedDurableBillAck = await ingestDurable(pg, sharedDurablePub, buildEnvelope(sharedDurablePub, sharedDurableBilling, digest), digest, NOW);
+  const sharedDurableRetailAck = await ingestDurable(pg, sharedDurablePub, buildEnvelope(sharedDurablePub, sharedRetail, digest), digest, NOW);
+  check(!sharedDurableBillAck.duplicate && !sharedDurableRetailAck.duplicate && sharedDurableBillAck.cursor !== sharedDurableRetailAck.cursor, 'durable billing and retail sharing one id have distinct acks');
+  const sharedDurableStore = await hydrateFromPostgres(pg, sharedDurablePub.businessId);
+  check(sharedDurableStore.byOperation.size === 2, 'restart hydration retains both stream-scoped operations');
+  check(sharedDurableStore.invoices.get(`${sharedDurablePub.businessId}|${sharedId}`)?.cashPaise === 100000n, 'durable same-id retail completes billing allocation');
   const cashDurablePub = actor('publisher', { businessId: 'biz-cash-customer', deviceId: 'device-cash-customer' });
   await enrollPrivileged(pg, cashDurablePub);
   await ingestDurable(pg, cashDurablePub, buildEnvelope(cashDurablePub, customerRow(1), digest), digest, NOW);
@@ -733,10 +1043,47 @@ try {
   const cashDurableAck = await ingestDurable(pg, cashDurablePub, cashDurableEnvelope, digest, NOW);
   const cashDurableRetry = await ingestDurable(pg, cashDurablePub, cashDurableEnvelope, digest, NOW);
   check(!cashDurableAck.duplicate && cashDurableRetry.duplicate && cashDurableAck.cursor === cashDurableRetry.cursor, 'durable customer cash exact retry preserves acknowledgement');
+  for (const changed of [
+    { streamSequence: '9' },
+    { eventType: 'another.event' },
+    { occurredAtIso: '2026-11-03T10:01:00.000Z' },
+  ]) {
+    await assert.rejects(
+      ingestDurable(pg, cashDurablePub, { ...cashDurableEnvelope, ...changed }, digest, NOW),
+      (error) => error instanceof ReplicationError && error.code === 'CONFLICT',
+    );
+    check(true, 'durable retry rejects altered envelope metadata');
+  }
+
+  const sameInstant = await ingestDurable(
+    pg, cashDurablePub, { ...cashDurableEnvelope, occurredAtIso: '2026-11-03T10:00:00Z' }, digest, NOW,
+  );
+  check(sameInstant.duplicate && sameInstant.cursor === cashDurableAck.cursor, 'equivalent UTC time precision preserves the exact retry');
   const cashDurableRestart = await hydrateFromPostgres(pg, cashDurablePub.businessId);
   const cashDurableInvoice = cashDurableRestart.invoices.get(`${cashDurablePub.businessId}|bill-cash-customer-durable`);
   check(cashDurableInvoice?.customerId === 'cust-ravi' && cashDurableInvoice.cashPaise === 100000n && cashDurableInvoice.customerCreditPaise === 0n, 'durable customer cash survives restart without credit');
   check(cashDurableRestart.customers.get(`${cashDurablePub.businessId}|cust-ravi`)?.outstandingPaise === 0n, 'durable customer cash leaves debt unchanged');
+  const cashDurableOwner = actor('owner', { businessId: cashDurablePub.businessId, deviceId: 'device-cash-customer-owner' });
+  await enrollPrivileged(pg, cashDurableOwner);
+  await pg.query('UPDATE native_replication.devices SET restore_generation = $2 WHERE device_id = $1', [cashDurablePub.deviceId, 'gen-2']);
+  const rotatedCashPub = { ...cashDurablePub, restoreGeneration: 'gen-2' };
+  await assert.rejects(
+    ingestDurable(pg, rotatedCashPub, buildEnvelope(rotatedCashPub, cashDurableRow, digest), digest, NOW),
+    (error) => error instanceof ReplicationError && error.code === 'STALE_GENERATION',
+  );
+  await assert.rejects(
+    snapshotFromPostgres(pg, cashDurableOwner, ISO, NOW, buildCompanionSnapshot),
+    (error) => error instanceof ReplicationError && error.code === 'STALE_GENERATION',
+  );
+  await pg.query('UPDATE native_replication.devices SET restore_generation = $2 WHERE device_id = $1', [cashDurableOwner.deviceId, 'gen-2']);
+  await assert.rejects(
+    snapshotFromPostgres(pg, { ...cashDurableOwner, restoreGeneration: 'gen-2' }, ISO, NOW, buildCompanionSnapshot),
+    (error) => error instanceof ReplicationError && error.code === 'STALE_GENERATION',
+  );
+  check(true, 'renewed reader cannot read unreconciled old-generation projections');
+  const restoredCashCursor = await pg.query('SELECT cursor, restore_generation FROM native_replication.projection_cursor WHERE business_id = $1', [cashDurablePub.businessId]);
+  check(restoredCashCursor.rows[0].cursor === cashDurableAck.cursor && restoredCashCursor.rows[0].restore_generation === 'gen-1', 'durable restore rejection preserves previous cursor and generation');
+
 
   await pg.query(
     `INSERT INTO native_replication.invoices (
@@ -767,7 +1114,7 @@ try {
   await pg.exec('CREATE ROLE sornio_cashier_login LOGIN IN ROLE sornio_cashier');
   await pg.exec('CREATE ROLE sornio_owner_login LOGIN IN ROLE sornio_owner');
   await pg.exec('BEGIN');
-  await setJwtClaims(pg, { business_id: 'biz-kirana-01', role: 'cashier' });
+  await setJwtClaimsLocal(pg, { business_id: 'biz-kirana-01', role: 'cashier' });
   await pg.exec('SET ROLE sornio_cashier_login');
   let cashierBlocked = false;
   try {
@@ -783,7 +1130,7 @@ try {
   check(cashierBlocked, 'cashier database role cannot read customer ledger');
 
   await pg.exec('BEGIN');
-  await setJwtClaims(pg, { business_id: 'biz-salon-99', role: 'owner' });
+  await setJwtClaimsLocal(pg, { business_id: 'biz-salon-99', role: 'owner' });
   await pg.exec('SET ROLE sornio_owner_login');
   const isolated = await pg.query(`SELECT COUNT(*)::int AS n FROM native_replication.invoices WHERE allocation_status = 'posted'`);
   await pg.exec('RESET ROLE');
@@ -857,6 +1204,7 @@ try {
   // not fetch restricted data even when database grants would allow it.
   const cashierSql = [];
   const observedDb = {
+    isInTransaction: () => pg.isInTransaction(),
     query: async (sql, params) => { cashierSql.push(sql); return pg.query(sql, params); },
     exec: async (sql) => pg.exec(sql),
   };
@@ -885,21 +1233,17 @@ try {
     [durableOwn, 'sornio_owner'],
     [durableAud, 'sornio_auditor'],
   ]) {
-    await pg.exec('BEGIN');
-    try {
-      await setJwtClaims(pg, { business_id: durablePub.businessId, role: rolePrincipal.role });
-      await pg.exec(`SET LOCAL ROLE ${pgRole}`);
-      const snap = parseCompanionSnapshot(
-        await snapshotFromPostgres(pg, rolePrincipal, ISO, NOW, buildCompanionSnapshot),
-      );
-      check(snap.businessId === durablePub.businessId, `${pgRole} reads snapshotFromPostgres under real DB role`);
-      if (pgRole === 'sornio_cashier') {
-        check(snap.customers.length === 0 && !JSON.stringify(snap).includes('9876543210'), 'real sornio_cashier snapshot excludes customers and phone');
-      } else {
-        check(snap.customers.some((c) => c.phone === '9876543210'), `real ${pgRole} snapshot includes customer phone`);
-      }
-    } finally {
-      await pg.exec('ROLLBACK');
+    const snap = parseCompanionSnapshot(
+      await snapshotFromPostgres(pg, rolePrincipal, ISO, NOW, buildCompanionSnapshot, async tx => {
+        await setJwtClaimsLocal(tx, { business_id: durablePub.businessId, role: rolePrincipal.role });
+        await tx.exec(`SET LOCAL ROLE ${pgRole}`);
+      }),
+    );
+    check(snap.businessId === durablePub.businessId, `${pgRole} reads snapshotFromPostgres under real DB role`);
+    if (pgRole === 'sornio_cashier') {
+      check(snap.customers.length === 0 && !JSON.stringify(snap).includes('9876543210'), 'real sornio_cashier snapshot excludes customers and phone');
+    } else {
+      check(snap.customers.some((c) => c.phone === '9876543210'), `real ${pgRole} snapshot includes customer phone`);
     }
   }
   for (const [label, sql] of [
@@ -914,7 +1258,7 @@ try {
     await pg.exec('BEGIN');
     let denied = false;
     try {
-      await setJwtClaims(pg, { business_id: durablePub.businessId, role: 'cashier' });
+      await setJwtClaimsLocal(pg, { business_id: durablePub.businessId, role: 'cashier' });
       await pg.exec('SET LOCAL ROLE sornio_cashier');
       try {
         await pg.query(sql);

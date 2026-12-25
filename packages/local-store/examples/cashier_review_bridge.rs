@@ -3,13 +3,13 @@
 use serde::Deserialize;
 use serde_json::{json, Value};
 use sornio_local_store::{
-    access::Workspace,
+    access::{AccessStatus, Workspace},
     billing::PostInvoice,
     catalog::{AddProduct, AdjustStock},
     customers::{CreditRequest, LinkCredit, SaveCustomer},
     finance::{PostCashMovement, PostExpense, PostOpeningCost, ReverseExpense},
     identity::{OwnerSetup, Scope, StaffChange, StaffDetails},
-    Draft, Store, StoreError,
+    ui_preferences, Draft, Store, StoreError,
 };
 use std::io::{self, BufRead, Write};
 
@@ -27,6 +27,37 @@ fn argument<T: serde::de::DeserializeOwned>(args: &Value, key: &str) -> Result<T
     Ok(serde_json::from_value(args[key].clone())?)
 }
 thread_local! { static BACKUP_PREVIEW: std::cell::RefCell<Option<sornio_local_store::recovery::BackupPreview>> = const { std::cell::RefCell::new(None) }; }
+thread_local! { static PREFERENCES_DIR: std::cell::RefCell<Option<std::path::PathBuf>> = const { std::cell::RefCell::new(None) }; }
+
+fn set_preferences_dir(directory: std::path::PathBuf) {
+    PREFERENCES_DIR.with(|slot| *slot.borrow_mut() = Some(directory));
+}
+
+/// Non-financial sidecar directory. The bridge binary pins this to the scratch
+/// database's folder (or the device dir under audit); unit tests get an
+/// isolated per-thread temp folder so parallel tests never race on one file.
+fn preferences_dir() -> Option<std::path::PathBuf> {
+    PREFERENCES_DIR.with(|slot| {
+        if let Some(existing) = slot.borrow().as_ref() {
+            return Some(existing.clone());
+        }
+        #[cfg(test)]
+        {
+            let unique = std::env::temp_dir().join(format!(
+                "sornio-bridge-prefs-{}-{:?}",
+                std::process::id(),
+                std::thread::current().id()
+            ));
+            *slot.borrow_mut() = Some(unique.clone());
+            Some(unique)
+        }
+        #[cfg(not(test))]
+        {
+            None
+        }
+    })
+}
+
 fn recovery_dispatch(w: &mut Workspace, c: Call) -> Result<Value, StoreError> {
     BACKUP_PREVIEW.with(|p| {
         let mut preview = p.borrow_mut();
@@ -124,6 +155,19 @@ fn call(w: &mut Workspace, c: Call) -> Result<Value, StoreError> {
     }
     dispatch(w, c)
 }
+fn access_status_with_preferences(status: AccessStatus) -> Result<Value, StoreError> {
+    let mut value = serde_json::to_value(status)?;
+    if let Some(dir) = preferences_dir() {
+        if let Some(language) = ui_preferences::read_language_in(&dir) {
+            value["language"] = json!(language);
+        }
+        if let Some(appearance) = ui_preferences::read_appearance_in(&dir) {
+            value["appearance"] = json!(appearance);
+        }
+    }
+    Ok(value)
+}
+
 fn dispatch(w: &mut Workspace, c: Call) -> Result<Value, StoreError> {
     let a = &c.args;
     Ok(match c.command.as_str() {
@@ -222,12 +266,24 @@ fn dispatch(w: &mut Workspace, c: Call) -> Result<Value, StoreError> {
             serde_json::to_value(w.change_staff(argument::<StaffChange>(a, "change")?)?)?
         }
         "read_identity_audit" => serde_json::to_value(w.identity_audit(argument(a, "after")?)?)?,
-        "workspace_access_status" => serde_json::to_value(w.status()?)?,
-        "setup_local_access" => serde_json::to_value(w.provision_owner(
+        "workspace_access_status" => access_status_with_preferences(w.status()?)?,
+        "set_ui_language" => {
+            let dir = preferences_dir().ok_or(StoreError::UiPreferenceStorage)?;
+            let language = argument::<String>(a, "language")?;
+            ui_preferences::write_language_in(&dir, &language)?;
+            Value::Null
+        }
+        "set_ui_appearance" => {
+            let dir = preferences_dir().ok_or(StoreError::UiPreferenceStorage)?;
+            let appearance = argument::<String>(a, "appearance")?;
+            ui_preferences::write_appearance_in(&dir, &appearance)?;
+            Value::Null
+        }
+        "setup_local_access" => access_status_with_preferences(w.provision_owner(
             argument::<OwnerSetup>(a, "setup")?,
             &argument::<String>(a, "password")?,
         )?)?,
-        "unlock_workspace" => serde_json::to_value(w.login(
+        "unlock_workspace" => access_status_with_preferences(w.login(
             &argument::<String>(a, "username")?,
             &argument::<String>(a, "password")?,
         )?)?,
@@ -589,6 +645,7 @@ fn main() {
     // database can never be opened with a known key.
     let store = match std::env::var_os("SORNIO_REVIEW_DEVICE_DIR") {
         Some(directory) => {
+            set_preferences_dir(std::path::PathBuf::from(&directory));
             eprintln!(
                 "bridge: opening the installed application's workspace via the OS credential store"
             );
@@ -614,11 +671,17 @@ fn main() {
                 std::process::exit(3);
             }
         }
-        None => Store::open(
-            std::path::Path::new(&path),
-            "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-        )
-        .unwrap(),
+        None => {
+            let scratch = std::path::Path::new(&path);
+            if let Some(parent) = scratch.parent() {
+                set_preferences_dir(parent.to_path_buf());
+            }
+            Store::open(
+                scratch,
+                "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+            )
+            .unwrap()
+        }
     };
     let mut workspace = Workspace::new(store);
     for line in io::stdin().lock().lines() {
@@ -667,6 +730,9 @@ fn main() {
                     StoreError::InvalidIdentity => "invalid_identity",
                     StoreError::AccessConfigured => "already_configured",
                     StoreError::AccessNotConfigured => "not_configured",
+                    StoreError::InvalidUiLanguage => "invalid_language",
+                    StoreError::InvalidUiAppearance => "invalid_appearance",
+                    StoreError::UiPreferenceStorage => "unavailable",
                     StoreError::StockConflict => "stock_conflict",
                     StoreError::StaleReview => "stale_review",
                     StoreError::CheckoutActive => "checkout_active",

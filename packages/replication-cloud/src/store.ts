@@ -41,6 +41,14 @@ export type CustomerRow = {
   lastActivityIso: string | null;
 };
 
+export type CustomerStatementLine = {
+  id: string;
+  occurredAtIso: string;
+  narrative: string;
+  amountPaise: bigint;
+  direction: 'debit' | 'credit';
+};
+
 export type StoredEvent = Envelope & { cursor: string };
 
 export class CloudStore {
@@ -55,8 +63,9 @@ export class CloudStore {
   pendingRetail = new Map<string, PendingRetail>();
   inventory = new Map<string, InventoryRow>();
   customers = new Map<string, CustomerRow>();
-  statements = new Map<string, { id: string; occurredAtIso: string; narrative: string; amountPaise: bigint; direction: 'debit' | 'credit' }[]>();
+  statements = new Map<string, CustomerStatementLine[]>();
   cursorByBusiness = new Map<string, bigint>();
+  projectionGenerationByBusiness = new Map<string, string>();
 
   registerBusiness(businessId: string, name: string, portalId: Principal['portalId']): void {
     this.businesses.set(businessId, { name, portalId });
@@ -86,6 +95,10 @@ export class CloudStore {
     return `${businessId}|${generation}|${stream}`;
   }
 
+  operationKey(event: Pick<Envelope, 'businessId' | 'restoreGeneration' | 'stream' | 'operationId'>): string {
+    return `${this.headKey(event.businessId, event.restoreGeneration, event.stream)}|${event.operationId}`;
+  }
+
   cursor(businessId: string): bigint {
     return this.cursorByBusiness.get(businessId) ?? 0n;
   }
@@ -102,7 +115,7 @@ export class CloudStore {
     copy.businesses = new Map(this.businesses);
     copy.devices = new Map([...this.devices].map(([key, value]) => [key, { ...value }]));
     copy.events = this.events.map((event) => ({ ...event }));
-    copy.byOperation = new Map(copy.events.map((event) => [`${event.businessId}|${event.operationId}`, event]));
+    copy.byOperation = new Map(copy.events.map((event) => [copy.operationKey(event), event]));
     copy.streamHead = new Map(this.streamHead);
     copy.invoices = new Map([...this.invoices].map(([key, value]) => [key, { ...value }]));
     copy.pendingRetail = new Map([...this.pendingRetail].map(([key, value]) => [key, { ...value }]));
@@ -112,6 +125,7 @@ export class CloudStore {
       [...this.statements].map(([key, value]) => [key, value.map((line) => ({ ...line }))]),
     );
     copy.cursorByBusiness = new Map(this.cursorByBusiness);
+    copy.projectionGenerationByBusiness = new Map(this.projectionGenerationByBusiness);
     return copy;
   }
 
@@ -128,6 +142,7 @@ export class CloudStore {
     this.customers = other.customers;
     this.statements = other.statements;
     this.cursorByBusiness = other.cursorByBusiness;
+    this.projectionGenerationByBusiness = other.projectionGenerationByBusiness;
   }
 }
 

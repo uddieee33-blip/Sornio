@@ -1146,3 +1146,52 @@ fn native_roles_gate_every_purchasing_capability() {
         Err(StoreError::Forbidden)
     ));
 }
+
+#[test]
+fn supplier_reads_refuse_an_impossible_due_date_without_touching_the_row() {
+    let d = tempfile::tempdir().unwrap();
+    let s = store(&d.path().join("s.db"));
+    // Both read paths that compute aging answer for a clean row first.
+    assert_eq!(s.find_suppliers("", true).unwrap().len(), 1);
+    assert_eq!(
+        s.supplier_statement("s1", 0, None).unwrap().entries.len(),
+        0
+    );
+    // The posting paths validate due dates. A row that reached the database by
+    // any other route (a restored archive, a manual repair) must not silently
+    // roll from "2026-02-31" into a real aging bucket: every read that computes
+    // aging refuses it rather than guessing a calendar day.
+    s.0.execute(
+        "INSERT INTO local_supplier_entries(operation_id,supplier_id,kind,amount_paise,due_on,reason) VALUES('raw-bad-due','s1','adjustment',1000,'2026-02-31','raw')",
+        [],
+    )
+    .unwrap();
+    let stored = |q: &str| -> (String, i64) {
+        s.0.query_row(q, [], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+    };
+    let before = stored(
+        "SELECT due_on,amount_paise FROM local_supplier_entries WHERE operation_id='raw-bad-due'",
+    );
+    assert_eq!(before, ("2026-02-31".to_string(), 1000));
+    assert!(matches!(
+        s.supplier_statement("s1", 0, None),
+        Err(StoreError::InvalidPurchase)
+    ));
+    assert!(matches!(
+        s.find_suppliers("", true),
+        Err(StoreError::InvalidPurchase)
+    ));
+    // A read-only check: the refusal did not normalise, rewrite or delete the
+    // malformed entry, and the ledger still holds exactly the one row.
+    let after = stored(
+        "SELECT due_on,amount_paise FROM local_supplier_entries WHERE operation_id='raw-bad-due'",
+    );
+    assert_eq!(after, before);
+    let rows: i64 =
+        s.0.query_row("SELECT count(*) FROM local_supplier_entries", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    assert_eq!(rows, 1);
+}

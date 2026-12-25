@@ -9,7 +9,7 @@
  */
 
 /** Where identity comes from on this deployment. */
-export type AuthMode = 'supabase' | 'local';
+export type AuthMode = 'neon' | 'local';
 
 /**
  * The fixed codes `/auth` knows how to phrase. `config` is the deployment's own
@@ -17,6 +17,8 @@ export type AuthMode = 'supabase' | 'local';
  * `sessionSecretConfigError()` so it matches every API door word for word.
  */
 export type AuthFailureNotice = 'link' | 'local' | 'unavailable' | 'config';
+export type ProviderRevocation = 'confirmed' | 'unconfirmed' | 'not-applicable';
+export const SIGN_OUT_UNCONFIRMED = 'sign-out-unconfirmed';
 
 /**
  * The fixed codes the "confirm it's you" step can fail with.

@@ -30,7 +30,17 @@ function bridge() {
   try {
     const page = await browser.newPage({ viewport: { width: 1365, height: 1000 } }); page.setDefaultTimeout(20000);
     const errors = []; page.on('pageerror', error => errors.push(error.message));
-    await page.exposeFunction('purchasingReviewInvoke', (command, args) => transport.rpc(command, args));
+    const readFaults = new Map();
+    const uiCommands = [];
+    await page.exposeFunction('purchasingReviewInvoke', async (command, args) => {
+      uiCommands.push(command);
+      const fault = readFaults.get(command);
+      const result = await transport.rpc(command, args);
+      if (!fault) return result;
+      assert.equal(result.ok, true, `fault must follow a successful native ${command} read`);
+      await fault;
+      return { ok: false, error: { code: 'unavailable', message: 'Synthetic IPC read interruption' } };
+    });
     await page.addInitScript(() => {
       globalThis.isTauri = true;
       globalThis.__TAURI_INTERNALS__ = { invoke: async (command, args = {}) => {
@@ -38,12 +48,18 @@ function bridge() {
       } };
     });
     const label = name => page.getByLabel(name, { exact: true }), button = name => page.getByRole('button', { name, exact: true });
+    const nav = area => page.locator(`.rail nav a[data-work-area="${area}"]`);
+    const navigate = async area => {
+      await page.waitForFunction(()=>document.querySelector('#main')?.getAttribute('aria-busy')==='false');
+      await nav(area).click();
+      await page.waitForFunction(id=>document.querySelector(`#area-${id}`)?.hidden===false,area);
+    };
     const password = 'Synthetic staff password 2026';
     await page.goto(process.argv[2] || 'http://127.0.0.1:1420');
     await label('Business name for setup').fill('Purchasing review shop'); await label('Owner name').fill('Owner');
     await label('Local password').fill(password); await label('Confirm password').fill(password); await button('Set up local access').click();
-    await page.getByRole('link', { name: 'Suppliers & purchases', exact: true }).click();
-    await page.getByRole('heading', { name: 'Suppliers & purchases', exact: true }).waitFor();
+    await navigate('suppliers');
+    await page.locator('#suppliers-heading').waitFor();
 
     const identity = (await transport.rpc('read_local_session')).value;
     async function rawScoped(command, args = {}) { return transport.rpc(command, { ...args, scope: identity.scope }); }
@@ -66,10 +82,11 @@ function bridge() {
     // item just created through the IPC layer is present for the order form.
     await button('Lock workspace').click();
     await page.getByRole('heading', { name: 'Welcome back.', exact: true }).waitFor();
-    await label('Account name').fill('owner'); await label('Local password').fill(password); await button('Unlock workspace').click();
-    await page.getByRole('heading', { name: 'Suppliers & purchases', exact: true }).waitFor();
+    await label('Account name').fill('owner'); await label('Local password').fill(password); await button('Unlock workspace').click(); await navigate('suppliers');
+    await page.locator('#suppliers-heading').waitFor();
 
     // --- Supplier create (UI) ---
+    await page.getByText('Add supplier', { exact: true }).click();
     await label('Supplier ID').fill('acme');
     await label('Supplier name').fill('Acme Traders');
     await label('Phone').fill('9876543210');
@@ -79,9 +96,9 @@ function bridge() {
     await page.getByRole('list', { name: 'Suppliers', exact: true }).getByText('Acme Traders', { exact: false }).waitFor();
 
     // --- Supplier open + edit (UI) ---
-    await page.getByRole('button', { name: 'Open supplier acme', exact: true }).click();
-    await page.getByRole('heading', { name: 'Acme Traders · acme', exact: true }).waitFor();
-    await button('Edit supplier profile').click();
+    await page.getByRole('button', { name: 'Open supplier Acme Traders', exact: true }).click();
+    await page.getByRole('heading', { name: 'Acme Traders', exact: true }).waitFor();
+    await button('Edit profile').click();
     await label('Phone').fill('9123456780');
     await button('Save supplier').click();
     await page.getByText('Supplier saved.', { exact: true }).waitFor();
@@ -89,14 +106,17 @@ function bridge() {
     assert.equal(edited.value[0].phone, '9123456780');
 
     // --- Supplier archive + restore (UI) ---
+    const supplierInList = page.getByRole('list', { name: 'Suppliers', exact: true }).getByText('Acme Traders', { exact: false });
     await button('Archive supplier').click();
     await page.getByText(/Supplier archived/).waitFor();
-    assert.equal(await page.getByRole('list', { name: 'Suppliers', exact: true }).getByText('Acme Traders', { exact: false }).count(), 0);
+    // The message acknowledges the write, not the separate native list read.
+    await supplierInList.waitFor({ state: 'detached' });
+    assert.equal(await supplierInList.count(), 0);
     await page.getByLabel('Show archived suppliers').check();
-    await page.getByRole('list', { name: 'Suppliers', exact: true }).getByText('Acme Traders', { exact: false }).waitFor();
+    await supplierInList.waitFor();
     assert.equal((await rawScoped('find_local_suppliers', { search: 'acme', includeArchived: false })).value.length, 0);
-    await page.getByRole('button', { name: 'Open supplier acme', exact: true }).click();
-    await page.getByRole('heading', { name: 'Acme Traders · acme', exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Open supplier Acme Traders', exact: true }).click();
+    await page.getByRole('heading', { name: 'Acme Traders', exact: true }).waitFor();
     await button('Restore supplier').click();
     await page.getByText('Supplier restored.', { exact: true }).waitFor();
     await page.getByLabel('Show archived suppliers').uncheck();
@@ -126,6 +146,10 @@ function bridge() {
     await page.getByText('Order updated.', { exact: true }).waitFor();
     await page.getByRole('heading', { name: 'PO-1 · Approved', exact: true }).waitFor();
 
+    await page.getByText('No goods receipts for this order yet.', { exact: true }).waitFor();
+    await page.getByText('No purchase returns for this supplier yet.', { exact: true }).waitFor();
+    assert.equal(await button('Record invoice').isDisabled(), true, 'a confirmed empty receipt list cannot create an unlinked invoice');
+
     // --- Goods receipt: 2 kg ordered, 2 kg received, 0.25 kg damaged (UI) ---
     await label('Good quantity received').fill('2');
     await label('Damaged within that quantity').fill('0.25');
@@ -133,9 +157,33 @@ function bridge() {
     await button('Receive goods').click();
     await page.getByText('Goods received. Stock and the payable were updated.', { exact: true }).waitFor();
 
-    // --- Supplier invoice (UI) ---
+    // Preserve a valid invoice draft as the real receipt read becomes pending
+    // and then fails. A synthetic submit must not write from a stale receipt.
     await label('Invoice reference').fill('INV-9001');
     await label('Invoice total (₹)').fill('200');
+    const receiptFault = Promise.withResolvers();
+    readFaults.set('list_goods_receipts', receiptFault.promise);
+    await button('Refresh suppliers').click();
+    await page.getByText('Loading goods receipts…', { exact: true }).waitFor();
+    assert.equal(await button('Record invoice').isDisabled(), true);
+    receiptFault.resolve();
+    await page.getByRole('alert').filter({ hasText: 'Goods receipts could not be loaded.' }).waitFor();
+    assert.equal(await page.getByText('No goods receipts for this order yet.', { exact: true }).count(), 0);
+    assert.equal(await button('Record invoice').isDisabled(), true);
+    await button('Record invoice').locator('xpath=ancestor::form').dispatchEvent('submit');
+    assert.equal(uiCommands.filter(command => command === 'post_supplier_invoice').length, 0);
+    assert.equal((await rawScoped('list_supplier_invoice_tax', { supplierId: 'acme' })).value.length, 0);
+
+    // Recover the actual receipt via retry while the independent return read fails.
+    readFaults.delete('list_goods_receipts');
+    readFaults.set('list_purchase_returns', Promise.resolve());
+    await button('Refresh suppliers').click();
+    await page.getByRole('alert').filter({ hasText: 'Purchase returns could not be loaded.' }).waitFor();
+    assert.equal(await page.getByText('No purchase returns for this supplier yet.', { exact: true }).count(), 0);
+
+    // --- Supplier invoice (the original draft survives the retry) ---
+    assert.equal(await label('Invoice reference').inputValue(), 'INV-9001');
+    assert.equal(await label('Invoice total (₹)').inputValue(), '200');
     await button('Record invoice').click();
     await page.getByText('Supplier invoice recorded. Any difference from the receipt accrual was posted as a variance.', { exact: true }).waitFor();
 
@@ -166,9 +214,24 @@ function bridge() {
     assert.equal(paymentSecond.value.balancePaise, paymentFirst.value.balancePaise);
 
     // --- Purchase return of the damaged stock (UI) ---
+    assert.equal(await button('Record return').isDisabled(), true, 'return history must be available before posting a return');
+    readFaults.delete('list_purchase_returns');
+    await button('Refresh suppliers').click();
+    await page.getByText('No purchase returns for this supplier yet.', { exact: true }).waitFor();
     await receiptSelect.selectOption(receiptId);
     await label('Quantity to return').fill('0.25');
     await label('Reason for the return').fill('Damaged packaging');
+    readFaults.set('list_purchase_returns', Promise.resolve());
+    await button('Refresh suppliers').click();
+    await page.getByRole('alert').filter({ hasText: 'Purchase returns could not be loaded.' }).waitFor();
+    await page.getByText('Supplier profiles and orders refreshed.', { exact: true }).waitFor();
+    assert.equal(await label('Quantity to return').inputValue(), '0.25');
+    assert.equal(await button('Record return').isDisabled(), true);
+    await button('Record return').locator('xpath=ancestor::form').dispatchEvent('submit');
+    assert.equal(uiCommands.filter(command => command === 'post_purchase_return').length, 0);
+    assert.equal((await rawScoped('list_purchase_returns', { supplierId: 'acme' })).value.length, 0);
+    readFaults.delete('list_purchase_returns');
+    await button('Refresh suppliers').click();
     await button('Record return').click();
     await page.getByText(/Return recorded for/).waitFor();
     await page.getByRole('row').filter({ hasText: 'Ref INV-9001' }).waitFor();
@@ -177,8 +240,8 @@ function bridge() {
     const gstInvoice = { ...dupInvoice, operationId: 'review-gst-invoice', reference: 'INV-GST', totalPaise: 11800, recordGst: true };
     assert.equal((await rawScoped('post_supplier_invoice', { r: gstInvoice })).ok, true);
     await button('Lock workspace').click();
-    await label('Account name').fill('owner'); await label('Local password').fill(password); await button('Unlock workspace').click();
-    await button('Open supplier acme').click();
+    await label('Account name').fill('owner'); await label('Local password').fill(password); await button('Unlock workspace').click(); await navigate('suppliers');
+    await button('Open supplier Acme Traders').click();
     await page.getByText('INV-GST · ₹118.00 · GST details pending', { exact: true }).waitFor();
     await button('Record GST for INV-GST').click();
     await label('Invoice supplier GSTIN').fill('22AAACL6442L1ZK');
@@ -197,8 +260,8 @@ function bridge() {
 
     // --- RBAC: assistant_manager may manage orders but may not approve or pay ---
     await button('Lock workspace').click();
-    await label('Account name').fill('assistant'); await label('Local password').fill(password); await button('Unlock workspace').click();
-    await page.getByRole('heading', { name: 'Suppliers & purchases', exact: true }).waitFor();
+    await label('Account name').fill('assistant'); await label('Local password').fill(password); await button('Unlock workspace').click(); await navigate('suppliers');
+    await page.locator('#suppliers-heading').waitFor();
     assert.equal(await button('Approve order').count(), 0);
     assert.equal(await button('Record payment').count(), 0);
     assert.equal((await rawScoped('decide_purchase_order', { r: { operationId: 'assistant-decide-forbidden', id: 'PO', expectedRevision: 1, decision: 'approve', reason: null } })).error.code, 'forbidden');
@@ -218,7 +281,7 @@ function bridge() {
 
     // --- RBAC: cashier cannot read suppliers or orders at all ---
     await button('Lock workspace').click();
-    await label('Account name').fill('cashier'); await label('Local password').fill(password); await button('Unlock workspace').click();
+    await label('Account name').fill('cashier'); await label('Local password').fill(password); await button('Unlock workspace').click(); await navigate('suppliers');
     await page.getByText('Suppliers are managed on this PC by owners, managers and assistant managers.', { exact: true }).waitFor();
     assert.equal(await button('Create supplier').count(), 0);
     assert.equal((await rawScoped('find_local_suppliers', { search: '', includeArchived: false })).error.code, 'forbidden');
@@ -226,17 +289,17 @@ function bridge() {
 
     // --- RBAC: manager may approve and pay (UI surface, raw IPC) ---
     await button('Lock workspace').click();
-    await label('Account name').fill('manager'); await label('Local password').fill(password); await button('Unlock workspace').click();
-    await page.getByRole('heading', { name: 'Suppliers & purchases', exact: true }).waitFor();
+    await label('Account name').fill('manager'); await label('Local password').fill(password); await button('Unlock workspace').click(); await navigate('suppliers');
+    await page.locator('#suppliers-heading').waitFor();
     assert.equal((await rawScoped('find_local_suppliers', { search: '', includeArchived: false })).ok, true);
     assert.equal((await rawScoped('decide_purchase_order', { r: { operationId: 'manager-decide-allowed-but-order-closed', id: 'PO', expectedRevision: 1, decision: 'approve', reason: null } })).error?.code !== 'forbidden', true);
 
     // --- Back to owner; the workspace must still be coherent ---
     await button('Lock workspace').click();
-    await label('Account name').fill('owner'); await label('Local password').fill(password); await button('Unlock workspace').click();
-    await page.getByRole('heading', { name: 'Suppliers & purchases', exact: true }).waitFor();
+    await label('Account name').fill('owner'); await label('Local password').fill(password); await button('Unlock workspace').click(); await navigate('suppliers');
+    await page.locator('#suppliers-heading').waitFor();
     await button('Refresh suppliers').click();
-    await page.getByText('Suppliers are up to date.', { exact: true }).waitFor();
+    await page.getByText('Supplier profiles and orders refreshed.', { exact: true }).waitFor();
 
     assert.deepEqual(errors, []);
     console.log('Supplier purchasing UI acceptance passed: create/edit/archive/restore, draft->submit->approve, receipt with damaged stock, invoice, partial payment, exactly-once IPC retries, purchase return, cashier/assistant/manager/owner permission boundaries.');
