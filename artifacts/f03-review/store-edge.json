@@ -1,0 +1,66 @@
+{
+  "blankProduct": {
+    "result": {
+      "ok": false,
+      "error": "Select a valid item on every line."
+    },
+    "transactions": 0,
+    "stock": 5
+  },
+  "phoneOnly": {
+    "result": {
+      "ok": false,
+      "error": "Select an existing customer account."
+    },
+    "customers": [],
+    "invoices": []
+  },
+  "blankWalkin": {
+    "result": {
+      "ok": true,
+      "invoiceId": "INV-20261226-aadff6fb-3d0c-42ce-bb51-c01b080f1e4d"
+    },
+    "before": 1,
+    "after": 2,
+    "invoices": [
+      {
+        "name": "Walk-in customer",
+        "id": "customer-bd2b4993-22b3-4f29-b3b8-e218a463c656"
+      },
+      {
+        "name": "Walk-in customer",
+        "id": null
+      }
+    ]
+  },
+  "offlinePaymentReplay": {
+    "first": {
+      "ok": false,
+      "error": "This device is offline. Keep the bill unpaid until you can verify the digital payment. Cash can be recorded offline."
+    },
+    "second": {
+      "ok": false,
+      "error": "This device is offline. Keep the bill unpaid until you can verify the digital payment. Cash can be recorded offline."
+    },
+    "records": 0
+  },
+  "offlineCollection": {
+    "first": {
+      "ok": false,
+      "error": "This device is offline. Keep the bill unpaid until you can verify the digital payment. Cash can be recorded offline."
+    },
+    "second": {
+      "ok": false,
+      "error": "This device is offline. Keep the bill unpaid until you can verify the digital payment. Cash can be recorded offline."
+    },
+    "transactions": 0
+  },
+  "overpayPaise": {
+    "result": {
+      "ok": false,
+      "error": "The payment exceeds the remaining invoice balance."
+    },
+    "records": [],
+    "balance": 100
+  }
+}

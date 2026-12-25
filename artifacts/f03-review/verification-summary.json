@@ -1,0 +1,55 @@
+{
+  "fixture": "synthetic local_f03 only; no real customer, payment, hosted, or native data",
+  "date": "2026-12-25",
+  "branch": "arena/e3fec14f-sornio",
+  "baselineCommit": "e7e4c6fc68718c440b206b3ddb4b3a6f81716842",
+  "verification": {
+    "fullVerify": "exit 0",
+    "accounting": "64 passed, 0 failed",
+    "billing": "25 passed, 0 failed",
+    "inventory": "9 verification groups passed",
+    "reliability": "33 scenarios passed",
+    "replication": "245 checks passed",
+    "neon": "31 tests passed",
+    "lint": "exit 0; 0 errors; 1 pre-existing unused eslint-disable warning in lib/store.tsx",
+    "build": "exit 0; production build completed",
+    "i18n": "22 catalogues cover 2739 phrases"
+  },
+  "syntheticBrowser": {
+    "artifact": "browser-after.json",
+    "scenarios": [
+      "customer-double-submit-and-refresh",
+      "automatic-first-product",
+      "invoice-phone-split",
+      "customer-history-visibility",
+      "scan-double-submit",
+      "partial-final-failed-and-refresh"
+    ],
+    "exitCode": 0,
+    "pageErrors": [],
+    "httpErrors": []
+  },
+  "directStore": {
+    "artifact": "store-edge.json",
+    "blankProduct": "refused atomically; stock unchanged",
+    "unknownPhoneOnlyInvoice": "refused; no customer or invoice created",
+    "blankWalkIn": "anonymous invoice; does not reuse named Walk-in customer",
+    "offlineDigitalPaymentAndCollection": "refused without records or transactions",
+    "subPaiseOverpayment": "refused; balance unchanged"
+  },
+  "syntheticSyncPayload": {
+    "artifact": "sync-role.json",
+    "note": "Mocked fetch only; no real synchronization occurred",
+    "ownerIncludesCustomers": true,
+    "cashierExcludesCustomers": true,
+    "cashierRetainsTransactions": true,
+    "auditorSendsNoChanges": true
+  },
+  "remainingGates": [
+    "No real PostgreSQL, staging, production, hosted cashier write, or deployment qualification was performed.",
+    "No real device, installed native, encrypted-vault, assistive-technology, human-visual, or linguistic qualification was performed.",
+    "Rust tests were not executed because cargo/rustc are unavailable; native contracts were inspected statically only.",
+    "Cash-plus-credit splitting remains an unimplemented plan, not a completed feature.",
+    "Production remains NO-GO."
+  ]
+}

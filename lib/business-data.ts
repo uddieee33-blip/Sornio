@@ -45,6 +45,14 @@ export type Product = {
 /** A sold line item recorded on the sale transaction for full traceability. */
 export type SaleItemRef = { productId: string; name: string; quantity: number; rate: number; cost: number;
 };
+/** Immutable input snapshot used to distinguish an exact retry from a reused ID. */
+export type SaleLineSnapshot = {
+  productId?: string;
+  name?: string;
+  category?: string;
+  quantity: number;
+  rate: number;
+};
 
 export type Transaction = {
   id: string;
@@ -62,6 +70,8 @@ export type Transaction = {
   date: string;
   /** Present on sale transactions: the exact items sold (product profitability + history). */
   items?: SaleItemRef[];
+  /** Full input lines, including custom lines, for durable operation replay. */
+  sourceLines?: SaleLineSnapshot[];
 };
 
 // Empty business starts at zero

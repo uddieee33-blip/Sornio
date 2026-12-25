@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import { Card, CardTitle } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
@@ -27,7 +27,11 @@ export function CollectDuesPanel() {
   const [reference, setReference] = useState('');
   const [message, setMessage] = useState<{ tone: 'ok' | 'error'; text: string;
   } | null>(null);
-  const { acquire, release, locked: submissionLocked } = useSubmissionLock();
+  const { acquire, release, locked: submissionLocked, getOperationId, resetOperationId } = useSubmissionLock();
+  useEffect(() => {
+    resetOperationId();
+    release();
+  }, [amount, method, customer, reference, release, resetOperationId]);
 
   const submit = () => {
     if (!acquire()) return;
@@ -35,6 +39,7 @@ export function CollectDuesPanel() {
     const result = actions.collectDue({ amount: value, method,
       customerId: customer || undefined,
       reference,
+      operationId: getOperationId(),
     });
     if (result.ok) {
       setMessage({ tone: 'ok', text: `${formatCurrency(value)} collected via ${method}. Dues are now ${formatCurrency(outstanding - value)}.`,

@@ -23,11 +23,12 @@ export function InvoiceComposer({ onCreated }: { onCreated: (invoiceId: string, 
   const products = state.products.filter(product => product.status === 'Active');
   const id = useId();
   const nextKey = useRef(2);
+  const invoiceOperation = useRef<string | null>(null);
   const errorRef = useRef<HTMLParagraphElement>(null);
   // Once a cashier adds a line, start at its product picker, not back at the
   // Add line button. It saves traversing every existing bill item with Tab.
   const pendingLineFocus = useRef<number | null>(null);
-  const [form, setForm] = useState({ customerName: '', customerPhone: '', method: 'Cash' as PaymentMethod, taxRate: '0' });
+  const [form, setForm] = useState({ customerId: '', customerName: '', customerPhone: '', method: 'Cash' as PaymentMethod, taxRate: '0' });
   const [lines, setLines] = useState<DraftLine[]>([{ ...emptyLine, key: 1 }]);
   const [error, setError] = useState<string | null>(null);
   const { acquire, release, locked: submissionLocked } = useSubmissionLock();
@@ -43,6 +44,13 @@ export function InvoiceComposer({ onCreated }: { onCreated: (invoiceId: string, 
     }
   }, [id, lines]);
 
+  // A changed bill is a new command. A failed submission keeps its ID only
+  // while the draft is unchanged, so an exact retry can replay it.
+  useEffect(() => {
+    invoiceOperation.current = null;
+    release();
+  }, [form, lines, release]);
+
   const updateLine = (key: number, patch: Partial<InvoiceLine>) => {
     release();
     setLines((current) => current.map((line) => line.key === key ? { ...line, ...patch } : line));
@@ -52,7 +60,8 @@ export function InvoiceComposer({ onCreated }: { onCreated: (invoiceId: string, 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!hydrated || !acquire()) return;
-    const result = actions.createInvoice({ ...form, lines, taxRate: Number(form.taxRate) });
+    if (!invoiceOperation.current) invoiceOperation.current = `invoice-${crypto.randomUUID()}`;
+    const result = actions.createInvoice({ ...form, lines, taxRate: Number(form.taxRate), operationId: invoiceOperation.current });
     if (!result.ok || !result.invoiceId) {
       release();
       setError(result.error ?? 'Could not create invoice.');
@@ -60,7 +69,8 @@ export function InvoiceComposer({ onCreated }: { onCreated: (invoiceId: string, 
       return;
     }
     const customer = form.customerName.trim() || 'Walk-in customer';
-    setForm({ customerName: '', customerPhone: '', method: 'Cash', taxRate: '0' });
+    invoiceOperation.current = null;
+    setForm({ customerId: '', customerName: '', customerPhone: '', method: 'Cash', taxRate: '0' });
     setLines([{ ...emptyLine, key: nextKey.current++ }]);
     setError(null);
     onCreated(result.invoiceId, customer);
@@ -81,13 +91,25 @@ export function InvoiceComposer({ onCreated }: { onCreated: (invoiceId: string, 
             }}><Plus size={15} /> Add line</Button>
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
+            <Field className="sm:col-span-2">
+              <FieldLabel htmlFor={`${id}-customer-account`}>Customer account</FieldLabel>
+              <Select id={`${id}-customer-account`} value={form.customerId} onChange={(e) => {
+                release();
+                const customer = state.customers.find((item) => item.id === e.target.value);
+                setForm({ ...form, customerId: e.target.value, customerName: customer?.name ?? '', customerPhone: customer?.phone ?? '' });
+                setError(null);
+              }}>
+                <option value="">Walk-in customer</option>
+                {state.customers.map((customer) => <option key={customer.id} value={customer.id}>{customer.name}{customer.phone ? ` — ${customer.phone}` : ''}</option>)}
+              </Select>
+            </Field>
             <Field>
               <FieldLabel htmlFor={`${id}-customer-name`}>Customer (optional)</FieldLabel>
-              <TextInput id={`${id}-customer-name`} value={form.customerName} onChange={(e) => { release(); setForm({ ...form, customerName: e.target.value }); }} placeholder="Walk-in customer" autoComplete="off" />
+              <TextInput id={`${id}-customer-name`} value={form.customerName} onChange={(e) => { release(); setForm({ ...form, customerId: '', customerName: e.target.value }); }} placeholder="Walk-in customer" autoComplete="off" />
             </Field>
             <Field>
               <FieldLabel htmlFor={`${id}-customer-phone`}>Phone (optional)</FieldLabel>
-              <TextInput id={`${id}-customer-phone`} type="tel" inputMode="tel" value={form.customerPhone} onChange={(e) => { release(); setForm({ ...form, customerPhone: e.target.value }); }} placeholder="Customer phone" autoComplete="off" />
+              <TextInput id={`${id}-customer-phone`} type="tel" inputMode="tel" value={form.customerPhone} onChange={(e) => { release(); setForm({ ...form, customerId: '', customerPhone: e.target.value }); }} placeholder="Customer phone" autoComplete="off" />
             </Field>
           </div>
 

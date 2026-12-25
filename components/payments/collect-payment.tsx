@@ -32,6 +32,7 @@ import type { Invoice, PaymentMethod } from '@/lib/models/billing';
 import { buildUpiDeepLink, isValidUpiId, maskAccountNumber, paymentReference } from '@/lib/upi';
 import { useDukaanStore } from '@/lib/store';
 import { useI18n } from '@/lib/i18n';
+import { useSubmissionLock } from '@/lib/use-submission-lock';
 
 const DESK_METHODS: PaymentMethod[] = ['Cash', 'UPI', 'Card', 'Bank Transfer'];
 
@@ -154,6 +155,11 @@ export function CollectPaymentPanel({
   const [errorCode, setErrorCode] = useState<string | null>(null);
   const [settlement, setSettlement] = useState<{ amount: number; change: number } | null>(null);
   const qrWrapRef = useRef<HTMLDivElement>(null);
+  const { acquire, release, getOperationId, resetOperationId } = useSubmissionLock();
+  useEffect(() => {
+    resetOperationId();
+    release();
+  }, [invoice.id, due, method, card, utr, upiRef, tendered, release, resetOperationId]);
 
   const profile = state.profile;
   const shopUpi = profile.upiId || profile.bank?.upiId;
@@ -215,12 +221,15 @@ export function CollectPaymentPanel({
         return;
       }
     }
+    if (!acquire()) return;
     const result = actions.markInvoicePaid(invoice.id, method, {
       reference: method === 'Card' ? card.reference : method === 'Bank Transfer' ? utr : upiRef,
+      operationId: getOperationId(),
     });
     if (result.ok) {
       setSettlement({ amount: result.amount ?? due, change: Math.max(0, tenderedValue - due) });
     } else {
+      release();
       setError(result.error ?? 'Could not settle this invoice.');
       setErrorCode(result.code ?? null);
     }

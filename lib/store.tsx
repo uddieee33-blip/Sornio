@@ -12,7 +12,7 @@ import type { SyncStatus } from '@/lib/sync/status';
 import { readOperatingRecords, saveOperatingRecords, resetOperatingRecords } from '@/lib/sync/operating-client';
 import { normalizeLegacyState } from '@/lib/sync/normalize';
 import { mergeSnapshot, changesFor, stateRecords, validRecord, type SyncMetadata } from '@/lib/sync/records';
-import { money, businessDate, customerBalance, paymentReferenceRequired } from '@/lib/accounting';
+import { money, businessDate, customerBalance, exactAmountPaise, paymentReferenceRequired } from '@/lib/accounting';
 import { offlineCollectionError } from '@/lib/offline-payments';
 import { can, type Permission } from '@/lib/security/rbac';
 import { postSale, operationId } from '@/lib/accounting-posting';
@@ -28,6 +28,8 @@ import { sampleInvoices, samplePaymentRecords, type Invoice, type PaymentMethod,
 import { buildInternalCode, guessSymbology, isInternalCode, isValidGtin, looksLikeCode, normalizeCode, type BarcodeSymbology, type BiometricCredential, type ScanContext, type ScanEvent, type ScanOutcome, type ScanSource, } from '@/lib/scanning';
 export type Customer = {
     id: string;
+    /** Stable caller-supplied identity for exact retry/replay protection. */
+    operationId?: string;
     name: string;
     phone?: string;
     email?: string;
@@ -267,6 +269,16 @@ export type SaleLine = {
     productId: string;
     quantity: number;
     rate: number;
+    name?: string;
+    category?: string;
+};
+/** Custom invoice/counter lines are allowed only with an explicit name. */
+export type CustomSaleLine = {
+    productId?: string;
+    name: string;
+    category?: string;
+    quantity: number;
+    rate: number;
 };
 export type InvoiceActionResult = ActionResult & {
     invoiceId?: string;
@@ -441,6 +453,68 @@ function todayISO(timeZone = 'Asia/Kolkata') {
 }
 function newId(prefix: string) {
     return operationId(prefix);
+}
+/**
+ * Operation IDs are caller-owned, durable retry identities. They are deliberately
+ * not derived from the basket: two identical, intentional sales must remain two
+ * sales. Whitespace is rejected so a retry cannot silently change its identity.
+ */
+function operationKey(value?: string): string | null | undefined {
+    if (value === undefined) return undefined;
+    if (typeof value !== 'string') return null;
+    const key = value.trim();
+    return key.length > 0 && key.length <= 160 && !/\s/.test(key) ? key : null;
+}
+function invalidOperation(): ActionResult {
+    return { ok: false, error: 'Try again' };
+}
+function operationConflict(): ActionResult {
+    return { ok: false, error: 'Try again' };
+}
+function sameMoney(a: number, b: number): boolean {
+    return Math.round((a + Number.EPSILON) * 100) === Math.round((b + Number.EPSILON) * 100);
+}
+function sameExactMoney(a: number, b: number): boolean {
+    const left = exactAmountPaise(a), right = exactAmountPaise(b);
+    return left !== null && right !== null && left === right;
+}
+function sameText(a?: string, b?: string): boolean {
+    return (a ?? '') === (b ?? '');
+}
+function sameBank(a?: BankDetails, b?: BankDetails): boolean {
+    return sameText(a?.upiId?.toLowerCase(), b?.upiId?.toLowerCase()) &&
+        sameText(a?.bankName, b?.bankName) &&
+        sameText(a?.accountNumber, b?.accountNumber) &&
+        sameText(a?.ifsc?.toUpperCase(), b?.ifsc?.toUpperCase()) &&
+        sameText(a?.accountHolder, b?.accountHolder);
+}
+function currentBusinessId(state: StoreState): string {
+    return state.cloud?.businessId ?? (state.demoMode ? 'biz-1' : 'local');
+}
+function invoiceInCurrentBusiness(state: StoreState, invoice: Invoice): boolean {
+    const businessId = currentBusinessId(state);
+    // Local invoices created before a cloud connection remain usable; records
+    // explicitly assigned to another business never become current data.
+    return invoice.businessId === businessId || (!state.demoMode && invoice.businessId === 'local') ||
+        (!state.cloud?.businessId && !state.demoMode && invoice.businessId === 'biz-1') ||
+        (state.demoMode && (invoice.businessId === 'biz-1' || invoice.businessId === 'local'));
+}
+function paymentRecordInCurrentBusiness(state: StoreState, record: PaymentRecord): boolean {
+    const invoice = state.invoices.find((row) => row.id === record.invoiceId);
+    return invoice
+        ? invoiceInCurrentBusiness(state, invoice) && record.businessId === invoice.businessId
+        : record.businessId === currentBusinessId(state);
+}
+function operationExists(state: StoreState, key: string): boolean {
+    return state.customers.some((row) => row.operationId === key) ||
+        state.invoices.some((row) => row.operationId === key && invoiceInCurrentBusiness(state, row)) ||
+        state.paymentRecords.some((row) => row.operationId === key && paymentRecordInCurrentBusiness(state, row)) ||
+        state.transactions.some((row) => row.operationId === key);
+}
+function customerWriteAllowed(role: Parameters<typeof can>[0]): boolean {
+    // An omitted identity is the local-owner mode. Demo data never upgrades an
+    // explicitly signed-in cashier or auditor to owner.
+    return !role || can(role, 'customers.manage');
 }
 function addMonths(reference: Date, months: number): string {
     const date = new Date(reference);
@@ -797,10 +871,12 @@ export type StoreActions = {
     };
     toggleProductStatus: (productId: string) => ActionResult;
     recordSale: (input: {
-        lines: SaleLine[];
+        lines: Array<SaleLine | CustomSaleLine>;
         method: PaymentMethod;
         customerName?: string;
         customerId?: string;
+        /** Caller-stable identity; an identical retry returns the original posting. */
+        operationId?: string;
         /** Where the lines came from — a scanned basket is audited as a scan. */
         source?: 'scan' | 'manual';
     }) => SaleResult;
@@ -815,6 +891,7 @@ export type StoreActions = {
         email?: string;
         details?: string;
         bank?: BankDetails;
+        operationId?: string;
     }) => ActionResult;
     /**
      * Bulk-add customers from a validated import preview, opening balances
@@ -913,6 +990,7 @@ export type StoreActions = {
         customerName?: string;
         customerId?: string;
         reference?: string;
+        operationId?: string;
     }) => ActionResult;
     /** Pay a supplier from what the business owes them (payables). */
     paySupplier: (input: {
@@ -944,6 +1022,8 @@ export type StoreActions = {
     createInvoice: (input: {
         customerName: string;
         customerPhone?: string;
+        customerId?: string;
+        operationId?: string;
         lines: InvoiceLine[];
         method: PaymentMethod;
         taxRate: number;
@@ -956,6 +1036,7 @@ export type StoreActions = {
     markInvoicePaid: (invoiceId: string, method?: PaymentMethod, details?: {
         amount?: number;
         reference?: string;
+        operationId?: string;
     }) => InvoicePaymentResult;
     updateProduct: (productId: string, patch: Partial<Omit<Product, 'id'>>) => ActionResult;
     addCampaign: (input: {
@@ -1552,39 +1633,68 @@ export function DukaanStoreProvider({ children, initialIdentity = null, }: {
                 }));
                 return { ok: true };
             },
-            recordSale({ lines, method, customerName, customerId }) {
-                const offlineError = offlineCollectionError(method, typeof navigator === 'undefined' || navigator.onLine !== false);
-                if (offlineError)
-                    return { ok: false, error: offlineError };
+            recordSale({ lines, method, customerName, customerId, operationId: suppliedOperation }) {
+                const operation = operationKey(suppliedOperation);
+                if (operation === null) return invalidOperation();
+                if (!Array.isArray(lines) || lines.length === 0 || lines.some((line) => {
+                    if (!line || (line.productId !== undefined && typeof line.productId !== 'string')) return true;
+                    const hasProduct = typeof line.productId === 'string' && line.productId.trim().length > 0;
+                    const hasCustomName = typeof line.name === 'string' && line.name.trim().length > 0;
+                    return !hasProduct && !hasCustomName;
+                }))
+                    return { ok: false, error: 'Select a valid item on every line.' };
                 const current = stateRef.current;
-                let customer = customerId ? current.customers.find((c) => c.id === customerId) : undefined;
-                const matches = current.customers.filter((c) => customerName?.trim() && c.name.toLowerCase() === customerName.trim().toLowerCase());
-                if (!customer && matches.length > 1)
+                // An existing operation is a retry, not a new digital collection.
+                // Let the posting replay path return its original result offline.
+                const hasOperation = operation ? operationExists(current, operation) : false;
+                const offlineError = offlineCollectionError(method, typeof navigator === 'undefined' || navigator.onLine !== false);
+                if (offlineError && !hasOperation)
+                    return { ok: false, error: offlineError };
+                const name = customerName?.trim();
+                const byId = customerId ? current.customers.find((c) => c.id === customerId) : undefined;
+                if (customerId && !byId)
+                    return { ok: false, error: 'Select an existing customer account.' };
+                const matches = current.customers.filter((c) => name && c.name.toLowerCase() === name.toLowerCase());
+                if (byId && name && !matches.some((c) => c.id === byId.id))
+                    return { ok: false, error: 'Select a unique customer account.' };
+                if (!byId && matches.length > 1)
                     return {
                         ok: false,
                         error: 'Select a customer account; more than one customer has that name.',
                     };
-                customer ??= matches[0];
-                if (!customer && customerName?.trim())
+                let customer = byId ?? matches[0];
+                const role = identityRef.current?.role ?? (current.demoMode ? 'owner' : undefined);
+                if (!customer && name) {
+                    if (['Credit', 'Other'].includes(method))
+                        return { ok: false, error: 'Choose a customer for a credit sale.' };
+                    if (!customerWriteAllowed(role))
+                        return { ok: false, error: 'Your current role cannot change these records.' };
                     customer = {
                         id: newId('customer'),
-                        name: customerName.trim(),
+                        name,
                         openingBalance: 0,
                         createdAt: new Date().toISOString(),
                     };
+                }
                 if (['Credit', 'Other'].includes(method) && !customer)
                     return { ok: false, error: 'Choose a customer for a credit sale.' };
-                const metered = meterCollection(method, current.transactions, current.profile.timezone);
-                if (!metered.ok)
-                    return metered;
+                if (operation && operationExists(current, operation) &&
+                    !current.transactions.some((t) => t.operationId === operation && t.type === 'sale'))
+                    return operationConflict();
                 try {
                     const posted = postSale(current, {
                         lines,
                         method,
                         customerId: customer?.id,
+                        operationId: operation,
                         description: customer ? `Sale — ${customer.name}` : 'Counter sale',
                         date: todayISO(current.profile.timezone),
                     });
+                    if (posted.replayed)
+                        return { ok: true, stockChanges: posted.stockChanges };
+                    const metered = meterCollection(method, current.transactions, current.profile.timezone);
+                    if (!metered.ok)
+                        return metered;
                     setState({
                         ...current,
                         products: posted.products,
@@ -1594,7 +1704,7 @@ export function DukaanStoreProvider({ children, initialIdentity = null, }: {
                             ? [...current.customers, customer]
                             : current.customers,
                     });
-                    track('sale', `Sale of ${formatAuditAmount(posted.total)} recorded via ${method}.`);
+                    track('sale', `Sale of ${formatAuditAmount(posted.total)} recorded via ${method}.`, operation);
                     return { ok: true, stockChanges: posted.stockChanges };
                 }
                 catch (error) {
@@ -1612,9 +1722,13 @@ export function DukaanStoreProvider({ children, initialIdentity = null, }: {
             recordConsoleEvent(summary) {
                 track('settings', summary.slice(0, 240));
             },
-            collectDue({ amount, method, customerName, customerId, reference }) {
+            collectDue({ amount, method, customerName, customerId, reference, operationId: suppliedOperation }) {
+                const operation = operationKey(suppliedOperation);
+                if (operation === null) return invalidOperation();
+                const current = stateRef.current;
+                const hasOperation = operation ? operationExists(current, operation) : false;
                 const offlineError = offlineCollectionError(method, typeof navigator === 'undefined' || navigator.onLine !== false);
-                if (offlineError)
+                if (offlineError && !hasOperation)
                     return { ok: false, error: offlineError };
                 if (['Credit', 'Other'].includes(method))
                     return {
@@ -1628,55 +1742,87 @@ export function DukaanStoreProvider({ children, initialIdentity = null, }: {
                         ok: false,
                         error: 'Enter the payment reference before recording this collection.',
                     };
-                const current = stateRef.current;
-                const matches = current.customers.filter((c) => customerId
-                    ? c.id === customerId
-                    : customerName?.trim() && c.name.toLowerCase() === customerName.trim().toLowerCase());
-                if (matches.length > 1)
-                    return {
-                        ok: false,
-                        error: 'Select a customer account; more than one customer has that name.',
-                    };
-                const customer = matches[0];
-                if ((customerName || customerId) && !customer)
+                const valuePaise = exactAmountPaise(amount);
+                if (valuePaise === null || valuePaise <= 0)
+                    return { ok: false, error: 'Amount must be greater than zero.' };
+                const value = valuePaise / 100;
+                const cleanReference = reference?.trim() || undefined;
+                const name = customerName?.trim();
+                const byId = customerId ? current.customers.find((c) => c.id === customerId) : undefined;
+                if (customerId && !byId) return { ok: false, error: 'Select an existing customer account.' };
+                const matches = current.customers.filter((c) => name && c.name.toLowerCase() === name.toLowerCase());
+                if (byId && name && !matches.some((c) => c.id === byId.id))
+                    return { ok: false, error: 'Select a unique customer account.' };
+                if (!byId && matches.length > 1)
+                    return { ok: false, error: 'Select a customer account; more than one customer has that name.' };
+                const customer = byId ?? matches[0];
+                if ((name || customerId) && !customer)
                     return { ok: false, error: 'Select an existing customer account.' };
+                const existingTransactions = operation ? current.transactions.filter((t) => t.operationId === operation &&
+                    (!t.invoiceId || current.invoices.some((invoice) => invoice.id === t.invoiceId && invoiceInCurrentBusiness(current, invoice)))) : [];
+                const existingRecords = operation ? current.paymentRecords.filter((p) => p.operationId === operation && paymentRecordInCurrentBusiness(current, p)) : [];
+                if (operation && (existingTransactions.length > 0 || existingRecords.length > 0)) {
+                    const incoming = existingTransactions.find((t) => t.type === 'payment' && t.direction === 'in' && t.account === methodAccount(method));
+                    const outgoing = existingTransactions.filter((t) => t.type === 'payment' && t.direction === 'out' && t.account === 'receivables');
+                    const outgoingTotal = outgoing.reduce((sum, t) => sum + Math.round(t.amount * 100), 0);
+                    const recordsMatch = existingRecords.every((record) => {
+                        const entry = outgoing.find((t) => t.invoiceId === record.invoiceId && sameExactMoney(t.amount, record.amount));
+                        return entry && record.businessId === current.invoices.find((i) => i.id === record.invoiceId)?.businessId &&
+                            record.paymentMethod === method && sameText(record.customerId, customer?.id) && sameText(record.reference, cleanReference);
+                    });
+                    const entriesMatch = outgoing.filter((t) => t.invoiceId).every((entry) =>
+                        existingRecords.some((record) => record.invoiceId === entry.invoiceId && sameExactMoney(record.amount, entry.amount)));
+                    if (incoming && incoming.description.startsWith('Due collected') && outgoing.length > 0 &&
+                        outgoing.every((entry) => entry.description === 'Customer due settled') &&
+                        sameExactMoney(incoming.amount, value) && incoming.paymentMethod === method && sameText(incoming.customerId, customer?.id) &&
+                        sameText(incoming.paymentReference, cleanReference) && outgoingTotal === valuePaise &&
+                        recordsMatch && entriesMatch)
+                        return { ok: true };
+                    return operationConflict();
+                }
+                if (operation && operationExists(current, operation)) return operationConflict();
+                const metered = meterCollection(method, current.transactions, current.profile.timezone);
+                if (!metered.ok)
+                    return metered;
                 const all = summarizeFinancials(current.transactions, current.products, current.customers).customerReceivables;
                 const outstanding = customer
                     ? customerBalance(customer, current.transactions)
                     : money(all - current.customers.reduce((sum, c) => sum + customerBalance(c, current.transactions), 0));
-                if (amount > outstanding + 0.005 || outstanding <= 0)
+                const outstandingPaise = exactAmountPaise(outstanding);
+                if (outstandingPaise === null || outstandingPaise <= 0 || valuePaise > outstandingPaise)
                     return {
                         ok: false,
                         error: 'The collection exceeds the outstanding balance for this customer.',
                     };
-                const value = money(amount), date = todayISO(current.profile.timezone), operation = newId('collection');
+                const operationReference = operation ?? newId('collection'), date = todayISO(current.profile.timezone);
                 let unallocated = value;
                 const allocations = new Map<string, number>();
                 const invoices = [...current.invoices]
-                    .filter((i) => i.posted && i.customerId === customer?.id && i.paymentStatus !== 'paid')
+                    .filter((i) => i.posted && invoiceInCurrentBusiness(current, i) && i.customerId === customer?.id && i.paymentStatus !== 'paid' && invoiceBalance(i, current.paymentRecords) > 0)
                     .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
                 const paymentRecords = [...current.paymentRecords];
                 for (const invoice of invoices) {
-                    const prior = current.paymentRecords
-                        .filter((p) => p.invoiceId === invoice.id && ['paid', 'partial'].includes(p.status))
-                        .reduce((sum, p) => sum + p.amount, 0);
-                    const paid = money(Math.min(unallocated, invoice.totalAmount - prior));
-                    if (paid <= 0)
-                        continue;
+                    const priorPaise = current.paymentRecords
+                        .filter((p) => p.invoiceId === invoice.id && p.businessId === invoice.businessId && ['paid', 'partial'].includes(p.status))
+                        .reduce((sum, p) => sum + Math.round(p.amount * 100), 0);
+                    const remaining = invoiceBalance(invoice, current.paymentRecords);
+                    const paid = money(Math.min(unallocated, remaining));
+                    if (paid <= 0) continue;
                     allocations.set(invoice.id, paid);
                     unallocated = money(unallocated - paid);
                     paymentRecords.push({
                         id: newId('pay'),
+                        operationId: operationReference,
                         businessId: invoice.businessId,
                         invoiceId: invoice.id,
                         customerId: customer?.id,
                         customerName: customer?.name ?? 'Customer',
                         amount: paid,
                         paymentMethod: method,
-                        status: paid + prior >= invoice.totalAmount ? 'paid' : 'partial',
+                        status: priorPaise + Math.round(paid * 100) >= Math.round(invoice.totalAmount * 100) ? 'paid' : 'partial',
                         paymentDate: new Date().toISOString(),
                         gateway: methodGateway(method),
-                        reference: reference?.trim(),
+                        reference: cleanReference,
                         verification: 'manual',
                         recordedBy: identityRef.current?.userId,
                     });
@@ -1685,14 +1831,13 @@ export function DukaanStoreProvider({ children, initialIdentity = null, }: {
                     ...current,
                     paymentRecords,
                     invoices: current.invoices.map((i) => {
-                        if (!allocations.has(i.id))
-                            return i;
-                        const total = paymentRecords
-                            .filter((p) => p.invoiceId === i.id && ['paid', 'partial'].includes(p.status))
-                            .reduce((sum, p) => sum + p.amount, 0);
+                        if (!allocations.has(i.id)) return i;
+                        const totalPaise = paymentRecords
+                            .filter((p) => p.invoiceId === i.id && p.businessId === i.businessId && ['paid', 'partial'].includes(p.status))
+                            .reduce((sum, p) => sum + Math.round(p.amount * 100), 0);
                         return {
                             ...i,
-                            paymentStatus: total >= i.totalAmount ? 'paid' : 'partial',
+                            paymentStatus: totalPaise >= Math.round(i.totalAmount * 100) ? 'paid' : 'partial',
                         };
                     }),
                     transactions: [
@@ -1707,8 +1852,8 @@ export function DukaanStoreProvider({ children, initialIdentity = null, }: {
                             paymentMethod: method,
                             date,
                             customerId: customer?.id,
-                            paymentReference: reference?.trim(),
-                            operationId: operation,
+                            paymentReference: cleanReference,
+                            operationId: operationReference,
                         },
                         ...[...allocations.entries(), ...(unallocated > 0 ? [[undefined, unallocated] as const] : [])].map(([invoiceId, amount]): Transaction => ({
                             id: newId('t'),
@@ -1720,11 +1865,11 @@ export function DukaanStoreProvider({ children, initialIdentity = null, }: {
                             date,
                             customerId: customer?.id,
                             invoiceId,
-                            operationId: operation,
+                            operationId: operationReference,
                         })),
                     ],
                 });
-                track('sale', `Collected ${formatAuditAmount(value)} of dues via ${method}.`);
+                track('sale', `Collected ${formatAuditAmount(value)} of dues via ${method}.`, operationReference);
                 return { ok: true };
             },
             paySupplier({ amount, method, supplier }) {
@@ -1810,7 +1955,9 @@ export function DukaanStoreProvider({ children, initialIdentity = null, }: {
                 track('expense', `${category} expense of ${formatAuditAmount(amount)} paid via ${method}.`);
                 return { ok: true };
             },
-            addCustomer({ name, phone, email, details, bank }) {
+            addCustomer({ name, phone, email, details, bank, operationId: suppliedOperation }) {
+                const operation = operationKey(suppliedOperation);
+                if (operation === null) return invalidOperation();
                 if (!name.trim())
                     return { ok: false, error: 'Customer name is required.' };
                 if (bank?.upiId && !isValidUpiId(bank.upiId))
@@ -1827,23 +1974,37 @@ export function DukaanStoreProvider({ children, initialIdentity = null, }: {
                         accountHolder: bank.accountHolder?.trim() || undefined,
                     }
                     : undefined;
-                setState((current) => ({
-                    ...current,
+                const clean = {
+                    name: name.trim(),
+                    phone: phone?.trim() || undefined,
+                    email: email?.trim() || undefined,
+                    details: details?.trim() || undefined,
+                };
+                const current = stateRef.current;
+                const existing = operation ? current.customers.find((row) => row.operationId === operation) : undefined;
+                if (existing) {
+                    if (existing.name === clean.name && sameText(existing.phone, clean.phone) &&
+                        sameText(existing.email, clean.email) && sameText(existing.details, clean.details) &&
+                        sameBank(existing.bank, cleanBank))
+                        return { ok: true };
+                    return operationConflict();
+                }
+                if (operation && operationExists(current, operation)) return operationConflict();
+                setState((state) => ({
+                    ...state,
                     customers: [
-                        ...current.customers,
+                        ...state.customers,
                         {
+                            ...clean,
                             id: newId('customer'),
-                            name: name.trim(),
-                            phone: phone?.trim() || undefined,
-                            email: email?.trim() || undefined,
-                            details: details?.trim() || undefined,
+                            operationId: operation,
                             bank: cleanBank,
                             openingBalance: 0,
                             createdAt: new Date().toISOString(),
                         },
                     ],
                 }));
-                track('customer', `Customer \"${name.trim()}\" added.`);
+                track('customer', `Customer \"${clean.name}\" added.`, operation);
                 return { ok: true };
             },
             importCustomers(rows) {
@@ -2479,28 +2640,81 @@ export function DukaanStoreProvider({ children, initialIdentity = null, }: {
                 }
                 return { ok: true };
             },
-            createInvoice({ customerName, customerPhone, lines, method, taxRate }) {
-                const calculation = calculateInvoice(lines, taxRate);
+            createInvoice({ customerName, customerPhone, customerId, operationId: suppliedOperation, lines, method, taxRate }) {
+                const operation = operationKey(suppliedOperation);
+                if (operation === null) return invalidOperation();
+                if (!Array.isArray(lines) || lines.some((line) => !line || typeof line !== 'object' || typeof line.name !== 'string' ||
+                    typeof line.category !== 'string' || (line.productId !== undefined && typeof line.productId !== 'string')))
+                    return { ok: false, error: 'Select a valid item on every line.' };
+                const normalizedLines = lines.map((line) => ({ ...line, productId: line.productId || undefined }));
+                const calculation = calculateInvoice(normalizedLines, taxRate);
                 if (!calculation.ok) return calculation;
-                customerName = customerName.trim() || 'Walk-in customer';
+                const enteredName = (customerName ?? '').trim(), displayName = enteredName || 'Walk-in customer';
+                const cleanPhone = customerPhone?.trim() || undefined;
                 const current = stateRef.current;
-                const matches = current.customers.filter((c) => c.name.toLowerCase() === customerName.trim().toLowerCase() && (!customerPhone || c.phone === customerPhone));
-                if (matches.length > 1)
+                const byId = customerId ? current.customers.find((c) => c.id === customerId) : undefined;
+                if (customerId && !byId) return { ok: false, error: 'Select an existing customer account.' };
+                if (byId && ((enteredName && byId.name.toLowerCase() !== enteredName.toLowerCase()) ||
+                    (cleanPhone && byId.phone !== cleanPhone)))
                     return { ok: false, error: 'Select a unique customer account.' };
-                const customer = matches[0] ?? {
-                    id: newId('customer'),
-                    name: customerName.trim(),
-                    phone: customerPhone?.trim(),
-                    openingBalance: 0,
-                    createdAt: new Date().toISOString(),
-                };
+                let customer = byId;
+                if (!customer && enteredName) {
+                    const nameMatches = current.customers.filter((c) => c.name.toLowerCase() === enteredName.toLowerCase());
+                    const matches = nameMatches.filter((c) => !cleanPhone || c.phone === cleanPhone);
+                    const phoneMatches = cleanPhone ? current.customers.filter((c) => c.phone === cleanPhone) : [];
+                    const phoneConflict = Boolean(cleanPhone && phoneMatches.some((c) => c.id !== matches[0]?.id));
+                    if (matches.length > 1 || phoneConflict || (matches.length === 0 && (nameMatches.length > 0 || phoneMatches.length > 0)))
+                        return { ok: false, error: 'Select a unique customer account.' };
+                    customer = matches[0];
+                } else if (!customer && cleanPhone) {
+                    // A phone without a name may identify one saved account, but
+                    // must never silently create a second account with that phone.
+                    const phoneMatches = current.customers.filter((c) => c.phone === cleanPhone);
+                    if (phoneMatches.length !== 1)
+                        return { ok: false, error: phoneMatches.length > 1 ? 'Select a unique customer account.' : 'Select an existing customer account.' };
+                    customer = phoneMatches[0];
+                }
+                const requiresAccount = ['Credit', 'Other'].includes(method);
+                if (!customer && requiresAccount)
+                    return { ok: false, error: 'Choose a customer for a credit sale.' };
+                const role = identityRef.current?.role ?? (current.demoMode ? 'owner' : undefined);
+                if (!customer && enteredName) {
+                    if (!customerWriteAllowed(role)) return { ok: false, error: 'Your current role cannot change these records.' };
+                    customer = {
+                        id: newId('customer'),
+                        name: enteredName,
+                        phone: cleanPhone,
+                        openingBalance: 0,
+                        createdAt: new Date().toISOString(),
+                    };
+                }
+                // A blank name and phone is a walk-in, not a lookup for a
+                // customer who happens to have the same display label.
+                const invoiceCustomerName = customer?.name ?? displayName;
+                const invoiceCustomerPhone = customer?.phone ?? cleanPhone;
+                const existingInvoice = operation ? current.invoices.find((i) => i.operationId === operation && invoiceInCurrentBusiness(current, i)) : undefined;
+                if (existingInvoice) {
+                    const itemsMatch = existingInvoice.items.length === calculation.lines.length && calculation.lines.every((line, index) => {
+                        const item = existingInvoice.items[index];
+                        return item && item.productId === line.productId && item.name === line.name && item.category === line.category &&
+                            Math.abs(item.quantity - line.quantity) < 1e-9 && sameMoney(item.unitPrice, line.unitPrice) && sameMoney(item.total, line.total);
+                    });
+                    if (itemsMatch && existingInvoice.customerId === customer?.id && existingInvoice.customerName === invoiceCustomerName &&
+                        sameText(existingInvoice.customerPhone, invoiceCustomerPhone) && existingInvoice.paymentMethod === method &&
+                        sameMoney(existingInvoice.subtotal, calculation.subtotal) && sameMoney(existingInvoice.tax, calculation.tax) &&
+                        sameMoney(existingInvoice.totalAmount, calculation.total))
+                        return { ok: true, invoiceId: existingInvoice.id };
+                    return operationConflict();
+                }
+                if (operation && operationExists(current, operation)) return operationConflict();
                 const invoiceId = `INV-${businessDate(new Date(), current.profile.timezone).replaceAll('-', '')}-${crypto.randomUUID()}`;
                 try {
                     const posted = postSale(current, {
-                        lines: lines.map((l) => ({ ...l, rate: l.unitPrice })),
+                        lines: normalizedLines.map((l) => ({ ...l, rate: l.unitPrice })),
                         method,
                         credit: true,
-                        customerId: customer.id,
+                        customerId: customer?.id,
+                        operationId: operation,
                         invoiceId,
                         description: `Invoice ${invoiceId}`,
                         date: todayISO(current.profile.timezone),
@@ -2508,10 +2722,11 @@ export function DukaanStoreProvider({ children, initialIdentity = null, }: {
                     });
                     const invoice: Invoice = {
                         id: invoiceId,
-                        businessId: current.cloud?.businessId ?? 'local',
-                        customerId: customer.id,
-                        customerName: customer.name,
-                        customerPhone: customer.phone,
+                        operationId: operation,
+                        businessId: currentBusinessId(current),
+                        customerId: customer?.id,
+                        customerName: invoiceCustomerName,
+                        customerPhone: invoiceCustomerPhone,
                         createdAt: new Date().toISOString(),
                         paymentMethod: method,
                         paymentStatus: 'pending',
@@ -2531,9 +2746,11 @@ export function DukaanStoreProvider({ children, initialIdentity = null, }: {
                         transactions: posted.transactions,
                         stockMovements: posted.stockMovements,
                         invoices: [...current.invoices, invoice],
-                        customers: matches.length ? current.customers : [...current.customers, customer],
+                        customers: customer && !current.customers.some((c) => c.id === customer.id)
+                            ? [...current.customers, customer]
+                            : current.customers,
                     });
-                    track('invoice', `Invoice raised for ${customer.name}.`, invoiceId);
+                    track('invoice', `Invoice raised for ${invoice.customerName}.`, operation ?? invoiceId);
                     return { ok: true, invoiceId };
                 }
                 catch (error) {
@@ -2544,9 +2761,29 @@ export function DukaanStoreProvider({ children, initialIdentity = null, }: {
                 }
             },
             markInvoicePaid(invoiceId, method, details) {
-                const current = stateRef.current, invoice = current.invoices.find((i) => i.id === invoiceId);
+                const operation = operationKey(details?.operationId);
+                if (operation === null) return invalidOperation();
+                const current = stateRef.current, invoice = current.invoices.find((i) => i.id === invoiceId && invoiceInCurrentBusiness(current, i));
                 if (!invoice)
                     return { ok: false, error: 'Invoice not found.' };
+                if (operation) {
+                    const entries = current.transactions.filter((t) => t.operationId === operation && t.invoiceId === invoiceId);
+                    const existingRecord = current.paymentRecords.find((p) => p.operationId === operation && paymentRecordInCurrentBusiness(current, p));
+                    if (entries.length > 0 || existingRecord) {
+                        const settledMethod = method ?? invoice.paymentMethod;
+                        const incoming = entries.find((t) => t.direction === 'in' && t.invoiceId === invoiceId && t.account === methodAccount(settledMethod));
+                        const sameRequest = existingRecord &&
+                            (details?.amount === undefined || sameExactMoney(existingRecord.amount, details.amount)) &&
+                            existingRecord.invoiceId === invoiceId && existingRecord.paymentMethod === settledMethod &&
+                            sameText(existingRecord.reference, details?.reference?.trim()) &&
+                            entries.length >= 2 && entries.every((t) => t.invoiceId === invoiceId && t.operationId === operation);
+                        if (incoming && incoming.description.toLowerCase().includes(invoiceId.toLowerCase()) &&
+                            sameRequest && sameExactMoney(existingRecord.amount, incoming.amount))
+                            return { ok: true, invoiceId, status: existingRecord.status };
+                        return operationConflict();
+                    }
+                    if (operationExists(current, operation)) return operationConflict();
+                }
                 const settledMethod = method ?? invoice.paymentMethod;
                 const offlineError = offlineCollectionError(settledMethod, typeof navigator === 'undefined' || navigator.onLine !== false);
                 if (offlineError)
@@ -2561,25 +2798,30 @@ export function DukaanStoreProvider({ children, initialIdentity = null, }: {
                         ok: false,
                         error: 'Enter the payment reference before settling this invoice.',
                     };
-                const remaining = invoiceBalance(invoice, current.paymentRecords), amount = money(details?.amount ?? remaining);
+                const remaining = invoiceBalance(invoice, current.paymentRecords);
                 if (invoice.paymentStatus === 'paid' || remaining <= 0)
                     return { ok: false, error: 'Invoice is already paid.' };
-                if (!Number.isFinite(amount) || amount <= 0 || amount > remaining + 0.005)
+                const remainingPaise = exactAmountPaise(remaining);
+                const amountPaise = exactAmountPaise(details?.amount ?? remaining);
+                if (remainingPaise === null || amountPaise === null || amountPaise <= 0 || amountPaise > remainingPaise)
                     return {
                         ok: false,
                         error: 'The payment exceeds the remaining invoice balance.',
                     };
+                const amount = amountPaise / 100;
+                const status: Invoice['paymentStatus'] = amountPaise === remainingPaise ? 'paid' : 'partial';
                 const metered = meterCollection(settledMethod, current.transactions, current.profile.timezone);
                 if (!metered.ok)
                     return metered;
-                const date = todayISO(current.profile.timezone), paymentId = newId('pay'), status: Invoice['paymentStatus'] = amount >= remaining ? 'paid' : 'partial';
+                const date = todayISO(current.profile.timezone), paymentId = newId('pay');
+                const paymentOperation = operation ?? paymentId, reference = details?.reference?.trim();
                 const base = {
                     amount,
                     date,
                     customerId: invoice.customerId,
                     invoiceId,
-                    operationId: paymentId,
-                    paymentReference: details?.reference?.trim(),
+                    operationId: paymentOperation,
+                    paymentReference: reference,
                 };
                 const entries: Transaction[] = invoice.posted
                     ? [
@@ -2622,11 +2864,12 @@ export function DukaanStoreProvider({ children, initialIdentity = null, }: {
                 }
                 setState({
                     ...current,
-                    invoices: current.invoices.map((i) => i.id === invoiceId ? { ...i, paymentStatus: status, paymentMethod: settledMethod } : i),
+                    invoices: current.invoices.map((i) => i.id === invoiceId && i.businessId === invoice.businessId ? { ...i, paymentStatus: status, paymentMethod: settledMethod } : i),
                     paymentRecords: [
                         ...current.paymentRecords,
                         {
                             id: paymentId,
+                            operationId: paymentOperation,
                             businessId: invoice.businessId,
                             invoiceId,
                             customerId: invoice.customerId,
@@ -2636,14 +2879,14 @@ export function DukaanStoreProvider({ children, initialIdentity = null, }: {
                             status,
                             paymentDate: new Date().toISOString(),
                             gateway: methodGateway(settledMethod),
-                            reference: details?.reference?.trim(),
+                            reference,
                             verification: 'manual',
                             recordedBy: identityRef.current?.userId,
                         },
                     ],
                     transactions: [...current.transactions, ...entries],
                 });
-                track('invoice', `Invoice ${invoiceId} collected via ${settledMethod}.`, invoiceId);
+                track('invoice', `Invoice ${invoiceId} collected via ${settledMethod}.`, paymentOperation);
                 return { ok: true, amount };
             },
             setActiveRole(role) {
@@ -2966,7 +3209,7 @@ export function DukaanStoreProvider({ children, initialIdentity = null, }: {
                         error: 'Wait for business records to finish loading.',
                     };
                 const permission = permissions[key as keyof StoreActions];
-                const role = stateRef.current.demoMode ? 'owner' : identityRef.current?.role;
+                const role = identityRef.current?.role ?? (stateRef.current.demoMode ? 'owner' : undefined);
                 if (permission && !can(role, permission))
                     return {
                         ok: false,

@@ -1,0 +1,252 @@
+{
+  "fixture": "synthetic only; no real customer or payment data",
+  "origin": "http://127.0.0.1:3000",
+  "expectFixed": true,
+  "scenarios": {
+    "customer-double-submit-and-refresh": {
+      "timing": {
+        "elapsedMs": 1.199999999254942,
+        "disabled": false
+      },
+      "beforeRefresh": {
+        "customers": 1,
+        "customerNames": [
+          "Synthetic Repeat Customer"
+        ],
+        "customerIds": [
+          "customer-aa288daa-05ac-4023-8974-ec4f2c248186"
+        ],
+        "transactions": 0,
+        "invoices": 0,
+        "paymentRecords": 0,
+        "invoiceStatus": null,
+        "invoiceCustomerId": null,
+        "balances": [
+          {
+            "id": "customer-aa288daa-05ac-4023-8974-ec4f2c248186",
+            "name": "Synthetic Repeat Customer",
+            "balance": 0
+          }
+        ],
+        "saleMovements": 0
+      },
+      "afterRefresh": {
+        "customers": 1,
+        "customerNames": [
+          "Synthetic Repeat Customer"
+        ],
+        "customerIds": [
+          "customer-aa288daa-05ac-4023-8974-ec4f2c248186"
+        ],
+        "transactions": 0,
+        "invoices": 0,
+        "paymentRecords": 0,
+        "invoiceStatus": null,
+        "invoiceCustomerId": null,
+        "balances": [
+          {
+            "id": "customer-aa288daa-05ac-4023-8974-ec4f2c248186",
+            "name": "Synthetic Repeat Customer",
+            "balance": 0
+          }
+        ],
+        "saleMovements": 0
+      },
+      "visibleRepeatCards": 1
+    },
+    "automatic-first-product": {
+      "value": "",
+      "selectedText": "Choose an item",
+      "options": [
+        "Choose an item",
+        "synthetic Basmati rice (40 in stock)",
+        "Synthetic handwash (20 in stock)",
+        "Synthetic tea (8 in stock)"
+      ],
+      "recordDisabled": true
+    },
+    "invoice-phone-split": {
+      "customers": 1,
+      "customerNames": [
+        "Synthetic Credit Customer"
+      ],
+      "customerIds": [
+        "f03-customer"
+      ],
+      "transactions": 3,
+      "invoices": 1,
+      "paymentRecords": 0,
+      "invoiceStatus": "pending",
+      "invoiceCustomerId": "f03-customer",
+      "balances": [
+        {
+          "id": "f03-customer",
+          "name": "Synthetic Credit Customer",
+          "balance": 220
+        }
+      ],
+      "saleMovements": 1,
+      "rejectedSplit": true,
+      "associatedExisting": true
+    },
+    "customer-history-visibility": {
+      "text": "CUSTOMER PAYMENT QR\nSynthetic Credit Customer\n\nScan in any UPI app to pay your business.\n\nsynthetic@okhdfcbank\n\nRequest an amount (optional)\n₹\nCopy UPI link\nDownload QR\nCONTACT\n\nPhone\n+91 90000 11111\n\nEmail\nsynthetic@example.invalid\n\nDetails\nSynthetic review account\n\nBANK DETAILS\n\nUPI ID\n—\n\nBank\n—\n\nAccount\n—\n\nIFSC\n—\n\nHolder\nSynthetic Credit Customer\n\nOutstanding balance\n₹160.00 due\nRequest the full due amount via QR\nCOLLECT PAYMENT\nAmount received\nReceived via\nCash\nUPI\nCard\nBank Transfer\nRecord payment\nAUDIT HISTORY\nDue collected from Synthetic Credit Customer\n−₹40\n\n2026-12-25 · receivables\n\nf03-repay-op\n\nSale — Synthetic Credit Customer\n+₹100\n\n2026-12-25 · receivables\n\nf03-credit-op",
+      "hasCreditOperation": true,
+      "hasRepaymentOperation": true,
+      "hasTransactionHistory": true
+    },
+    "scan-double-submit": {
+      "timing": {
+        "elapsedMs": 2.800000000745058,
+        "disabled": false
+      },
+      "customers": 1,
+      "customerNames": [
+        "Synthetic Credit Customer"
+      ],
+      "customerIds": [
+        "f03-customer"
+      ],
+      "transactions": 3,
+      "invoices": 0,
+      "paymentRecords": 0,
+      "invoiceStatus": null,
+      "invoiceCustomerId": null,
+      "balances": [
+        {
+          "id": "f03-customer",
+          "name": "Synthetic Credit Customer",
+          "balance": 100
+        }
+      ],
+      "saleMovements": 1,
+      "saleEntries": 1
+    },
+    "partial-final-failed-and-refresh": {
+      "failed": {
+        "message": [
+          "Online collection setup\n\nUPI ID saved — review your details before accepting payments. Bank settlement is not verified by Sornio.\n\nVerification not available\nReview business & payment details",
+          "The collection exceeds the outstanding balance for this customer."
+        ],
+        "state": {
+          "customers": 1,
+          "customerNames": [
+            "Synthetic Credit Customer"
+          ],
+          "customerIds": [
+            "f03-customer"
+          ],
+          "transactions": 0,
+          "invoices": 0,
+          "paymentRecords": 0,
+          "invoiceStatus": null,
+          "invoiceCustomerId": null,
+          "balances": [
+            {
+              "id": "f03-customer",
+              "name": "Synthetic Credit Customer",
+              "balance": 100
+            }
+          ],
+          "saleMovements": 0
+        }
+      },
+      "partial": {
+        "customers": 1,
+        "customerNames": [
+          "Synthetic Credit Customer"
+        ],
+        "customerIds": [
+          "f03-customer"
+        ],
+        "transactions": 2,
+        "invoices": 0,
+        "paymentRecords": 0,
+        "invoiceStatus": null,
+        "invoiceCustomerId": null,
+        "balances": [
+          {
+            "id": "f03-customer",
+            "name": "Synthetic Credit Customer",
+            "balance": 60
+          }
+        ],
+        "saleMovements": 0
+      },
+      "final": {
+        "customers": 1,
+        "customerNames": [
+          "Synthetic Credit Customer"
+        ],
+        "customerIds": [
+          "f03-customer"
+        ],
+        "transactions": 4,
+        "invoices": 0,
+        "paymentRecords": 0,
+        "invoiceStatus": null,
+        "invoiceCustomerId": null,
+        "balances": [
+          {
+            "id": "f03-customer",
+            "name": "Synthetic Credit Customer",
+            "balance": 0
+          }
+        ],
+        "saleMovements": 0
+      },
+      "overpayment": {
+        "message": [
+          "Online collection setup\n\nUPI ID saved — review your details before accepting payments. Bank settlement is not verified by Sornio.\n\nVerification not available\nReview business & payment details",
+          "The collection exceeds the outstanding balance for this customer."
+        ],
+        "state": {
+          "customers": 1,
+          "customerNames": [
+            "Synthetic Credit Customer"
+          ],
+          "customerIds": [
+            "f03-customer"
+          ],
+          "transactions": 2,
+          "invoices": 0,
+          "paymentRecords": 0,
+          "invoiceStatus": null,
+          "invoiceCustomerId": null,
+          "balances": [
+            {
+              "id": "f03-customer",
+              "name": "Synthetic Credit Customer",
+              "balance": 60
+            }
+          ],
+          "saleMovements": 0
+        }
+      },
+      "refreshed": {
+        "customers": 1,
+        "customerNames": [
+          "Synthetic Credit Customer"
+        ],
+        "customerIds": [
+          "f03-customer"
+        ],
+        "transactions": 4,
+        "invoices": 0,
+        "paymentRecords": 0,
+        "invoiceStatus": null,
+        "invoiceCustomerId": null,
+        "balances": [
+          {
+            "id": "f03-customer",
+            "name": "Synthetic Credit Customer",
+            "balance": 0
+          }
+        ],
+        "saleMovements": 0
+      }
+    }
+  },
+  "pageErrors": [],
+  "http": []
+}

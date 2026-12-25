@@ -13,7 +13,16 @@ import { useCallback, useRef, useState } from 'react';
  */
 export function useSubmissionLock() {
   const lockedRef = useRef(false);
+  const operationRef = useRef<string | null>(null);
   const [locked, setLocked] = useState(false);
+
+  const getOperationId = useCallback(() => {
+    if (!operationRef.current) operationRef.current = `operation-${crypto.randomUUID()}`;
+    return operationRef.current;
+  }, []);
+  const resetOperationId = useCallback(() => {
+    operationRef.current = null;
+  }, []);
 
   const acquire = useCallback(() => {
     if (lockedRef.current) return false;
@@ -28,5 +37,5 @@ export function useSubmissionLock() {
     setLocked(false);
   }, []);
 
-  return { acquire, release, locked };
+  return { acquire, release, locked, getOperationId, resetOperationId };
 }
