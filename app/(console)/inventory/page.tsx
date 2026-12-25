@@ -129,8 +129,12 @@ export default function InventoryPage() {
           <>
             <Badge tone="brand">Value {formatCurrency(stockValue)}</Badge>
             {low.length > 0 ? <Badge tone="amber" dot>{low.length} to reorder</Badge> : null}
-            <Badge tone={check.ok ? 'emerald' : 'amber'} dot>
-              {check.ok ? 'Ledger reconciled' : `${check.mismatches.length} mismatch`}
+            <Badge tone={check.mismatches.length > 0 || check.unchained.length > 0 ? 'amber' : 'emerald'} dot>
+              {check.mismatches.length > 0
+                ? `${check.mismatches.length} mismatch`
+                : check.unchained.length > 0
+                  ? <>No history on file for {check.unchained.join(', ')}</>
+                  : 'Ledger reconciled'}
             </Badge>
           </>
         }

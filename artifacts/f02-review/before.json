@@ -1,0 +1,119 @@
+{
+  "fixture": "synthetic only",
+  "origin": "http://127.0.0.1:3001",
+  "expectFixed": false,
+  "scenarios": {
+    "sales-double-click": {
+      "timing": {
+        "elapsedMs": 3.599999999627471,
+        "disabled": false
+      },
+      "saleCards": 2,
+      "message": [
+        "Sale of ₹120.00 recorded via Cash. Stock updated — synthetic Basmati rice: 39 → 38 kg."
+      ],
+      "persisted": {
+        "transactions": 6,
+        "invoices": 0,
+        "stockMovements": 5,
+        "riceStock": 38,
+        "saleEntries": 2,
+        "saleMovements": 2
+      },
+      "riceRow": "synthetic Basmati rice\n\nProduct · RICE-001\n\n8901234567890\n\n\tStaples\t₹120.00\t₹80.00\t33.3%\t38\t\nActive"
+    },
+    "product-blank-stock": {
+      "dialogStillOpen": true,
+      "error": [],
+      "riceRow": "synthetic Basmati rice\n\nProduct · RICE-001\n\n8901234567890\n\n\tStaples\t₹120.00\t₹80.00\t33.3%\t0\t\nActive",
+      "persisted": {
+        "transactions": 0,
+        "invoices": 0,
+        "stockMovements": 4,
+        "riceStock": 0,
+        "saleEntries": 0,
+        "saleMovements": 0
+      }
+    },
+    "product-negative-error-tone": {
+      "count": 1,
+      "color": "rgb(2, 82, 49)",
+      "persisted": {
+        "transactions": 0,
+        "invoices": 0,
+        "stockMovements": 3,
+        "riceStock": 40,
+        "saleEntries": 0,
+        "saleMovements": 0
+      }
+    },
+    "product-valid-stock": {
+      "persisted": {
+        "transactions": 0,
+        "invoices": 0,
+        "stockMovements": 4,
+        "riceStock": 41,
+        "saleEntries": 0,
+        "saleMovements": 0
+      },
+      "countMovements": 1,
+      "lastCount": {
+        "id": "mv-55e055a6-1221-4ebc-9068-10565abdd934",
+        "productId": "f02-rice",
+        "productName": "synthetic Basmati rice",
+        "at": "2026-12-25T19:53:18.145Z",
+        "reason": "count",
+        "delta": 1,
+        "balance": 41,
+        "note": "Shelf re-counted — figure corrected from 40 to 41",
+        "reference": "Owner correction",
+        "unit": "kg"
+      }
+    },
+    "product-mobile-focus": {
+      "closeHeight": 36,
+      "closeWidth": 36,
+      "overflow": -10,
+      "activeAfterEscape": {
+        "tag": "BODY",
+        "text": "Skip to contentSornioF02 Synthetic KiranaKirana & GroceryDaily workScan & billType a billCollect pen"
+      }
+    },
+    "inventory-unchained": {
+      "badges": [
+        "Every unit that moves is written down: what left the shelf, why, and what was left. Open any item to read its history.",
+        "Ledger reconciled",
+        "History (1)",
+        "History (1)",
+        "History (1)",
+        "Legacy stock item",
+        "No movement history yet",
+        "History"
+      ],
+      "hasLegacy": true
+    },
+    "invoice-double-save": {
+      "timing": {
+        "elapsedMs": 6,
+        "disabled": false
+      },
+      "rows": 2,
+      "persisted": {
+        "transactions": 6,
+        "invoices": 2,
+        "stockMovements": 5,
+        "riceStock": 38,
+        "saleEntries": 2,
+        "saleMovements": 2
+      },
+      "text": [
+        "INV-20261226-90c09574-0f34-473b-9d05-f03d9ad8aee2\t25 Dec 2026\tSynthetic double bill\t",
+        "pending\t",
+        "INV-20261226-ae1950a6-aaad-4b39-a4a7-301798cba096\t25 Dec 2026\tSynthetic double bill\t",
+        "pending\t"
+      ]
+    }
+  },
+  "pageErrors": [],
+  "http": []
+}

@@ -210,7 +210,8 @@ export default function ProductsPage() {
     return () => {
       document.removeEventListener('keydown', onKeyDown);
       document.body.style.overflow = previousOverflow;
-      detailTriggerRef.current?.focus();
+      const returnFocus = detailTriggerRef.current ?? document.getElementById(`product-detail-trigger-${selectedId}`);
+      returnFocus?.focus();
     };
   }, [selectedId]);
 
@@ -222,6 +223,7 @@ export default function ProductsPage() {
       cell: (product) => (
         <>
           <button
+            id={`product-detail-trigger-${product.id}`}
             type="button"
             onClick={(event) => { event.stopPropagation(); detailTriggerRef.current = event.currentTarget; setSelectedId(product.id); }}
             className="min-h-11 w-full rounded-lg text-left font-medium text-stone-800 underline-offset-2 hover:text-brand-700 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500"
@@ -468,7 +470,7 @@ export default function ProductsPage() {
                 <h2 className="mt-1.5 font-display text-2xl font-bold text-stone-900">{selected.name}</h2>
                 <p className="mt-1 text-sm text-stone-600">{selected.category} · {selected.itemType === 'service' ? 'Service' : 'Product'}{selected.sku ? ` · SKU ${selected.sku}` : ''}{selected.supplier ? ` · ${selected.supplier}` : ''}</p>
               </div>
-              <button ref={detailCloseRef} onClick={() => setSelectedId(null)} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-stone-100 text-stone-600 transition hover:bg-stone-200 hover:text-stone-900" aria-label="Close"><X size={16} /></button>
+              <button ref={detailCloseRef} onClick={() => setSelectedId(null)} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-stone-100 text-stone-600 transition hover:bg-stone-200 hover:text-stone-900" aria-label="Close"><X size={16} /></button>
             </div>
 
             {selected.description ? <p className="mt-3 rounded-xl bg-stone-50 p-3 text-sm text-stone-600">{selected.description}</p> : null}
@@ -585,43 +587,81 @@ function ProductEditor({ product }: { product: Product }) {
     taxRate: String(product.taxRate ?? 0),
     unit: product.unit ?? 'pcs',
   });
-  const [saved, setSaved] = useState<string | null>(null);
+  const [saved, setSaved] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
+
+  const showSaved = (tone: 'ok' | 'error', text: string) => setSaved({ tone, text });
+
+  useEffect(() => {
+    if (!saved) return;
+    const timer = window.setTimeout(() => setSaved(null), 2500);
+    return () => window.clearTimeout(timer);
+  }, [saved]);
 
   const save = () => {
+    const numericFields = [
+      draft.sellingPrice,
+      draft.cost,
+      draft.taxRate,
+      ...(product.itemType === 'product' ? [draft.stock, draft.reorderLevel] : []),
+    ];
+    if (numericFields.some((value) => value.trim() === '' || !Number.isFinite(Number(value)))) {
+      showSaved('error', 'One of the price, cost, stock, reorder or tax cells is not a valid number.');
+      return;
+    }
+    if (Number(draft.sellingPrice) < 0) {
+      showSaved('error', 'Selling price cannot be negative.');
+      return;
+    }
+    if (Number(draft.cost) < 0) {
+      showSaved('error', 'Cost price cannot be negative.');
+      return;
+    }
+    if (product.itemType === 'product' && Number(draft.stock) < 0) {
+      showSaved('error', 'Stock cannot be negative.');
+      return;
+    }
+    if (product.itemType === 'product' && Number(draft.reorderLevel) < 0) {
+      showSaved('error', 'One of the price, cost, stock, reorder or tax cells is not a valid number.');
+      return;
+    }
+    if (Number(draft.taxRate) < 0 || Number(draft.taxRate) > 100) {
+      showSaved('error', 'Tax rate must be between 0 and 100.');
+      return;
+    }
     const result = actions.updateProduct(product.id, {
-      sellingPrice: Number(draft.sellingPrice || 0),
-      cost: Number(draft.cost || 0),
+      sellingPrice: Number(draft.sellingPrice),
+      cost: Number(draft.cost),
       category: draft.category.trim() || 'General',
-      stock: product.itemType === 'service' ? product.stock : Number(draft.stock || 0),
-      reorderLevel: product.itemType === 'service' ? product.reorderLevel : Number(draft.reorderLevel || 0),
+      stock: product.itemType === 'service' ? product.stock : Number(draft.stock),
+      reorderLevel: product.itemType === 'service' ? product.reorderLevel : Number(draft.reorderLevel),
       supplier: draft.supplier.trim() || undefined,
-      taxRate: Number(draft.taxRate || 0),
+      taxRate: Number(draft.taxRate),
       unit: draft.unit.trim() || undefined,
     });
-    setSaved(result.ok ? 'Saved — changes are audited.' : result.error ?? 'Could not save.');
-    setTimeout(() => setSaved(null), 2500);
+    showSaved(result.ok ? 'ok' : 'error', result.ok ? 'Saved — changes are audited.' : result.error ?? 'Could not save.');
   };
 
   return (
     <div className="mt-6 rounded-2xl border border-stone-200 bg-stone-50 p-4">
       <p className="mb-3 flex items-center gap-2 text-sm font-semibold text-stone-800"><Pencil size={14} className="text-brand-600" /> Edit item</p>
       <div className="grid grid-cols-2 gap-3">
-        <label className="text-xs text-stone-600">Selling price<TextInput compact type="number" min={0} value={draft.sellingPrice} onChange={(e) => setDraft({ ...draft, sellingPrice: e.target.value })} className="mt-1" /></label>
-        <label className="text-xs text-stone-600">Cost price<TextInput compact type="number" min={0} value={draft.cost} onChange={(e) => setDraft({ ...draft, cost: e.target.value })} className="mt-1" /></label>
+        <label className="text-xs text-stone-600">Selling price<TextInput compact type="number" min={0} required value={draft.sellingPrice} onChange={(e) => setDraft({ ...draft, sellingPrice: e.target.value })} className="mt-1" /></label>
+        <label className="text-xs text-stone-600">Cost price<TextInput compact type="number" min={0} required value={draft.cost} onChange={(e) => setDraft({ ...draft, cost: e.target.value })} className="mt-1" /></label>
         <label className="text-xs text-stone-600">Category<TextInput compact value={draft.category} onChange={(e) => setDraft({ ...draft, category: e.target.value })} className="mt-1" /></label>
-        <label className="text-xs text-stone-600">Tax %<TextInput compact type="number" min={0} max={100} value={draft.taxRate} onChange={(e) => setDraft({ ...draft, taxRate: e.target.value })} className="mt-1" /></label>
+        <label className="text-xs text-stone-600">Tax %<TextInput compact type="number" min={0} max={100} required value={draft.taxRate} onChange={(e) => setDraft({ ...draft, taxRate: e.target.value })} className="mt-1" /></label>
         {product.itemType === 'product' ? (
           <>
-            <label className="text-xs text-stone-600">Stock<TextInput compact type="number" min={0} value={draft.stock} onChange={(e) => setDraft({ ...draft, stock: e.target.value })} className="mt-1" /></label>
-            <label className="text-xs text-stone-600">Reorder level<TextInput compact type="number" min={0} value={draft.reorderLevel} onChange={(e) => setDraft({ ...draft, reorderLevel: e.target.value })} className="mt-1" /></label>
+            <label className="text-xs text-stone-600">Stock<TextInput compact type="number" min={0} required value={draft.stock} onChange={(e) => setDraft({ ...draft, stock: e.target.value })} className="mt-1" /></label>
+            <label className="text-xs text-stone-600">Reorder level<TextInput compact type="number" min={0} required value={draft.reorderLevel} onChange={(e) => setDraft({ ...draft, reorderLevel: e.target.value })} className="mt-1" /></label>
           </>
         ) : null}
         <label className="text-xs text-stone-600">Supplier<TextInput compact value={draft.supplier} onChange={(e) => setDraft({ ...draft, supplier: e.target.value })} className="mt-1" /></label>
         <label className="text-xs text-stone-600">Unit<TextInput compact value={draft.unit} onChange={(e) => setDraft({ ...draft, unit: e.target.value })} className="mt-1" /></label>
       </div>
+      {saved ? <Message tone={saved.tone} className="mt-3">{saved.text}</Message> : null}
       <div className="mt-3 flex items-center justify-between">
-        {saved ? <span className="text-xs font-semibold text-emerald-700">{saved}</span> : <span className="text-xs text-stone-600">Archiving is used instead of deletion.</span>}
-        <Button variant="secondary" onClick={save}>Save changes</Button>
+        <span className="text-xs text-stone-600">Archiving is used instead of deletion.</span>
+        <Button type="button" variant="secondary" onClick={save}>Save changes</Button>
       </div>
     </div>
   );
