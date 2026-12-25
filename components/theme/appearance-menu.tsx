@@ -231,7 +231,7 @@ function Choice<T extends string>({
       type="button"
       onClick={() => onSelect(value)}
       aria-pressed={active}
-      className={`touch-manipulation inline-flex min-h-8 flex-1 items-center justify-center gap-1 rounded-lg px-2 py-1.5 text-[11px] font-bold transition-all duration-quick ease-settle ${
+      className={`touch-manipulation inline-flex min-h-8 flex-1 items-center justify-center gap-1 rounded-lg px-2 py-1.5 text-[11px] font-bold transition-[background-color,color,box-shadow] duration-quick ease-settle ${
         active
           ? 'bg-portal-gradient text-white shadow-glow-sm'
           : 'bg-stone-50 text-stone-700 ring-1 ring-inset ring-stone-200 hover:bg-stone-100 hover:text-stone-900'
@@ -342,7 +342,7 @@ function AppearanceControls() {
           onClick={() => setTheme(SYSTEM_PAINT)}
           aria-pressed={systemSelected}
           data-press="soft"
-          className={`flex w-full touch-manipulation items-center gap-2.5 rounded-xl p-2.5 text-left transition-all duration-base ease-settle ${
+          className={`flex w-full touch-manipulation items-center gap-2.5 rounded-xl p-2.5 text-left transition-[background-color,box-shadow] duration-base ease-settle ${
             systemSelected
               ? 'bg-portal/[0.07] ring-2 ring-portal'
               : 'bg-stone-50 ring-1 ring-inset ring-stone-200 hover:bg-stone-100'

@@ -311,7 +311,7 @@ export function CollectPaymentPanel({
                 setErrorCode(null);
               }}
               style={{ animationDelay: `${index * 60}ms` }}
-              className={`animate-collect-rise group rounded-2xl border p-3.5 text-left transition-all duration-200 active:scale-[0.97] ${
+              className={`animate-collect-rise group rounded-2xl border p-3.5 text-left transition-[transform,border-color,background-color,box-shadow] duration-200 active:scale-[0.97] ${
                 isActive
                   ? meta.active
                   : 'border-stone-200 bg-white hover:-translate-y-0.5 hover:border-brand-400/30 hover:shadow-card-hover'
