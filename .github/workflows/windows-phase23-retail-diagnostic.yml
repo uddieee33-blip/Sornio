@@ -23,7 +23,7 @@ jobs:
       SORNIO_ACCEPTANCE_SOURCE_SHA: ${{ github.sha }}
       SORNIO_PHASE23_AUDIT_SOURCE_SHA: '0a9ec374b3a8d877c6332f33d5ba1d23e5f8c0f9 + explicit READONLY audit overlay'
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
@@ -51,7 +51,7 @@ jobs:
           (Split-Path -Parent $perl) | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
       - name: Install candidate tools
         run: npm ci
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: 0a9ec374b3a8d877c6332f33d5ba1d23e5f8c0f9
           path: baseline-src
