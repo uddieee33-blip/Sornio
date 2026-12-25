@@ -7,7 +7,7 @@
   }
 
   .console-workspace :is(.page-heading h1, .ui-card-heading h2, .ui-empty-state h3) {
-    font-family: 'Inter Variable', ui-sans-serif, sans-serif;
+    font-family: 'Inter Variable', 'Sornio Gurmukhi', ui-sans-serif, sans-serif;
     text-wrap: balance;
   }
   .console-workspace .page-heading h1 {
@@ -63,7 +63,7 @@
   /* Detailed workspaces share the same quiet hierarchy as the daily home. */
   .console-workspace .workspace-stat { padding:clamp(14px, 1.5vw, 18px); }
   .console-workspace .workspace-stat-value {
-    font-family:'Inter Variable', ui-sans-serif, sans-serif;
+    font-family:'Inter Variable', 'Sornio Gurmukhi', ui-sans-serif, sans-serif;
     font-size:clamp(1.15rem, 1.8vw, 1.55rem);
     line-height:1.25;
     letter-spacing:-.025em;
@@ -79,6 +79,35 @@
     border-end-start-radius:28px;
     background:rgb(var(--c-white));
     padding-bottom:max(24px, env(safe-area-inset-bottom));
+  }
+
+  /* Native disclosure keeps catalogue entry available without making every
+     visitor scroll through a long form before they can review the list. */
+  .console-workspace .product-add-summary {
+    display:flex;
+    min-height:44px;
+    align-items:center;
+    justify-content:space-between;
+    gap:12px;
+    border-radius:10px;
+    cursor:pointer;
+    list-style:none;
+  }
+  .console-workspace .product-add-summary::-webkit-details-marker { display:none; }
+  .console-workspace .product-add-summary::after {
+    content:'';
+    width:8px;
+    height:8px;
+    flex:0 0 auto;
+    border-right:2px solid rgb(var(--c-stone-500));
+    border-bottom:2px solid rgb(var(--c-stone-500));
+    transform:rotate(45deg);
+    transition:transform calc(180ms * var(--motion-scale)) var(--ease-settle);
+  }
+  .console-workspace .product-add-panel details[open] .product-add-summary::after { transform:rotate(225deg); }
+  .console-workspace .product-add-summary:focus-visible {
+    outline:2px solid var(--c-focus);
+    outline-offset:4px;
   }
 
   /* Native dialogs escape route transforms and make the background inert. */
@@ -105,7 +134,7 @@
     background:rgb(var(--c-white));
     box-shadow:0 24px 80px -24px rgb(var(--c-shadow) / .4);
   }
-  .workspace-dialog-panel h2 { font-family:'Inter Variable', ui-sans-serif, sans-serif; font-weight:600; letter-spacing:-.035em; }
+  .workspace-dialog-panel h2 { font-family:'Inter Variable', 'Sornio Gurmukhi', ui-sans-serif, sans-serif; font-weight:600; letter-spacing:-.035em; }
   .workspace-dialog-panel button[aria-label='Close'] { min-width:44px; min-height:44px; }
 
 }
@@ -122,4 +151,6 @@
 
 @media (prefers-reduced-motion: reduce) {
   :is(.console-workspace, .setup-page) :is(input, select, textarea, .ui-button) { transition: none; }
+  .console-workspace .product-add-summary::after { transition: none; }
 }
+html[data-motion='off'] .console-workspace .product-add-summary::after { transition: none; }

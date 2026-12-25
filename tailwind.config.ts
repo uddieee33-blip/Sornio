@@ -88,8 +88,8 @@ const config: Config = {
         violet: ramp('violet'),
       },
       fontFamily: {
-        sans: ['"Inter Variable"', 'ui-sans-serif', 'system-ui', 'sans-serif'],
-        display: ['"Space Grotesk Variable"', '"Inter Variable"', 'ui-sans-serif', 'sans-serif'],
+        sans: ['"Inter Variable"', '"Sornio Gurmukhi"', 'ui-sans-serif', 'system-ui', 'sans-serif'],
+        display: ['"Space Grotesk Variable"', '"Inter Variable"', '"Sornio Gurmukhi"', 'ui-sans-serif', 'sans-serif'],
       },
       boxShadow: {
         // Depth is a paint decision too: a light paint casts warm ink downwards

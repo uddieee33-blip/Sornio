@@ -64,6 +64,7 @@ export default function ProductsPage() {
   const detailPanelRef = useRef<HTMLDivElement>(null);
   const detailCloseRef = useRef<HTMLButtonElement>(null);
   const detailTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const addPanelRef = useRef<HTMLDetailsElement>(null);
 
   const categories = useMemo(() => Array.from(new Set(state.products.map((p) => p.category))).sort(), [state.products]);
 
@@ -75,6 +76,10 @@ export default function ProductsPage() {
    */
   const searchParams = useSearchParams();
   const scannedCode = (searchParams.get('code') ?? '').trim();
+  const openAddForm = searchParams.get('new') === '1' || Boolean(scannedCode);
+  useEffect(() => {
+    if (openAddForm && addPanelRef.current) addPanelRef.current.open = true;
+  }, [openAddForm]);
   const [appliedCode, setAppliedCode] = useState('');
   if (scannedCode && scannedCode !== appliedCode) {
     setAppliedCode(scannedCode);
@@ -267,6 +272,7 @@ export default function ProductsPage() {
             label="Register a code"
             autoFocus={false}
             onRead={(read) => {
+              if (addPanelRef.current) addPanelRef.current.open = true;
               const profile = describeCode(read.code);
               setForm((current) => ({ ...current, barcode: profile.code }));
               setMessage({
@@ -278,8 +284,14 @@ export default function ProductsPage() {
             }}
           />
         ) : null}
-        <Card className="animate-fade-up h-fit">
-          <div className="mb-5"><CardTitle icon={<PackagePlus size={17} />}>Add Item</CardTitle></div>
+        <Card className="product-add-panel animate-fade-up h-fit">
+          <details ref={addPanelRef}>
+            <summary className="product-add-summary">
+              <h2 className="flex items-center gap-2.5 font-sans text-sm font-semibold text-stone-900">
+                <PackagePlus size={17} aria-hidden="true" /> Add Item
+              </h2>
+            </summary>
+            <div className="mt-5">
           <div className="grid gap-4 md:grid-cols-2">
             <Field className="md:col-span-2">
               <FieldLabel htmlFor="new-item-name">Item Name *</FieldLabel>
@@ -373,6 +385,8 @@ export default function ProductsPage() {
           <div className="mt-5 flex justify-end">
             <Button onClick={handleSubmit}><PackagePlus size={16} /> Save item</Button>
           </div>
+            </div>
+          </details>
         </Card>
         </div>
 
@@ -431,7 +445,9 @@ export default function ProductsPage() {
             <p className="rounded-2xl bg-stone-50 p-6 text-sm text-stone-600">No items match the current search/filter.</p>
           ) : (
             <DataTable
-              caption={<>Product list</>}
+              caption="Product list"
+              minWidth={760}
+              scrollLabel="Product list"
               columns={productColumns}
               rows={productTableRows}
               rowKey={(product) => product.id}

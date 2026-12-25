@@ -353,7 +353,7 @@ export const PORTAL_BLUEPRINTS: PortalBlueprint[] = [
       actions: [
         { href: '/scan', label: 'Scan & bill', primary: true },
         { href: '/sales', label: 'Type a bill' },
-        { href: '/products', label: 'Add an item' },
+        { href: '/products?new=1', label: 'Add an item' },
         { href: '/payments', label: 'Collect pending' },
       ],
       focus: {
@@ -566,7 +566,7 @@ export const PORTAL_BLUEPRINTS: PortalBlueprint[] = [
         { href: '/scan', label: 'Scan a sale', primary: true },
         { href: '/sales', label: 'New sale' },
         { href: '/billing', label: 'Raise an invoice' },
-        { href: '/products', label: 'Add a model' },
+        { href: '/products?new=1', label: 'Add a model' },
       ],
       focus: {
         kind: 'reorder',
@@ -672,7 +672,7 @@ export const PORTAL_BLUEPRINTS: PortalBlueprint[] = [
       actions: [
         { href: '/scan', label: 'Scan & bill', primary: true },
         { href: '/sales', label: 'New sale' },
-        { href: '/products', label: 'Add a design' },
+        { href: '/products?new=1', label: 'Add a design' },
         { href: '/marketing', label: 'Plan a campaign' },
       ],
       focus: {
@@ -886,7 +886,7 @@ export const PORTAL_BLUEPRINTS: PortalBlueprint[] = [
       actions: [
         { href: '/scan', label: 'Scan a sale', primary: true },
         { href: '/sales', label: 'Record a sale' },
-        { href: '/products', label: 'Add a product' },
+        { href: '/products?new=1', label: 'Add a product' },
         { href: '/expenses', label: 'Record an expense' },
       ],
       focus: {

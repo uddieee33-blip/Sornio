@@ -1,5 +1,5 @@
 /* One account surface at every screen size. All colours follow the chosen paint. */
-.sornio-auth-page { min-height:100svh; display:flex; flex-direction:column; background:radial-gradient(ellipse at 15% 10%,rgb(var(--c-brand-100) / .55),transparent 50%),rgb(var(--c-page)); color:rgb(var(--c-stone-900)); font-family:'Inter Variable',Inter,sans-serif; }
+.sornio-auth-page { min-height:100svh; display:flex; flex-direction:column; background:radial-gradient(ellipse at 15% 10%,rgb(var(--c-brand-100) / .55),transparent 50%),rgb(var(--c-page)); color:rgb(var(--c-stone-900)); font-family:'Inter Variable','Sornio Gurmukhi',Inter,sans-serif; }
 .sornio-auth-header { min-height:88px; padding:20px 40px; display:flex; align-items:center; justify-content:space-between; gap:16px; }
 .sornio-auth-back { display:inline-flex; align-items:center; gap:9px; min-height:44px; font-size:.75rem; color:rgb(var(--c-stone-600)); }
 .sornio-auth-tools { display:flex; gap:8px; align-items:center; }

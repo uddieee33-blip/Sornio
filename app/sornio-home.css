@@ -1,5 +1,5 @@
 /* The daily home is a working surface. Real records, generous type, one clear action. */
-.sornio-home { width:100%; max-width:1440px; margin-inline:auto; padding:34px clamp(20px,3.5vw,48px) 48px; color:rgb(var(--c-stone-900)); font-family:'Inter Variable',Inter,sans-serif; }
+.sornio-home { width:100%; max-width:1440px; margin-inline:auto; padding:34px clamp(20px,3.5vw,48px) 48px; color:rgb(var(--c-stone-900)); font-family:'Inter Variable','Sornio Gurmukhi',Inter,sans-serif; }
 .sornio-home :is(a,button):focus-visible { outline:2px solid rgb(var(--c-brand-500)); outline-offset:4px; }
 .home-heading { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:24px; margin-bottom:28px; padding:28px; border:1px solid rgb(var(--c-stone-200)); border-radius:28px; background:linear-gradient(115deg,rgb(var(--c-brand-50)),rgb(var(--c-white)) 70%); }
 .home-eyebrow { margin:0 0 10px; font-size:.5625rem; font-weight:550; letter-spacing:.14em; color:rgb(var(--c-stone-500)); }

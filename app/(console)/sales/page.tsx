@@ -140,7 +140,7 @@ export default function SalesPage() {
                 <ShoppingCart size={28} className="mx-auto text-stone-600" />
                 <p className="mt-2 text-sm text-stone-600">No items on this bill yet. Tap Add line to begin.</p>
                 {sellableProducts.length === 0 ? (
-                  <Link href="/products" className="mt-3 inline-flex min-h-11 items-center rounded-xl bg-portal/10 px-4 text-sm font-semibold text-portal underline-offset-4 hover:underline">Add your first item or service <ArrowRight size={15} className="ml-2" /></Link>
+                  <Link href="/products?new=1" className="mt-3 inline-flex min-h-11 items-center rounded-xl bg-portal/10 px-4 text-sm font-semibold text-portal underline-offset-4 hover:underline">Add your first item or service <ArrowRight size={15} className="ml-2" /></Link>
                 ) : null}
               </div>
             ) : null}

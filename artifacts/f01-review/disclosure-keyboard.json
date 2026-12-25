@@ -1,0 +1,15 @@
+{
+  "url": "http://127.0.0.1:3000/products",
+  "initiallyOpen": false,
+  "isOpenAfterEnter": true,
+  "focusAfterEnter": true,
+  "isOpenAfterSpace": false,
+  "closedWithSpace": true,
+  "focusAfterSpace": true,
+  "isOpenAfterSecondSpace": true,
+  "isOpenAfterSecondEnter": false,
+  "closedWithSecondEnter": true,
+  "errors": [],
+  "consoleErrors": [],
+  "openedWithEnter": true
+}

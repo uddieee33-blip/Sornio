@@ -1,0 +1,93 @@
+{
+  "dashboardDesktop": {
+    "url": "http://127.0.0.1:3000/dashboard",
+    "width": 1440,
+    "scrollWidth": 1430,
+    "bodyScrollWidth": 1430,
+    "hasFabricatedCopy": false,
+    "sparklineCount": 0,
+    "errors": [],
+    "consoleErrors": []
+  },
+  "productsMobile": {
+    "url": "http://127.0.0.1:3000/products",
+    "width": 390,
+    "scrollWidth": 380,
+    "bodyScrollWidth": 380,
+    "summaryHeight": 44,
+    "tableMetrics": {
+      "width": 760,
+      "minWidth": "760px",
+      "scrollWidth": 760
+    },
+    "scrollRegion": {
+      "clientWidth": 314,
+      "scrollWidth": 760,
+      "tabIndex": 0,
+      "role": "region",
+      "label": "Product list"
+    },
+    "formInitiallyOpen": false,
+    "addFlow": "passed"
+  },
+  "queryFormOpen": true,
+  "keyboardAndAX": {
+    "disclosureKeyboardEvidence": "disclosure-keyboard.json",
+    "keyboardScrollLeft": 40,
+    "relevant": [
+      {
+        "role": "heading",
+        "name": "Product list"
+      },
+      {
+        "role": "region",
+        "name": "Product list"
+      },
+      {
+        "role": "DisclosureTriangle",
+        "name": "Add Item"
+      },
+      {
+        "role": "StaticText",
+        "name": "Product list"
+      },
+      {
+        "role": "table",
+        "name": "Product list"
+      },
+      {
+        "role": "heading",
+        "name": "Add Item"
+      },
+      {
+        "role": "InlineTextBox",
+        "name": "Product list"
+      },
+      {
+        "role": "StaticText",
+        "name": "Add Item"
+      },
+      {
+        "role": "StaticText",
+        "name": "Product list"
+      },
+      {
+        "role": "InlineTextBox",
+        "name": "Add Item"
+      },
+      {
+        "role": "InlineTextBox",
+        "name": "Product list"
+      }
+    ],
+    "errors": [],
+    "consoleErrors": []
+  },
+  "punjabi": {
+    "htmlLang": "pa-IN",
+    "catalogueStatus": 200,
+    "cataloguePhrases": 2741,
+    "errors": [],
+    "consoleErrors": []
+  }
+}

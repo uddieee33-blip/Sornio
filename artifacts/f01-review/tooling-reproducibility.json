@@ -1,0 +1,121 @@
+{
+  "round": "F01.1",
+  "date": "2026-12-25",
+  "scope": "Temporary, local-only Node and Chromium tooling used for synthetic browser acceptance. No package manifest, lockfile, browser binary, or extracted library was added to the repository.",
+  "node": {
+    "version": "24.24.0",
+    "package": "node-linux-x64@24.24.0",
+    "license": "MIT",
+    "tarball": "https://registry.npmjs.org/node-linux-x64/-/node-linux-x64-24.24.0.tgz",
+    "npm_shasum": "db2d1642978045b3899ad47402206fb7c5e689f2",
+    "npm_integrity": "sha512-xYN4A7XAcYxmqIBttSk7fqc+bJzsZoID7vOkRt0Q15P21Sjc9NdoOQWk94YYs8LQNaCUhN7P0Kz0quC7Q6+/TA==",
+    "install_command": "npm install --prefix /tmp/sornio-node24 --ignore-scripts --no-audit --no-fund node-linux-x64@24.24.0",
+    "binary": "/tmp/sornio-node24/node_modules/node-linux-x64/bin/node",
+    "binary_sha256": "33a44002e9325102d5c6b62ded489d780fa5de598991538bc3c83187718ce48f",
+    "wrapper_not_installed": {
+      "package": "node@24.24.0",
+      "reason": "The wrapper has a preinstall script and nested node-bin-setup@1.0.0 (ISC); the direct platform package has no scripts or dependencies and was used instead.",
+      "wrapper_npm_shasum": "1555405f512c8fd7d6ec5e704c0188a98dd659e9",
+      "node_bin_setup_npm_shasum": "f23d7379adf7050b84a621a376951ad7ad8d303b"
+    }
+  },
+  "browser_packages": [
+    {
+      "name": "playwright",
+      "version": "1.62.1",
+      "license": "Apache-2.0",
+      "tarball": "https://registry.npmjs.org/playwright/-/playwright-1.62.1.tgz",
+      "npm_shasum": "8447b6755e8aec85a3cb7207c823e3ed2fc66700",
+      "npm_integrity": "sha512-0M+L3LAD8/nm554LOla9Ayx0j0tmFZ0FBcoQ7F1VuVHpM/XpiC8RcDzBQB8W5+hA8L22THxELzeF+2WcUzvcLg==",
+      "lifecycle_scripts": []
+    },
+    {
+      "name": "playwright-core",
+      "version": "1.62.1",
+      "license": "Apache-2.0",
+      "tarball": "https://registry.npmjs.org/playwright-core/-/playwright-core-1.62.1.tgz",
+      "npm_shasum": "120f67a19181bfd183c60fa903c0d99330b56785",
+      "npm_integrity": "sha512-wPYSwEBJY9GHraISXqyqtx0na0LpO3XEX7jNDhntbex7tzUS7kLnZsOlFruFJB4Hi/rhDMjXGqHewDZ68nYZVw==",
+      "lifecycle_scripts": []
+    },
+    {
+      "name": "@sparticuz/chromium",
+      "version": "158.0.1",
+      "license": "MIT",
+      "tarball": "https://registry.npmjs.org/@sparticuz/chromium/-/chromium-158.0.1.tgz",
+      "npm_shasum": "8b870947c4407699d60b884236adcbe1ae1006d7",
+      "npm_integrity": "sha512-Dke+49EVhHZTFiaNV65V7+U0WCQMvQp1cDSs14zy5lSPu5hQgkv0Z13L9JOCfTKMGImHEhN9R/BlOugLE+G5Vw==",
+      "lifecycle_scripts": [],
+      "node_engine": "^22.17.0 || ^24.0.0 || >=26.0.0"
+    },
+    {
+      "name": "modern-tar",
+      "version": "0.8.7",
+      "license": "MIT",
+      "tarball": "https://registry.npmjs.org/modern-tar/-/modern-tar-0.8.7.tgz",
+      "npm_shasum": "17851bd0bd3999c1a41ac1625e98ac8faef5ff6e",
+      "npm_integrity": "sha512-q17gyzLiCw2wf/Rcl5c3EA5ynB2hOHb5+qMpbaILOQBaTiBx9bumfXC5sMk0wQrVoLtlBhW77dJTnLArlczsGg==",
+      "lifecycle_scripts": []
+    }
+  ],
+  "browser_install_command": "npm install --prefix /tmp/sornio-browser --ignore-scripts --no-audit --no-fund playwright@1.62.1 @sparticuz/chromium@158.0.1",
+  "chromium": {
+    "package_version": "158.0.1",
+    "binary_version": "158.0.8127.0",
+    "executable": "/tmp/chromium",
+    "binary_sha256": "78af8b346e62fd075f14f898754c867a217302095cac0efb5560f9307aff3121",
+    "archives": {
+      "chromium.br": {
+        "bytes": 73658809,
+        "sha256": "64a15a53ae7d64f6f55ac556325d14f46eca29da82756eaec13d20f2f2b6fae7"
+      },
+      "al2023.tar.br": {
+        "bytes": 1235946,
+        "sha256": "e0eedb1b7327d0120ebaf05d1ce8a4670afb29af873da68263b9f6471c38804b"
+      },
+      "fonts.tar.br": {
+        "bytes": 183353,
+        "sha256": "1110dd17583608e95d7d735712bfdeebf63dcc77b683a0288e84efaa932cf0a8"
+      },
+      "swiftshader.tar.br": {
+        "bytes": 1399293,
+        "sha256": "ce913ed47e3c23267cf188dc56d0e6833190815f5e43598a02cb3d3a3150459e"
+      }
+    },
+    "extraction_command": "AWS_EXECUTION_ENV=AWS_Lambda_nodejs22.x LD_LIBRARY_PATH=/tmp/al2023/lib /tmp/sornio-node24/node_modules/node-linux-x64/bin/node --input-type=module -e \"import Chromium from '/tmp/sornio-browser/node_modules/@sparticuz/chromium/build/index.js'; console.log(await Chromium.executablePath())\"",
+    "version_command": "LD_LIBRARY_PATH=/tmp/al2023/lib /tmp/chromium --version",
+    "observed_executable_path": "/tmp/chromium",
+    "observed_version": "Chromium 158.0.8127.0",
+    "launch_environment": {
+      "AWS_EXECUTION_ENV": "AWS_Lambda_nodejs22.x",
+      "LD_LIBRARY_PATH": "/tmp/al2023/lib",
+      "NODE_PATH": "/tmp/sornio-browser/node_modules",
+      "SORNIO_CHROMIUM_EXECUTABLE": "/tmp/chromium",
+      "browser_args": [
+        "--no-sandbox",
+        "--disable-dev-shm-usage",
+        "--no-zygote"
+      ]
+    },
+    "acceptance_command_template": "DUKAANOS_SESSION_SECRET=\"$SORNIO_LOCAL_TEST_SECRET\" NODE_PATH=/tmp/sornio-browser/node_modules SORNIO_CHROMIUM_EXECUTABLE=/tmp/chromium LD_LIBRARY_PATH=/tmp/al2023/lib SORNIO_SCREENSHOTS=/tmp/sornio-f01-screenshots SORNIO_TEST_ORIGIN=http://127.0.0.1:3000 NEXT_TELEMETRY_DISABLED=1 /tmp/sornio-node24/node_modules/node-linux-x64/bin/node scripts/verify-workspace-browser.cjs --local-workspace"
+  },
+  "license_and_security_audit": {
+    "install_flag": "--ignore-scripts",
+    "lifecycle_scripts_found": [],
+    "wrapper_license_notices": [
+      "node-linux-x64: MIT",
+      "playwright and playwright-core: Apache-2.0 with NOTICE/ThirdPartyNotices.txt",
+      "@sparticuz/chromium: MIT with copyright 2018 Alix Axel and 2022 Kyle McNally",
+      "modern-tar: MIT with copyright 2025 Ayuhito"
+    ],
+    "optional_fsevents_installed_on_linux": false,
+    "network_or_secret_behavior": "The acceptance runner uses only an isolated loopback origin and a caller-supplied local test secret. No hosted account or production database was used.",
+    "sandbox_boundary": "The local runner uses --no-sandbox and --no-zygote for this serverless-style binary. This is not a hardened production browser configuration.",
+    "redistribution_limit": "Wrapper package license notices were inspected, but bundled Chromium and all third-party library/font licenses were not fully cleared for redistribution. The binary and extracted libraries remain temporary and are not committed."
+  },
+  "limitations": [
+    "The npm registry integrity values identify the downloaded packages; there was no temporary npm lockfile to commit.",
+    "The AWS_EXECUTION_ENV value is a local extraction compatibility selector, not a deployment configuration recommendation.",
+    "No additional browser or skill package was installed during the final audit."
+  ]
+}

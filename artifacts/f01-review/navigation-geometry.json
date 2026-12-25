@@ -1,0 +1,550 @@
+{
+  "320": {
+    "initial": {
+      "label": "initial",
+      "viewport": {
+        "width": 320,
+        "height": 900
+      },
+      "scrollY": 0,
+      "scrollHeight": 1350,
+      "documentWidth": 310,
+      "header": {
+        "top": 0,
+        "bottom": 67,
+        "left": 0,
+        "right": 310,
+        "width": 310,
+        "height": 67
+      },
+      "nav": {
+        "top": 822,
+        "bottom": 890,
+        "left": 12,
+        "right": 298,
+        "width": 286,
+        "height": 68
+      },
+      "main": {
+        "top": 67,
+        "bottom": 1349.9375,
+        "left": 0,
+        "right": 310,
+        "width": 310,
+        "height": 1282.9375
+      },
+      "lastVisibleCandidateBottom": 1265.9375,
+      "bottomNavClearance": -443.9375,
+      "candidates": [
+        {
+          "tag": "DIV",
+          "cls": "console-route-enter",
+          "text": "CatalogProducts & ServicesCreate your own items once — they power Sale",
+          "top": 67,
+          "bottom": 1265.9375,
+          "left": 0,
+          "right": 310,
+          "width": 310,
+          "height": 1198.9375
+        },
+        {
+          "tag": "DIV",
+          "cls": "",
+          "text": "CatalogProducts & ServicesCreate your own items once — they power Sale",
+          "top": 67,
+          "bottom": 1265.9375,
+          "left": 0,
+          "right": 310,
+          "width": 310,
+          "height": 1198.9375
+        },
+        {
+          "tag": "DIV",
+          "cls": "p-4 sm:p-6 md:p-8",
+          "text": "CatalogProducts & ServicesCreate your own items once — they power Sale",
+          "top": 67,
+          "bottom": 1265.9375,
+          "left": 0,
+          "right": 310,
+          "width": 310,
+          "height": 1198.9375
+        },
+        {
+          "tag": "DIV",
+          "cls": "grid gap-6 2xl:grid-cols-[0.9fr_1.1fr]",
+          "text": "Register a codeScan, or type the number printed under the bars. Hardwa",
+          "top": 267.5625,
+          "bottom": 1249.9375,
+          "left": 16,
+          "right": 294,
+          "width": 278,
+          "height": 982.375
+        },
+        {
+          "tag": "DIV",
+          "cls": "surface-card min-w-0 rounded-xl bg-white ring-1 ring-stone-200 shadow-card  p-4 md:p-5 animate-fade-",
+          "text": "Product list Import CSVAll categoriesPantryAny statusActiveInactiveSor",
+          "top": 801.4375,
+          "bottom": 1249.9375,
+          "left": 16,
+          "right": 296,
+          "width": 280,
+          "height": 448.5
+        },
+        {
+          "tag": "DIV",
+          "cls": "overflow-x-auto rounded-xl border border-stone-200 bg-white",
+          "text": "Product listItemCategoryPriceCostMarginStockStatusF01 Review RiceProdu",
+          "top": 1093.4375,
+          "bottom": 1233.9375,
+          "left": 32,
+          "right": 280,
+          "width": 248,
+          "height": 140.5
+        },
+        {
+          "tag": "TABLE",
+          "cls": "min-w-full border-collapse text-left text-[13px] ",
+          "text": "Product listItemCategoryPriceCostMarginStockStatusF01 Review RiceProdu",
+          "top": 1094.4375,
+          "bottom": 1232.9375,
+          "left": 33,
+          "right": 793,
+          "width": 760,
+          "height": 138.5
+        },
+        {
+          "tag": "TBODY",
+          "cls": "",
+          "text": "F01 Review RiceProductno code — cannot be scanned yetPantry₹125.00₹80.",
+          "top": 1131.4375,
+          "bottom": 1232.9375,
+          "left": 33,
+          "right": 793,
+          "width": 760,
+          "height": 101.5
+        }
+      ]
+    },
+    "bottom": {
+      "label": "bottom",
+      "viewport": {
+        "width": 320,
+        "height": 900
+      },
+      "scrollY": 450,
+      "scrollHeight": 1350,
+      "documentWidth": 310,
+      "header": {
+        "top": 0,
+        "bottom": 67,
+        "left": 0,
+        "right": 310,
+        "width": 310,
+        "height": 67
+      },
+      "nav": {
+        "top": 822,
+        "bottom": 890,
+        "left": 12,
+        "right": 298,
+        "width": 286,
+        "height": 68
+      },
+      "main": {
+        "top": -383,
+        "bottom": 899.9375,
+        "left": 0,
+        "right": 310,
+        "width": 310,
+        "height": 1282.9375
+      },
+      "lastVisibleCandidateBottom": 815.9375,
+      "bottomNavClearance": 6.0625,
+      "candidates": [
+        {
+          "tag": "DIV",
+          "cls": "console-route-enter",
+          "text": "CatalogProducts & ServicesCreate your own items once — they power Sale",
+          "top": -383,
+          "bottom": 815.9375,
+          "left": 0,
+          "right": 310,
+          "width": 310,
+          "height": 1198.9375
+        },
+        {
+          "tag": "DIV",
+          "cls": "",
+          "text": "CatalogProducts & ServicesCreate your own items once — they power Sale",
+          "top": -383,
+          "bottom": 815.9375,
+          "left": 0,
+          "right": 310,
+          "width": 310,
+          "height": 1198.9375
+        },
+        {
+          "tag": "DIV",
+          "cls": "p-4 sm:p-6 md:p-8",
+          "text": "CatalogProducts & ServicesCreate your own items once — they power Sale",
+          "top": -383,
+          "bottom": 815.9375,
+          "left": 0,
+          "right": 310,
+          "width": 310,
+          "height": 1198.9375
+        },
+        {
+          "tag": "DIV",
+          "cls": "grid gap-6 2xl:grid-cols-[0.9fr_1.1fr]",
+          "text": "Register a codeScan, or type the number printed under the bars. Hardwa",
+          "top": -182.4375,
+          "bottom": 799.9375,
+          "left": 16,
+          "right": 294,
+          "width": 278,
+          "height": 982.375
+        },
+        {
+          "tag": "DIV",
+          "cls": "surface-card min-w-0 rounded-xl bg-white ring-1 ring-stone-200 shadow-card  p-4 md:p-5 animate-fade-",
+          "text": "Product list Import CSVAll categoriesPantryAny statusActiveInactiveSor",
+          "top": 351.4375,
+          "bottom": 799.9375,
+          "left": 16,
+          "right": 296,
+          "width": 280,
+          "height": 448.5
+        },
+        {
+          "tag": "DIV",
+          "cls": "overflow-x-auto rounded-xl border border-stone-200 bg-white",
+          "text": "Product listItemCategoryPriceCostMarginStockStatusF01 Review RiceProdu",
+          "top": 643.4375,
+          "bottom": 783.9375,
+          "left": 32,
+          "right": 280,
+          "width": 248,
+          "height": 140.5
+        },
+        {
+          "tag": "TABLE",
+          "cls": "min-w-full border-collapse text-left text-[13px] ",
+          "text": "Product listItemCategoryPriceCostMarginStockStatusF01 Review RiceProdu",
+          "top": 644.4375,
+          "bottom": 782.9375,
+          "left": 33,
+          "right": 793,
+          "width": 760,
+          "height": 138.5
+        },
+        {
+          "tag": "TBODY",
+          "cls": "",
+          "text": "F01 Review RiceProductno code — cannot be scanned yetPantry₹125.00₹80.",
+          "top": 681.4375,
+          "bottom": 782.9375,
+          "left": 33,
+          "right": 793,
+          "width": 760,
+          "height": 101.5
+        }
+      ]
+    },
+    "focusImport": {
+      "top": 417.4375,
+      "bottom": 459.4375,
+      "headerBottom": 67,
+      "navTop": 822,
+      "clearOfHeader": true,
+      "clearOfFooter": true,
+      "active": true
+    },
+    "focusTable": {
+      "top": 643.4375,
+      "bottom": 783.9375,
+      "headerBottom": 67,
+      "navTop": 822,
+      "clearOfHeader": true,
+      "clearOfFooter": true,
+      "active": true
+    },
+    "errors": [],
+    "consoleErrors": []
+  },
+  "390": {
+    "initial": {
+      "label": "initial",
+      "viewport": {
+        "width": 390,
+        "height": 900
+      },
+      "scrollY": 0,
+      "scrollHeight": 1253,
+      "documentWidth": 380,
+      "header": {
+        "top": 0,
+        "bottom": 67,
+        "left": 0,
+        "right": 380,
+        "width": 380,
+        "height": 67
+      },
+      "nav": {
+        "top": 822,
+        "bottom": 890,
+        "left": 12,
+        "right": 368,
+        "width": 356,
+        "height": 68
+      },
+      "main": {
+        "top": 67,
+        "bottom": 1252.5625,
+        "left": 0,
+        "right": 380,
+        "width": 380,
+        "height": 1185.5625
+      },
+      "lastVisibleCandidateBottom": 1168.5625,
+      "bottomNavClearance": -346.5625,
+      "candidates": [
+        {
+          "tag": "DIV",
+          "cls": "console-route-enter",
+          "text": "CatalogProducts & ServicesCreate your own items once — they power Sale",
+          "top": 67,
+          "bottom": 1168.5625,
+          "left": 0,
+          "right": 380,
+          "width": 380,
+          "height": 1101.5625
+        },
+        {
+          "tag": "DIV",
+          "cls": "",
+          "text": "CatalogProducts & ServicesCreate your own items once — they power Sale",
+          "top": 67,
+          "bottom": 1168.5625,
+          "left": 0,
+          "right": 380,
+          "width": 380,
+          "height": 1101.5625
+        },
+        {
+          "tag": "DIV",
+          "cls": "p-4 sm:p-6 md:p-8",
+          "text": "CatalogProducts & ServicesCreate your own items once — they power Sale",
+          "top": 67,
+          "bottom": 1168.5625,
+          "left": 0,
+          "right": 380,
+          "width": 380,
+          "height": 1101.5625
+        },
+        {
+          "tag": "DIV",
+          "cls": "grid gap-6 2xl:grid-cols-[0.9fr_1.1fr]",
+          "text": "Register a codeScan, or type the number printed under the bars. Hardwa",
+          "top": 246.4375,
+          "bottom": 1152.5625,
+          "left": 16,
+          "right": 364,
+          "width": 348,
+          "height": 906.125
+        },
+        {
+          "tag": "DIV",
+          "cls": "surface-card min-w-0 rounded-xl bg-white ring-1 ring-stone-200 shadow-card  p-4 md:p-5 animate-fade-",
+          "text": "Product list Import CSVAll categoriesPantryAny statusActiveInactiveSor",
+          "top": 704.0625,
+          "bottom": 1152.5625,
+          "left": 16,
+          "right": 364,
+          "width": 348,
+          "height": 448.5
+        },
+        {
+          "tag": "DIV",
+          "cls": "overflow-x-auto rounded-xl border border-stone-200 bg-white",
+          "text": "Product listItemCategoryPriceCostMarginStockStatusF01 Review RiceProdu",
+          "top": 996.0625,
+          "bottom": 1136.5625,
+          "left": 32,
+          "right": 348,
+          "width": 316,
+          "height": 140.5
+        },
+        {
+          "tag": "TABLE",
+          "cls": "min-w-full border-collapse text-left text-[13px] ",
+          "text": "Product listItemCategoryPriceCostMarginStockStatusF01 Review RiceProdu",
+          "top": 997.0625,
+          "bottom": 1135.5625,
+          "left": 33,
+          "right": 793,
+          "width": 760,
+          "height": 138.5
+        },
+        {
+          "tag": "TBODY",
+          "cls": "",
+          "text": "F01 Review RiceProductno code — cannot be scanned yetPantry₹125.00₹80.",
+          "top": 1034.0625,
+          "bottom": 1135.5625,
+          "left": 33,
+          "right": 793,
+          "width": 760,
+          "height": 101.5
+        }
+      ]
+    },
+    "bottom": {
+      "label": "bottom",
+      "viewport": {
+        "width": 390,
+        "height": 900
+      },
+      "scrollY": 353,
+      "scrollHeight": 1253,
+      "documentWidth": 380,
+      "header": {
+        "top": 0,
+        "bottom": 67,
+        "left": 0,
+        "right": 380,
+        "width": 380,
+        "height": 67
+      },
+      "nav": {
+        "top": 822,
+        "bottom": 890,
+        "left": 12,
+        "right": 368,
+        "width": 356,
+        "height": 68
+      },
+      "main": {
+        "top": -286,
+        "bottom": 899.5625,
+        "left": 0,
+        "right": 380,
+        "width": 380,
+        "height": 1185.5625
+      },
+      "lastVisibleCandidateBottom": 815.5625,
+      "bottomNavClearance": 6.4375,
+      "candidates": [
+        {
+          "tag": "DIV",
+          "cls": "console-route-enter",
+          "text": "CatalogProducts & ServicesCreate your own items once — they power Sale",
+          "top": -286,
+          "bottom": 815.5625,
+          "left": 0,
+          "right": 380,
+          "width": 380,
+          "height": 1101.5625
+        },
+        {
+          "tag": "DIV",
+          "cls": "",
+          "text": "CatalogProducts & ServicesCreate your own items once — they power Sale",
+          "top": -286,
+          "bottom": 815.5625,
+          "left": 0,
+          "right": 380,
+          "width": 380,
+          "height": 1101.5625
+        },
+        {
+          "tag": "DIV",
+          "cls": "p-4 sm:p-6 md:p-8",
+          "text": "CatalogProducts & ServicesCreate your own items once — they power Sale",
+          "top": -286,
+          "bottom": 815.5625,
+          "left": 0,
+          "right": 380,
+          "width": 380,
+          "height": 1101.5625
+        },
+        {
+          "tag": "DIV",
+          "cls": "grid gap-6 2xl:grid-cols-[0.9fr_1.1fr]",
+          "text": "Register a codeScan, or type the number printed under the bars. Hardwa",
+          "top": -106.5625,
+          "bottom": 799.5625,
+          "left": 16,
+          "right": 364,
+          "width": 348,
+          "height": 906.125
+        },
+        {
+          "tag": "DIV",
+          "cls": "surface-card min-w-0 rounded-xl bg-white ring-1 ring-stone-200 shadow-card  p-4 md:p-5 animate-fade-",
+          "text": "Product list Import CSVAll categoriesPantryAny statusActiveInactiveSor",
+          "top": 351.0625,
+          "bottom": 799.5625,
+          "left": 16,
+          "right": 364,
+          "width": 348,
+          "height": 448.5
+        },
+        {
+          "tag": "DIV",
+          "cls": "overflow-x-auto rounded-xl border border-stone-200 bg-white",
+          "text": "Product listItemCategoryPriceCostMarginStockStatusF01 Review RiceProdu",
+          "top": 643.0625,
+          "bottom": 783.5625,
+          "left": 32,
+          "right": 348,
+          "width": 316,
+          "height": 140.5
+        },
+        {
+          "tag": "TABLE",
+          "cls": "min-w-full border-collapse text-left text-[13px] ",
+          "text": "Product listItemCategoryPriceCostMarginStockStatusF01 Review RiceProdu",
+          "top": 644.0625,
+          "bottom": 782.5625,
+          "left": 33,
+          "right": 793,
+          "width": 760,
+          "height": 138.5
+        },
+        {
+          "tag": "TBODY",
+          "cls": "",
+          "text": "F01 Review RiceProductno code — cannot be scanned yetPantry₹125.00₹80.",
+          "top": 681.0625,
+          "bottom": 782.5625,
+          "left": 33,
+          "right": 793,
+          "width": 760,
+          "height": 101.5
+        }
+      ]
+    },
+    "focusImport": {
+      "top": 417.0625,
+      "bottom": 459.0625,
+      "headerBottom": 67,
+      "navTop": 822,
+      "clearOfHeader": true,
+      "clearOfFooter": true,
+      "active": true
+    },
+    "focusTable": {
+      "top": 643.0625,
+      "bottom": 783.5625,
+      "headerBottom": 67,
+      "navTop": 822,
+      "clearOfHeader": true,
+      "clearOfFooter": true,
+      "active": true
+    },
+    "errors": [],
+    "consoleErrors": []
+  }
+}

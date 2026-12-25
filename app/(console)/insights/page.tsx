@@ -7,13 +7,11 @@ import { Brain, Gauge, Lightbulb, Rocket, TrendingDown, TrendingUp, Zap } from '
 import { Card, CardTitle } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
 import { Ring } from '@/components/ui/Ring';
-import { Sparkline } from '@/components/ui/Sparkline';
 import { formatCurrency } from '@/lib/business-data';
 import { toBusinessSnapshot } from '@/lib/models/business';
 import { AiInsightsEngine } from '@/lib/services/ai-insights';
 import { useDukaanStore, useFinancialSnapshot } from '@/lib/store';
 import { usePortal } from '@/lib/portals/portal-provider';
-import { trendSeries } from '@/lib/trend';
 
 const insightTones: Record<string, { badge: 'sky' | 'red' | 'amber' | 'emerald'; label: string }> = {
   trend: { badge: 'sky', label: 'Trend' },
@@ -102,12 +100,12 @@ export default function InsightsPage() {
               <div className="rounded-2xl bg-stone-50 p-4 ring-1 ring-inset ring-stone-200">
                 <p className="text-xs font-medium text-stone-600">Revenue</p>
                 <p className="mt-1 font-display text-lg font-bold text-stone-900 tabular-nums">{formatCurrency(snapshot.totalRevenue)}</p>
-                <Sparkline data={trendSeries(snapshot.totalRevenue, 8, 0.2, 5)} width={140} height={30} stroke="#287347" fill="rgba(40,115,71,0.12)" />
+                <p className="mt-3 text-xs text-stone-600">Live from the ledger</p>
               </div>
               <div className="rounded-2xl bg-stone-50 p-4 ring-1 ring-inset ring-stone-200">
                 <p className="text-xs font-medium text-stone-600">Pending payments</p>
                 <p className="mt-1 font-display text-lg font-bold text-stone-900 tabular-nums">{formatCurrency(snapshot.pendingPayments)}</p>
-                <Sparkline data={trendSeries(Math.max(snapshot.pendingPayments, 1), 8, 0.3, 6)} width={140} height={30} stroke="#a16c1c" fill="rgba(161,108,28,0.12)" />
+                <p className="mt-3 text-xs text-stone-600">Unpaid invoices</p>
               </div>
             </div>
           </Card>

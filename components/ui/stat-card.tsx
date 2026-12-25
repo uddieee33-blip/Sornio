@@ -65,7 +65,7 @@ type StatCardProps = {
   icon?: LucideIcon;
   tone?: StatTone;
   delta?: string;
-  deltaTone?: 'up' | 'down';
+  deltaTone?: 'up' | 'down' | 'neutral';
   spark?: number[];
   /** The raw figure behind `value`. Supply it with `format` to make it count. */
   numeric?: number;
@@ -134,12 +134,13 @@ export function StatCard({
         )}
       </div>
 
+      {delta || (spark && spark.length > 1) ? (
       <div className="mt-3 flex h-9 items-end justify-between gap-3">
         {delta ? (
           <span
-            className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold ring-1 ring-inset ${deltaTone === 'up' ? 'bg-emerald-500/10 text-emerald-700 ring-emerald-500/20' : 'bg-red-500/10 text-red-700 ring-red-500/20'}`}
+            className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold ring-1 ring-inset ${deltaTone === 'up' ? 'bg-emerald-500/10 text-emerald-700 ring-emerald-500/20' : deltaTone === 'down' ? 'bg-red-500/10 text-red-700 ring-red-500/20' : 'bg-stone-100 text-stone-600 ring-stone-200'}`}
           >
-            {deltaTone === 'up' ? '▲' : '▼'} {delta}
+            {deltaTone === 'up' ? '▲ ' : deltaTone === 'down' ? '▼ ' : ''}{delta}
           </span>
         ) : (
           <span />
@@ -148,6 +149,7 @@ export function StatCard({
           <Sparkline data={spark} width={104} height={34} stroke={sparkTones[tone]} fill={fillTones[tone]} />
         ) : null}
       </div>
+      ) : null}
     </div>
   );
 }
