@@ -62,7 +62,7 @@ const PROTECTED_TERMS = [
   'Sornio',
   'DukaanOS',
   'WhatsApp',
-  'Supabase',
+  'Neon',
   'WebAuthn',
   'PBKDF2',
   'Content-Security-Policy',

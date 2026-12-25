@@ -50,6 +50,7 @@ export type PaymentInstructions = {
 
 export type PlanResponse = {
   ok: boolean;
+  code?: string;
   error?: string;
   record?: PlanRecord | null;
   payment?: PaymentInstructions;
@@ -95,12 +96,18 @@ export async function postPlan(action: PlanAction): Promise<PlanResponse> {
       body: JSON.stringify(action),
     });
     const payload = (await response.json().catch(() => ({}))) as {
+      code?: unknown;
       error?: string;
       record?: unknown;
       payment?: PaymentInstructions;
     };
     if (!response.ok) {
-      return { ok: false, error: payload.error ?? `That could not be saved (${response.status}).`, payment: payload.payment };
+      return {
+        ok: false,
+        code: typeof payload.code === 'string' ? payload.code : undefined,
+        error: payload.error ?? `That could not be saved (${response.status}).`,
+        payment: payload.payment,
+      };
     }
     return { ok: true, record: normalizeRecord(payload.record), payment: payload.payment };
   };

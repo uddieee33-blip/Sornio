@@ -3,8 +3,7 @@
 /**
  * The browser's half of profile persistence — two calls, both to `/api/profile`.
  *
- * Deliberately *not* a direct Supabase call, even though `lib/supabase/client.ts`
- * is right there. The endpoint resolves the tenant from the session, validates
+ * The browser uses a same-origin API. The endpoint resolves the tenant from the session, validates
  * the payload with an allow-list, and derives `setup_complete` itself; a browser
  * that wrote the row directly would be trusted with all three, and the tenant id
  * would come from `localStorage` — a value any script on the page can rewrite.
@@ -18,7 +17,7 @@
 import { CSRF_COOKIE, CSRF_HEADER } from '@/lib/security/csrf';
 import { snapshotFromRow, type ProfileSnapshot } from './profile';
 
-export type ProfileMode = 'local' | 'supabase';
+export type ProfileMode = 'local' | 'neon';
 
 export type ProfileReadResult = {
   ok: boolean;
@@ -30,6 +29,8 @@ export type ProfileReadResult = {
 export type ProfileWriteResult = {
   ok: boolean;
   mode?: ProfileMode;
+  code?: string;
+  status?: number;
   error?: string;
 };
 
@@ -41,13 +42,14 @@ function readCookie(name: string): string | null {
 
 type WireResponse = {
   ok?: unknown;
+  code?: unknown;
   mode?: unknown;
   profile?: unknown;
   error?: unknown;
 };
 
-function modeOf(payload: WireResponse): ProfileMode {
-  return payload.mode === 'local' ? 'local' : 'supabase';
+function modeOf(payload: WireResponse): ProfileMode | undefined {
+  return payload.mode === 'local' || payload.mode === 'neon' ? payload.mode : undefined;
 }
 
 /** GET, with no credentials of its own — the session cookie is the credential. */
@@ -89,6 +91,8 @@ async function write(snapshot: ProfileSnapshot, token: string | null): Promise<P
     return {
       ok: false,
       mode: modeOf(payload),
+      code: typeof payload.code === 'string' ? payload.code : undefined,
+      status: response.status,
       error: typeof payload.error === 'string' ? payload.error : `Profile could not be saved (${response.status}).`,
     };
   }
@@ -128,11 +132,10 @@ export async function saveStoredProfile(snapshot: ProfileSnapshot): Promise<Prof
       token = readCookie(CSRF_COOKIE);
     }
     const result = await write(snapshot, token);
-    if (!result.ok) {
-      // Same single retry as `lib/portals/sync.ts`: the token rotates on any
-      // response, so the first attempt can fail on a stale token rather than on
-      // the profile. One retry costs a request; a false "could not save" costs
-      // the owner's trust in the save button.
+    if (!result.ok && result.status === 403 && !result.code) {
+      // The edge uses an un-coded 403 for a double-submit refusal. Refresh and
+      // retry only that case: a server refusal such as `step-up-required` is
+      // not a stale CSRF value and must reach the password-confirmation UI.
       await fetch('/api/profile', { credentials: 'same-origin', cache: 'no-store' }).catch(() => null);
       return write(snapshot, readCookie(CSRF_COOKIE));
     }

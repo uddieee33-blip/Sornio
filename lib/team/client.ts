@@ -32,7 +32,7 @@ export type TeamState =
   | { ok: true; state: 'local'; message: string }
   | { ok: true; state: 'unscoped'; message: string }
   | { ok: true; state: 'readonly'; role: Role; roleLabel: string }
-  | { ok: true; state: 'ready'; business: { name: string | null }; members: TeamMember[]; invites: TeamInvite[] }
+  | { ok: true; state: 'ready'; business: { name: string | null }; members: TeamMember[]; invites: TeamInvite[]; canManageExisting: boolean; canInvite: boolean }
   | { ok: false; error: string };
 
 export type MintedInvite = { id: string; code: string; role: Role; roleLabel: string; label: string | null; expiresAt: string };
@@ -80,16 +80,16 @@ async function send(path: string, body: unknown): Promise<Response | null> {
   }
 }
 
-async function submit<T>(path: string, body: unknown, fallback: string): Promise<T & { ok: boolean; error?: string }> {
+async function submit<T>(path: string, body: unknown, fallback: string): Promise<T & { ok: boolean; code?: string; error?: string }> {
   const response = await send(path, body);
-  if (!response) return { ok: false, error: 'Could not reach the server. Check your connection and try again.' } as T & { ok: boolean; error?: string };
+  if (!response) return { ok: false, error: 'Could not reach the server. Check your connection and try again.' } as T & { ok: boolean; code?: string; error?: string };
   let payload: unknown = null;
   try {
     payload = await response.json();
   } catch {
     payload = null;
   }
-  const result = (payload ?? {}) as T & { ok: boolean; error?: string };
+  const result = (payload ?? {}) as T & { ok: boolean; code?: string; error?: string };
   if (!result.error && !response.ok && !result.ok) result.error = fallback;
   return result;
 }

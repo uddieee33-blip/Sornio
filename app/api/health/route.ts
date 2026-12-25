@@ -1,9 +1,10 @@
+import { isNeonHosted } from '@/lib/neon/config';
 /**
  * `GET /api/health` — what this deployment is actually configured with.
  *
  * Every setting in Sornio that matters is a server-side environment variable:
  * the platform's own UPI id, the two secrets that sign sessions and activation
- * codes, the Supabase keys. That is deliberate — a value a browser can rewrite
+ * codes, the Neon keys. That is deliberate — a value a browser can rewrite
  * is a value anybody can rewrite — but it leaves the owner of a fresh install
  * staring at a payment screen that says "not configured" with nowhere to look.
  * This endpoint is that "somewhere": the console's Settings page reads it and
@@ -12,7 +13,7 @@
  * The rules this endpoint follows, in order of importance:
  *
  *   1. **No secret value is ever returned.** A public setting (a UPI id, a
- *      WhatsApp number, a Supabase URL — all of which customers already see) is
+ *      WhatsApp number, a public hostname — all of which customers already see) is
  *      reported as set, and shown only to help the owner spot their own typo. A
  *      server secret is reported as set or missing, plus its length. Never the
  *      value, never a hash of it, never a prefix.
@@ -22,7 +23,7 @@
  *      about any business.
  *   3. **A malformed value is reported as malformed.** "Set but wrong" is the
  *      failure that wastes an owner's afternoon, so the format checks here are
- *      the same ones the runtime uses (`isValidUpiId`, the Supabase validator,
+ *      the same ones the runtime uses (`isValidUpiId`, the hosted configuration validator,
  *      the activation secret's minimum length).
  *
  * The response is a plain report: `problems` is written to be read out loud, and
@@ -32,7 +33,6 @@
 import { NextResponse } from 'next/server';
 
 import { isActivationConfigured } from '@/lib/plans';
-import { isSupabaseConfigured } from '@/lib/supabase/config';
 import { resolvePosture } from '@/lib/security/headers';
 import { SESSION_SECRET_MIN_LENGTH as SECRET_MIN_LENGTH, sessionSecretState } from '@/lib/security/session';
 import { isValidUpiId } from '@/lib/upi';
@@ -83,7 +83,7 @@ export async function GET() {
   const plansUpiValid = isValidUpiId(plansUpi);
   const payeeName = (process.env.NEXT_PUBLIC_PLANS_PAYEE_NAME ?? '').trim();
   const support = (process.env.NEXT_PUBLIC_SUPPORT_WHATSAPP ?? '').trim();
-  const supabaseConfigured = isSupabaseConfigured();
+  const neonHosted = isNeonHosted();
   const sessionSecret = (process.env.DUKAANOS_SESSION_SECRET ?? '').trim();
   const activationSecret = (process.env.DUKAANOS_ACTIVATION_SECRET ?? '').trim();
 
@@ -143,21 +143,8 @@ export async function GET() {
       activationSecret,
       'Server-only, so nobody can mint their own plan no matter what they change in devtools. With it unset, activation is disabled rather than guessable.',
       'Local installations need this for legacy signed activation codes.',
-    ), required: !supabaseConfigured, configured: supabaseConfigured || isActivationConfigured(),
-      detail: supabaseConfigured ? 'Hosted activation uses business-bound database keys; the legacy signing secret is not needed.' : null },
-    {
-      key: 'NEXT_PUBLIC_SUPABASE_URL + NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY',
-      label: 'Where the books are duplicated, and who may read them',
-      scope: 'public',
-      required: false,
-      configured: supabaseConfigured,
-      detail: supabaseConfigured
-        ? 'Configured. The console syncs to your Supabase project, and the schema’s row-level security decides who may read which business.'
-        : 'Not configured, so the console runs fully local-first: every record stays on this device, encrypted at rest, and nothing is sent anywhere. That is a legitimate way to run a shop — it just means one device, no second counter, and no server-side backup.',
-      surface: 'Settings shows “Local demo mode”; the top bar offers no sync.',
-      hint: 'Turns the local-first console into a multi-device one, with server-side tenants and backups (apply supabase/schema.sql first).',
-      format: 'https://<project>.supabase.co and the anon/publishable key',
-    },
+    ), required: !neonHosted, configured: neonHosted || isActivationConfigured(),
+      detail: neonHosted ? 'Hosted activation uses business-bound database keys.' : null },
   ];
 
   const problems: string[] = [];
@@ -177,19 +164,29 @@ export async function GET() {
       'DUKAANOS_SESSION_SECRET is not set, so this deployment cannot open or verify sessions: sign-in, account creation and password recovery all stop at a configuration error until it is. Generate one with openssl rand -hex 32 and set it in the host’s environment — on Vercel, Settings → Environment Variables, checked for Production and Preview both — then redeploy.',
     );
   }
-  if (!supabaseConfigured && !isActivationConfigured()) {
+  if (!neonHosted && !isActivationConfigured()) {
     problems.push(
       activationSecret.length === 0
         ? 'DUKAANOS_ACTIVATION_SECRET is not set, so activation is disabled: an owner can pay but you cannot switch their plan on. Set it to start selling.'
         : 'DUKAANOS_ACTIVATION_SECRET is shorter than 32 characters, so activation is refused. Generate one with openssl rand -hex 32.',
     );
   }
-  if (!supabaseConfigured) {
+  if (!neonHosted) {
     problems.push(
-      'Supabase is not configured, so this console is running local-first: records stay on this device only, and there is no server-side backup.',
+      'This is a local development demo: records stay on this device only, and there is no server-side backup.',
     );
   }
 
+  if (neonHosted) {
+    vars.push(secretStatus('NEON_AUTH_COOKIE_SECRET', 'Neon Auth session cookie secret',
+      process.env.NEON_AUTH_COOKIE_SECRET ?? '', 'Server-only.', 'Required for hosted identity.'));
+    vars.push({ key: 'NEON_AUTH_BASE_URL + NEON_DATABASE_URL', label: 'Neon hosted connection',
+      scope: 'server', required: true, configured: Boolean(process.env.NEON_AUTH_BASE_URL && process.env.NEON_DATABASE_URL),
+      detail: 'Configuration presence only; live connectivity is not asserted.',
+      surface: 'Hosted sign-in and reads fail closed if unavailable.',
+      hint: 'Use the restricted migration branch runtime login.', format: 'HTTPS Auth URL and server-only PostgreSQL URL' });
+    problems.push('Neon is in staged read-only qualification. Enrollment and hosted writes remain disabled.');
+  }
   const response = NextResponse.json({
     ok: problems.length === 0,
     posture: resolvePosture(),

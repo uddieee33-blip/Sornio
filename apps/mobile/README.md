@@ -41,6 +41,6 @@ This workspace does not contain Apple signing certificates.
 ## What Phase 1 does not do
 
 - Write invoices, stock, credit or expenses
-- Talk to production Supabase with a service-role key
+- Connect directly to the production hosted database with a privileged credential
 - Persist an encrypted ledger on the phone
 - Claim Google Play or App Store readiness

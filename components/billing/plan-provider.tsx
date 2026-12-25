@@ -33,6 +33,7 @@ import {
 import { setActivePlanRecord } from '@/lib/plans/active';
 import { useNow } from '@/lib/perf/clock';
 import { fetchPlan, postPlan, type PaymentInstructions } from '@/lib/plans/client';
+import { useStepUp } from '@/components/security/step-up-provider';
 
 export type PlanNotice = { tone: 'ok' | 'error' | 'info'; text: string } | null;
 
@@ -59,6 +60,7 @@ const PlanContext = createContext<PlanContextValue | null>(null);
 
 export function PlanProvider({ children }: { children: ReactNode }) {
   const { state, actions, hydrated } = useDukaanStore();
+  const { runWithStepUp } = useStepUp();
   const [record, setRecord] = useState<PlanRecord | null>(null);
   const [loading, setLoading] = useState(true);
   const [synced, setSynced] = useState(false);
@@ -104,7 +106,7 @@ export function PlanProvider({ children }: { children: ReactNode }) {
 
   const run = useCallback(
     async (
-      work: () => Promise<{ ok: boolean; error?: string; record?: PlanRecord | null; payment?: PaymentInstructions; }>,
+      work: () => Promise<{ ok: boolean; code?: string; error?: string; record?: PlanRecord | null; payment?: PaymentInstructions; }>,
       successText: (record: PlanRecord | null) => string,
     ): Promise<boolean> => {
       if (pending.current) return false;
@@ -112,7 +114,7 @@ export function PlanProvider({ children }: { children: ReactNode }) {
       setBusy(true);
       setNotice(null);
       try {
-        const result = await work();
+        const result = await runWithStepUp(work);
         if (!result.ok) {
           setNotice({ tone: 'error', text: result.error ?? 'That did not work. Try again.' });
           return false;
@@ -133,7 +135,7 @@ export function PlanProvider({ children }: { children: ReactNode }) {
         setBusy(false);
       }
     },
-    [],
+    [runWithStepUp],
   );
 
   const startTrial = useCallback(

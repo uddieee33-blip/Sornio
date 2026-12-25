@@ -38,7 +38,7 @@ import { disabledModules } from '@/lib/portals/registry';
 import { toChainEvent, verifyChain, type ChainVerification } from '@/lib/security/audit';
 import { PERMISSIONS, ROLE_DESCRIPTIONS, ROLE_LABELS, ROLES, can, type Role } from '@/lib/security/rbac';
 import { vaultStatus } from '@/lib/security/vault';
-import { isSupabaseConfigured } from '@/lib/supabase/config';
+import { isNeonHosted } from '@/lib/neon/config';
 import { useToast } from '@/lib/ui/toast';
 
 type Posture = 'protected' | 'attention' | 'information';
@@ -165,10 +165,10 @@ export function TrustCenter() {
         <Card>
           <CardTitle icon={<ShieldCheck size={15} />}>Your data</CardTitle>
           <p className="mt-3 font-display text-2xl font-bold text-stone-900">
-            {syncStatus === 'synced' ? 'Sync on' : isSupabaseConfigured() ? 'unverified' : 'On-device'}
+            {syncStatus === 'synced' ? 'Sync on' : isNeonHosted() ? 'unverified' : 'On-device'}
           </p>
           <p className="mt-1 text-xs leading-relaxed text-stone-600">
-            {isSupabaseConfigured()
+            {isNeonHosted()
               ? 'Cloud sync is configured. Check the persistence status below to confirm whether records have synced.'
               : 'No server is connected. Your ledger lives on this device and works with no internet.'}
           </p>
@@ -249,7 +249,7 @@ export function TrustCenter() {
               title="Tenant isolation"
               detail="Cloud configuration alone does not verify tenant isolation. Database access policies must be checked on the server."
               posture="information"
-              aside={<Badge tone="slate">{isSupabaseConfigured() ? 'unverified' : 'Local'}</Badge>}
+              aside={<Badge tone="slate">{isNeonHosted() ? 'unverified' : 'Local'}</Badge>}
             />
             <PostureRow
               icon={<RefreshCw size={16} />}

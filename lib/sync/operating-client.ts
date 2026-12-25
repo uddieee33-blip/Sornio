@@ -2,7 +2,7 @@
 import { CSRF_COOKIE, CSRF_HEADER } from '@/lib/security/csrf';
 import type { StoreState } from '@/lib/store';
 import { changesFor, type OperatingSnapshot } from './records';
-export type OperatingResult = { ok: true; snapshot: OperatingSnapshot } | { ok: false; error: string; status?: number };
+export type OperatingResult = { ok: true; snapshot: OperatingSnapshot } | { ok: false; code?: 'step-up-required'; error: string; status?: number };
 async function request(method: 'GET' | 'POST' | 'DELETE', body?: unknown): Promise<OperatingResult> {
   const send = () =>
     fetch('/api/sync', {
@@ -35,6 +35,7 @@ async function request(method: 'GET' | 'POST' | 'DELETE', body?: unknown): Promi
     ? { ok: true, snapshot: payload.snapshot }
     : {
         ok: false,
+        code: payload.code === 'step-up-required' ? 'step-up-required' : undefined,
         status: response.status,
         error: payload.error ?? 'Business sync failed. Your local records are preserved.',
       };

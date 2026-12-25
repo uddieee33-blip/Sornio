@@ -37,6 +37,7 @@ Usage
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import sqlite3
@@ -191,6 +192,16 @@ def split_statements(blob: str) -> list[str]:
     i = 0
     while i < len(blob):
         ch = blob[i]
+        if not in_string and ch == "-" and blob[i : i + 2] == "--":
+            # A line comment is not DDL and cannot terminate a statement: a
+            # semicolon inside it used to split the batch and make the first
+            # statement start with `--`, so ddl_from_sql dropped it.
+            end = blob.find("\n", i)
+            if end == -1:
+                break
+            buffer.append("\n")
+            i = end + 1
+            continue
         buffer.append(ch)
         if in_string:
             if ch == "'":
@@ -255,8 +266,19 @@ def expand_loops(body: str, offset: int, literal: str) -> list[str]:
 
 
 def const_literals(source: str) -> dict[str, str]:
-    """Resolve `const NAME: &str = "...";` so execute_batch(NAME) is readable."""
+    """Resolve `const NAME: &str = "...";` so execute_batch(NAME) is readable.
+
+    A schema constant may also be an `include_str!("file.sql")` beside the
+    module. The GST migration stores its batch that way, and not resolving it
+    silently replayed zero GST tables.
+    """
     out = {}
+    for match in re.finditer(
+        r'const (\w+):\s*&str\s*=\s*include_str!\("([^"]+)"\);\n', source
+    ):
+        include = SRC / match.group(2)
+        if include.is_file():
+            out[match.group(1)] = include.read_text()
     for match in re.finditer(
         r'const (\w+):\s*&str\s*=\s*"(.*?)";\n', source, re.DOTALL
     ):
@@ -352,6 +374,15 @@ def build(statements: list[str]) -> sqlite3.Connection:
 # --------------------------------------------------------------------------
 # Attack suite: every one of these must be refused by the database itself
 # --------------------------------------------------------------------------
+def has_table(db: sqlite3.Connection, name: str) -> bool:
+    return (
+        db.execute(
+            "SELECT 1 FROM sqlite_schema WHERE type='table' AND name=?", (name,)
+        ).fetchone()
+        is not None
+    )
+
+
 def seed(db: sqlite3.Connection, include_purchasing: bool = True) -> None:
     """Mirror exactly what billing::post_into + payments::invoice_posted write.
 
@@ -455,7 +486,8 @@ def seed(db: sqlite3.Connection, include_purchasing: bool = True) -> None:
     )
     if include_purchasing:
         seed_purchasing(db)
-    seed_finance(db)
+    if has_table(db, "local_finance_ops"):
+        seed_finance(db)
     db.commit()
 
 
@@ -520,6 +552,10 @@ def seed_purchasing(db: sqlite3.Connection) -> None:
     db.execute(
         "INSERT INTO local_supplier_canceled VALUES('op-cx-1')"
     )
+    # The retail-operations half of this seed belongs to schema v25; a partial
+    # replay ending at v23 has the purchasing tables but not these singletons.
+    if not has_table(db, "local_shop_profile"):
+        return
     db.execute(
         "INSERT INTO local_shop_profile(singleton) VALUES(1)"
     )
@@ -595,6 +631,16 @@ APPEND_ONLY = [
     "local_cash_movements",
     "local_cost_journal",
     "local_cost_events",
+    # v27: gst-schema.sql. local_product_tax is DELETE-only (its rows are
+    # replaced by revision), and local_gst_sale_stage is a recovery staging
+    # table that must be cleared after a crash, so neither is listed here.
+    "local_gst_ops",
+    "local_gst_documents",
+    "local_gst_lines",
+    "local_gst_journal",
+    "local_discount_events",
+    "local_supplier_tax",
+    "local_backup_verifications",
 ]
 
 
@@ -1530,6 +1576,47 @@ def upgrade_from_legacy(groups, version: int) -> None:
     check(now["indexes"] == then["indexes"], "upgraded indexes match a fresh install")
 
 
+def native_restore_facts(statements: list[str]) -> None:
+    """Run the exact Rust-included SELECT against the actual migrated schema.
+    Synthetic independent rows mirror the split-tender recovery test. No Rust
+    execution or SQLCipher qualification is inferred from this check.
+    """
+    db = build(statements)
+    db.execute("INSERT INTO local_identity VALUES(1,'restore-all-streams','ws-test','Synthetic','general','new')")
+    db.execute("INSERT INTO local_products(id,name,sku,unit,unit_price_paise,stock_milli,revision) VALUES('atta-001','Atta','ATTA','kg',100000,4000,2)")
+    db.execute("INSERT INTO local_customers(id,name,phone,credit_limit_paise,credit_days,revision) VALUES('cust-ravi','Synthetic',NULL,200000,30,1)")
+    invoice = json.dumps({"id":"restore-split-bill","tender":"retail","totalPaise":100000,"customerId":"cust-ravi"})
+    db.execute("INSERT INTO local_invoices(id,request,payload) VALUES('restore-split-bill','{}',?)", (invoice,))
+    db.execute("INSERT INTO local_billing_ledger VALUES('restore-split-bill','receivables','cust-ravi',100000)")
+    db.execute("INSERT INTO local_billing_ledger VALUES('restore-split-bill','revenue',NULL,-100000)")
+    db.execute("INSERT INTO local_retail_payments VALUES('pay-cash','restore-split-bill','cash',60000,'','2026-11-03T10:00:00Z')")
+    db.execute("INSERT INTO local_retail_payments VALUES('pay-credit','restore-split-bill','credit',40000,'','2026-11-03T10:00:00Z')")
+    db.execute("INSERT INTO local_credit_entries(operation_id,customer_id,kind,amount_paise,invoice_id,reason) VALUES('restore-credit','cust-ravi','sale',40000,'restore-split-bill','Synthetic')")
+    db.commit()
+    query = (SRC / "native-restore-facts.sql").read_text()
+    before = db.total_changes
+    db.execute("PRAGMA query_only=ON")
+    facts = [json.loads(row[0]) for row in db.execute(query)]
+    vector = json.loads((CRATE / "fixtures" / "native-restore-facts-v1.json").read_text())
+    check(facts == vector["facts"], "native restore facts independently read split allocation, customer balance and stock")
+    frames = [["sornio-native-facts-v1", vector["businessId"]], *facts]
+    wire = "".join(json.dumps(frame, separators=(",", ":"), ensure_ascii=False) + "\n" for frame in frames)
+    check(hashlib.sha256(wire.encode("utf-8")).hexdigest() == vector["factsDigest"], "SQLite facts match the shared native digest vector")
+    check(db.total_changes == before, "native restore facts SELECT makes no changes")
+    db.execute("PRAGMA query_only=OFF")
+    # Separate malformed/partial invoice: no allocation, hence NULL instead
+    # of fabricating an amount or silently skipping the authoritative row.
+    bad = json.dumps({"id":"restore-incomplete","tender":"cash","totalPaise":100,"customerId":None})
+    db.execute("INSERT INTO local_invoices(id,request,payload) VALUES('restore-incomplete','{}',?)", (bad,))
+    db.execute("INSERT INTO local_billing_ledger VALUES('restore-incomplete','cash',NULL,100)")
+    db.execute("INSERT INTO local_billing_ledger VALUES('restore-incomplete','revenue',NULL,-100)")
+    check(any(row[0] is None for row in db.execute(query)), "native restore facts reject missing payment allocation")
+    db.execute("INSERT INTO local_retail_payments VALUES('pay-complete','restore-incomplete','cash',100,'','2026-11-03T10:00:00Z')")
+    expected_cash = ["invoice","restore-incomplete","100","100","0","0","cash",""]
+    check(expected_cash in [json.loads(row[0]) for row in db.execute(query)], "native restore facts read cash fallback payments without treating them as retail split")
+    db.close()
+
+
 def main() -> int:
     write = "--write" in sys.argv
     groups, version = load_migrations()
@@ -1591,6 +1678,8 @@ def main() -> int:
     attacks(db2)
     print("\n-- money invariants on the seeded database --")
     invariants(db2)
+    print("\n-- independent native restore facts --")
+    native_restore_facts(statements)
 
     print()
     if failures:

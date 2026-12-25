@@ -2,26 +2,30 @@ name: Workspace browser review
 on:
   push:
     branches: ['arena/*']
-    paths: ['app/**', 'components/**', 'apps/desktop/**', 'packages/business-domain/**', 'packages/local-store/**', 'scripts/verify-workspace-browser.cjs', 'scripts/test-ci-logged-wrappers.py', '.github/workflows/windows-local.yml', '.github/workflows/workspace-browser.yml']
+    paths: ['app/**', 'components/**', 'lib/auth/**', 'lib/neon/**', 'proxy.ts', 'apps/desktop/**', 'packages/business-domain/**', 'packages/local-store/**', 'scripts/verify-workspace-browser.cjs', 'scripts/test-ci-logged-wrappers.py', '.github/workflows/windows-local.yml', '.github/workflows/workspace-browser.yml']
   pull_request:
     # Stacked Phase 13-18 draft PRs use another `feature/` branch as their base,
     # so a `[main]`-only filter meant they produced no Windows or browser result.
-    branches: [main, 'recovery/windows-r16-integration', 'integration/windows-finance-recovery', 'hardening/financial-recovery-audit-2026-10-31', 'test/windows-evidence-verification-2026-11-01', 'feature/windows-native-authorization', 'feature/windows-customer-credit', 'feature/*phase1*', 'feature/*lane*', 'repair/*', 'arena/*']
-    paths: ['app/**', 'components/**', 'apps/desktop/**', 'packages/business-domain/**', 'packages/local-store/**', 'scripts/verify-workspace-browser.cjs', 'scripts/test-ci-logged-wrappers.py', '.github/workflows/windows-local.yml', '.github/workflows/workspace-browser.yml']
+    # `codex/*` is the base of the R28.4.9 candidate (PR #230); the stacked R28.5
+    # draft (#231) changes apps/desktop, so without it the browser suite would
+    # silently produce no result for that draft.
+    branches: [main, 'recovery/windows-r16-integration', 'integration/windows-finance-recovery', 'hardening/financial-recovery-audit-2026-10-31', 'test/windows-evidence-verification-2026-11-01', 'feature/windows-native-authorization', 'feature/windows-customer-credit', 'feature/*phase1*', 'feature/*lane*', 'repair/*', 'arena/*', 'codex/*']
+    paths: ['app/**', 'components/**', 'lib/auth/**', 'lib/neon/**', 'proxy.ts', 'apps/desktop/**', 'packages/business-domain/**', 'packages/local-store/**', 'scripts/verify-workspace-browser.cjs', 'scripts/test-ci-logged-wrappers.py', '.github/workflows/windows-local.yml', '.github/workflows/workspace-browser.yml']
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   browser:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # Native debug/release tests can take ~25 minutes on a cold runner. Keep
+    # enough room for the desktop checks without allowing one stale locator to
+    # consume the entire job; each desktop check also has its own bound below.
+    timeout-minutes: 75
     env:
       RUST_TEST_THREADS: '4'
       CARGO_BUILD_JOBS: '2'
       NEXT_TELEMETRY_DISABLED: '1'
       NEXT_PUBLIC_APP_URL: http://127.0.0.1:3000
-      # Isolated CI-only identity, never used by a hosted deployment.
-      DUKAANOS_SESSION_SECRET: sornio-local-browser-review-only-2026
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -93,6 +97,17 @@ jobs:
           path: /tmp/rustfmt-result
           if-no-files-found: ignore
           retention-days: 7
+      - name: Run R28.4 exact-once recovery and conflict regressions
+        # Keep the two newly added SQLite/SQLCipher regressions individually
+        # attributable before the broad native suite. These are real Rust tests,
+        # not the browser review bridge, and failures stop qualification.
+        shell: bash
+        env:
+          CARGO_TERM_COLOR: never
+        run: |
+          set -o pipefail
+          cargo test --locked --manifest-path packages/local-store/Cargo.toml --lib committed_split_sale_with_lost_response_recovers_original_durable_operation -- --nocapture
+          cargo test --locked --manifest-path packages/local-store/Cargo.toml --lib reused_operation_id_with_conflicting_payload_is_refused -- --nocapture
       - name: Test native billing and inventory in debug and release
         # Emit failing tests / compiler errors as full-text ::error::
         # annotations (newlines as %0A) so failures stay visible in the check
@@ -179,41 +194,60 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          npm run start > /tmp/sornio-server.log 2>&1 &
-          server_pid=$!
-          trap 'kill "$server_pid" || true' EXIT
-          # Wait for the server to answer, and fail with its log when it does
-          # not. The old loop fell through silently after sixty seconds, so a
-          # server that never started was reported as a page-load timeout
-          # inside the acceptance script.
-          server_ready=0
-          for attempt in $(seq 1 60); do
-            if curl -fsS http://127.0.0.1:3000/api/health > /dev/null; then server_ready=1; break; fi
-            if ! kill -0 "$server_pid" 2>/dev/null; then break; fi
-            sleep 1
-          done
-          if [ "$server_ready" -ne 1 ]; then
-            echo "::error::the local server never became ready on port 3000."
-            tail -40 /tmp/sornio-server.log || true
-            exit 1
-          fi
-          log=/tmp/sornio-browser-acceptance.log
-          set +e
-          NODE_PATH="$RUNNER_TEMP/sornio-browser/node_modules" node scripts/verify-workspace-browser.cjs 2>&1 | tee "$log"
-          statuses=("${PIPESTATUS[@]}")
-          set -e
-          code=${statuses[0]}
-          if [ "${statuses[1]}" -ne 0 ]; then
-            echo "::error::Browser acceptance log write failed (command exit ${statuses[0]}, tee exit ${statuses[1]})."
-            if [ "$code" -eq 0 ]; then code=${statuses[1]}; fi
-          fi
-          if [ "$code" -ne 0 ]; then
-            echo "::error::Browser acceptance or logging failed (command exit ${statuses[0]}, tee exit ${statuses[1]})."
-            { tail -40 "$log"; echo '--- server log tail ---'; tail -20 /tmp/sornio-server.log; } \
-              | sed -e 's/%/%25/g' -e 's/\r/%0D/g' -e 's/$/%0A/' | tr -d '\n' \
-              | sed 's/^/::error::browser acceptance failure: /' || true
-          fi
-          exit "$code"
+          # Only this loopback job knows the disposable signing secret. Both
+          # modes see the same signed demo fixture but must decide differently.
+          export DUKAANOS_SESSION_SECRET="$(openssl rand -hex 32)"
+          export NODE_PATH="$RUNNER_TEMP/sornio-browser/node_modules"
+          unset NODE_ENV
+          export NEXT_PUBLIC_SORNIO_HOSTED_MODE= NEON_AUTH_BASE_URL= NEON_AUTH_COOKIE_SECRET= NEON_DATABASE_URL=
+          export SORNIO_NEON_WRITES_ENABLED= SORNIO_NEON_ENROLLMENT_ENABLED= SORNIO_NEON_TEAM_ENABLED=
+          server_pid=
+          stop_server() {
+            if [ -n "$server_pid" ]; then
+              kill "$server_pid" 2>/dev/null || true
+              wait "$server_pid" 2>/dev/null || true
+              server_pid=
+            fi
+          }
+          trap stop_server EXIT
+          run_browser() {
+            local mode="$1"; shift
+            local server_log="/tmp/sornio-server-$mode.log"
+            local log="/tmp/sornio-browser-$mode.log"
+            node node_modules/next/dist/bin/next "$@" --hostname 127.0.0.1 > "$server_log" 2>&1 &
+            server_pid=$!
+            local ready=0
+            for attempt in $(seq 1 60); do
+              if curl -fsS http://127.0.0.1:3000/api/health > /dev/null; then ready=1; break; fi
+              if ! kill -0 "$server_pid" 2>/dev/null; then break; fi
+              sleep 1
+            done
+            if [ "$ready" -ne 1 ]; then
+              echo "::error::$mode server did not become ready on port 3000."
+              tail -40 "$server_log" || true
+              return 1
+            fi
+            local -a statuses
+            set +e
+            node scripts/verify-workspace-browser.cjs "--$mode" 2>&1 | tee "$log"
+            statuses=("${PIPESTATUS[@]}")
+            set -e
+            local code=${statuses[0]}
+            if [ "${statuses[1]}" -ne 0 ]; then
+              echo "::error::Browser acceptance log write failed ($mode; command exit ${statuses[0]}, tee exit ${statuses[1]})."
+              if [ "$code" -eq 0 ]; then code=${statuses[1]}; fi
+            fi
+            if [ "$code" -ne 0 ]; then
+              echo "::error::Browser acceptance or logging failed ($mode; command exit ${statuses[0]}, tee exit ${statuses[1]})."
+              { tail -40 "$log"; echo '--- server log tail ---'; tail -20 "$server_log"; } \
+                | sed -e 's/%/%25/g' -e 's/\r/%0D/g' -e 's/$/%0A/' | tr -d '\n' \
+                | sed "s/^/::error::browser acceptance failure ($mode): /" || true
+            fi
+            stop_server
+            return "$code"
+          }
+          run_browser production-denial start || exit $?
+          run_browser local-workspace dev --webpack || exit $?
       - name: Build and review local desktop access UI
         # Same failure-annotation treatment as the browser acceptance step.
         shell: bash
@@ -253,8 +287,15 @@ jobs:
             local name="$1"; shift
             local -a statuses
             local check_log="/tmp/sornio-desktop-check-$name.log"
+            # The wrapper injection step uses the same filenames. Keep its
+            # output out of the actual browser evidence for this check.
+            : > "$check_log"
+            echo "::group::Desktop UI check $name"
             set +e
-            node "apps/desktop/$name.cjs" "$@" 2>&1 | tee -a "$log" "$check_log"
+            # A stale hidden-panel locator must fail its own check with a named
+            # timeout, not hang the whole job behind an opaque cancellation.
+            timeout --signal=TERM --kill-after=5s 120s \
+              node "apps/desktop/$name.cjs" "$@" 2>&1 | tee -a "$log" "$check_log"
             statuses=("${PIPESTATUS[@]}")
             set -e
             local code=${statuses[0]}
@@ -271,6 +312,7 @@ jobs:
             else
               echo "desktop UI check $name passed"
             fi
+            echo "::endgroup::"
             return 0
           }
           run_check check-ui
@@ -287,6 +329,11 @@ jobs:
           run_check check-inventory-recovery
           run_check check-suppliers
           run_check check-finance
+          # Genuine browser renders of the real React UI. The bridge is
+          # synthetic IPC, so these are design evidence, never native proof.
+          NODE_PATH="$RUNNER_TEMP/sornio-browser/node_modules" \
+            timeout --signal=TERM --kill-after=5s 120s \
+            node apps/desktop/capture-previews.mjs http://127.0.0.1:1420 "" /tmp/sornio-screenshots/r27 r27-
           if [ "${#failed_checks[@]}" -gt 0 ]; then
             echo "::error::${#failed_checks[@]} desktop UI check(s) failed: ${failed_checks[*]}"
             echo "::error::full desktop UI check log follows"
@@ -300,7 +347,8 @@ jobs:
           name: Sornio-workspace-review
           path: |
             /tmp/sornio-screenshots/
-            /tmp/sornio-server.log
+            /tmp/sornio-server-*.log
+            /tmp/sornio-browser-*.log
             /tmp/sornio-desktop-server.log
             /tmp/sornio-desktop-checks.log
             /tmp/sornio-desktop-check-*.log

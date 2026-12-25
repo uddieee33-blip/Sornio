@@ -14,6 +14,8 @@ param(
   [Parameter(Mandatory = $true)]
   [string] $AuditBridgePath,
   [Parameter(Mandatory = $true)]
+  [string] $BaselineAuditBridgePath,
+  [Parameter(Mandatory = $true)]
   [string] $OutputDir
 )
 
@@ -27,6 +29,7 @@ if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hoste
 $oldInstaller = (Resolve-Path -LiteralPath $OldInstallerPath).Path
 $newInstaller = (Resolve-Path -LiteralPath $NewInstallerPath).Path
 $auditBridge = (Resolve-Path -LiteralPath $AuditBridgePath).Path
+$baselineAuditBridge = (Resolve-Path -LiteralPath $BaselineAuditBridgePath).Path
 New-Item -ItemType Directory -Force -Path $OutputDir | Out-Null
 
 $oldVer = (Get-Item -LiteralPath $oldInstaller).VersionInfo.ProductVersion
@@ -131,10 +134,39 @@ try {
   # 2. Seed realistic data inside the installed 0.3.0 application offline
   Write-Stage 'upgrade-2: seed genuine 0.3.0 workspace offline'
   $env:SORNIO_REVIEW_EXE = $oldApp
+  # The 0.3.0 product database is schema 23. Its matching read-only auditor
+  # must never be replaced by the current schema bridge, which could migrate it
+  # before the actual 0.4.0 installer is exercised.
+  $env:SORNIO_REVIEW_BRIDGE = $baselineAuditBridge
+  $env:SORNIO_REVIEW_DEVICE_DIR = $dataDir
   # 0.3.0 predates UI localization: it has no `ui-language` picker, so the
   # Assamese acceptance stages cannot run against it. State that explicitly; the
   # current build still asserts them in the main installed-app fixture.
-  Invoke-NativeCheck 'seed 0.3.0 installed workspace' @('--baseline')
+  $nativeEvidence = @(
+    (Join-Path (Get-Location) 'dist/native-review/phase23-payment-register-diagnostic.json'),
+    (Join-Path (Get-Location) 'dist/native-review/windows-phase23-payment-register-diagnostic.png'),
+    (Join-Path (Get-Location) 'dist/native-review/phase23-retail-identity.json'),
+    (Join-Path (Get-Location) 'dist/native-review/phase23-payment-store-pending.json'),
+    (Join-Path (Get-Location) 'dist/native-review/phase23-payment-store-reconciled.json'),
+    (Join-Path (Get-Location) 'dist/native-review/windows-retail-pending-payment.png'),
+    (Join-Path (Get-Location) 'dist/native-review/windows-retail-reconciliation.png'),
+    (Join-Path (Get-Location) 'dist/native-review/windows-phase23-retail-pending.png'),
+    (Join-Path (Get-Location) 'dist/native-review/windows-phase23-retail-reconciled.png')
+  )
+  Remove-Item -LiteralPath $nativeEvidence -Force -ErrorAction SilentlyContinue
+  try {
+    Invoke-NativeCheck 'seed 0.3.0 installed workspace' @('--baseline')
+  }
+  finally {
+    # The native harness writes its UIA snapshot at each lookup transition. Copy
+    # it even when acceptance throws so the uploaded Phase 23 artifact retains
+    # the evidence needed to distinguish a wrong ID/view from a missing render.
+    foreach ($diagnostic in $nativeEvidence) {
+      if (Test-Path -LiteralPath $diagnostic -PathType Leaf) {
+        Copy-Item -LiteralPath $diagnostic -Destination $OutputDir -Force
+      }
+    }
+  }
 
   $dbPath = Join-Path $dataDir 'workspace.db'
   if (-not (Test-Path -LiteralPath $dbPath -PathType Leaf)) {
@@ -143,9 +175,19 @@ try {
   $evidence.preUpgradeDbBytes = Assert-CiphertextHeader $dbPath 'baseline 0.3.0 workspace.db'
   $evidence.preUpgradeDbSha256 = (Get-FileHash -LiteralPath $dbPath -Algorithm SHA256).Hash.ToLowerInvariant()
 
+  # Seed device-level UI sidecars alongside the 0.3.0 workspace: the NSIS in-place
+  # upgrade must preserve them byte-for-byte, and upgraded 0.4.0 must read them.
+  $appearanceSidecar = Join-Path $dataDir 'ui-appearance.txt'
+  $languageSidecar = Join-Path $dataDir 'ui-language.txt'
+  [System.IO.File]::WriteAllText($appearanceSidecar, 'dark', [System.Text.UTF8Encoding]::new($false))
+  $preUpgradeAppearanceSha = (Get-FileHash -LiteralPath $appearanceSidecar -Algorithm SHA256).Hash
+
   # 3. Genuine IN-PLACE upgrade: run 0.4.0 installer directly over 0.3.0 (no uninstall!)
   Write-Stage 'upgrade-3: in-place upgrade 0.3.0 -> 0.4.0'
   $newApp = Invoke-SilentInstall $newInstaller $installDir
+  # From here the app has performed the real in-place upgrade. Subsequent
+  # purchasing and workstation audits must use the current schema bridge.
+  $env:SORNIO_REVIEW_BRIDGE = $auditBridge
   $newExeVer = (Get-Item -LiteralPath $newApp).VersionInfo.FileVersion
   $evidence.installedNewExeVersion = $newExeVer
   if ($newExeVer -notlike '0.4.0*') {
@@ -157,6 +199,13 @@ try {
   $env:SORNIO_REVIEW_EXE = $newApp
   Invoke-NativeCheck 'upgraded 0.4.0 offline reopen with original credentials' @('--verify-preserved')
   $evidence.postUpgradeReopenPassed = $true
+  if ((Get-FileHash -LiteralPath $appearanceSidecar -Algorithm SHA256).Hash -ne $preUpgradeAppearanceSha) {
+    throw "In-place upgrade altered ui-appearance.txt"
+  }
+  # Seed after --verify-preserved (whose UIA gate driver uses English labels), so
+  # step 6 proves the upgraded build also reads the language sidecar.
+  [System.IO.File]::WriteAllText($languageSidecar, 'as', [System.Text.UTF8Encoding]::new($false))
+  $evidence.uiSidecarsPreservedByInstallerUpgrade = $true
 
   # 5. Verify automatic pre-migration encrypted backup (v23 -> current schema)
   Write-Stage 'upgrade-5: verify automatic pre-migration safety backup'
@@ -204,9 +253,20 @@ def call(cmd, args):
     if not resp.get("ok"):
         raise RuntimeError(f"{cmd} failed: {resp}")
     return resp["value"]
+def call_raw(cmd, args):
+    proc.stdin.write(json.dumps({"command": cmd, "args": args}) + "\n")
+    proc.stdin.flush()
+    line = proc.stdout.readline()
+    if not line:
+        raise RuntimeError(f"{cmd}: bridge closed stdout")
+    return json.loads(line)
+
 try:
+    gate = call("workspace_access_status", {})
+    assert gate.get("appearance") == "dark" and gate.get("language") == "as", gate
     unlocked = call("unlock_workspace", {"username": "owner", "password": "SornioReviewAccess2026"})
     assert unlocked.get("unlocked") is True, unlocked
+    assert unlocked.get("appearance") == "dark" and unlocked.get("language") == "as", unlocked
     session = call("read_local_session", {})
     scope = session["scope"]
     initial = call("read_workstation_settings", {"scope": scope})
@@ -226,9 +286,28 @@ try:
     assert saved["revision"] == 2 and saved["receiptLayout"] == "58mm", saved
     reread = call("read_workstation_settings", {"scope": scope})
     assert reread["receiptLayout"] == "58mm" and reread["printerName"] == "TVS RP-3200" and reread["revision"] == 2, reread
+
+    import pathlib
+    cashier = call("read_cashier_state", {"scope": scope})
+    assert cashier.get("pricingMode") in ("exclusive", "inclusive"), cashier.get("pricingMode")
+    for bad in ("DARK", " dark", "dark ", "auto", "../dark", "", "\ufeffdark"):
+        resp = call_raw("set_ui_appearance", {"scope": scope, "appearance": bad})
+        assert resp.get("ok") is False and resp["error"]["code"] == "invalid_appearance", (bad, resp)
+    assert pathlib.Path(data_dir, "ui-appearance.txt").read_text(encoding="utf-8") == "dark"
+    call("set_ui_appearance", {"scope": scope, "appearance": "light"})
+    assert call("workspace_access_status", {}).get("appearance") == "light"
+    call("set_ui_appearance", {"scope": scope, "appearance": "dark"})
+    call("lock_workspace", {})
+    locked_resp = call_raw("set_ui_appearance", {"scope": scope, "appearance": "light"})
+    assert locked_resp.get("ok") is False and locked_resp["error"]["code"] == "locked", locked_resp
+    assert call("workspace_access_status", {}).get("appearance") == "dark"
+    re_unlocked = call("unlock_workspace", {"username": "owner", "password": "SornioReviewAccess2026"})
+    assert re_unlocked.get("appearance") == "dark" and re_unlocked.get("language") == "as", re_unlocked
+    print("Upgraded UI sidecar audit passed: survived installer upgrade, malformed values rejected, locked writes refused")
 finally:
     proc.stdin.close()
     proc.wait(timeout=10)
+    pathlib.Path(data_dir, "ui-language.txt").write_text("en", encoding="utf-8")
 '@
   $wsAuditPy | python - $auditBridge $dataDir
   if ($LASTEXITCODE -ne 0) {
@@ -338,5 +417,8 @@ finally {
   Write-Output "::notice::PHASE23_UPGRADE_EVIDENCE $compact"
   Get-NetFirewallRule -Name "$prefix-*" -ErrorAction SilentlyContinue | Remove-NetFirewallRule
   Remove-Item Env:SORNIO_REVIEW_EXE -ErrorAction SilentlyContinue
+  Remove-Item Env:SORNIO_REVIEW_BRIDGE -ErrorAction SilentlyContinue
+  Remove-Item Env:SORNIO_REVIEW_DEVICE_DIR -ErrorAction SilentlyContinue
+  Remove-Item Env:SORNIO_REVIEW_OWNER_PASSWORD -ErrorAction SilentlyContinue
   if (Test-Path -LiteralPath $oldBinCopy) { Remove-Item -LiteralPath $oldBinCopy -Force -ErrorAction SilentlyContinue }
 }

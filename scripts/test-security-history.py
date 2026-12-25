@@ -2,7 +2,7 @@
 from pathlib import Path
 import runpy,json
 root=Path(__file__).resolve().parents[1]
-m=runpy.run_path(str(root/'scripts/verify-local-schema.py'));groups,_=m['load_migrations']()
+m=runpy.run_path(str(root/'scripts/verify-local-schema.py'));groups,schema_version=m['load_migrations']()
 db=m['build']([s for _,ddl in groups for s in ddl]);m['seed'](db)
 db.execute("INSERT INTO local_principals(id,business_id,username,display_name,role,enabled,revision,password_hash) VALUES('cook','biz-test','cook','Cook','cashier',1,3,'synthetic')")
 db.execute("INSERT INTO local_hub_devices(id,name,credential_hash,generation,state,actor_id,created,expires) VALUES('phone','Kitchen phone','NEVER-EXPOSE-CREDENTIAL','g','revoked','cook',0,1)")
@@ -41,6 +41,6 @@ assert len(read(search='Renamed cook',limit=50))==3 # Explicitly current names, 
 # Deliberately do not assert unchanged principals/audit after our own test writes.
 for t in before:
  if t not in ('local_identity_audit','local_principals'):assert db.execute(f'SELECT * FROM {t}').fetchall()==before[t]
-assert db.execute('PRAGMA user_version').fetchone()[0]==24
+assert db.execute('PRAGMA user_version').fetchone()[0]==schema_version
 assert db.execute('PRAGMA foreign_key_check').fetchall()==[]
 print('Security history SQL passed: stable bounded pages, tied timestamps, scope/action/actor/date/literal search filters, durable outcomes, legacy gaps, redaction, current-name labels and unchanged financial/session/device records.')

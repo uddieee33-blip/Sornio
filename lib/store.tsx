@@ -7,8 +7,8 @@ import { demoCustomers, demoProducts, summarizeFinancials, type Product, type Tr
 import { isValidUpiId, normalizeUpiId, type BankDetails } from '@/lib/upi';
 import { businessTemplates, defaultBusinessSettings, type BusinessSettings, type StaffRole, } from '@/lib/models/business';
 import { portalForTemplate, portalHasModule } from '@/lib/portals/registry';
-import { currentSyncMode } from '@/lib/supabase/config';
-import type { SyncStatus } from '@/lib/sync/supabase-sync';
+import { currentSyncMode } from '@/lib/neon/config';
+import type { SyncStatus } from '@/lib/sync/status';
 import { readOperatingRecords, saveOperatingRecords, resetOperatingRecords } from '@/lib/sync/operating-client';
 import { normalizeLegacyState } from '@/lib/sync/normalize';
 import { mergeSnapshot, changesFor, stateRecords, validRecord, type SyncMetadata } from '@/lib/sync/records';
@@ -247,7 +247,7 @@ export type ActionResult = {
      * instead of a dead-end sentence. `collection-limit` means the plan's free
      * UPI allowance ran out — cash still works, and the plan page removes it.
      */
-    code?: 'collection-limit';
+    code?: 'collection-limit' | 'step-up-required';
 };
 /**
  * What a recorded sale did to the shelves.
@@ -997,7 +997,7 @@ type StoreContextValue = {
     state: StoreState;
     actions: StoreActions;
     hydrated: boolean;
-    /** Persistence mode: local-first demo, or live Supabase sync when configured. */
+    /** Persistence mode: local-first demo, or Neon sync when configured. */
     syncStatus: SyncStatus;
     syncError: string | null;
     /** How the business is being stored on this device right now. */
@@ -1077,17 +1077,17 @@ export function DukaanStoreProvider({ children, initialIdentity = null, }: {
     });
     const [identity, setIdentity] = useState<RenderedIdentity | null>(initialIdentity);
     const identityRef = useRef(identity);
-    const supabaseMode = currentSyncMode() === 'supabase';
+    const hostedMode = currentSyncMode() !== 'local';
     const authed = Boolean(identity);
     const initialUserId = initialIdentity?.userId;
     const initialBusinessId = initialIdentity?.businessId;
     const storageKey = `${STORAGE_KEY}.${initialUserId ?? 'guest'}.${initialBusinessId ?? 'unassigned'}`;
-    const [syncStatus, setSyncStatus] = useState<SyncStatus>(supabaseMode ? 'idle' : 'local');
+    const [syncStatus, setSyncStatus] = useState<SyncStatus>(hostedMode ? 'idle' : 'local');
     const [syncError, setSyncError] = useState<string | null>(null);
     const realState = useRef<StoreState | null>(null);
     const syncBusy = useRef(false);
     const resetBusy = useRef(false);
-    const syncingEnabled = supabaseMode && authed && Boolean(initialIdentity?.businessId) && hydrated && !state.demoMode;
+    const syncingEnabled = hostedMode && authed && Boolean(initialIdentity?.businessId) && hydrated && !state.demoMode;
     const pushTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
     const scopeAlive = useRef(true);
     useEffect(() => {
@@ -1203,7 +1203,7 @@ export function DukaanStoreProvider({ children, initialIdentity = null, }: {
      * ---------------------------------------------------------------------- */
     const lastSyncedProfileStamp = useRef<string>('');
     useEffect(() => {
-        if (!hydrated || !supabaseMode || !authed || stateRef.current.demoMode)
+        if (!hydrated || !hostedMode || !authed || stateRef.current.demoMode)
             return;
         let cancelled = false;
         import('@/lib/sync/profile-sync')
@@ -1239,7 +1239,7 @@ export function DukaanStoreProvider({ children, initialIdentity = null, }: {
         return () => {
             cancelled = true;
         };
-    }, [hydrated, supabaseMode, authed, setState]);
+    }, [hydrated, hostedMode, authed, setState]);
     // The profile is saved on its own debounce rather than riding the full-state
     // push below: setup is the one thing an owner expects to have survived the
     // moment they see it on screen, and it must not wait behind a rewrite of

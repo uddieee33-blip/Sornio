@@ -7,13 +7,20 @@ import { Card } from '@/components/ui/Card';
 import { planById } from '@/lib/plans';
 import { useNow } from '@/lib/perf/clock';
 import { CSRF_COOKIE, CSRF_HEADER } from '@/lib/security/csrf';
+import { useStepUp } from '@/components/security/step-up-provider';
 
 type History = { plan_id: string; months: number; payment_reference: string; expires_at: string; redeemed_at: string | null };
 type Business = { id: string; name: string; status: string };
 const field = 'mt-1 w-full rounded-xl border border-stone-300 bg-white px-3 py-3 text-sm text-stone-900';
 
+function readCookie(name: string): string | null {
+  const entry = document.cookie.split('; ').find((part) => part.startsWith(`${name}=`));
+  return entry ? decodeURIComponent(entry.slice(name.length + 1)) : null;
+}
+
 export function PlatformKeyConsole() {
   const now = useNow(60_000);
+  const { runWithStepUp } = useStepUp();
   const [businessId, setBusinessId] = useState('');
   const [business, setBusiness] = useState<Business | null>(null);
   const [history, setHistory] = useState<History[]>([]);
@@ -43,17 +50,45 @@ export function PlatformKeyConsole() {
     if (!business || code || busy) return;
     setBusy(true); setNotice('');
     try {
-      const token = document.cookie.split('; ').find((part) => part.startsWith(`${CSRF_COOKIE}=`))?.slice(CSRF_COOKIE.length + 1);
-      const response = await fetch('/api/platform/keys', {
-        method: 'POST', credentials: 'same-origin', cache: 'no-store',
-        headers: { 'content-type': 'application/json', ...(token ? { [CSRF_HEADER]: decodeURIComponent(token) } : {}) },
-        body: JSON.stringify({ businessId: business.id, planId, months, reference, paymentVerified: verified }),
-      });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || 'Key issuance failed. Check history before retrying.');
-      setCode(data.code); setVerified(false);
-      setNotice('Key issued. Copy it now and deliver it privately to this business owner.');
-      setHistory((current) => [{ plan_id: data.planId, months: data.months, payment_reference: data.reference, expires_at: data.expiresAt, redeemed_at: null }, ...current]);
+      const attempt = async () => {
+        const send = (csrf: string | null) => fetch('/api/platform/keys', {
+          method: 'POST', credentials: 'same-origin', cache: 'no-store',
+          headers: { 'content-type': 'application/json', ...(csrf ? { [CSRF_HEADER]: csrf } : {}) },
+          body: JSON.stringify({ businessId: business.id, planId, months, reference, paymentVerified: verified }),
+        });
+        let token = readCookie(CSRF_COOKIE);
+        if (!token) {
+          await fetch('/api/auth/session', { credentials: 'same-origin', cache: 'no-store' }).catch(() => null);
+          token = readCookie(CSRF_COOKIE);
+        }
+        let response = await send(token);
+        if (response.status === 403 && token) {
+          await fetch('/api/auth/session', { credentials: 'same-origin', cache: 'no-store' }).catch(() => null);
+          response = await send(readCookie(CSRF_COOKIE));
+        }
+        const data = await response.json().catch(() => ({})) as {
+          code?: unknown; error?: unknown; auditRecorded?: unknown; planId?: unknown;
+          months?: unknown; reference?: unknown; expiresAt?: unknown;
+        };
+        return {
+          ok: response.ok,
+          code: typeof data.code === 'string' ? data.code : undefined,
+          error: typeof data.error === 'string' ? data.error : undefined,
+          data,
+        };
+      };
+      const result = await runWithStepUp(attempt);
+      if (!result.ok) throw new Error(result.error || 'Key issuance failed. Check history before retrying.');
+      const data = result.data;
+      if (typeof data.code !== 'string' || typeof data.planId !== 'string' || typeof data.months !== 'number' || typeof data.reference !== 'string' || typeof data.expiresAt !== 'string') {
+        throw new Error('Key issuance could not be confirmed. Check history before retrying.');
+      }
+      const issued = { code: data.code, planId: data.planId, months: data.months, reference: data.reference, expiresAt: data.expiresAt };
+      setCode(issued.code); setVerified(false);
+      setNotice(data.auditRecorded === false
+        ? 'Key issued, but its audit record could not be confirmed. Keep this key safe and notify the security administrator.'
+        : 'Key issued. Copy it now and deliver it privately to this business owner.');
+      setHistory((current) => [{ plan_id: issued.planId, months: issued.months, payment_reference: issued.reference, expires_at: issued.expiresAt, redeemed_at: null }, ...current]);
     } catch (error) { setNotice(error instanceof Error ? error.message : 'Connection lost. Check history before retrying.'); }
     finally { setBusy(false); }
   }

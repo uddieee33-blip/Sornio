@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from 'next';
-import { cookies } from 'next/headers';
+import { cookies, headers } from 'next/headers';
+import { transportForRequest } from '@/lib/security/transport';
 import { currentIdentity, renderable } from '@/lib/auth/identity';
 import { DukaanStoreProvider } from '@/lib/store';
 import { I18nProvider } from '@/lib/i18n';
@@ -21,6 +22,7 @@ import './sornio-console.css';
 import './sornio-home.css';
 import './sornio-controls.css';
 import { InstallProvider } from '@/components/pwa/install-provider';
+import { StepUpProvider } from '@/components/security/step-up-provider';
 
 export const metadata: Metadata = {
   metadataBase: new URL(process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000'),
@@ -77,6 +79,10 @@ export const viewport: Viewport = {
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const cookieStore = await cookies();
   const appearance = decodeAppearance(cookieStore.get(APPEARANCE_COOKIE)?.value);
+  // The same transport every other cookie takes: the client provider needs it to
+  // rewrite the appearance cookie with a shape this request can accept (a framed
+  // preview refuses `SameSite=Lax` outright).
+  const appearanceTransport = transportForRequest({ headers: await headers(), url: '' });
 
   // `null` tells the helper "this side has no device preference" — so for
   // `system` it returns no `data-theme` rather than guessing light.
@@ -102,14 +108,16 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           Skip to content
         </a>
 
-        <AppearanceProvider initial={appearance}>
+        <AppearanceProvider initial={appearance} transport={appearanceTransport}>
           <DukaanStoreProvider initialIdentity={renderable(await currentIdentity())}>
             <I18nProvider>
-              <ToastProvider>
-                <div className="relative min-h-screen">
-                  <InstallProvider><div className="relative">{children}</div></InstallProvider>
-                </div>
-              </ToastProvider>
+              <StepUpProvider>
+                <ToastProvider>
+                  <div className="relative min-h-screen">
+                    <InstallProvider><div className="relative">{children}</div></InstallProvider>
+                  </div>
+                </ToastProvider>
+              </StepUpProvider>
             </I18nProvider>
           </DukaanStoreProvider>
         </AppearanceProvider>

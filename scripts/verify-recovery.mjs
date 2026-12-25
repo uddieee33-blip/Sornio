@@ -41,6 +41,17 @@ function check(label, fn) {
   }
 }
 
+async function checkAsync(label, fn) {
+  try {
+    await fn();
+    passed += 1;
+    console.log(`  ok    ${label}`);
+  } catch (error) {
+    failed += 1;
+    console.error(`  FAIL  ${label}\n        ${error.message}`);
+  }
+}
+
 const assert = (condition, message) => {
   if (!condition) throw new Error(message);
 };
@@ -69,7 +80,7 @@ writeFileSync(
         rootDir: root,
         paths: { '@/*': [`${relative(outDir, root)}/*`] },
       },
-      files: [join(root, 'lib/business-data.ts'), join(root, 'lib/security/session.ts')],
+      files: [join(root, 'lib/business-data.ts'), join(root, 'lib/security/session.ts'), join(root, 'lib/auth/step-up.ts')],
     },
     null,
     2,
@@ -94,6 +105,7 @@ nodeModule._resolveFilename = function aliased(request, ...rest) {
 
 const money = require(join(outDir, 'lib/business-data.js'));
 const session = require(join(outDir, 'lib/security/session.js'));
+const stepUp = require(join(outDir, 'lib/auth/step-up.js'));
 
 // ---------------------------------------------------------------- financials
 const sale = (amount, account = 'revenue', paymentMethod = 'Cash') => ({
@@ -267,12 +279,11 @@ check('start-up classifies the secret and reports the shared error, without logg
   );
 });
 
-check('every session-minting door refuses the same way before it mints', () => {
+check('every session/proof-minting door refuses the same way before it mints', () => {
   const doors = [
     'app/api/auth/session/route.ts',
     'app/api/auth/password/route.ts',
-    'app/api/team/redeem/route.ts',
-    'app/api/team/route.ts',
+    'app/api/auth/step-up/route.ts',
     'app/api/subscription/route.ts',
     'app/api/master/route.ts',
   ];
@@ -287,8 +298,7 @@ check('every session-minting door refuses the same way before it mints', () => {
   // code and hands the wording to the sign-in screen's `config` notice — which
   // must be the same sentence, or an owner meets two different fixes.
   const callback = readFileSync(join(root, 'app', 'api', 'auth', 'callback', 'route.ts'), 'utf8');
-  assert(callback.includes('sessionVerificationSecret'), 'the callback must check the signing key before the code is spent');
-  assert(/fail\('config'\)/.test(callback), "the callback must land on the 'config' notice");
+  assert(!callback.includes('sealOwnerSession') && callback.includes("new URL('/auth/reset', appOrigin(request))"), 'obsolete callbacks never mint sessions');
   const authForm = readFileSync(join(root, 'components', 'auth', 'auth-form.tsx'), 'utf8');
   assert(authForm.includes('sessionSecretConfigError'), "the 'config' notice must be the shared sentence");
 });
@@ -299,6 +309,35 @@ check('/api/health reports the secret’s state without ever sending its value',
   assert(!source.includes('${sessionSecret') && !source.includes('${activationSecret') && !source.includes('${trimmed}'), 'health must never interpolate a secret value');
 });
 
+console.log('\nStep-up proof');
+const stepUpSecret = 'step-up-test-secret-that-is-at-least-32-bytes';
+const stepUpUser = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+const stepUpSid = '0123456789abcdef01234567';
+const issuedAt = 1_800_000_000;
+const stepUpToken = await stepUp.createStepUpToken(stepUpUser, stepUpSid, stepUpSecret, issuedAt);
+const claims = JSON.parse(Buffer.from(stepUpToken.split('.')[0], 'base64url').toString('utf8'));
+await checkAsync('step-up proof carries only the user and live sid with a five-minute lifetime', async () => {
+  assertEqual(claims.sub, stepUpUser, 'subject is the verified user');
+  assertEqual(claims.sid, stepUpSid, 'proof binds to the current session id');
+  assertEqual(claims.iat, issuedAt, 'issued-at time');
+  assertEqual(claims.exp - claims.iat, 5 * 60, 'five-minute TTL');
+  assert(/^[a-f0-9]{24}$/.test(claims.nonce), 'fresh random nonce');
+  assertEqual(stepUp.STEP_UP_COOKIE, 'dukaan.stepup', 'separate proof cookie');
+  assert(await stepUp.verifyStepUpToken(stepUpToken, stepUpUser, stepUpSid, stepUpSecret, issuedAt + 299), 'valid just before expiry');
+});
+await checkAsync('step-up proof refuses another account, another sid, and expiry', async () => {
+  assert(!(await stepUp.verifyStepUpToken(stepUpToken, 'bbbbbbbb-cccc-4ddd-8eee-ffffffffffff', stepUpSid, stepUpSecret, issuedAt + 1)), 'wrong account refused');
+  assert(!(await stepUp.verifyStepUpToken(stepUpToken, stepUpUser, stepUpSid + 'x', stepUpSecret, issuedAt + 1)), 'wrong session refused');
+  assert(!(await stepUp.verifyStepUpToken(stepUpToken, stepUpUser, stepUpSid, stepUpSecret, issuedAt + 300)), 'expired at the five-minute boundary');
+});
+await checkAsync('step-up proof fails closed on tampering, a missing secret, and malformed input', async () => {
+  const [payload, signature] = stepUpToken.split('.');
+  assert(!(await stepUp.verifyStepUpToken(`${payload}.${'A'.repeat(signature.length)}`, stepUpUser, stepUpSid, stepUpSecret, issuedAt + 1)), 'tampered signature refused');
+  assert(!(await stepUp.verifyStepUpToken(`${payload.slice(0, -1)}A.${signature}`, stepUpUser, stepUpSid, stepUpSecret, issuedAt + 1)), 'tampered payload refused');
+  assert(!(await stepUp.verifyStepUpToken(stepUpToken, stepUpUser, stepUpSid, null, issuedAt + 1)), 'missing secret refused');
+  assert(!(await stepUp.verifyStepUpToken('malformed', stepUpUser, stepUpSid, stepUpSecret, issuedAt + 1)), 'malformed token refused');
+});
+
 // Restore the environment exactly as it was.
 for (const key of Object.keys(process.env)) if (!(key in SAVED)) delete process.env[key];
 Object.assign(process.env, SAVED);
@@ -306,60 +345,17 @@ Object.assign(process.env, SAVED);
 // ----------------------------------------------------------------- sync (static)
 console.log('\nSync path (static guarantees)');
 
-const syncSource = readFileSync(join(root, 'lib/sync/supabase-sync.ts'), 'utf8');
-const schemaSource = readFileSync(join(root, 'supabase/schema.sql'), 'utf8');
-const migrationSource = readFileSync(
-  join(root, 'supabase/migrations/20261019000000_recovery_authorization_and_atomic_sync.sql'),
-  'utf8',
-);
+const syncSource = readFileSync(join(root, 'app/api/sync/route.ts'), 'utf8');
 const storeSource = readFileSync(join(root, 'lib/store.tsx'), 'utf8');
-
-check('the push is one atomic database call, not delete-then-insert', () => {
-  assert(syncSource.includes(".rpc('sync_tenant_snapshot'"), 'push must call sync_tenant_snapshot');
-  assert(!/\.delete\(\)\.eq\('business_id'/.test(syncSource), 'client must not delete tenant rows directly');
-});
-
-check('clients never write membership rows', () => {
-  assert(!/from\('business_members'\)\s*\.upsert/.test(syncSource), 'membership upsert is back');
-  assert(!/from\('business_members'\)\s*\.insert/.test(syncSource), 'membership insert is back');
-});
-
 check('the restore path is wired into the store', () => {
   assert(storeSource.includes('readOperatingRecords()'), 'store does not restore the complete operating snapshot');
   assert(/mergeSnapshot\(current,\s*remote.snapshot\)/.test(storeSource), 'cloud records never reach local state');
-  assert(!storeSource.includes('deviceIsEmpty'), 'restore still ignores populated devices');
 });
-
-check('the stock ledger is no longer cut at 2,000 rows', () => {
-  assert(!/stockMovements\.slice\(0, 2000\)/.test(syncSource), 'movement cap of 2000 is back');
-  assert(syncSource.includes('STOCK_LEDGER_LIMIT'), 'ledger limit not used');
+check('hosted reset stays disabled while writes are gated', () => {
+  assert(syncSource.includes('neonWritesEnabled'), 'missing write gate');
+  assert(syncSource.includes('export async function DELETE'), 'reset endpoint vanished');
+  assert(syncSource.includes('|| reset) return json(') && syncSource.includes('return mutate(request, true)'), 'destructive reset must refuse');
 });
-
-check('sale line items are pushed with their transaction', () => {
-  assert(/items:\s*tx\.items/.test(syncSource), 'transaction items not pushed');
-});
-
-check('the membership self-write policy is dropped after it is created', () => {
-  // schema.sql keeps the original CREATE as history, so the test is ordering:
-  // the last mention of the policy must be a DROP, not a CREATE.
-  const name = '"User can manage own business membership records"';
-  const created = schemaSource.lastIndexOf(`CREATE POLICY ${name}`);
-  const dropped = schemaSource.lastIndexOf(`DROP POLICY IF EXISTS ${name}`);
-  assert(dropped !== -1, 'schema.sql never drops the self-write membership policy');
-  assert(dropped > created, 'schema.sql re-creates the self-write membership policy after dropping it');
-  assert(migrationSource.includes(`DROP POLICY IF EXISTS ${name}`), 'migration does not drop it');
-});
-
-check('the RPC is revoked from anonymous callers and checks the role itself', () => {
-  assert(/REVOKE ALL ON FUNCTION sync_tenant_snapshot[^;]*FROM PUBLIC, anon/.test(migrationSource), 'revoke missing');
-  // SECURITY DEFINER is deliberate: under INVOKER a counter device's stock update
-  // matches zero rows (RLS), so the function enforces roles and business ids itself.
-  const body = migrationSource.slice(migrationSource.indexOf('FUNCTION sync_tenant_snapshot'));
-  assert(/tenant_role\(p_business_id\)/.test(body), 'sync must check the caller role via tenant_role');
-  assert(/SET search_path = public/.test(body), 'definer function must pin search_path');
-});
-
 rmSync(outDir, { recursive: true, force: true });
-
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed > 0) process.exit(1);

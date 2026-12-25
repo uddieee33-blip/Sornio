@@ -1,5 +1,7 @@
 # Owner seats and plan keys
 
+> Historical baseline from before R31.5. The old provider paths and commands below are no longer active; use [the Neon staging guide](../neon/README.md) for current hosted setup. Native security requirements remain applicable.
+
 A business creator receives an owner membership through a database trigger. No activation key is needed to become an owner. Existing unassigned Auth accounts were given separate businesses by the additive foundation migration. A fresh teammate is left unassigned until they redeem an invitation or explicitly start their own business, so signup does not take away the join-team path.
 
 Hosted plans live in `business_plan_records`; browser cookies are signed caches bound to a business. Trials last seven days and are recorded in the database. Clearing browser storage, downgrading, or using another device cannot restart one. Owners and managers can manage plans; other members can read their business plan.

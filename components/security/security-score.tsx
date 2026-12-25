@@ -43,7 +43,7 @@ import { usePortal } from '@/lib/portals/portal-provider';
 import { useAppearance } from '@/lib/theme/appearance-provider';
 import { useCounterLock } from '@/components/security/counter-lock';
 import { toChainEvent, verifyChain } from '@/lib/security/audit';
-import { isSupabaseConfigured } from '@/lib/supabase/config';
+import { isNeonHosted } from '@/lib/neon/config';
 import {
   GROUP_LABELS,
   buildPostureReport,
@@ -249,7 +249,7 @@ export function SecurityScore() {
           autoLockMinutes: lock.autoLockMinutes,
           chainIntact,
           unchainedEntries: state.audit.filter((entry) => !entry.hash).length,
-          syncConfigured: isSupabaseConfigured(),
+          syncConfigured: isNeonHosted(),
           syncVerified: syncStatus === 'synced',
           privacyScreen: appearance.privacy,
           revealAll,

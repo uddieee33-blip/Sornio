@@ -45,4 +45,3 @@ export {
 } from './csrf';
 export type { RateLimitDecision, RateLimitRule } from './rate-limit';
 export type { AuditEvent, AuditSeverity } from './audit';
-export { apiError } from './guard';

@@ -441,6 +441,9 @@ fn cases() -> Vec<Case> {
     // extra role gate, so every unlocked role may set it; locked, wrong-business
     // and disabled-staff callers are still refused by the scope check.
     c!("set_ui_language", json!({"language":"as"}), ALL);
+    // Appearance is the same class of non-financial per-PC sidecar write:
+    // scope-enforced for every unlocked role, with no financial side effects.
+    c!("set_ui_appearance", json!({"appearance":"dark"}), ALL);
     c!("list_local_printers", json!({}), ALL);
     c!(
         "save_workstation_settings",
@@ -1323,4 +1326,161 @@ fn ipc_prepare_boundaries_refuse_missing_review_digest() {
             "{command} without reviewDigest must fail with StaleReview, got {err:?}"
         );
     }
+}
+
+#[test]
+fn ui_preferences_succeed_for_every_role_and_never_modify_business_records() {
+    let d = tempfile::tempdir().unwrap();
+    let path = d.path().join("s.db");
+    let wal = d.path().join("s.db-wal");
+    let prefs = d.path().join("prefs");
+    set_preferences_dir(prefs.clone());
+    let mut w = owner(&path);
+    let scope = w.local_session().unwrap().scope;
+    call(
+        &mut w,
+        Call {
+            command: "add_local_product".into(),
+            args: json!({"scope": scope, "request": {
+                "operationId": "rice", "name": "Rice", "sku": "RICE",
+                "unit": "kg", "unitPricePaise": 10000, "openingStockMilli": 10000
+            }}),
+        },
+    )
+    .unwrap();
+    for (name, role) in [
+        ("manager", Role::Manager),
+        ("assistant_manager", Role::AssistantManager),
+        ("cashier", Role::Cashier),
+    ] {
+        w.create_staff(
+            StaffDetails {
+                username: name.into(),
+                display_name: name.into(),
+                role,
+            },
+            PASSWORD,
+        )
+        .unwrap();
+    }
+
+    for (index, name) in ["owner", "manager", "assistant_manager", "cashier"]
+        .iter()
+        .enumerate()
+    {
+        w.lock();
+        w.login(name, PASSWORD).unwrap();
+        let revision_before = w.load().unwrap().revision;
+        let products_before = serde_json::to_value(w.list_products().unwrap()).unwrap();
+        let state_before = w.cashier_state().unwrap();
+        let balances_before = json!({
+            "cash": state_before.balances.cash_paise,
+            "credit": state_before.balances.credit_paise,
+        });
+        assert_eq!(
+            serde_json::to_value(&state_before).unwrap()["pricingMode"],
+            json!("exclusive")
+        );
+        let wal_before = std::fs::read(&wal).unwrap();
+        let audit_before = if *name == "owner" {
+            Some(w.identity_audit(0).unwrap().len())
+        } else {
+            None
+        };
+        let appearance = ["dark", "light", "system", "dark"][index];
+        let language = ["en", "hi", "pa", "as"][index];
+        for (command, key, value) in [
+            ("set_ui_appearance", "appearance", appearance),
+            ("set_ui_language", "language", language),
+        ] {
+            call(
+                &mut w,
+                Call {
+                    command: command.into(),
+                    args: json!({"scope": scope, (key): value}),
+                },
+            )
+            .unwrap();
+        }
+        for bad in ["", "DARK", " dark", "../evil", "dark\n", "dark\0"] {
+            let refused = call(
+                &mut w,
+                Call {
+                    command: "set_ui_appearance".into(),
+                    args: json!({"scope": scope, "appearance": bad}),
+                },
+            );
+            assert!(matches!(refused, Err(StoreError::InvalidUiAppearance)));
+        }
+        let status = call(
+            &mut w,
+            Call {
+                command: "workspace_access_status".into(),
+                args: json!({}),
+            },
+        )
+        .unwrap();
+        assert_eq!(status["appearance"], json!(appearance));
+        assert_eq!(status["language"], json!(language));
+
+        assert_eq!(w.load().unwrap().revision, revision_before);
+        let products_after = serde_json::to_value(w.list_products().unwrap()).unwrap();
+        assert_eq!(products_after, products_before);
+        let state_after = w.cashier_state().unwrap();
+        assert_eq!(
+            json!({
+                "cash": state_after.balances.cash_paise,
+                "credit": state_after.balances.credit_paise,
+            }),
+            balances_before
+        );
+        assert_eq!(std::fs::read(&wal).unwrap(), wal_before, "{name} wrote WAL");
+        if let Some(count) = audit_before {
+            assert_eq!(w.identity_audit(0).unwrap().len(), count);
+            assert!(w.list_invoices(0).unwrap().is_empty());
+        }
+    }
+
+    // The lock screen reads both preferences without unlocking the database.
+    w.lock();
+    let locked_status = call(
+        &mut w,
+        Call {
+            command: "workspace_access_status".into(),
+            args: json!({}),
+        },
+    )
+    .unwrap();
+    assert_eq!(locked_status["unlocked"], json!(false));
+    assert_eq!(locked_status["appearance"], json!("dark"));
+    assert_eq!(locked_status["language"], json!("as"));
+
+    // Corrupted on-disk appearance data is omitted so the renderer falls back
+    // to System; saving a valid choice afterwards recovers cleanly.
+    let appearance_file = prefs.join(ui_preferences::UI_APPEARANCE_FILE);
+    std::fs::write(&appearance_file, "corrupted").unwrap();
+    let recovered = call(
+        &mut w,
+        Call {
+            command: "workspace_access_status".into(),
+            args: json!({}),
+        },
+    )
+    .unwrap();
+    assert!(recovered.get("appearance").is_none());
+    assert_eq!(recovered["language"], json!("as"));
+    w.login("owner", PASSWORD).unwrap();
+    call(
+        &mut w,
+        Call {
+            command: "set_ui_appearance".into(),
+            args: json!({"scope": scope, "appearance": "light"}),
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        ui_preferences::read_appearance_in(&prefs).as_deref(),
+        Some("light")
+    );
+    PREFERENCES_DIR.with(|slot| *slot.borrow_mut() = None);
 }

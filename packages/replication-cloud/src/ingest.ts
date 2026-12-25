@@ -1,5 +1,5 @@
-import { requirePublisher } from './auth';
-import { parseEnvelope } from './envelope';
+import { requireProjectionGeneration, requirePublisher } from './auth';
+import { parseEnvelope, requireExactReplay } from './envelope';
 import { projectEvent } from './project';
 import { CloudStore } from './store';
 import {
@@ -25,11 +25,11 @@ export function ingestEnvelope(
   if (envelope.restoreGeneration !== publisher.restoreGeneration) {
     throw new ReplicationError('STALE_GENERATION', 'Restore generation does not match the enrolled publisher.');
   }
-  const duplicate = store.byOperation.get(`${publisher.businessId}|${envelope.operationId}`);
+  requireProjectionGeneration(store.projectionGenerationByBusiness.get(publisher.businessId), publisher.restoreGeneration);
+  const operationKey = store.operationKey(envelope);
+  const duplicate = store.byOperation.get(operationKey);
   if (duplicate) {
-    if (duplicate.payloadSha256 !== envelope.payloadSha256) {
-      throw new ReplicationError('CONFLICT', 'Operation identity was reused with a different payload.');
-    }
+    requireExactReplay(duplicate, envelope);
     return { operationId: envelope.operationId, cursor: duplicate.cursor, duplicate: true };
   }
   const sequence = BigInt(envelope.streamSequence);
@@ -40,16 +40,13 @@ export function ingestEnvelope(
     throw new ReplicationError('GAP', 'Stream sequence skipped a gap.');
   }
   const draft = store.clone();
-  try {
-    const cursor = draft.nextCursor(publisher.businessId);
-    const stored: Envelope & { cursor: string } = { ...envelope, cursor };
-    projectEvent(draft, envelope);
-    draft.events.push(stored);
-    draft.byOperation.set(`${publisher.businessId}|${envelope.operationId}`, stored);
-    draft.streamHead.set(headKey, sequence);
-    store.adopt(draft);
-    return { operationId: envelope.operationId, cursor, duplicate: false };
-  } catch (error) {
-    throw error;
-  }
+  const cursor = draft.nextCursor(publisher.businessId);
+  const stored: Envelope & { cursor: string } = { ...envelope, cursor };
+  projectEvent(draft, envelope);
+  draft.events.push(stored);
+  draft.byOperation.set(operationKey, stored);
+  draft.projectionGenerationByBusiness.set(publisher.businessId, publisher.restoreGeneration);
+  draft.streamHead.set(headKey, sequence);
+  store.adopt(draft);
+  return { operationId: envelope.operationId, cursor, duplicate: false };
 }

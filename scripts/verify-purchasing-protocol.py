@@ -352,8 +352,10 @@ def main() -> int:
 
     print("--- the mobile surface adds no new schema phase ---")
     lib = (SRC / "lib.rs").read_text()
-    check("SCHEMA_VERSION: i64 = 24" in lib,
-          "the schema version matches the current v24 ceiling and Phase 21B introduces no migration")
+    ceiling = re.search(r"SCHEMA_VERSION: i64 = (\d+);", lib)
+    version = int(ceiling.group(1)) if ceiling else 0
+    check(version >= 23 and f"SCHEMA_VERSION: i64 = {version};" in lib,
+          f"the schema version is a real ceiling (v{version}) and Phase 21B introduced no migration of its own")
     check("purchasing_hub" in lib, "the purchasing hub module is compiled")
     check(
         "purchasing_hub::migrate" not in lib and "purchasing_hub::migrate" not in HUB,

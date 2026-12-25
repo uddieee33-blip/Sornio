@@ -193,13 +193,33 @@ for (const [name, sample] of Object.entries(LIFECYCLE_SELF_TESTS)) {
 }
 
 // --- 1. Exactly one workflow may build a shop-facing Windows installer -------
-// Tauri's NSIS bundler writes `bundle/nsis/*-setup.exe`; that is the product.
+// Tauri's NSIS bundler writes `bundle/nsis/*-setup.exe`. The immutable
+// 0.3.0 baseline is also built by the bounded historical diagnostic so it can
+// seed a real legacy workspace; that artifact is a disposable test input, not
+// a shop-facing product installer. Distinguish the baseline checkout rather
+// than treating every NSIS build as a release publisher.
 const installers = workflows.filter(w => /bundle\/nsis\/\*-setup\.exe/.test(w.text));
+const productInstallers = installers.filter(w =>
+  w.name === 'windows-local.yml' ||
+  !/baseline-src\/apps\/desktop\/src-tauri\/target\/release\/bundle\/nsis\/\*-setup\.exe/.test(w.text));
 assert.deepEqual(
-  installers.map(w => w.name),
+  productInstallers.map(w => w.name),
   ['windows-local.yml'],
-  `only windows-local.yml may publish the product installer, found ${installers.map(w => w.name)}`,
+  `only windows-local.yml may build the shop-facing product installer, found ${productInstallers.map(w => w.name)}`,
 );
+const historicalInstaller = installers.find(w => w.name === 'windows-phase23-retail-diagnostic.yml');
+if (historicalInstaller) {
+  check(/ref: 0a9ec374b3a8d877c6332f33d5ba1d23e5f8c0f9/.test(historicalInstaller.text),
+    'bounded diagnostic builds only the pinned immutable 0.3.0 installer as a disposable seed');
+  check(/config\.version -ne '0\.3\.0'/.test(historicalInstaller.text),
+    'bounded diagnostic verifies the historical installer version before building it');
+  check(/Copy-Item \$setups\[0\]\.FullName artifacts\/baseline\//.test(historicalInstaller.text),
+    'historical installer is staged only as a disposable baseline input');
+  const uploadBlocks = [...historicalInstaller.text.matchAll(/uses:\s*actions\/upload-artifact[\s\S]*?(?=^\s*-\s|$)/gm)]
+    .map(match => match[0]);
+  check(uploadBlocks.every(block => !/bundle\/nsis\/\*-setup\.exe/.test(block)),
+    'the historical baseline installer is never uploaded as a product installer');
+}
 const product = workflows.find(w => w.name === 'windows-local.yml');
 check(/npm run desktop:build --prefix apps\/desktop/.test(product.text),
   'the product installer is built from apps/desktop (tauri build), not from another app');

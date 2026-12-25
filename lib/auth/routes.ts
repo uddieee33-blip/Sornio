@@ -1,30 +1,3 @@
-/**
- * The auth gate: which paths may be seen anonymously, and where a request that
- * cannot be answered anonymously is sent instead.
- *
- * This is a pure function of `(pathname, cookie state)`, deliberately shaped
- * like `checkPortalAccess` and `checkPlanAccess` so that one table drives both
- * the edge middleware and the server render — what the owner sees and what the
- * server enforces cannot drift apart — and so `npm run verify:auth` can execute
- * the real decision without a browser or a server.
- *
- * Two things count as "signed in", because a deployment can have either:
- *
- *   • a **DukaanOS session** — the HMAC-signed, expiring cookie written by
- *     `lib/security/session.ts`, carrying the tenant, the role and the display
- *     name the audit trail attributes work to; and
- *   • a **provider session** — Supabase's own `sb-*-auth-token` cookie, present
- *     whenever real credentials are configured and the owner signed in there.
- *
- * The provider arm exists so a live Supabase session is never bounced by an app
- * cookie that lapsed: the console layout verifies that session properly and
- * re-derives the identity from it. At the edge it costs one cookie-name test,
- * which is the whole point — the edge must never make a network call to decide
- * whether to serve a page.
- */
-
-import { isSupabaseConfigured } from '@/lib/supabase/config';
-
 /** Pages that work with no session at all. */
 const PUBLIC_PATHS = ['/', '/auth', '/onboarding', '/install', '/sw.js', '/offline.html'] as const;
 
@@ -66,15 +39,6 @@ export const DEFAULT_NEXT = '/onboarding';
 /** Where an owner who has already finished setup lands. */
 export const CONSOLE_HOME = '/home';
 
-/** Recovery stays outside the console's owner-setup gate. */
-export const PASSWORD_RESET_PATH = '/auth/reset';
-
-export function hostedCallbackDestination(requested: unknown, setupComplete: boolean, role: string = 'owner'): string {
-  // Keep previously issued recovery emails working too. No other auth route
-  // may bypass the normal setup/redirect policy.
-  if (requested === PASSWORD_RESET_PATH || requested === '/security?reset=1') return PASSWORD_RESET_PATH;
-  return hostedSignInDestination(requested, setupComplete, role);
-}
 
 /**
  * The fallback a sign-in ends at, given what the account already knows.
@@ -174,17 +138,6 @@ export function doorNeedsConfirmation(destination: string): boolean {
 /** Targets `safeNext` refuses because redirecting there would loop. */
 const NEVER_TARGETS = ['/auth', '/api', '/_next'] as const;
 
-/**
- * Supabase's SSR client writes `sb-<project-ref>-auth-token`, chunked as
- * `sb-<ref>-auth-token.0`, `.1`, … plus a `-counter` cookie. Only the token
- * chunks carry a session; the counter does not, and must not count as one.
- */
-const SUPABASE_COOKIE = /^sb-[A-Za-z0-9_-]{6,64}-auth-token(?:\.\d+)?$/;
-
-export function isSupabaseAuthCookieName(name: string): boolean {
-  return SUPABASE_COOKIE.test(name);
-}
-
 export function isPublicPath(pathname: string): boolean {
   if ((PUBLIC_PATHS as readonly string[]).includes(pathname)) return true;
   return PUBLIC_PREFIXES.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));
@@ -223,10 +176,6 @@ export type AuthGateInput = {
   search?: string;
   /** The app session opened and is inside its validity window. */
   sessionValid: boolean;
-  /** A Supabase auth cookie came with the request — name only, never its value. */
-  providerCookiePresent?: boolean;
-  /** Defaults to this process's own configuration, so a test can pin it. */
-  supabaseConfigured?: boolean;
 };
 
 export type AuthGateVerdict = { allowed: true } | { allowed: false; redirectTo: string };
@@ -241,10 +190,6 @@ export type AuthGateVerdict = { allowed: true } | { allowed: false; redirectTo: 
 export function checkAuthAccess(input: AuthGateInput): AuthGateVerdict {
   if (input.sessionValid) return { allowed: true };
   if (isPublicPath(input.pathname)) return { allowed: true };
-  const configured = input.supabaseConfigured ?? isSupabaseConfigured();
-  if (configured) {
-    if (input.providerCookiePresent) return { allowed: true };
-  }
   const search = typeof input.search === 'string' ? input.search : '';
   const target = safeNext(`${input.pathname}${search}`, '');
   const redirectTo = target ? `/auth?next=${encodeURIComponent(target)}` : '/auth';

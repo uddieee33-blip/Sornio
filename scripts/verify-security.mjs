@@ -398,7 +398,112 @@ const hostCheckAt = cookieCode.indexOf('isAlwaysTlsHost(hostnameOf(headers))');
 check(
   'the host decides HTTPS before the forwarded header does',
   hostCheckAt > 0 && hostCheckAt < cookieCode.indexOf('x-forwarded-proto'),
-  'lib/security/cookies.ts no longer checks the always-TLS host before reading x-forwarded-proto. Next.js fills that header in as `http` when the proxy in front of it says nothing, so a preview behind a silent TLS terminator would get `Lax` cookies again — the outage this guards.',
+  'lib/security/cookies.ts no longer checks the always-TLS host before reading x-forwarded-proto. Next.js fills that header in as `http` when the proxy in front of it says nothing, so a preview behind a TLS terminator would get `Lax` cookies again — the outage this guards.',
+);
+
+/* ------------------------------------ 6c. short-lived password step-up */
+
+const stepUpRoute = read('app', 'api', 'auth', 'step-up', 'route.ts');
+const stepUpProof = read('lib', 'auth', 'step-up.ts');
+const stepUpServer = read('lib', 'auth', 'step-up-server.ts');
+const stepUpProvider = read('components', 'security', 'step-up-provider.tsx');
+const sessionCookie = read('lib', 'auth', 'cookie.ts');
+
+check(
+  'nested step-up authentication inherits the existing 12-per-minute auth bucket',
+  exists('app', 'api', 'auth', 'step-up', 'route.ts') &&
+    /pathname\.startsWith\('\/api\/auth'\)/.test(rateLimit) &&
+    policy.rateLimits.auth?.limit === 12,
+  'the password-confirmation endpoint must remain under /api/auth so the existing auth bucket covers it; do not add a parallel branch for the nested route.',
+);
+
+check(
+  'the proof is HMAC-signed, user-bound and sid-bound',
+  /sornio-step-up-v1:\$\{payload\}/.test(stepUpProof) &&
+    /sub:\s*userId/.test(stepUpProof) && /sid:\s*sessionId/.test(stepUpProof) &&
+    /claims\.sub === userId/.test(stepUpProof) && /claims\.sid === sessionId/.test(stepUpProof),
+  'the proof must be authenticated under a distinct domain and verified against both the verified account id and this session’s sid.',
+);
+
+check(
+  'the proof expires within five minutes and uses a separate HttpOnly cookie',
+  /STEP_UP_TTL_SECONDS\s*=\s*5\s*\*\s*60/.test(stepUpProof) &&
+    /STEP_UP_COOKIE\s*=\s*'dukaan\.stepup'/.test(stepUpProof) &&
+    /response\.cookies\.set\(\s*STEP_UP_COOKIE/.test(stepUpRoute) &&
+    /httpOnly:\s*true/.test(sessionCookie) && /ownerSessionCookie\(transportForRequest\(request\)/.test(stepUpRoute),
+  'step-up needs a five-minute, request-transport cookie that scripts cannot read; it must not reuse the owner-session cookie.',
+);
+
+check(
+  'the server validator opens the current session before accepting its sid-bound proof',
+  /sessionVerificationSecret\(\)/.test(stepUpServer) &&
+    /openOwnerSession\(store\.get\(AUTH_COOKIE\)\?\.value\)/.test(stepUpServer) &&
+    /session\.userId !== userId/.test(stepUpServer) &&
+    /session\.sid/.test(stepUpServer) && /verifyStepUpToken/.test(stepUpServer),
+  'hasFreshStepUp must derive the account and sid from the verified owner session, not request input or a reusable browser claim.',
+);
+
+check(
+  'step-up never re-mints the main owner-session cookie',
+  !/sealOwnerSession/.test(stepUpRoute) &&
+    !/cookies\.set\(AUTH_COOKIE/.test(stepUpRoute) &&
+    /cookies\.set\(\s*STEP_UP_COOKIE/.test(stepUpRoute),
+  'the password confirmation may issue only the separate step-up cookie: sealOwnerSession creates a fresh sid and would invalidate the binding.',
+);
+
+const stepUpFailureMessages = [...stepUpRoute.matchAll(/error:\s*'([^']*)'/g)].map((match) => match[1]);
+check(
+  'step-up refusals cannot be mistaken for CSRF failures',
+  !/\},\s*403\)/.test(stepUpRoute) &&
+    !stepUpFailureMessages.some((message) => /token/i.test(message)) &&
+    stepUpRoute.includes("const PASSWORD_MISMATCH = 'That password did not match this account.'"),
+  'the confirmation route must not return HTTP 403 or mention a token in a refusal; existing clients treat those shapes as CSRF rotation signals.',
+);
+
+const secretCheckAt = stepUpRoute.indexOf('const secret = sessionVerificationSecret()');
+const neonBranchAt = stepUpRoute.indexOf('if (isNeonHosted())');
+const neonIdentityAt = stepUpRoute.indexOf('const identity = await currentIdentity()', neonBranchAt);
+const neonProviderAt = stepUpRoute.indexOf('const live = await neonAuth().getSession');
+check(
+  'the password-confirmation route fails closed in the required order',
+  /MAX_BODY_BYTES\s*=\s*4\s*\*\s*1024/.test(stepUpRoute) &&
+    /byteLength > MAX_BODY_BYTES/.test(stepUpRoute) && /\}, 413\)/.test(stepUpRoute) &&
+    /Expected a JSON body\./.test(stepUpRoute) && secretCheckAt > 0 &&
+    secretCheckAt < neonBranchAt && neonBranchAt < neonIdentityAt && neonIdentityAt < neonProviderAt &&
+    /session\.providerSessionId/.test(stepUpRoute) && /await proof\.signOut\(\)/.test(stepUpRoute) &&
+    /valid = false/.test(stepUpRoute) && /latest\?\.sid !== session\.sid/.test(stepUpRoute) &&
+    /password\.length < LIMITS\.minPassword/.test(stepUpRoute) &&
+    /Password must be at least \$\{LIMITS\.minPassword\} characters/.test(stepUpRoute) &&
+    /\}, 422\)/.test(stepUpRoute) && /\}, 409\)/.test(stepUpRoute) &&
+    /!identity \|\| identity\.provider !== 'neon'/.test(stepUpRoute) &&
+    /live\.data\?\.user\.email/.test(stepUpRoute) && /\}, 401\)/.test(stepUpRoute) &&
+    /error: PASSWORD_MISMATCH \}, 401\)/.test(stepUpRoute),
+  'the route must cap the body, require the session secret before provider work, refuse short passwords at 422 and missing provider identity/email at 401, with a 409 local-provider response.',
+);
+
+const profileRoute = read('app', 'api', 'profile', 'route.ts');
+const teamRoute = read('app', 'api', 'team', 'route.ts');
+const subscriptionRoute = read('app', 'api', 'subscription', 'route.ts');
+const platformKeyRoute = read('app', 'api', 'platform', 'keys', 'route.ts');
+const syncRoute = read('app', 'api', 'sync', 'route.ts');
+check('profile mutations bind authenticated tenant and pass step-up proof',
+  profileRoute.includes('claims.tenantId !== identity.tenantId') && profileRoute.includes('hasFreshStepUp(identity.userId)') && profileRoute.includes('writeOwnerProfile(claims'), 'profile must bind the tenant and proof');
+check('unqualified team and platform key mutations are unavailable',
+  teamRoute.includes('hostedOperationUnavailable') && platformKeyRoute.includes('hostedOperationUnavailable'), 'never simulate hosted writes');
+check('subscriptions pass step-up proof to the Neon database',
+  subscriptionRoute.includes('hasFreshStepUp(identity.userId)'), 'hosted plan proof missing');
+check('cloud reset is disabled',
+  syncRoute.includes('|| reset) return json(') && syncRoute.includes('return mutate(request, true)'), 'reset must remain closed');
+
+check(
+  'the shared prompt translates and retries exactly once on step-up-required',
+  /first\.code !== 'step-up-required'/.test(stepUpProvider) &&
+    /const confirmed = await askForConfirmation/.test(stepUpProvider) &&
+    /return operation\(\)/.test(stepUpProvider) &&
+    /translate\('Confirm it’s you'\)/.test(stepUpProvider) &&
+    /translate\('Unlock this change'\)/.test(stepUpProvider) &&
+    ['app/(console)/business/page.tsx', 'app/(console)/settings/page.tsx', 'app/onboarding/page.tsx', 'components/billing/plan-provider.tsx', 'components/billing/platform-key-console.tsx', 'components/team/team-manager.tsx'].every((file) => /runWithStepUp/.test(read(file))),
+  'profile, team, hosted-plan, platform-key and cloud-reset screens must share the translated prompt; non-step-up responses are not retried.',
 );
 
 /* ------------------------------------------------- 7. probes vs real routes */

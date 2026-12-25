@@ -41,6 +41,7 @@ import {
   type TeamState,
 } from '@/lib/team/client';
 import { JoinBusiness } from './join-business';
+import { useStepUp } from '@/components/security/step-up-provider';
 
 function roleTone(role: Role): 'brand' | 'emerald' | 'sky' | 'slate' {
   return role === 'owner' ? 'brand' : role === 'manager' ? 'emerald' : role === 'cashier' ? 'sky' : 'slate';
@@ -55,6 +56,7 @@ function formatInstant(iso: string | null): string {
 
 export function TeamManager() {
   const router = useRouter();
+  const { runWithStepUp } = useStepUp();
   const [state, setState] = useState<TeamState | null>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -84,11 +86,11 @@ export function TeamManager() {
     router.refresh();
   }, [state, router]);
 
-  const run = async (action: () => Promise<{ ok: boolean; error?: string }>, done: string) => {
+  const run = async (action: () => Promise<{ ok: boolean; code?: string; error?: string }>, done: string) => {
     setBusy(true);
     setFault(null);
     setNotice(null);
-    const result = await action();
+    const result = await runWithStepUp(action);
     setBusy(false);
     if (!result.ok) {
       setFault(result.error ?? 'Something went wrong. Please try again.');
@@ -103,7 +105,7 @@ export function TeamManager() {
     setBusy(true);
     setFault(null);
     setCopied(false);
-    const result = await createInvite({ role: inviteRole, label: inviteLabel.trim() });
+    const result = await runWithStepUp(() => createInvite({ role: inviteRole, label: inviteLabel.trim() }));
     setBusy(false);
     if (!result.ok || !result.invite) return setFault(result.error ?? 'Could not create the invite.');
     setMinted(result.invite);
@@ -194,14 +196,14 @@ export function TeamManager() {
 
   /* ----------------------------------------------------------- ready ---- */
 
-  const { members, invites, business } = state;
+  const { members, invites, business, canManageExisting, canInvite } = state;
 
   return (
     <div className="mb-6 space-y-4">
       {(notice || fault) ? <Message tone={fault ? 'error' : 'ok'}>{fault ?? notice}</Message> : null}
 
       {/* ---- Invite ---- */}
-      <Card>
+      {canInvite ? <Card>
         <div className="mb-4 flex items-center justify-between gap-3">
           <CardTitle icon={<KeyRound size={17} />}>Invite a teammate</CardTitle>
           <Badge tone="slate" dot>
@@ -282,7 +284,7 @@ export function TeamManager() {
             </ul>
           </div>
         ) : null}
-      </Card>
+      </Card> : <Card><p className="text-sm text-stone-600">New team invitations are not yet enabled.</p></Card>}
 
       {/* ---- Members ---- */}
       <Card>
@@ -304,7 +306,7 @@ export function TeamManager() {
                 <p className="mt-0.5 text-xs text-stone-500">added {formatInstant(member.addedAt)}</p>
               </div>
               <div className="flex items-center gap-2">
-                {member.you || member.role === 'owner' ? (
+                {!canManageExisting || member.you || member.role === 'owner' ? (
                   <Badge tone={roleTone(member.role)} dot>
                     {member.roleLabel}
                   </Badge>

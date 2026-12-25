@@ -81,7 +81,13 @@ def main():
             writer.stdin.close()
 
         receipt = Path(directory) / "receipt.json"
-        options = SimpleNamespace(owner_password=password, backup_receipt=receipt, backup="")
+        # The installed stage marker is opt-out here: this fixture created its
+        # supplier through the bridge, so the audit must reach its financial
+        # assertions rather than treat the run as an interrupted lifecycle.
+        marker = Path(directory) / "stage.json"
+        marker.write_text(json.dumps({"stage": "complete"}), encoding="utf-8")
+        options = SimpleNamespace(owner_password=password, backup_receipt=receipt,
+                                  backup="", stage_marker=marker)
         def verify(expected_status, expected_reason=""):
             result = {"observations": {}}
             with start() as reader:

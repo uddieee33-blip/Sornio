@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Sornio geometric monogram monochrome">
+  <!-- Concept 1 · Monochromatic version. Replace #0B0D10 with #FFFFFF for dark grounds. -->
+  <g fill="#0B0D10">
+    <rect x="18" y="13" width="28" height="10" rx="5"/>
+    <rect x="13" y="13" width="10" height="24" rx="5"/>
+    <rect x="18" y="27" width="28" height="10" rx="5"/>
+    <rect x="41" y="27" width="10" height="24" rx="5"/>
+    <rect x="18" y="41" width="28" height="10" rx="5"/>
+  </g>
+</svg>

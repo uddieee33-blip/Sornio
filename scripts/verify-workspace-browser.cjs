@@ -5,8 +5,13 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { chromium } = require('playwright');
-const origin = process.env.SORNIO_TEST_ORIGIN || 'http://127.0.0.1:3000';
-assert(['127.0.0.1', 'localhost'].includes(new URL(origin).hostname), 'Tests require an isolated local server');
+const mode = process.argv[2];
+assert(['--production-denial', '--local-workspace'].includes(mode), 'Choose --production-denial or --local-workspace');
+const target = new URL(process.env.SORNIO_TEST_ORIGIN || 'http://127.0.0.1:3000');
+assert(target.protocol === 'http:' && ['127.0.0.1', 'localhost'].includes(target.hostname) &&
+  !target.username && !target.password && target.pathname === '/' && !target.search && !target.hash,
+  'Tests require an isolated local HTTP origin');
+const origin = target.origin;
 const secret = process.env.DUKAANOS_SESSION_SECRET;
 assert(secret?.length >= 32, 'Supply the same local test secret to server and test runner');
 const out = process.env.SORNIO_SCREENSHOTS || '/tmp/sornio-screenshots';
@@ -124,7 +129,8 @@ function growthPlanValue() {
    * and the console's loading placeholder has gone.
    */
   async function openWorkspace(page, route) {
-    await page.goto(origin + route, { waitUntil: 'domcontentloaded', timeout: 60000 });
+    await page.goto(origin + route, { waitUntil: 'load', timeout: 60000 });
+    assert.equal(new URL(page.url()).pathname, route, `Demo session was not admitted to ${route}`);
     await page.locator('main#main h1').first().waitFor({ state: 'visible', timeout: 60000 });
     // The console shows "Loading business…" in the navigation and the page
     // body while it hydrates. Wait for every one of them to clear.
@@ -144,6 +150,61 @@ function growthPlanValue() {
     await page.screenshot({ path: path.join(out, `${name}.png`), fullPage: true });
   }
   try {
+    const probe = await contextFor('monsoon', 'general', 1440);
+    const session = async () => {
+      const response = await probe.context.request.get(origin + '/api/auth/session');
+      assert.equal(response.status(), 200);
+      return response.json();
+    };
+    const identity = await session();
+    if (mode === '--production-denial') {
+      assert.equal(identity.mode, 'neon', 'denial checks must exercise production hosted policy');
+      assert.equal(identity.signedIn, false, 'a valid local signature does not establish production identity');
+      assert.equal(identity.identity, null);
+      for (const route of ['/api/profile', '/api/sync']) {
+        assert.equal((await probe.context.request.get(origin + route, { maxRedirects: 0 })).status(), 401, route);
+      }
+      const route = await probe.context.request.get(origin + '/home', { maxRedirects: 0 });
+      assert.equal(route.status(), 307);
+      assert.equal(new URL(route.headers().location, origin).pathname, '/auth');
+      const csrf = (await probe.context.cookies(origin)).find(cookie => cookie.name === 'dukaan.csrf');
+      assert.ok(csrf);
+      assert.equal((await probe.context.request.post(origin + '/api/sync', {
+        data: {}, headers: { origin, 'x-csrf-token': csrf.value },
+      })).status(), 503, 'staged writes remain closed even with valid CSRF');
+      await probe.page.goto(origin + '/home');
+      assert.equal(new URL(probe.page.url()).pathname, '/auth');
+      assert.equal(await probe.page.locator('.console-workspace').count(), 0);
+      assert.deepEqual(errors, []);
+      assert.deepEqual(throttled, []);
+      console.log('Production browser denial passed: local identity refused, protected page and APIs denied, staged sync write closed.');
+      await probe.context.close();
+      return;
+    }
+
+    assert.equal(identity.mode, 'local', 'workspace acceptance requires the isolated local development server');
+    assert.equal(identity.signedIn, true, 'demo fixture must resolve before any workspace assertions');
+    const refusedLogout = await probe.context.request.delete(origin + '/api/auth/session', { headers: { origin } });
+    assert.equal(refusedLogout.status(), 403);
+    assert.equal((await refusedLogout.json()).code, 'csrf');
+    assert.equal((await session()).signedIn, true, 'a proxy-rejected DELETE did not expire the local session');
+    await openWorkspace(probe.page, '/home');
+    const [ended] = await Promise.all([
+      probe.page.waitForResponse(response => new URL(response.url()).pathname === '/api/auth/session' && response.request().method() === 'DELETE'),
+      probe.page.getByRole('button', { name: 'Sign out', exact: true }).click(),
+    ]);
+    // The client hard-navigates after reading the acknowledgement. The old
+    // document's response body may already be gone, so verify durable browser
+    // state and a new protected request, not the discarded response body.
+    assert.equal(ended.status(), 200);
+    await probe.page.waitForURL(origin + '/auth');
+    assert.equal((await session()).signedIn, false);
+    assert(!(await probe.context.cookies(origin)).some(cookie => cookie.name === 'dukaan.session'));
+    const signedOutPage = await probe.context.request.get(origin + '/home', { maxRedirects: 0 });
+    assert.equal(signedOutPage.status(), 307);
+    assert.equal(new URL(signedOutPage.headers().location, origin).pathname, '/auth');
+    await probe.context.close();
+
     for (const portal of ['gym', 'cafe', 'kirana', 'salon', 'electronics', 'boutique', 'service', 'general']) {
       for (const [theme, width] of [['monsoon', 1440], ['graphite', 390]]) {
         const { context, page } = await contextFor(theme, portal, width);
@@ -159,7 +220,9 @@ function growthPlanValue() {
         await inspect(page, route, `${route.replaceAll('/', '-')}-${width}`);
       }
       await openWorkspace(page, '/products');
-      const trigger = page.getByRole('button', { name: 'Import CSV', exact: true }).first();
+      // The trigger is disabled until the product store has hydrated. A
+      // server-rendered button can be visible before it can open a dialog.
+      const trigger = page.locator('.console-workspace main#main').getByRole('button', { name: 'Import CSV', exact: true }).first();
       await trigger.click();
       const dialog = page.getByRole('dialog', { name: 'Import CSV', exact: true });
       await dialog.waitFor();
@@ -206,7 +269,7 @@ function growthPlanValue() {
     await billing.context.addCookies([{ name: 'dukaan.plan', value: `${wire}.${crypto.createHmac('sha256', secret).update(wire).digest('base64url')}`, url: origin, httpOnly: true }]);
     // The subscription page states its own readiness with the plan heading,
     // so the navigation only has to get the document there.
-    await billing.page.goto(origin + '/subscription?plan=growth&interval=year', { waitUntil: 'domcontentloaded', timeout: 60000 });
+    await billing.page.goto(origin + '/subscription?plan=growth&interval=year', { waitUntil: 'load', timeout: 60000 });
     await waitForStreamedHandover(billing.page);
     await billing.page.getByRole('heading', { name: 'You are on Growth', exact: true }).waitFor();
     assert.equal(await billing.page.getByRole('button', { name: 'Growth year', exact: true }).getAttribute('aria-pressed'), 'true');
@@ -411,5 +474,9 @@ function growthPlanValue() {
     assert.deepEqual(errors, [], 'No uncaught browser exceptions');
     assert.deepEqual(throttled, [], `The run was rate limited by the console's own throttle (${throttled.length} responses). A throttled run cannot prove the screens work.`);
     console.log(`Workspace browser acceptance passed: eight portals, responsive pages, bidirectional modal focus, subscription API transitions and Growth entitlement journeys (locked desks, salon day book, gym check-ins, auditor denials, product archive toggle).${prefetchThrottled.length ? ` The console refused ${prefetchThrottled.length} of its own speculative prefetches, which cannot hide a screen.` : ''}`);
+  } catch (error) {
+    if (errors.length) console.error('Browser page errors:', errors);
+    if (throttled.length) console.error('Required requests were throttled:', throttled);
+    throw error;
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

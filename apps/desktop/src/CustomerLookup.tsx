@@ -33,7 +33,7 @@ export function CustomerLookup({ disabled, refreshToken, selectedId, onSelect, o
   return <div className="credit-customer-lookup">
     {selectedId ? <div className="selected-credit-customer" aria-label="Selected credit customer" aria-live="polite">
       {selected?.id === selectedId ? <><strong>{selected.name}</strong><p>Outstanding: {money(selected.balancePaise)}</p>
-        <p>{selected.creditLimitPaise === null ? 'No credit limit set' : `Available credit: ${money(selected.availableCreditPaise ?? '0')}`}</p>
+        <p>{selected.creditLimitPaise === null ? 'No credit limit set' : `Credit limit: ${money(selected.creditLimitPaise)} · Available credit: ${money(selected.availableCreditPaise ?? '0')}`}</p>
         <small>Credit is checked again when you confirm the sale.</small></>
         : <><p>{selectionError?.id === selectedId && selectionError.token === refreshToken ? selectionError.message : 'Checking customer credit…'}</p>{selectionError?.id === selectedId && selectionError.token === refreshToken ? <button type="button" className="quiet-button" disabled={disabled} onClick={() => { setSelectionError(null); setLookupAttempt(attempt => attempt + 1); }}>Retry customer details</button> : null}</>}
     </div> : null}

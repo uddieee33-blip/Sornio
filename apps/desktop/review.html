@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en" dir="ltr" data-script="latn" data-review-mode="desktop">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+<meta name="color-scheme" content="light dark" />
+<meta name="referrer" content="no-referrer" />
+<title>Sornio R29 — founder product review (synthetic)</title>
+<style>
+  /* Review shell chrome only. The application's own styles are untouched. */
+  :root { color-scheme: light dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #14191a; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  #review-gate { position: fixed; inset: 0; display: grid; place-items: center; background: #14191a; color: #e8ece9; z-index: 9999; padding: 24px; }
+  #review-gate[data-hidden="true"] { display: none; }
+  .gate-card { width: min(420px, 100%); background: #1d2425; border: 1px solid #2e3a3b; border-radius: 14px; padding: 26px 24px; }
+  .gate-card h1 { font-size: 19px; margin: 0 0 6px; letter-spacing: -0.01em; }
+  .gate-card p { margin: 0 0 18px; color: #a9b6b2; font-size: 14px; }
+  .gate-card label { display: block; font-size: 13px; color: #a9b6b2; margin-bottom: 6px; }
+  .gate-card input { width: 100%; padding: 11px 12px; border-radius: 9px; border: 1px solid #384646; background: #121819; color: #e8ece9; font-size: 15px; }
+  .gate-card button { width: 100%; margin-top: 14px; padding: 11px 12px; border: 0; border-radius: 9px; background: #0f6b5c; color: #fff; font-size: 15px; font-weight: 600; }
+  .gate-card .gate-error { color: #e08b8b; font-size: 13px; min-height: 18px; margin: 8px 0 0; }
+  /* In normal flow, never an overlay: a fixed or sticky toolbar can slide under
+     the application's own top bar and hide the focused control, which is exactly
+     the "focus not obscured" failure this review page must not introduce. It
+     scrolls away instead, and the application below always starts beneath it. */
+  #review-toolbar { position: static; z-index: 4000; display: flex; align-items: center; gap: 10px;
+    padding: 8px 12px; background: rgba(18, 24, 25, 0.94); color: #e8ece9; border-bottom: 1px solid #2e3a3b;
+    font-size: 13px; backdrop-filter: blur(6px); }
+  #review-toolbar[data-hidden="true"] { display: none; }
+  #review-toolbar .rt-title { font-weight: 650; letter-spacing: 0.01em; }
+  #review-toolbar .rt-tag { padding: 3px 8px; border-radius: 999px; background: #4a2f10; color: #f0c48a; font-size: 11.5px; font-weight: 650;
+    text-transform: uppercase; letter-spacing: 0.06em; }
+  #review-toolbar button, #review-toolbar select { font: inherit; color: #e8ece9; background: #243031; border: 1px solid #384646;
+    border-radius: 8px; padding: 6px 10px; }
+  #review-toolbar .rt-spacer { flex: 1; }
+  #review-toolbar .rt-mode { display: flex; border: 1px solid #384646; border-radius: 8px; overflow: hidden; }
+  #review-toolbar .rt-mode button { border: 0; border-radius: 0; background: transparent; }
+  #review-toolbar .rt-mode button[aria-pressed="true"] { background: #0f6b5c; }
+  /* Tablet review mode: the application keeps its desktop layout inside a
+     device-shaped frame so the founder can inspect it on an iPad without the
+     Windows design requirements changing. */
+  html[data-review-mode="tablet"] body { padding: 14px 18px 18px; background: #0f1314; }
+  html[data-review-mode="tablet"] #root { width: 1180px; max-width: none; margin: 0 auto; border: 10px solid #232c2d;
+    border-radius: 22px; overflow: hidden; box-shadow: 0 18px 50px rgba(0, 0, 0, 0.55); background: #fff; }
+</style>
+</head>
+<body>
+<div id="review-gate">
+  <form class="gate-card" id="review-gate-form" autocomplete="off" novalidate>
+    <h1>Sornio — R29 product review</h1>
+    <p>Synthetic data only. This is a browser rendering of the shared desktop
+       interface, not the installed Windows application and not the public
+       website.</p>
+    <label for="review-pass">Review passphrase</label>
+    <input id="review-pass" type="password" name="review-passphrase" autocomplete="off" />
+    <p class="gate-error" id="review-gate-error" role="status" aria-live="polite"></p>
+    <button type="submit">Open review workspace</button>
+  </form>
+</div>
+<div id="review-toolbar" data-hidden="true">
+  <span class="rt-title">Sornio R29 review</span>
+  <span class="rt-tag">Synthetic · browser</span>
+  <span class="rt-spacer"></span>
+  <label for="review-scenario" style="color:#a9b6b2">Scenario</label>
+  <select id="review-scenario">
+    <option value="bicycle">Asha Cycles — bicycle retail</option>
+  </select>
+  <button id="review-seed" type="button">Load sample shop</button>
+  <button id="review-reset" type="button">Reset</button>
+  <div class="rt-mode" role="group" aria-label="Review mode">
+    <button id="review-mode-desktop" type="button" aria-pressed="true">Desktop fidelity</button>
+    <button id="review-mode-tablet" type="button" aria-pressed="false">Tablet</button>
+  </div>
+</div>
+<div id="root"></div>
+<script type="module" src="./review/shell.js"></script>
+</body>
+</html>

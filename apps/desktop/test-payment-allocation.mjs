@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { allocationPreview, remainingForMethod, originalCreditDue } from './src/payment-allocation.ts';
+import { allocationPreview, remainingForMethod, originalCreditDue, cashTenderPreview } from './src/payment-allocation.ts';
 const empty = { cash: '', upi: '', card: '', credit: '' };
 for (const [name, amounts, due] of [
   ['cash', { cash: '1000' }, 0], ['UPI', { upi: '1000' }, 0],
@@ -48,4 +48,17 @@ test('large but valid allocations retain exact integer differences', () => {
   const p = allocationPreview(9000000000000, { ...empty, cash: '89999999999.99', credit: '0.01' });
   assert.equal(p.remainingPaise, 0);
   assert.equal(p.creditPaise, 1);
+});
+
+
+test('cash tender uses integer paise and does not change the settlement', () => {
+  assert.deepEqual(cashTenderPreview(180000, ''), {status:'ready', allocatedPaise:180000, receivedPaise:180000, changePaise:0, assumedExact:true});
+  assert.equal(cashTenderPreview(180000, '1800').changePaise, 0);
+  assert.equal(cashTenderPreview(180000, '2000').changePaise, 20000);
+  assert.deepEqual(cashTenderPreview(180000, '1799.99'), {status:'insufficient', receivedPaise:179999, shortPaise:1});
+  assert.equal(cashTenderPreview(105, '1.10').changePaise, 5);
+  for (const text of ['-1', '1e3', '1.001', 'NaN', '90000000000.01']) assert.equal(cashTenderPreview(100, text).status, 'invalid');
+  assert.equal(cashTenderPreview(0, 'bad').status, 'none');
+  assert.equal(cashTenderPreview(180001, '1800').status, 'insufficient');
+  assert.equal(cashTenderPreview(179999, '1800').changePaise, 1);
 });

@@ -137,6 +137,34 @@ fn hash_field(hash: &mut Sha256, bytes: &[u8]) {
 pub(crate) fn digest(db: &Connection) -> Result<String, StoreError> {
     digest_inner(db, false)
 }
+
+/// Full logical native state, for local comparison only. The same row framing
+/// as an encrypted backup covers ledgers, catalogues, purchasing and recovery
+/// tables, not just fields that today's companion projector understands.
+/// Must be read from the same owner-verified transaction as outbox evidence.
+pub(crate) fn restore_source_digest(db: &Connection) -> Result<String, StoreError> {
+    const MAX_BYTES: u64 = 128 * 1024 * 1024;
+    if db.is_autocommit() {
+        return Err(StoreError::AccessUnavailable);
+    }
+    let pages: i64 = db.pragma_query_value(None, "page_count", |r| r.get(0))?;
+    let pages = u64::try_from(pages).map_err(|_| StoreError::RecoveryChanged)?;
+    // A keyed SQLCipher connection reports the cipher page size as text.
+    let page_size: String = db.pragma_query_value(None, "cipher_page_size", |r| r.get(0))?;
+    let page_size = page_size
+        .parse::<u64>()
+        .map_err(|_| StoreError::RecoveryChanged)?;
+    let fits = pages
+        .checked_mul(page_size)
+        .is_some_and(|bytes| (1..=MAX_BYTES).contains(&bytes));
+    let version: i64 = db.pragma_query_value(None, "user_version", |r| r.get(0))?;
+    if version != SCHEMA_VERSION || !fits {
+        return Err(StoreError::RecoveryChanged);
+    }
+    verify_archive_journals(db, version)?;
+    digest(db)
+}
+
 fn fingerprint(db: &Connection) -> Result<String, StoreError> {
     digest_inner(db, true)
 }
@@ -541,6 +569,8 @@ fn validate(db: &Connection) -> Result<Manifest, StoreError> {
         schema(&reference.0)?
     } else if version == 26 {
         serde_json::from_str(include_str!("../fixtures/recovery-v26-schema.json"))?
+    } else if version == 25 {
+        serde_json::from_str(include_str!("../fixtures/recovery-v25-schema.json"))?
     } else if version == 24 {
         serde_json::from_str(include_str!("../fixtures/recovery-v24-schema.json"))?
     } else if version == 23 {
