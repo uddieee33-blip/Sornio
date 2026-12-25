@@ -11,6 +11,7 @@
 - `before.json` and `after.json` — the same synthetic scenarios run against the detached baseline and fixed tree. They include UI observations and persisted vault snapshots after the store's write debounce.
 - `collection-before.json` and `collection-after.json` — invoice-modal and partial customer-dues collection measurements, including the persisted customer balance and a subsequent deliberate payment control.
 - `verification-summary.json` — commands, exit results, evidence hashes, and explicit limits.
+- `skill-license-script-review.json` and `static-python-audit.json` — read-only skill/license provenance and the 65-file Python syntax/sensitive-call inventory. No helper or release script was executed.
 - `before-sales-double-click.png`, `before-invoice-double-save.png` — baseline captures of the duplicate gestures.
 - `after-sales-double-click.png`, `after-invoice-double-save.png` — fixed captures of one sale and one bill.
 - `after-product-blank-stock.png`, `after-product-negative-error.png`, `after-product-valid-stock.png` — product-editor validation and the valid stock-correction control.
@@ -40,3 +41,7 @@ The probe disables IndexedDB and WebCrypto only inside its synthetic browser con
 | Rapid double ₹40 partial dues payment | 4 transactions; customer balance ₹20 (₹80 collected) | 2 transactions; customer balance ₹60; button disabled; a later deliberate ₹20 payment leaves ₹40 |
 
 All browser runs exited 0; the probes' captured page-error and HTTP-error arrays were empty. The fixed runs enabled assertions for the expected counts, validation, focus, badge behavior, and collection balances.
+
+## Skill, license, and script boundary
+
+The `.claude/skills` tree is unchanged since F01, whose pinned blob provenance is retained. The five skill guides and local license notices were inspected. Four skills have local license texts; `react-best-practices` has only an upstream declaration notice, and its uncleared guidance remains excluded. The static audit parsed 37 skill Python files and 28 project Python scripts with zero syntax failures, but executed none of them. Credential/network-capable release helpers and subprocess/socket helpers were not run. This is not a legal clearance or a dynamic audit of every standalone script.

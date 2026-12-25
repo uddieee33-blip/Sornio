@@ -64,9 +64,16 @@ All commands used the temporary direct Node `24.24.0` runtime.
 
 The Node 24 module-type performance warning already documented in F01 remains non-fatal; it was not suppressed or used as a reason to change package-wide module semantics.
 
+## Skill, license, and script review
+
+- The `.claude/skills` tree is unchanged since F01; the prior pinned blob provenance remains in `artifacts/f01-review/skill-provenance.json`.
+- The five skill guides and local license notices were inspected. Four skills have local license texts. `react-best-practices` retains only an upstream MIT declaration notice; the pinned 479-entry upstream tree has no standalone license/notice or copyright attribution, so that guidance remains excluded and clearance remains open.
+- A read-only AST inventory parsed **65 Python files** (37 skill files and 28 project scripts) with **zero syntax failures**. No skill helper, credential/network-capable release script, or subprocess/socket helper was executed. Details are in `artifacts/f02-review/skill-license-script-review.json` and `static-python-audit.json`.
+- This is a static inventory, not legal clearance or a dynamic audit of every standalone release helper. Existing `npm run verify` covers the project checks listed above.
+
 ## Scope and remaining gates
 
-- No schema, migration, payment, collection, authentication, or hosted-service changes were made.
+- No schema, migration, payment/collection arithmetic, authentication, or hosted-service changes were made.
 - No real PostgreSQL, staging, production database, deployment, infrastructure, physical-device, installed-native, or release-signing acceptance was performed.
 - No real screen reader, human visual design approval, or native linguistic review was performed. Chromium measurements are supporting evidence, not WCAG certification.
 - Unresolved React material remains excluded. Existing skill/license and external release gates remain open.

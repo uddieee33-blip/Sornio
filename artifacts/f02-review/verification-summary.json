@@ -65,6 +65,12 @@
       "runtime": "Chromium 158.0.8127.0 / Playwright 1.62.1",
       "exitCode": 0,
       "result": "before/after completed; invoice and partial-dues fixed assertions passed; captured error arrays empty"
+    },
+    {
+      "command": "read-only skill/license/script inventory",
+      "runtime": "Python AST + local license/provenance review",
+      "exitCode": 0,
+      "result": "65 Python files parsed without syntax failures; skill tree unchanged; no helper scripts executed; React license gap remains open"
     }
   ],
   "evidenceSha256": {
@@ -84,7 +90,9 @@
     "before-sales-double-click.png": "28f6d180040de4d9ec296a5bf39a3af8c066884e498c738b5a88ee0af3e26e1d",
     "before.json": "23fa9ecff9c356ab719f1b30516181f79cd0086f2bf88a068edd82242974a7d7",
     "collection-after.json": "7d0c2aa26fd116e6d3bf45d1d0f8b7ecd8bae6d02bd61c24e7edaa7d879b8fc5",
-    "collection-before.json": "8bd30587d3e964bf253677f41ad3b2a30e486bd25d16c45ccadc1d0857f9f27d"
+    "collection-before.json": "8bd30587d3e964bf253677f41ad3b2a30e486bd25d16c45ccadc1d0857f9f27d",
+    "skill-license-script-review.json": "ed35a8dc1f2167a4f67020feaf15dd3ece898276e9d70c4d5ab9244659254089",
+    "static-python-audit.json": "2f4ce8e91c3224f2e99f3c242670c794010ab36c568df647bf540d5e4e449fdd"
   },
   "limits": [
     "No real PostgreSQL or staging qualification",

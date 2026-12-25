@@ -1,0 +1,52 @@
+{
+  "reviewType": "read-only static review; no skill/helper or release Python script executed",
+  "skillTreeUnchangedSinceF01": true,
+  "priorProvenance": "artifacts/f01-review/skill-provenance.json",
+  "skills": [
+    {
+      "name": "frontend-design",
+      "license": "Apache-2.0; LICENSE.txt present",
+      "guidanceUse": "reviewed; no unresolved material used"
+    },
+    {
+      "name": "react-best-practices",
+      "license": "UPSTREAM-LICENSE.txt preserves an MIT declaration only; pinned upstream tree has no standalone license/notice or copyright attribution",
+      "guidanceUse": "excluded from implementation and further reliance"
+    },
+    {
+      "name": "ui-ux-pro-max",
+      "license": "MIT; LICENSE present",
+      "guidanceUse": "reviewed; helper scripts not executed"
+    },
+    {
+      "name": "web-design-guidelines",
+      "license": "MIT; LICENSE present",
+      "guidanceUse": "reviewed; no network rule refresh performed"
+    },
+    {
+      "name": "webapp-testing",
+      "license": "Apache-2.0; LICENSE.txt present",
+      "guidanceUse": "reviewed; with_server.py not executed; temporary Playwright probe used instead"
+    }
+  ],
+  "pythonStaticAudit": {
+    "fileCount": 65,
+    "skillFiles": 37,
+    "projectScripts": 28,
+    "syntaxFailures": 0,
+    "details": "static-python-audit.json",
+    "executed": false
+  },
+  "notExecutedExamples": [
+    "scripts/collect-windows-qualification.py (GitHub token and network access)",
+    "scripts/check-phase22-macos-installed.py and workload/release helpers (subprocess and file/network operations)",
+    ".claude/skills/webapp-testing/scripts/with_server.py (subprocess and socket lifecycle helper)",
+    ".claude/skills/ui-ux-pro-max/scripts/design_system.py and preview.py (filesystem/environment operations)"
+  ],
+  "licenseBoundary": "No legal or redistribution clearance is inferred. React guidance remains excluded; the pinned upstream license gap remains open.",
+  "limits": [
+    "Static syntax/sensitive-call inventory is not a dynamic security audit",
+    "Existing npm verification covers project checks, not every standalone release helper",
+    "No upstream license text was invented or attribution added"
+  ]
+}

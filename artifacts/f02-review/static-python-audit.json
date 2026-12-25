@@ -1,0 +1,1154 @@
+{
+  "scope": "read-only AST inventory; no Python script executed",
+  "pythonFiles": 65,
+  "syntaxFailures": [],
+  "files": [
+    {
+      "file": ".claude/skills/ui-ux-pro-max/scripts/core.py",
+      "syntax": "ok",
+      "imports": [
+        "collections",
+        "csv",
+        "difflib",
+        "itertools",
+        "math",
+        "pathlib",
+        "re"
+      ],
+      "sensitiveCalls": []
+    },
+    {
+      "file": ".claude/skills/ui-ux-pro-max/scripts/design_system.py",
+      "syntax": "ok",
+      "imports": [
+        "argparse",
+        "core",
+        "csv",
+        "datetime",
+        "io",
+        "json",
+        "os",
+        "pathlib",
+        "preview",
+        "re",
+        "reasoning_contract",
+        "sys",
+        "tempfile",
+        "typing",
+        "unicodedata"
+      ],
+      "sensitiveCalls": [
+        {
+          "line": 961,
+          "call": "os.environ.get"
+        },
+        {
+          "line": 1624,
+          "call": "design_system_dir.mkdir"
+        },
+        {
+          "line": 1625,
+          "call": "pages_dir.mkdir"
+        },
+        {
+          "line": 1583,
+          "call": "os.unlink"
+        }
+      ]
+    },
+    {
+      "file": ".claude/skills/ui-ux-pro-max/scripts/preview.py",
+      "syntax": "ok",
+      "imports": [
+        "design_system",
+        "html",
+        "os",
+        "pathlib",
+        "re",
+        "tempfile"
+      ],
+      "sensitiveCalls": [
+        {
+          "line": 551,
+          "call": "path.parent.mkdir"
+        }
+      ]
+    },
+    {
+      "file": ".claude/skills/ui-ux-pro-max/scripts/reasoning_contract.py",
+      "syntax": "ok",
+      "imports": [
+        "json",
+        "re"
+      ],
+      "sensitiveCalls": []
+    },
+    {
+      "file": ".claude/skills/ui-ux-pro-max/scripts/search.py",
+      "syntax": "ok",
+      "imports": [
+        "argparse",
+        "core",
+        "design_system",
+        "io",
+        "json",
+        "os",
+        "sys"
+      ],
+      "sensitiveCalls": []
+    },
+    {
+      "file": ".claude/skills/ui-ux-pro-max/scripts/tests/test_ambient_motion.py",
+      "syntax": "ok",
+      "imports": [
+        "core",
+        "csv",
+        "pathlib",
+        "re",
+        "sys",
+        "unittest"
+      ],
+      "sensitiveCalls": []
+    },
+    {
+      "file": ".claude/skills/ui-ux-pro-max/scripts/tests/test_ansi_display_width.py",
+      "syntax": "ok",
+      "imports": [
+        "design_system",
+        "pathlib",
+        "sys",
+        "unittest"
+      ],
+      "sensitiveCalls": []
+    },
+    {
+      "file": ".claude/skills/ui-ux-pro-max/scripts/tests/test_catalog_refresh.py",
+      "syntax": "ok",
+      "imports": [
+        "csv",
+        "json",
+        "os",
+        "pathlib",
+        "subprocess",
+        "sys",
+        "tempfile",
+        "unittest"
+      ],
+      "sensitiveCalls": [
+        {
+          "line": 26,
+          "call": "subprocess.run"
+        },
+        {
+          "line": 178,
+          "call": "family_dir.mkdir"
+        },
+        {
+          "line": 201,
+          "call": "family_dir.mkdir"
+        }
+      ]
+    },
+    {
+      "file": ".claude/skills/ui-ux-pro-max/scripts/tests/test_catalog_summary_line_endings.py",
+      "syntax": "ok",
+      "imports": [
+        "hashlib",
+        "importlib.util",
+        "json",
+        "pathlib",
+        "shutil",
+        "tempfile",
+        "unittest"
+      ],
+      "sensitiveCalls": []
+    },
+    {
+      "file": ".claude/skills/ui-ux-pro-max/scripts/tests/test_chinese_script_locale.py",
+      "syntax": "ok",
+      "imports": [
+        "core",
+        "design_system",
+        "pathlib",
+        "sys",
+        "unittest"
+      ],
+      "sensitiveCalls": []
+    },
+    {
+      "file": ".claude/skills/ui-ux-pro-max/scripts/tests/test_cjk_search_aliases.py",
+      "syntax": "ok",
+      "imports": [
+        "core",
+        "pathlib",
+        "sys",
+        "unittest"
+      ],
+      "sensitiveCalls": []
+    },
+    {
+      "file": ".claude/skills/ui-ux-pro-max/scripts/tests/test_core.py",
+      "syntax": "ok",
+      "imports": [
+        "core",
+        "design_system",
+        "json",
+        "os",
+        "pathlib",
+        "shutil",
+        "subprocess",
+        "sys",
+        "tempfile",
+        "unittest",
+        "unittest.mock"
+      ],
+      "sensitiveCalls": [
+        {
+          "line": 123,
+          "call": "data.mkdir"
+        },
+        {
+          "line": 130,
+          "call": "subprocess.check_output"
+        },
+        {
+          "line": 283,
+          "call": "subprocess.Popen"
+        }
+      ]
+    },
+    {
+      "file": ".claude/skills/ui-ux-pro-max/scripts/tests/test_core_data_quality.py",
+      "syntax": "ok",
+      "imports": [
+        "core",
+        "csv",
+        "pathlib",
+        "sys",
+        "unittest",
+        "validate_data"
+      ],
+      "sensitiveCalls": []
+    },
+    {
+      "file": ".claude/skills/ui-ux-pro-max/scripts/tests/test_data_contracts.py",
+      "syntax": "ok",
+      "imports": [
+        "copy",
+        "core",
+        "csv",
+        "design_system",
+        "json",
+        "pathlib",
+        "re",
+        "reasoning_contract",
+        "sys",
+        "tempfile",
+        "unittest",
+        "unittest.mock",
+        "validate_data"
+      ],
+      "sensitiveCalls": []
+    },
+    {
+      "file": ".claude/skills/ui-ux-pro-max/scripts/tests/test_design_system_density.py",
+      "syntax": "ok",
+      "imports": [
+        "design_system",
+        "pathlib",
+        "sys",
+        "unittest",
+        "unittest.mock"
+      ],
+      "sensitiveCalls": []
+    },
+    {
+      "file": ".claude/skills/ui-ux-pro-max/scripts/tests/test_design_system_mode.py",
+      "syntax": "ok",
+      "imports": [
+        "ast",
+        "design_system",
+        "os",
+        "pathlib",
+        "re",
+        "sys",
+        "unittest",
+        "unittest.mock"
+      ],
+      "sensitiveCalls": []
+    },
+    {
+      "file": ".claude/skills/ui-ux-pro-max/scripts/tests/test_design_system_preview.py",
+      "syntax": "ok",
+      "imports": [
+        "design_system",
+        "html",
+        "html.parser",
+        "json",
+        "pathlib",
+        "preview",
+        "subprocess",
+        "sys",
+        "tempfile",
+        "unittest"
+      ],
+      "sensitiveCalls": [
+        {
+          "line": 58,
+          "call": "subprocess.run"
+        }
+      ]
+    },
+    {
+      "file": ".claude/skills/ui-ux-pro-max/scripts/tests/test_design_system_stack.py",
+      "syntax": "ok",
+      "imports": [
+        "pathlib",
+        "subprocess",
+        "sys",
+        "unittest"
+      ],
+      "sensitiveCalls": [
+        {
+          "line": 34,
+          "call": "subprocess.run"
+        }
+      ]
+    },
+    {
+      "file": ".claude/skills/ui-ux-pro-max/scripts/tests/test_design_system_tokens.py",
+      "syntax": "ok",
+      "imports": [
+        "design_system",
+        "json",
+        "pathlib",
+        "re",
+        "shutil",
+        "subprocess",
+        "sys",
+        "tempfile",
+        "unittest"
+      ],
+      "sensitiveCalls": [
+        {
+          "line": 254,
+          "call": "subprocess.run"
+        },
+        {
+          "line": 309,
+          "call": "subprocess.run"
+        }
+      ]
+    },
+    {
+      "file": ".claude/skills/ui-ux-pro-max/scripts/tests/test_detect_page_type.py",
+      "syntax": "ok",
+      "imports": [
+        "design_system",
+        "pathlib",
+        "sys"
+      ],
+      "sensitiveCalls": []
+    },
+    {
+      "file": ".claude/skills/ui-ux-pro-max/scripts/tests/test_form_error_handling.py",
+      "syntax": "ok",
+      "imports": [
+        "core",
+        "csv",
+        "pathlib",
+        "sys",
+        "unittest"
+      ],
+      "sensitiveCalls": []
+    },
+    {
+      "file": ".claude/skills/ui-ux-pro-max/scripts/tests/test_ime_composition.py",
+      "syntax": "ok",
+      "imports": [
+        "core",
+        "csv",
+        "json",
+        "pathlib",
+        "re",
+        "shutil",
+        "subprocess",
+        "sys",
+        "unittest"
+      ],
+      "sensitiveCalls": [
+        {
+          "line": 104,
+          "call": "subprocess.run"
+        }
+      ]
+    },
+    {
+      "file": ".claude/skills/ui-ux-pro-max/scripts/tests/test_map_guidance.py",
+      "syntax": "ok",
+      "imports": [
+        "core",
+        "csv",
+        "pathlib",
+        "sys",
+        "unittest"
+      ],
+      "sensitiveCalls": []
+    },
+    {
+      "file": ".claude/skills/ui-ux-pro-max/scripts/tests/test_map_product_types.py",
+      "syntax": "ok",
+      "imports": [
+        "core",
+        "design_system",
+        "pathlib",
+        "sys",
+        "unittest"
+      ],
+      "sensitiveCalls": []
+    },
+    {
+      "file": ".claude/skills/ui-ux-pro-max/scripts/tests/test_native_desktop_stack_freshness.py",
+      "syntax": "ok",
+      "imports": [
+        "core",
+        "csv",
+        "pathlib",
+        "sys",
+        "unittest",
+        "urllib.parse",
+        "validate_data"
+      ],
+      "sensitiveCalls": []
+    },
+    {
+      "file": ".claude/skills/ui-ux-pro-max/scripts/tests/test_relevance_evaluator.py",
+      "syntax": "ok",
+      "imports": [
+        "importlib.util",
+        "pathlib",
+        "tempfile",
+        "unittest"
+      ],
+      "sensitiveCalls": [
+        {
+          "line": 84,
+          "call": "runtime.mkdir"
+        },
+        {
+          "line": 85,
+          "call": "data.mkdir"
+        }
+      ]
+    },
+    {
+      "file": ".claude/skills/ui-ux-pro-max/scripts/tests/test_rtl_support.py",
+      "syntax": "ok",
+      "imports": [
+        "core",
+        "csv",
+        "design_system",
+        "json",
+        "pathlib",
+        "preview",
+        "subprocess",
+        "sys",
+        "tempfile",
+        "unittest"
+      ],
+      "sensitiveCalls": [
+        {
+          "line": 137,
+          "call": "subprocess.run"
+        },
+        {
+          "line": 298,
+          "call": "subprocess.run"
+        },
+        {
+          "line": 306,
+          "call": "subprocess.run"
+        },
+        {
+          "line": 319,
+          "call": "subprocess.run"
+        },
+        {
+          "line": 251,
+          "call": "subprocess.run"
+        }
+      ]
+    },
+    {
+      "file": ".claude/skills/ui-ux-pro-max/scripts/tests/test_search_cli_options.py",
+      "syntax": "ok",
+      "imports": [
+        "json",
+        "pathlib",
+        "subprocess",
+        "sys",
+        "unittest"
+      ],
+      "sensitiveCalls": [
+        {
+          "line": 31,
+          "call": "subprocess.run"
+        }
+      ]
+    },
+    {
+      "file": ".claude/skills/ui-ux-pro-max/scripts/tests/test_skill_script_paths.py",
+      "syntax": "ok",
+      "imports": [
+        "pathlib",
+        "re",
+        "unittest"
+      ],
+      "sensitiveCalls": []
+    },
+    {
+      "file": ".claude/skills/ui-ux-pro-max/scripts/tests/test_style_taxonomy.py",
+      "syntax": "ok",
+      "imports": [
+        "core",
+        "csv",
+        "design_system",
+        "json",
+        "pathlib",
+        "statistics",
+        "sys",
+        "unittest"
+      ],
+      "sensitiveCalls": []
+    },
+    {
+      "file": ".claude/skills/ui-ux-pro-max/scripts/tests/test_text_layout_resilience.py",
+      "syntax": "ok",
+      "imports": [
+        "core",
+        "csv",
+        "pathlib",
+        "sys",
+        "unittest"
+      ],
+      "sensitiveCalls": []
+    },
+    {
+      "file": ".claude/skills/ui-ux-pro-max/scripts/tests/test_web_stack_freshness.py",
+      "syntax": "ok",
+      "imports": [
+        "core",
+        "csv",
+        "pathlib",
+        "sys",
+        "unittest",
+        "urllib.parse",
+        "validate_data"
+      ],
+      "sensitiveCalls": []
+    },
+    {
+      "file": ".claude/skills/ui-ux-pro-max/scripts/validate_data.py",
+      "syntax": "ok",
+      "imports": [
+        "core",
+        "csv",
+        "datetime",
+        "hashlib",
+        "json",
+        "math",
+        "pathlib",
+        "re",
+        "reasoning_contract",
+        "statistics",
+        "sys",
+        "urllib.parse"
+      ],
+      "sensitiveCalls": []
+    },
+    {
+      "file": ".claude/skills/webapp-testing/examples/console_logging.py",
+      "syntax": "ok",
+      "imports": [
+        "playwright.sync_api"
+      ],
+      "sensitiveCalls": []
+    },
+    {
+      "file": ".claude/skills/webapp-testing/examples/element_discovery.py",
+      "syntax": "ok",
+      "imports": [
+        "playwright.sync_api"
+      ],
+      "sensitiveCalls": []
+    },
+    {
+      "file": ".claude/skills/webapp-testing/examples/static_html_automation.py",
+      "syntax": "ok",
+      "imports": [
+        "os",
+        "playwright.sync_api"
+      ],
+      "sensitiveCalls": []
+    },
+    {
+      "file": ".claude/skills/webapp-testing/scripts/with_server.py",
+      "syntax": "ok",
+      "imports": [
+        "argparse",
+        "socket",
+        "subprocess",
+        "sys",
+        "time"
+      ],
+      "sensitiveCalls": [
+        {
+          "line": 88,
+          "call": "subprocess.run"
+        },
+        {
+          "line": 69,
+          "call": "subprocess.Popen"
+        },
+        {
+          "line": 28,
+          "call": "socket.create_connection"
+        }
+      ]
+    },
+    {
+      "file": "scripts/check-acceptance-history.py",
+      "syntax": "ok",
+      "imports": [
+        "acceptance_history",
+        "argparse",
+        "pathlib",
+        "subprocess",
+        "sys"
+      ],
+      "sensitiveCalls": [
+        {
+          "line": 29,
+          "call": "subprocess.run"
+        }
+      ]
+    },
+    {
+      "file": "scripts/check-phase22-macos-installed.py",
+      "syntax": "ok",
+      "imports": [
+        "argparse",
+        "ctypes",
+        "hashlib",
+        "json",
+        "os",
+        "pathlib",
+        "platform",
+        "shutil",
+        "subprocess",
+        "tempfile",
+        "time"
+      ],
+      "sensitiveCalls": [
+        {
+          "line": 81,
+          "call": "output.parent.mkdir"
+        },
+        {
+          "line": 89,
+          "call": "os.environ.get"
+        },
+        {
+          "line": 90,
+          "call": "os.environ.get"
+        },
+        {
+          "line": 91,
+          "call": "os.environ.get"
+        },
+        {
+          "line": 88,
+          "call": "os.environ.get"
+        },
+        {
+          "line": 88,
+          "call": "os.environ.get"
+        },
+        {
+          "line": 119,
+          "call": "subprocess.Popen"
+        },
+        {
+          "line": 160,
+          "call": "subprocess.run"
+        },
+        {
+          "line": 161,
+          "call": "subprocess.run"
+        },
+        {
+          "line": 139,
+          "call": "database.open('rb').read"
+        }
+      ]
+    },
+    {
+      "file": "scripts/collect-windows-qualification.py",
+      "syntax": "ok",
+      "imports": [
+        "argparse",
+        "datetime",
+        "hashlib",
+        "json",
+        "os",
+        "pathlib",
+        "subprocess",
+        "sys",
+        "urllib.error",
+        "urllib.request",
+        "zipfile"
+      ],
+      "sensitiveCalls": [
+        {
+          "line": 75,
+          "call": "path.parent.mkdir"
+        },
+        {
+          "line": 161,
+          "call": "output.parent.mkdir"
+        },
+        {
+          "line": 31,
+          "call": "os.environ.get"
+        },
+        {
+          "line": 35,
+          "call": "subprocess.check_output(['gh', 'auth', 'token'], text=True).strip"
+        },
+        {
+          "line": 35,
+          "call": "subprocess.check_output"
+        }
+      ]
+    },
+    {
+      "file": "scripts/make-recovery-bundle.py",
+      "syntax": "ok",
+      "imports": [
+        "argparse",
+        "datetime",
+        "hashlib",
+        "json",
+        "pathlib",
+        "shutil",
+        "subprocess",
+        "sys",
+        "tempfile",
+        "zipfile"
+      ],
+      "sensitiveCalls": [
+        {
+          "line": 29,
+          "call": "subprocess.run(['git', *args], cwd=cwd, check=True, capture_output=True, text=True).stdout.strip"
+        },
+        {
+          "line": 67,
+          "call": "output.mkdir"
+        },
+        {
+          "line": 29,
+          "call": "subprocess.run"
+        },
+        {
+          "line": 89,
+          "call": "subprocess.run"
+        }
+      ]
+    },
+    {
+      "file": "scripts/phase23-upgrade-diagnostics.py",
+      "syntax": "ok",
+      "imports": [
+        "__future__",
+        "argparse",
+        "datetime",
+        "json",
+        "os",
+        "pathlib",
+        "re",
+        "sys",
+        "typing"
+      ],
+      "sensitiveCalls": [
+        {
+          "line": 35,
+          "call": "output_dir.mkdir"
+        },
+        {
+          "line": 96,
+          "call": "summary_path.parent.mkdir"
+        },
+        {
+          "line": 67,
+          "call": "os.environ.get"
+        },
+        {
+          "line": 68,
+          "call": "os.environ.get"
+        }
+      ]
+    },
+    {
+      "file": "scripts/render-windows-qualification.py",
+      "syntax": "ok",
+      "imports": [
+        "argparse",
+        "json",
+        "pathlib",
+        "sys"
+      ],
+      "sensitiveCalls": [
+        {
+          "line": 109,
+          "call": "output.parent.mkdir"
+        }
+      ]
+    },
+    {
+      "file": "scripts/run-phase22-workload.py",
+      "syntax": "ok",
+      "imports": [
+        "argparse",
+        "datetime",
+        "hashlib",
+        "json",
+        "pathlib",
+        "platform",
+        "psutil",
+        "subprocess",
+        "time"
+      ],
+      "sensitiveCalls": [
+        {
+          "line": 25,
+          "call": "output.parent.mkdir"
+        },
+        {
+          "line": 29,
+          "call": "subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip"
+        },
+        {
+          "line": 30,
+          "call": "subprocess.check_output"
+        },
+        {
+          "line": 40,
+          "call": "subprocess.Popen"
+        },
+        {
+          "line": 29,
+          "call": "subprocess.check_output"
+        }
+      ]
+    },
+    {
+      "file": "scripts/run-phase23-workload.py",
+      "syntax": "ok",
+      "imports": [
+        "argparse",
+        "datetime",
+        "hashlib",
+        "json",
+        "os",
+        "pathlib",
+        "platform",
+        "psutil",
+        "subprocess",
+        "time"
+      ],
+      "sensitiveCalls": [
+        {
+          "line": 28,
+          "call": "output.parent.mkdir"
+        },
+        {
+          "line": 33,
+          "call": "subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip"
+        },
+        {
+          "line": 52,
+          "call": "subprocess.Popen"
+        },
+        {
+          "line": 99,
+          "call": "os.environ.get"
+        },
+        {
+          "line": 33,
+          "call": "subprocess.check_output"
+        }
+      ]
+    },
+    {
+      "file": "scripts/test-assignment-recovery.py",
+      "syntax": "ok",
+      "imports": [
+        "json",
+        "pathlib",
+        "re",
+        "runpy",
+        "sqlite3"
+      ],
+      "sensitiveCalls": []
+    },
+    {
+      "file": "scripts/test-ci-logged-wrappers.py",
+      "syntax": "ok",
+      "imports": [
+        "argparse",
+        "os",
+        "pathlib",
+        "subprocess",
+        "tempfile"
+      ],
+      "sensitiveCalls": [
+        {
+          "line": 92,
+          "call": "subprocess.run"
+        },
+        {
+          "line": 95,
+          "call": "os.environ.copy"
+        },
+        {
+          "line": 99,
+          "call": "subprocess.run"
+        },
+        {
+          "line": 33,
+          "call": "subprocess.run"
+        }
+      ]
+    },
+    {
+      "file": "scripts/test-hub-schema.py",
+      "syntax": "ok",
+      "imports": [
+        "pathlib",
+        "re",
+        "runpy",
+        "sqlite3"
+      ],
+      "sensitiveCalls": []
+    },
+    {
+      "file": "scripts/test-kitchen-history.py",
+      "syntax": "ok",
+      "imports": [
+        "json",
+        "pathlib",
+        "runpy"
+      ],
+      "sensitiveCalls": []
+    },
+    {
+      "file": "scripts/test-kitchen-schema.py",
+      "syntax": "ok",
+      "imports": [
+        "pathlib",
+        "sqlite3"
+      ],
+      "sensitiveCalls": []
+    },
+    {
+      "file": "scripts/test-kitchen-staff.py",
+      "syntax": "ok",
+      "imports": [
+        "pathlib",
+        "re",
+        "runpy",
+        "sqlite3"
+      ],
+      "sensitiveCalls": []
+    },
+    {
+      "file": "scripts/test-mobile-kitchen.py",
+      "syntax": "ok",
+      "imports": [
+        "pathlib",
+        "re",
+        "runpy",
+        "sqlite3"
+      ],
+      "sensitiveCalls": []
+    },
+    {
+      "file": "scripts/test-paid-kitchen.py",
+      "syntax": "ok",
+      "imports": [
+        "json",
+        "pathlib",
+        "re",
+        "runpy"
+      ],
+      "sensitiveCalls": []
+    },
+    {
+      "file": "scripts/test-responsibility-recovery.py",
+      "syntax": "ok",
+      "imports": [
+        "json",
+        "pathlib",
+        "re",
+        "runpy"
+      ],
+      "sensitiveCalls": []
+    },
+    {
+      "file": "scripts/test-restaurant-checkout.py",
+      "syntax": "ok",
+      "imports": [
+        "pathlib",
+        "sqlite3"
+      ],
+      "sensitiveCalls": []
+    },
+    {
+      "file": "scripts/test-restaurant-recovery.py",
+      "syntax": "ok",
+      "imports": [
+        "pathlib",
+        "sqlite3"
+      ],
+      "sensitiveCalls": []
+    },
+    {
+      "file": "scripts/test-restaurant-schema.py",
+      "syntax": "ok",
+      "imports": [
+        "pathlib",
+        "sqlite3",
+        "tempfile"
+      ],
+      "sensitiveCalls": []
+    },
+    {
+      "file": "scripts/test-security-history.py",
+      "syntax": "ok",
+      "imports": [
+        "json",
+        "pathlib",
+        "runpy"
+      ],
+      "sensitiveCalls": []
+    },
+    {
+      "file": "scripts/test-session-signout.py",
+      "syntax": "ok",
+      "imports": [
+        "json",
+        "pathlib",
+        "re",
+        "runpy",
+        "time"
+      ],
+      "sensitiveCalls": []
+    },
+    {
+      "file": "scripts/test-signing-manifest-contract.py",
+      "syntax": "ok",
+      "imports": [
+        "hashlib",
+        "json",
+        "pathlib",
+        "re",
+        "tempfile",
+        "unittest"
+      ],
+      "sensitiveCalls": []
+    },
+    {
+      "file": "scripts/test-staff-access.py",
+      "syntax": "ok",
+      "imports": [
+        "json",
+        "pathlib",
+        "runpy",
+        "time"
+      ],
+      "sensitiveCalls": []
+    },
+    {
+      "file": "scripts/test_phase23_upgrade_diagnostics.py",
+      "syntax": "ok",
+      "imports": [
+        "__future__",
+        "contextlib",
+        "importlib.util",
+        "io",
+        "json",
+        "pathlib",
+        "tempfile",
+        "unittest",
+        "unittest.mock"
+      ],
+      "sensitiveCalls": []
+    },
+    {
+      "file": "scripts/translate-low-resource.py",
+      "syntax": "ok",
+      "imports": [
+        "__future__",
+        "huggingface_hub",
+        "importlib.util",
+        "json",
+        "os",
+        "pathlib",
+        "re"
+      ],
+      "sensitiveCalls": [
+        {
+          "line": 113,
+          "call": "output_directory.mkdir"
+        },
+        {
+          "line": 121,
+          "call": "os.environ.get"
+        }
+      ]
+    },
+    {
+      "file": "scripts/verify-local-schema.py",
+      "syntax": "ok",
+      "imports": [
+        "__future__",
+        "hashlib",
+        "json",
+        "pathlib",
+        "re",
+        "sqlite3",
+        "sys"
+      ],
+      "sensitiveCalls": [
+        {
+          "line": 1644,
+          "call": "FIXTURE.parent.mkdir"
+        }
+      ]
+    },
+    {
+      "file": "scripts/verify-purchasing-protocol.py",
+      "syntax": "ok",
+      "imports": [
+        "__future__",
+        "hashlib",
+        "json",
+        "pathlib",
+        "re",
+        "sqlite3",
+        "sys"
+      ],
+      "sensitiveCalls": []
+    }
+  ]
+}
