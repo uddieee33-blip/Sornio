@@ -162,3 +162,66 @@ Explicitly **not** recommended: merging both PRs, rebasing either branch, or fas
 - **Engineering review: GO.** Exact-head CI (Node 24), PostgreSQL, historical SQLCipher, native, browser (both events, including the new entitlement/panel/target assertions) and macOS all pass on `49e860f`; the sole historical failure was runner capacity, since resolved by re-run. Local gates in §8 agree.
 - **Merge readiness: conditional.** The only exact-head evidence class still outstanding is Windows (in progress, step-level healthy; PR #240's Windows job on the parent commit passed, and the R32.3 delta touches zero native/Rust/installer files). Recommendation: merge only after a Windows run on this tree concludes, or with the founder explicitly accepting the parent-commit Windows evidence.
 - **Release: NO-GO.** Both PRs stay draft/unpublished per instructions; physical-device testing (incl. Punjabi glyph rendering) and native-speaker sign-off remain outstanding environmental/human items.
+
+## 12. Windows acceptance repair addendum (2026-12-24, later turn)
+
+This section supersedes the "Windows in progress" sentence in §11.5. Repair commit `30bedb0348f1199ccf3756e6738af6a0b9791c6e` on PR #241.
+
+### 12.1 Confirmed failure
+
+- `windows-local` at `49e860f`: push run 51660931139 and PR run 51660947391 both FAILURE in the `local-windows` job at the installed-offline-fixture stage.
+- Assertion: `check-native.py:578` in `verify_assamese_quantity()` — `assert qty.get_value() == "1.250"`, "Editable quantity must stay Latin ASCII under Assamese UI".
+- Follow-on annotation: `Purchasing store audit FAIL: supplier count: expected 1, store holds 0` (`check-purchasing-store.py`, runs `if: always()`).
+- Installer manifest at `49e860f`: `Sornio Local Review_0.4.0_x64-setup.exe`, SHA-256 `5e2bc7c8…be5ff`, `signingState=BLOCKED`, `authenticodeStatus=NotSigned`, `releaseReady=false`, signing tests 11/11.
+- Evidence limits, stated honestly: native diagnostics exclude input values by policy (secrets), the `windows-assamese-quantity.png` capture is only saved after the assert passes, and artifact download from this sandbox is blocked at the blob-storage egress (two attempts, `EOF`). No failure-frame pixel evidence exists for this stage; classification below rests on run history, code inspection and the unchanged-code diff.
+
+### 12.2 Root-cause classification (evidence, not assumed timing)
+
+| Candidate origin | Verdict |
+|---|---|
+| Product numeric formatting/parsing causing this assert | **No.** The quantity `onChange` stores the raw typed string (`typedQuantity: event.target.value`); Latin keystrokes are Latin in state/DOM by construction, and the assert runs after an explicit fill of `"1.250"`. |
+| UIA text retrieval / input-event synchronization | **Yes — primary.** The assert read `qty`, a wrapper captured by `focus_control` *before* `fill()` typed, with no re-resolve or poll afterwards; `fill()`'s return value (its own freshly resolved control) was discarded, and `fill()`'s internal verification is itself a single immediate read. `focus_control` already documents this exact hazard ("Re-resolve after SetFocus because that operation may trigger a render") — the quantity-assert path lacked the same discipline. |
+| Incorrect focus / stale UI state | **Contributory (same mechanism).** Focus was verified (`has_keyboard_focus`), but the *wrapper* was stale relative to the renders the typing caused. |
+| Previously existing defect unrelated to R32.3 | **Yes, twice over:** the race predates R32 (below), and a separate pre-existing seed defect was found (§12.3). |
+
+Nondeterminism proof from `windows-local` history — identical SHAs have both passed and failed: `27c000e` push ✓ / PR ✗; `0febee9` push ✗ / PR ✓; `1bc3fe0` push ✗ / PR ✓; `b514a0f` ✗/✗; `43866ff`, `bf234d4` ✓/✓ (2026-12-15). The desktop diff `6f65549..49e860f` touches only `apps/desktop/package.json`, `package-lock.json` and `Cargo.lock` (`serde_json` 1.0.154→1.0.157) — no `src/` or harness change in R32.1–R32.3. **Classification: latent harness synchronization race (stale/immediate UIA read), trigger probability varies with runner/WebView2 timing — not an R32.3 regression.**
+
+### 12.3 Pre-existing product defect found (unrelated to the assert, same invariant)
+
+Editable quantity seeds used the locale-*display* formatter `quantity()` at 10 sites — `CheckoutPanel.tsx` lines 222, 256, 879, 889, 1118, 1131 (scan-restore fallback), 1156, 1181, 1202 and `SupplierPanel.tsx:432` (order-line quantity) — despite `billing-types.ts` documenting `quantityInput()` as the mandatory Latin editable seed ("localized display must never be fed back into an input that will be parsed"; the helper existed but was unused). Under a Bengali-digit UI (Assamese), the seed is e.g. "১"; `parseFixedDecimal` accepts ASCII `\d` only and returns `null`, so the line preview is null, steppers hide, and the sale/order is blocked until the cashier retypes the quantity. Display sites (stock labels, receipts, finance tables) were and remain localized.
+
+### 12.4 Fix (smallest justified correction; assertion strength preserved)
+
+- `apps/desktop/native_focus.py`: extract the existing resolve logic verbatim into `_resolve()` and add `wait_for_edit_value()` — re-resolve on every poll (bounded wait), return the last observed value, log nothing. `focus_control` behaviour unchanged.
+- `apps/desktop/check-native.py` `verify_assamese_quantity()`: drop the pre-fill wrapper capture; after `fill()`, poll via `wait_for_edit_value(..., "1.250", timeout=30)`. **The assert line is byte-identical** and still fails closed if the freshly resolved value never becomes exactly `"1.250"` (e.g. if a real product defect ever put localized digits in the field, the poll simply expires into the same assertion failure).
+- `CheckoutPanel.tsx` / `SupplierPanel.tsx`: all 10 editable seeds now use `quantityInput()` (+ imports). Money/tax/split inputs already Latin (`formatPaiseInput`/raw) — untouched. No Rust/Tauri, `packages/`, web-app or R31 changes; financial arithmetic and parsers untouched (seed string only).
+
+### 12.5 Regression coverage
+
+- `apps/desktop/test-quantity-input.mjs` (new; wired into `test:split-payments`, which `windows-local` runs): under `bn-IN`, display stays Bengali while `quantityInput` is Latin, parser round-trips the Latin seed and rejects the display seed (`null`), and a source scan asserts no editable seed uses display `quantity(` (CheckoutPanel `typedQuantity:` lines + the `restored` fallback; SupplierPanel `quantity:` seed). Run pre-fix it **failed** listing the 8 same-line CheckoutPanel offenders (222…1202); post-fix 3/3 pass.
+- `test_native_focus.py` `ValueWaitTests` (4 new): stale→fresh convergence with ≥3 resolves, never-converges returns last observed (caller assert fails closed), transient `get_value` errors retried, wrong-identity control never accepted. Existing `FocusTests` unchanged (8/8 total).
+- Local gates: desktop node suite 55/55; Python — acceptance contracts 58, native dialog 24 (1 skipped), activation 5, auth 10, install-data 4, windows-evidence 16, GST math 4, installer identity 17 — all OK; desktop build (`tsc --noEmit` + vite) OK. Two sandbox-only artefacts were reproduced identically with changes stashed and are not product failures: `test-payment-receipt.cjs` needs `npm ci --prefix apps/desktop` (`@tauri-apps/api`), and `test_windows_evidence` needs Pillow (CI installs 12.0.0; passed 16/16 in a venv).
+
+### 12.6 Exact-head qualification at `30bedb0`
+
+| Workflow | Push | PR |
+|---|---|---|
+| Windows local workspace | 51671305936 **SUCCESS** | 51671311858 **SUCCESS** |
+| CI (Node 24) | 51671306056 **SUCCESS** | 51671311851 **SUCCESS** |
+| Historical SQLCipher | — | 51671311827 **SUCCESS** |
+| Native local-store | — | 51671311816 **SUCCESS** |
+| Replication PostgreSQL | — | 51671311753 **SUCCESS** |
+| Workspace browser review | 51671305956 **SUCCESS** | 51671311831 attempt 1 FAILURE → attempt 2 **SUCCESS** |
+| macOS desktop | — | 51671311819 attempt 1 cancelled (infrastructure) → attempt 2 **SUCCESS** |
+
+- Windows jobs on both runs: `local-windows` ✓ (installed offline fixture incl. Assamese quantity stage and the purchasing lifecycle; **the supplier-count follow-on is cleared** — the always-run purchasing-store audit passed inside the successful job, as expected once the GUI fixture completes past the quantity stage), Phase 23 upgrade/scale ✓, installed GST audit ✓. No failure annotations on either `local-windows` job.
+- Installer manifest (PR run): `Sornio Local Review_0.4.0_x64-setup.exe`, 306,160,069 B (291.98 MiB), **SHA-256 `964366d6a59ca8b604e5b64407e9344ad378f60eb095842d938b6ff3b4d7092e`**, version 0.4.0, `sourceCommit=30bedb0348…`, `signingState=BLOCKED`, `authenticodeStatus=NotSigned`, `releaseReady=false`, `WINDOWS_SIGNING_TESTS_PASSED 11/11`. Unsigned engineering build — **not production-ready**.
+- Browser PR attempt 1 classified **flake**: identical SHA passed on push minutes earlier; `check-receipts` runs the English UI (only receipt-language toggles), where `quantity()` and `quantityInput()` produce identical strings, so this desktop-only diff cannot change that check's enablement timing; attempt 2 passed. macOS attempt 1: "job was not acquired by Runner … even after multiple attempts" (capacity notice, zero steps ran) — infrastructure, identical signature to the earlier `5bb8062` macOS attempt-1 cancel; attempt 2 passed.
+- Agent operations disclosure: the superseded-head (`5849eee`, code identical to already-failed `49e860f`) PR Windows run 51666681968 was cancelled once to unblock the per-ref concurrency queue; no evidence was lost. The only reruns were the two failed/cancelled attempts above (browser PR, macOS), each once, to classify them.
+- Skills audit (mission step 1): `AGENTS.md` read (Next.js agent rules only; the desktop app is not Next). GitHub code search for `windows-ui-automation` / `tauri` `SKILL.md` returned only unvetted community repositories (e.g. `vellum-ai/vellum-assistant`, `Probably-Group/Dev-AID`, `martinholovsky/claude-skills-generator`, `majiayu000` registries) — none authoritative enough to verify licence/pinned-revision/scripts, so **nothing was installed (₹0)**. Documented manual fallback applied: pywinauto 0.6.9 patterns as pinned in `windows-local.yml`, the repo's own `native_focus`/`native_dialog` precedents, and the systematic-debugging discipline carried from the prior mission. No Tauri/Rust change was required.
+
+### 12.7 Verdicts (reported separately)
+
+- **Engineering review: GO.** Confirmed root cause corrected at its origin (harness synchronization) plus the pre-existing editable-seed defect; acceptance assertion preserved verbatim and still fail-closed; deterministic regression coverage added on both sides; exact-head Windows (push+PR, all jobs), CI, SQLCipher, native, replication, browser and macOS green (two infrastructure/flake attempts classified and passed on single retry).
+- **Merge: candidate-ready, founder decision pending.** Nothing was merged, closed, rebased or deleted by the agent. Recommended sequence unchanged from §11.4, now with head `30bedb0` (+ this doc-only commit): mark #241 ready → merge-commit #241 → close #240 as superseded unmerged → maintainer deletes both R32 branches. R31/PR #239 untouched throughout.
+- **Release: NO-GO.** Installer remains unsigned (`BLOCKED`/`NotSigned`, no certificate secrets configured); physical-device/WebView2 rendering and native-speaker review remain outstanding; both PRs stay draft and unpublished.
