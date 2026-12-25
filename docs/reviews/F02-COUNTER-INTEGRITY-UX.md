@@ -3,13 +3,13 @@
 - **Date:** 2026-12-25 (UTC)
 - **Branch:** `arena/e3fec14f-sornio`
 - **Baseline:** `1c4a6a1531b6203677bc3cdb1c98abcbdc6a7ccd`
-- **Evidence:** [`artifacts/f02-review/README.md`](../../artifacts/f02-review/README.md), [`before.json`](../../artifacts/f02-review/before.json), [`after.json`](../../artifacts/f02-review/after.json), and [`verification-summary.json`](../../artifacts/f02-review/verification-summary.json)
+- **Evidence:** [`artifacts/f02-review/README.md`](../../artifacts/f02-review/README.md), [`before.json`](../../artifacts/f02-review/before.json), [`after.json`](../../artifacts/f02-review/after.json), [`collection-before.json`](../../artifacts/f02-review/collection-before.json), [`collection-after.json`](../../artifacts/f02-review/collection-after.json), and [`verification-summary.json`](../../artifacts/f02-review/verification-summary.json)
 
 ## Bounded outcome
 
-The synthetic Chromium reproduction found duplicate counter-sale and bill-creation gestures, an unsafe blank-stock edit, misleading error feedback, a small mobile close target with lost focus return, and a misleading reconciled badge for an item without history. The working tree now addresses those UI leads without changing the store's posting arithmetic, schema, payment semantics, or operation-replay design.
+The synthetic Chromium reproduction found duplicate counter-sale, bill-creation, and partial-dues gestures, an unsafe blank-stock edit, misleading error feedback, a small mobile close target with lost focus return, and a misleading reconciled badge for an item without history. The working tree now addresses those UI leads without changing the store's posting arithmetic, schema, payment semantics, or operation-replay design.
 
-1. **One deliberate submission gesture is guarded.** `lib/use-submission-lock.ts` uses a synchronous ref as well as React state, so a second click or Enter before repaint cannot call the same composer twice. Sales and `InvoiceComposer` expose the locked state with `disabled` and `aria-busy`. Editing the basket/form or a failed command releases the guard so a correction or a genuinely new transaction can proceed. The store remains responsible for stock validation and operation-level replay.
+1. **One deliberate submission gesture is guarded.** `lib/use-submission-lock.ts` uses a synchronous ref as well as React state, so a second click or Enter before repaint cannot call the same composer twice. Sales, `InvoiceComposer`, and the partial customer-dues form expose the locked state with `disabled` and `aria-busy`. Editing the basket/form or a failed command releases the guard so a correction or a genuinely new transaction can proceed. The store remains responsible for stock validation, balance validation, and operation-level replay.
 2. **Product numeric drafts are validated before posting.** Blank and non-finite values no longer become zero through `Number(value || 0)`; negative price, cost, stock, reorder, and tax values are refused with visible feedback. Successful edits still use the existing ledgered `updateProduct` path. The valid 40 → 41 kg control created one `count` movement and no sale transaction.
 3. **Feedback and focus are honest and operable.** Product errors use the shared `Message` alert semantics instead of green success text. The product drawer close target is 44×44px, and Escape restores focus to the originating item control, including the mobile row-trigger path.
 4. **Inventory status distinguishes missing history.** The badge is amber and names items with no movement history when `unchained` is non-empty; a true mismatch remains separately visible. It no longer calls a shop with legacy rows “Ledger reconciled” without qualification.
@@ -32,6 +32,20 @@ The three initial opening movements are part of the fixture. Each product-backed
 
 Both synthetic browser runs exited 0; the probe's captured page-error and HTTP-error arrays were empty. The fixed run enabled assertions for the expected counts, invalid-edit refusal, valid correction, error tone, focus return, and legacy badge.
 
+### Collection-path measurement
+
+A second synthetic probe exercised the actual payment surfaces against the original detached baseline and the fixed tree:
+
+| Collection gesture | Baseline result | Fixed result |
+| --- | --- | --- |
+| Rapid double Confirm on an unpaid ₹120 invoice | one payment record, ₹120 paid, customer balance 0, five transactions | unchanged: one payment record, ₹120 paid, customer balance 0, five transactions |
+| Rapid double Record payment on a ₹40 partial dues payment | two ₹40 collections posted; four transactions; customer balance ₹20 | one ₹40 collection; two transactions; customer balance ₹60; button disabled |
+| Subsequent deliberate ₹20 dues payment after editing the form | not applicable to the defect comparison | guard releases; four transactions; customer balance ₹40 |
+
+The invoice modal needed no new guard because the existing synchronous paid/remaining-balance check prevented a second posting. The dues form did need the UI guard: its partial amount could be submitted again before React cleared the fields. The fix changes only that form's gesture handling; it does not change collection arithmetic or payment semantics.
+
+All collection browser runs exited 0; their captured page-error and HTTP-error arrays were empty. The fixed collection probe asserted both the single invoice payment and the partial-dues balance/retry behavior.
+
 ## Verification
 
 All commands used the temporary direct Node `24.24.0` runtime.
@@ -45,7 +59,8 @@ All commands used the temporary direct Node `24.24.0` runtime.
 | `npm run verify:billing` | exit 0; **25 passed, 0 failed** |
 | `npm run verify` | exit 0; full suite passed, including **31 Neon tests** and **245 replication checks** |
 | `npm run build` | exit 0; production build completed |
-| Synthetic Chromium before/after probe | both exit 0; fixed assertions passed; no page/HTTP errors |
+| Synthetic Chromium before/after probe | both exit 0; fixed assertions passed; captured error arrays empty |
+| Synthetic Chromium collection probe | before/after exit 0; invoice payment and partial-dues assertions passed; captured error arrays empty |
 
 The Node 24 module-type performance warning already documented in F01 remains non-fatal; it was not suppressed or used as a reason to change package-wide module semantics.
 

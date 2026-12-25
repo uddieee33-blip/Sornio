@@ -1,0 +1,57 @@
+{
+  "fixture": "synthetic only",
+  "origin": "http://127.0.0.1:3000",
+  "expectFixed": true,
+  "scenarios": {
+    "invoice-collection-double-confirm": {
+      "timing": {
+        "elapsedMs": 1.3999999999068677,
+        "disabled": false
+      },
+      "dialogText": "DESK COLLECTION\n\nPayment collected\nPayment collected\n\n₹120.00 from Synthetic collection customer via Cash — invoice INV-20261226-53be5dd3-8fff-46b9-b9fd-c89e689e2eec is settled and the ledger is updated.\n\nMethod\nCash\nDone",
+      "persisted": {
+        "transactions": 5,
+        "paymentRecords": 1,
+        "invoices": 1,
+        "invoiceStatus": "paid",
+        "invoicePaid": 120,
+        "customerBalance": 0,
+        "stockMovements": 4,
+        "riceStock": 39
+      }
+    },
+    "customer-dues-partial-double-record": {
+      "timing": {
+        "elapsedMs": 1.7999999998137355,
+        "disabled": false
+      },
+      "message": [
+        "Online collection setup\n\nUPI ID saved — review your details before accepting payments. Bank settlement is not verified by Sornio.\n\nVerification not available\nReview business & payment details",
+        "₹40.00 collected via Cash. Dues are now ₹60.00."
+      ],
+      "disabledAfter": true,
+      "persisted": {
+        "transactions": 2,
+        "paymentRecords": 0,
+        "invoices": 0,
+        "invoiceStatus": null,
+        "invoicePaid": 0,
+        "customerBalance": 60,
+        "stockMovements": 3,
+        "riceStock": 40
+      },
+      "afterNextPayment": {
+        "transactions": 4,
+        "paymentRecords": 0,
+        "invoices": 0,
+        "invoiceStatus": null,
+        "invoicePaid": 0,
+        "customerBalance": 40,
+        "stockMovements": 3,
+        "riceStock": 40
+      }
+    }
+  },
+  "pageErrors": [],
+  "http": []
+}

@@ -1,5 +1,5 @@
 {
-  "round": "F02 bounded counter integrity and UX fixes",
+  "round": "F02 bounded counter integrity, collection, and UX fixes",
   "date": "2026-12-25",
   "branch": "arena/e3fec14f-sornio",
   "baselineCommit": "1c4a6a1531b6203677bc3cdb1c98abcbdc6a7ccd",
@@ -59,10 +59,18 @@
       "runtime": "Chromium 158.0.8127.0 / Playwright 1.62.1",
       "exitCode": 0,
       "result": "both runs completed; fixed assertions passed; captured page-error and HTTP-error arrays were empty"
+    },
+    {
+      "command": "synthetic Chromium collection probe",
+      "runtime": "Chromium 158.0.8127.0 / Playwright 1.62.1",
+      "exitCode": 0,
+      "result": "before/after completed; invoice and partial-dues fixed assertions passed; captured error arrays empty"
     }
   ],
   "evidenceSha256": {
+    "after-customer-dues-partial-double-record.png": "a4e8df39d4550994cb9e5b2a7182ea192699afc50bb105dbbed9872fcd934d16",
     "after-inventory-unchained.png": "bc7f0cf289ff83c19f91ca0bfda64c0f724892e4cc3725e327c7f268809fce89",
+    "after-invoice-collection-double-confirm.png": "83c9c9269551db1eec277978418116e961dd2b84d2d677c470a524799fb885ed",
     "after-invoice-double-save.png": "aa8dbf646726094b5f9e84466044d650df679d75c06390e753f4dcac25dc1bca",
     "after-product-blank-stock.png": "27ffad39b63292e8154f144e6529b881b92fb0da93ca6dce97325329d0fe7b62",
     "after-product-mobile-focus.png": "32c5b115cd107154f73051bbcc6eb5cc6242480837a712a9f7540d44dfac5cae",
@@ -70,9 +78,13 @@
     "after-product-valid-stock.png": "3435b6b0a2c345aaa86496c3741f787236d99a17879a102201b90e57f82e8905",
     "after-sales-double-click.png": "d9222fb958343c41bab1fbb11ef012b33d829f87821d9317c448bdaac1d2b270",
     "after.json": "3678a9dbb5e02ffea7ac84a65d4c83b80af134766ac21fb389a84f1cc3518b84",
+    "before-customer-dues-partial-double-record.png": "b8b2cf901dac87bff076e502cb622cd0e83d88322600d4c127d46c5800701a15",
+    "before-invoice-collection-double-confirm.png": "5df55616d17c18c49f6f56f5451a220d35cc5b9edbb838408adfd1c51c61fbc2",
     "before-invoice-double-save.png": "248d0ff81ac68397c12ff787976ee5ea7861065262c1fd402444e61f72b7a592",
     "before-sales-double-click.png": "28f6d180040de4d9ec296a5bf39a3af8c066884e498c738b5a88ee0af3e26e1d",
-    "before.json": "23fa9ecff9c356ab719f1b30516181f79cd0086f2bf88a068edd82242974a7d7"
+    "before.json": "23fa9ecff9c356ab719f1b30516181f79cd0086f2bf88a068edd82242974a7d7",
+    "collection-after.json": "7d0c2aa26fd116e6d3bf45d1d0f8b7ecd8bae6d02bd61c24e7edaa7d879b8fc5",
+    "collection-before.json": "8bd30587d3e964bf253677f41ad3b2a30e486bd25d16c45ccadc1d0857f9f27d"
   },
   "limits": [
     "No real PostgreSQL or staging qualification",
@@ -80,5 +92,11 @@
     "No physical-device, installed-native, release-signing, or real assistive-technology acceptance",
     "No human visual design approval or native linguistic review",
     "No WCAG certification claim"
-  ]
+  ],
+  "collection": {
+    "before": "collection-before.json",
+    "after": "collection-after.json",
+    "invoiceModal": "one ₹120 payment record in both runs; no duplicate",
+    "partialDues": "baseline ₹40 double gesture collected ₹80; fixed gesture collected ₹40 and a later deliberate ₹20 payment succeeded"
+  }
 }

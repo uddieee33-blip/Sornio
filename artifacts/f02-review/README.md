@@ -9,12 +9,15 @@
 ## Files
 
 - `before.json` and `after.json` — the same synthetic scenarios run against the detached baseline and fixed tree. They include UI observations and persisted vault snapshots after the store's write debounce.
+- `collection-before.json` and `collection-after.json` — invoice-modal and partial customer-dues collection measurements, including the persisted customer balance and a subsequent deliberate payment control.
 - `verification-summary.json` — commands, exit results, evidence hashes, and explicit limits.
 - `before-sales-double-click.png`, `before-invoice-double-save.png` — baseline captures of the duplicate gestures.
 - `after-sales-double-click.png`, `after-invoice-double-save.png` — fixed captures of one sale and one bill.
 - `after-product-blank-stock.png`, `after-product-negative-error.png`, `after-product-valid-stock.png` — product-editor validation and the valid stock-correction control.
 - `after-product-mobile-focus.png` — the 390px product drawer before Escape; the JSON records the 44px close target and focus returned to the item button.
 - `after-inventory-unchained.png` — the legacy item is identified as lacking history rather than being labelled reconciled.
+- `before-invoice-collection-double-confirm.png`, `after-invoice-collection-double-confirm.png` — the invoice modal records one payment in both runs.
+- `before-customer-dues-partial-double-record.png`, `after-customer-dues-partial-double-record.png` — the partial dues gesture before and after the guard.
 
 ## How to read the counts
 
@@ -33,5 +36,7 @@ The probe disables IndexedDB and WebCrypto only inside its synthetic browser con
 | Mobile drawer close / Escape | 36×36px; focus on BODY | 44×44px; focus on the rice item button |
 | Legacy inventory badge | “Ledger reconciled” despite no history | “No history on file for Legacy stock item” |
 | Valid stock correction control | — | 40 → 41 kg; one `count` movement; no sale transactions |
+| Rapid double invoice collection | 1 payment record; ₹120 paid; customer balance 0 | same: 1 payment record; ₹120 paid; customer balance 0 |
+| Rapid double ₹40 partial dues payment | 4 transactions; customer balance ₹20 (₹80 collected) | 2 transactions; customer balance ₹60; button disabled; a later deliberate ₹20 payment leaves ₹40 |
 
-Both browser runs exited 0; the probe's captured page-error and HTTP-error arrays were empty. The fixed run enabled assertions for the expected counts, validation, focus, and badge behavior.
+All browser runs exited 0; the probes' captured page-error and HTTP-error arrays were empty. The fixed runs enabled assertions for the expected counts, validation, focus, badge behavior, and collection balances.
