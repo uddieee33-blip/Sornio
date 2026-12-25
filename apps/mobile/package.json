@@ -13,7 +13,7 @@
     "test:bench": "jest __runtime__/bench.test.tsx --testTimeout=300000"
   },
   "dependencies": {
-    "expo": "~58.0.22",
+    "expo": "~59.0.6",
     "expo-crypto": "~58.0.8",
     "expo-local-authentication": "~58.0.2",
     "expo-network": "~58.0.4",
