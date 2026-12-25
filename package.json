@@ -59,7 +59,8 @@
     "verify:uitest-target": "node scripts/verify-uitest-target.mjs",
     "verify:ios-bundle": "node scripts/verify-ios-bundle.mjs",
     "verify:r28": "node scripts/verify-r28-workspace.mjs",
-    "verify:neon": "node --test lib/neon/*.test.mjs neon/tests/0005_contract.test.mjs && node scripts/verify-neon-only.mjs"
+    "verify:neon": "node --test lib/neon/*.test.mjs lib/neon/*.test.ts neon/tests/0005_contract.test.mjs && node scripts/verify-neon-only.mjs",
+    "verify:neon:staging-config": "node scripts/verify-neon-staging-config.mjs"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.3.0",

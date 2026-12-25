@@ -7,24 +7,21 @@ import { AUTH_COOKIE, openOwnerSession } from '@/lib/auth/cookie';
 import { isNeonHosted, neonWritesEnabled, neonEnrollmentEnabled, neonTeamEnabled } from './config';
 import { createNeonReadGateway, NeonGatewayUnavailable, NeonMutationRejected } from './server-gateway.mjs';
 import { runtimeRoleIsRestricted } from './runtime-role.mjs';
+import { validateNeonStagingConfig } from './staging-config.mjs';
 
 let pool: Pool | undefined;
 function configuration() {
   if (!isNeonHosted()) throw new NeonGatewayUnavailable();
   try {
+    // One shape validator for request time and operator preflight alike:
+    // only the hosted-critical checks are enforced here (fail closed,
+    // unchanged); the staging-only checks are reported by the preflight
+    // script without ever relaxing what a request may use.
+    const { checks } = validateNeonStagingConfig(process.env);
+    if (!checks.filter(check => check.severity === 'error').every(check => check.ok)) throw new Error();
     const auth = new URL(process.env.NEON_AUTH_BASE_URL ?? '');
     const database = new URL(process.env.NEON_DATABASE_URL ?? '');
-    const secret = process.env.NEON_AUTH_COOKIE_SECRET ?? '';
-    if (auth.protocol !== 'https:' || !auth.hostname.endsWith('.neon.tech') || auth.username || auth.password || auth.search || auth.hash ||
-        secret.length < 32 || !['postgres:', 'postgresql:'].includes(database.protocol) ||
-        database.username !== 'sornio_neon_runtime' || !database.password ||
-        database.pathname !== '/sornio' ||
-        !database.hostname.endsWith('.neon.tech') ||
-        database.searchParams.getAll('sslmode').length !== 1 || database.searchParams.get('sslmode') !== 'verify-full' ||
-        [...database.searchParams.keys()].some(key => !['sslmode', 'channel_binding'].includes(key))) {
-      throw new Error();
-    }
-    return { auth: auth.toString(), secret, database: database.toString() };
+    return { auth: auth.toString(), secret: process.env.NEON_AUTH_COOKIE_SECRET ?? '', database: database.toString() };
   } catch { throw new NeonGatewayUnavailable(); }
 }
 export function neonAuth() {
