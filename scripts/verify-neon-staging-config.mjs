@@ -8,13 +8,20 @@
  *
  * It reads the documented environment (shell env or `process.env`), runs the
  * same pure validator `lib/neon/hosted.ts` enforces at request time plus the
- * staging-only checks (session secret, HTTPS app URL, hosted mode), and
- * prints check names with pass/fail — never secrets or URLs. Exit 1 means
- * "do not deploy yet"; it can never mean "the provider works", because this
- * script makes no network calls and touches no database.
+ * staging-only checks, and prints check names with pass/fail — never secrets
+ * or URLs. Exit 1 means "do not deploy yet"; it can never mean "the provider
+ * works", because this script makes no network calls and touches no database.
+ *
+ * Default (pre-activation) mode is strict: the app URL must be a dedicated
+ * public HTTPS origin — localhost, loopback addresses and plain HTTP are
+ * rejected — and all three activation flags (writes, enrollment, team) must
+ * still be off. Any flag unexpectedly on fails the exit status; there is no
+ * bypass switch. A future approved activation rehearsal changes that
+ * deliberately, in its own reviewed change.
  *
  * With `--local` it validates the local-development shape instead (the
- * localhost app URL is acceptable, hosted mode is not required).
+ * localhost app URL is acceptable, hosted mode is not required, and the
+ * activation flags are reported but do not fail the run).
  */
 import { validateNeonStagingConfig } from '../lib/neon/staging-config.mjs';
 
