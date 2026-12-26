@@ -105,18 +105,24 @@ Static review against the merged source, since no Rust toolchain exists here:
 crates.io is unreachable, so the test has never been compiled or executed. It is **not** reported as
 passing.
 
-**One CI failure was already absorbed here, and it is recorded rather than hidden.** The first
-version of this test was written with two multi-line `assert!(matches!(…), "…")` calls. The native
-workflow's `cargo fmt --check` rejected it — rustfmt formats a nested macro by breaking its
-arguments once they pass 60 characters, and the shorter forms in this file's neighbours are all
-under that bound. The assertions were rewritten into single-line forms inside a two-iteration loop,
-which is what the crate's existing style does; **no assertion was weakened or removed**, and the
-same four properties are still checked (refused at prepare, refused at post, snapshots unchanged,
-no invoice and a zero balance afterwards). A second confirmation still depends on CI: rustfmt
-cannot be run here. Its verification vehicle is the `Windows local workspace` workflow, whose
-`Test encrypted storage…` steps run the native suites and will compile it; `Native local-store
-verification` covers the Linux native path. A compile failure on the candidate branch is a real
-possible outcome and would be caught there, not here.
+**Two CI failures were already absorbed here, and they are recorded rather than hidden.** Both
+were caught by the first push of the draft pull request, which is what a draft is for.
+
+1. *Formatting.* The first version used two multi-line `assert!(matches!(…), "…")` calls. The native
+   workflow's `cargo fmt --check` rejected them: rustfmt breaks a nested macro once its arguments
+   pass 60 characters, and this file's neighbours all sit under that bound.
+2. *Types.* The reformatted version then failed to compile with `error[E0308]: mismatched types`,
+   because `prepare_retail` returns `Result<(), StoreError>` while `post_retail` returns
+   `Result<Receipt, StoreError>`, so the two results cannot share one array. One compile error
+   failed three workflows at once — `Native local-store verification`, `Replication PostgreSQL` and
+   `Workspace browser review` — because each of them compiles the same test harness.
+
+The final form takes `.err()` from both calls, unifying them to `Option<StoreError>`, and asserts
+each separately on one short line. **No assertion was weakened or removed**: refusal at prepare,
+refusal at post with the same `InvalidPayment` variant, unchanged snapshots after each refusal, no
+invoice and a zero customer balance. Whether it now compiles is confirmed only by CI — there is no
+Rust toolchain here. The compile path is exercised by the `Native local-store verification` job and
+by the `Windows local workspace` native suites.
 
 ## 4. The tenant-collision harness
 

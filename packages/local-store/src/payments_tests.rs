@@ -1814,12 +1814,11 @@ fn split_sale_refuses_zero_and_negative_credit_parts() {
     for (id, credit) in [("zero-credit", 0i64), ("negative-credit", -40000i64)] {
         let parts = [("cash", 100000 - credit), ("credit", credit)];
         let request = split_sale_req(&s, id, Some("c1"), &parts);
-        let prepared = s.prepare_retail(request.clone());
-        let posted = s.post_retail(request);
-        for outcome in [prepared, posted] {
-            assert!(matches!(outcome, Err(StoreError::InvalidPayment)), "{id}");
-            assert_eq!(snapshots(&s), before, "{id}");
-        }
+        let prepared = s.prepare_retail(request.clone()).err();
+        let posted = s.post_retail(request).err();
+        assert!(matches!(prepared, Some(StoreError::InvalidPayment)));
+        assert!(matches!(posted, Some(StoreError::InvalidPayment)));
+        assert_eq!(snapshots(&s), before, "{id}");
     }
     assert_eq!(s.list_invoices(0).unwrap().len(), 0);
     assert_eq!(s.find_customers("c1", false).unwrap()[0].balance_paise, "0");
