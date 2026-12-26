@@ -25,7 +25,10 @@ execute; the gaps it cannot execute (real PostgreSQL server, native Rust, browse
 by the CI jobs above, not inferred from local substitutes.
 
 Nothing here is a release approval, a staging result, or a substitute for the gates in §9.
-Cash-plus-credit split payment remains **explicitly unimplemented**.
+Cash-plus-credit split payment is **implemented in the native store and the desktop checkout**
+(since `94c5cfc6`), and is not part of this integration; its remaining gates are physical
+device acceptance and hosted parity, not implementation. See
+[`F04-INVARIANTS-REVIEW-2026-12-26.md`](F04-INVARIANTS-REVIEW-2026-12-26.md).
 
 ## 1. Session state verified before any edit
 
@@ -231,9 +234,10 @@ Evidence-file integrity (SHA-256, as committed):
    assumption recorded in the R34 lineage remains unresolved against a live provider.
 5. **Physical-device, encrypted-vault, assistive-technology, human-visual and linguistic**
    qualification — not performed.
-6. **Cash-plus-credit split payment** — explicitly unimplemented. It must be built and
-   native-tested as a **separate financial milestone after F04 is independently qualified**, not
-   folded into this integration.
+6. **Cash-plus-credit split payment** — already implemented natively and covered by native
+   tests (see the invariants review). What remains is **not** implementation: physical Windows
+   device acceptance with printer/scanner, and web/hosted parity, which the web console does not
+   provide today (`recordSale` still takes a single tender).
 7. **Independent review and merge decision** — this is a draft PR; nothing was merged.
 
 ## 10. Boundaries observed
