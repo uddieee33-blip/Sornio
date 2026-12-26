@@ -244,14 +244,14 @@ export function SubscriptionView({ lockedModule, businessId = null, operator = f
             ) : (
               <Link
                 href="#plans"
-                className="touch-manipulation inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-brand-gradient px-4 py-2.5 text-sm font-semibold text-white shadow-glow transition-all duration-200 hover:brightness-110 active:scale-[0.98]"
+                className="touch-manipulation inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-brand-gradient px-4 py-2.5 text-sm font-semibold text-white shadow-glow transition-[filter,transform] duration-200 hover:brightness-110 active:scale-[0.98]"
               >
                 <Sparkles size={15} /> See {planById('growth').name} plans
               </Link>
             )}
             <Link
               href="/billing"
-              className="touch-manipulation inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-stone-200 bg-white px-4 py-2.5 text-sm font-semibold text-stone-700 transition-all duration-200 hover:border-brand-400/40 hover:bg-stone-50 active:scale-[0.98]"
+              className="touch-manipulation inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-stone-200 bg-white px-4 py-2.5 text-sm font-semibold text-stone-700 transition-[border-color,background-color,transform] duration-200 hover:border-brand-400/40 hover:bg-stone-50 active:scale-[0.98]"
             >
               <HandCoins size={15} className="text-emerald-700" /> Collect this payment anyway
             </Link>

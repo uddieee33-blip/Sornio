@@ -8,7 +8,8 @@ import { isNeonHosted } from '@/lib/neon/config';
 /**
  * Setting a new password on an account.
  *
- *   POST { password } → the provider updates it, and the session is rotated.
+ *   POST { action, email, otp, password? } → the provider verifies the code
+ *   or resets the password with it; no app session is ever minted here.
  *
  * This endpoint exists because a recovery link that only *signs you back in* is
  * not a recovery. If the link alone were enough, whoever read the mail would keep
@@ -17,19 +18,19 @@ import { isNeonHosted } from '@/lib/neon/config';
  * "confirm the code → land on the Security page with a password field in front of
  * you → the account is only usable again once that field is filled".
  *
- * Two things happen on success, in this order:
+ * On a successful reset the provider changes the password — the only place a
+ * password is written — and this route clears the app session, step-up and
+ * plan cookies on the same response, so every browser is forced back through
+ * sign-in with the new password. Nothing is re-minted: an HMAC session cannot
+ * be "unsaid", so the token in circulation is dropped, not rotated.
  *
- *   1. the provider changes the password — the only place a password is written;
- *   2. the DukaanOS session is re-minted with a fresh `sid`. A password change is
- *      precisely the moment to stop trusting the token that was in circulation
- *      beforehand, even though the old one still *verifies* (an HMAC cannot be
- *      "unsaid"). The old cookie is replaced here, on the same response, so the
- *      rotation is not a promise about the next page load — it is this one.
- *
- * What is required first, in order: a live provider session (checked against the
- * provider, not against a cookie's existence), a password that clears the same
- * strength bar the signup form asks for, and the CSRF token the edge enforces for
- * every mutating request on `/api/*`.
+ * What is required first, in order: a well-formed email and a 6–8 digit code
+ * the provider still accepts, a password that clears the same strength bar
+ * the signup form asks for (reset only), and the CSRF token the edge enforces
+ * for every mutating request on `/api/*`. A *remembered* password change is a
+ * different door — the signed session's step-up (`/api/auth/step-up`) — and
+ * this route is the forgotten-password door only. `verify-email` never mints
+ * a session either, even when the provider confirms the address.
  */
 
 import { NextResponse } from 'next/server';

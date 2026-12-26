@@ -90,7 +90,7 @@ export default function PaymentsPage() {
                     <button
                       key={invoice.id}
                       onClick={() => setCollectId(invoice.id)}
-                      className={`w-full rounded-2xl border p-3.5 text-left transition-all duration-200 active:scale-[0.98] ${
+                      className={`w-full rounded-2xl border p-3.5 text-left transition-[transform,border-color,background-color,box-shadow] duration-200 active:scale-[0.98] ${
                         isActive
                           ? 'border-brand-500/50 bg-brand-500/[0.08] shadow-glow-sm'
                           : 'border-stone-200 bg-stone-50 hover:border-brand-400/30 hover:bg-stone-100'
@@ -155,7 +155,7 @@ export default function PaymentsPage() {
                 <button
                   key={item.id}
                   onClick={() => setMode(item.id)}
-                  className={`rounded-2xl border p-4 text-left transition-all duration-200 active:scale-[0.98] ${isActive ? 'border-brand-400/40 bg-brand-500/[0.08] shadow-glow-sm' : 'border-stone-200 bg-stone-50 hover:-translate-y-0.5 hover:border-brand-400/25 hover:bg-stone-100 hover:shadow-card-hover'}`}
+                  className={`rounded-2xl border p-4 text-left transition-[transform,border-color,background-color,box-shadow] duration-200 active:scale-[0.98] ${isActive ? 'border-brand-400/40 bg-brand-500/[0.08] shadow-glow-sm' : 'border-stone-200 bg-stone-50 hover:-translate-y-0.5 hover:border-brand-400/25 hover:bg-stone-100 hover:shadow-card-hover'}`}
                 >
                   <div className="flex items-center gap-2.5">
                     <span className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${isActive ? 'bg-brand-500/20 text-brand-600' : 'bg-stone-100 text-stone-600'}`}><Icon size={16} /></span>
