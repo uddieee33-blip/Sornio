@@ -1,0 +1,118 @@
+{
+  "review": "F04 — F03 + R34.8 integration qualification",
+  "date": "2026-12-26",
+  "session": {
+    "branch": "arena/b53ab7c0-sornio",
+    "baseCommit": "31e7103e4ca7185927ced907631ed80013afdcef",
+    "baseBranch": "main",
+    "repository": "uddieee33-blip/Sornio",
+    "pullRequest": 266,
+    "note": "Work was performed only on the branch this session is authorized to use. No other branch was created, switched to, or pushed."
+  },
+  "publishedParents": [
+    {
+      "label": "F03",
+      "commit": "1dae2a86c831342e745f28599abe79b170a5809c",
+      "tree": "90e3cde7ef2cdf361380443e89608c6d0be7419b",
+      "subject": "F03: enforce counter replay and payment boundaries",
+      "authoredAt": "2026-12-25T21:20:23Z",
+      "publishedOn": "refs/heads/arena/e3fec14f-sornio",
+      "fetchedInThisSession": true,
+      "descendsFromMain": true
+    },
+    {
+      "label": "R34.8",
+      "commit": "9572279b056c96c2efcb9b8da70c1c0b747c4c61",
+      "tree": "a1334d6341d8d22d120903f6c12a6f639af0b1d1",
+      "subject": "R34.8: measurements + customers tenant-index migration 0010 (evidence-only elsewhere)",
+      "authoredAt": "2026-12-25T15:40:17Z",
+      "publishedOn": "refs/heads/arena/f14ab259-sornio and refs/pull/265/head",
+      "fetchedInThisSession": true,
+      "descendsFromMain": false,
+      "divergedFromCommit": "877a3c9daee4b0b92b28efad0de8983e2705483f",
+      "note": "R34 lineage diverged from main before main's tip (PR #242 merge). It is the head of open draft PR #265, which this review did not alter."
+    }
+  ],
+  "originalCandidate": {
+    "commit": "57514e3494828afc68e9b70cf8bb297aa7750105",
+    "recordedTreePrefix": "0c58a3fc",
+    "recovered": false,
+    "recoveryAttempts": [
+      {
+        "method": "local git object lookup",
+        "result": "absent — git cat-file reports 'could not get object info'; tree 0c58a3fc is also unknown"
+      },
+      {
+        "method": "remote fetch of the candidate SHA",
+        "result": "refused — 'remote error: upload-pack: not our ref 57514e3494828afc68e9b70cf8bb297aa7750105' (the commit was never published)"
+      },
+      {
+        "method": "portable git bundle in the repository",
+        "result": "none for F04. The only bundle present is artifacts/r28-4-1-recovery/Sornio-R28.4.1.bundle, verified intact, containing only arena/5e7bcffe-sornio (970d383) and origin/pr/226 (18c41cd); it contains none of 1dae2a86, 9572279b or 57514e34"
+      },
+      {
+        "method": "recovery archive artifacts/r28-4-1-recovery/Sornio-R28.4.1-recovery.zip",
+        "result": "no F04 content — the archive holds only that same R28.4.1 bundle plus README.txt"
+      },
+      {
+        "method": "filesystem search for exported F04 review files",
+        "result": "no file matching *F04* anywhere on the sandbox filesystem, and no docs/reviews/F04-* or artifacts/f04-review tree in any ref"
+      }
+    ],
+    "conclusion": "The original candidate and its four review files are inaccessible in this session. They remain only in the previous session's sandbox, which this session did not touch. Nothing here is claimed to be the original evidence."
+  },
+  "reconstructedIntegration": {
+    "commit": "ce676ee83fbbf92019887a7e72d22a7e22a981cc",
+    "tree": "0c58a3fc6d87a3a67748ad17b57453f3e426f8ff",
+    "treeMatchesRecordedPrefix": true,
+    "parentCount": 2,
+    "parents": [
+      "1dae2a86c831342e745f28599abe79b170a5809c",
+      "9572279b056c96c2efcb9b8da70c1c0b747c4c61"
+    ],
+    "mergeBase": "877a3c9daee4b0b92b28efad0de8983e2705483f",
+    "conflicts": 0,
+    "contentEquivalenceClaim": "Byte-identical content to the recorded original candidate tree. Commit identity is NOT claimed: the recreated SHA differs by construction because the original commit object, message and timestamps were never published.",
+    "lineagePreserved": {
+      "f03FilesPresent": [
+        "lib/use-submission-lock.ts",
+        "lib/accounting-posting.ts",
+        "docs/reviews/F03-COUNTER-INTEGRITY.md",
+        "artifacts/f03-review/README.md"
+      ],
+      "r348FilesPresent": [
+        "lib/neon/staging-config.mjs",
+        "lib/neon/staging-config.d.mts",
+        "lib/neon/staging-config.test.mjs",
+        "neon/migrations/0010_customer_tenant_lookup_index.sql",
+        "scripts/verify-neon-staging-config.mjs",
+        "docs/reviews/R34.1-NEON-STAGING-QUALIFICATION-2026-12-25.md"
+      ]
+    }
+  },
+  "integrityChecks": {
+    "gitFsckConnectivity": "clean (exit 0)",
+    "shallowBoundaryRemoved": true,
+    "fullHistoryFetched": true,
+    "commitParentCounts": {
+      "F03": 1,
+      "R34.8": 1,
+      "reconstructedIntegration": 2
+    },
+    "differentialStats": {
+      "integrationVsF03": "16 files changed, 702 insertions(+), 41 deletions(-)",
+      "integrationVsR348": "112 files changed, 5285 insertions(+), 387 deletions(-)",
+      "integrationVsMain": "127 files changed, 5987 insertions(+), 428 deletions(-)"
+    }
+  },
+  "deliverables": {
+    "report": "docs/reviews/F04-INTEGRATION-QUALIFICATION.md",
+    "evidence": [
+      "artifacts/f04-review/candidate-identity.json",
+      "artifacts/f04-review/verification-summary.json",
+      "artifacts/f04-review/ci-evidence.json"
+    ]
+  },
+  "sourceChangeBeyondIntegration": false,
+  "productionVerdict": "NO-GO"
+}

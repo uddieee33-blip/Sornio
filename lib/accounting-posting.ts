@@ -8,6 +8,7 @@ import { calculateNativeInvoice, NATIVE_INVOICE_MAX } from '../packages/business
 export type SoldLine = {
   productId?: string;
   name?: string;
+  category?: string;
   quantity: number;
   rate: number;
 };
@@ -56,13 +57,13 @@ export function postSale(
   )
     throw new Error('Every line needs a valid quantity and price.');
 
-  const fixedLines: { productId?: string; quantityMilli: number; unitPricePaise: number }[] = [];
+  const fixedLines: { productId?: string; name?: string; category?: string; quantityMilli: number; unitPricePaise: number }[] = [];
   for (const l of input.lines) {
     const quantityMilli = parseFixedDecimal(String(l.quantity), 3);
     const unitPricePaise = parseFixedDecimal(String(l.rate), 2);
     if (quantityMilli === null || quantityMilli <= 0 || unitPricePaise === null)
       throw new Error('Every line needs a valid quantity and price.');
-    fixedLines.push({ productId: l.productId, quantityMilli, unitPricePaise });
+    fixedLines.push({ productId: l.productId || undefined, name: l.name, category: l.category, quantityMilli, unitPricePaise });
   }
 
   const rate = input.taxRate ?? 0;
@@ -103,21 +104,36 @@ export function postSale(
     const taxEntry = existing.find((t) => t.type === 'payment' && t.account === 'tax' && t.direction === 'in');
     const settlementEntry = existing.find((t) => t.type === 'payment' && t.account === account && t.direction === 'in');
     const expectedProductLines = fixedLines.filter((l): l is { productId: string; quantityMilli: number; unitPricePaise: number } => Boolean(l.productId));
-    const itemsMatch =
-      (saleEntry?.items?.length ?? 0) === expectedProductLines.length &&
-      expectedProductLines.every((expected, index) => {
-        const recorded = saleEntry?.items?.[index];
-        return (
-          recorded !== undefined &&
-          recorded.productId === expected.productId &&
+    const sourceLinesMatch = saleEntry?.sourceLines
+      ? saleEntry.sourceLines.length === fixedLines.length && fixedLines.every((expected, index) => {
+        const recorded = saleEntry.sourceLines?.[index];
+        return recorded !== undefined &&
+          (recorded.productId || undefined) === (expected.productId || undefined) &&
+          (recorded.name ?? undefined) === expected.name &&
+          (recorded.category ?? undefined) === expected.category &&
           parseFixedDecimal(String(recorded.quantity), 3) === expected.quantityMilli &&
-          parseFixedDecimal(String(recorded.rate), 2) === expected.unitPricePaise
-        );
-      });
+          parseFixedDecimal(String(recorded.rate), 2) === expected.unitPricePaise;
+      })
+      : null;
+    const hasCustomLines = fixedLines.some((line) => !line.productId);
+    const itemsMatch = sourceLinesMatch === null
+      ? !hasCustomLines && (saleEntry?.items?.length ?? 0) === expectedProductLines.length &&
+        expectedProductLines.every((expected, index) => {
+          const recorded = saleEntry?.items?.[index];
+          return (
+            recorded !== undefined &&
+            recorded.productId === expected.productId &&
+            parseFixedDecimal(String(recorded.quantity), 3) === expected.quantityMilli &&
+            parseFixedDecimal(String(recorded.rate), 2) === expected.unitPricePaise
+          );
+        })
+      : sourceLinesMatch;
     const matchesReplay =
       saleEntry !== undefined &&
       settlementEntry !== undefined &&
       itemsMatch &&
+      saleEntry.description === input.description &&
+      settlementEntry.account === account &&
       parseFixedDecimal(String(saleEntry.amount), 2) === calculated.subtotalPaise &&
       (calculated.taxPaise > 0
         ? taxEntry !== undefined && parseFixedDecimal(String(taxEntry.amount), 2) === calculated.taxPaise
@@ -131,6 +147,7 @@ export function postSale(
       subtotal,
       tax,
       total,
+      replayed: true,
       stockChanges: current.stockMovements.filter((m) => m.reference === reference && m.reason === 'sale'),
       transactions: current.transactions,
       stockMovements: current.stockMovements,
@@ -188,6 +205,13 @@ export function postSale(
       type: 'sale',
       amount: subtotal,
       paymentMethod: input.method,
+      sourceLines: input.lines.map((line) => ({
+        productId: line.productId || undefined,
+        name: line.name,
+        category: line.category,
+        quantity: line.quantity,
+        rate: line.rate,
+      })),
       items: input.lines
         .filter((l) => l.productId)
         .map((l) => {
@@ -240,6 +264,7 @@ export function postSale(
     subtotal,
     tax,
     total,
+    replayed: false,
     stockChanges,
     transactions: [...current.transactions, ...entries],
     stockMovements: pushMovements(current.stockMovements, stockChanges),

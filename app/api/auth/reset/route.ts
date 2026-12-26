@@ -4,14 +4,14 @@ import { isNeonHosted } from '@/lib/neon/config';
 /**
  * Password recovery.
  *
- *   POST { email } → an email with a single-use reset link, or a plain statement
- *   that this build has no mail to send.
+ *   POST { email, action } → the provider emails a single-use verification
+ *   code (never a link). Completion happens in `/api/auth/password`; sending
+ *   a code here never changes a password or creates a session.
  *
  * Two rules that matter more here than anywhere else in the API:
  *
- *   1. **One answer for every outcome.** Whether the address has an account, has
- *      none, or was just rate-limited by the provider, the response body is the
- *      same. A login form that says "no such user" is a signup form for other
+ *   1. **One answer for every outcome.** Whether the address has an account or
+ *      has none, the success body is the same. A login form that says "no such user" is a signup form for other
  *      people's accounts; a *recovery* form is worse, because it hands an attacker
  *      a free, unauthenticated list of who banks with you. The message that goes
  *      to a real owner — "check your inbox, and check spam" — costs nothing.
@@ -20,9 +20,9 @@ import { isNeonHosted } from '@/lib/neon/config';
  *      attempt is a real email against a real quota. A tight per-address bucket
  *      absorbs the double-tap; the edge's `auth` bucket absorbs a scripted run.
  *
- * In local-first mode there is no account to reset and no provider to mail, so
- * the endpoint says that, and points at the secret this device *does* have: the
- * counter PIN, set on the Security page.
+ * In local-first mode there is no hosted account to reset, so the endpoint
+ * refuses with `409 no-provider`; this device's own secret is the counter
+ * PIN, set on the Security page.
  */
 
 import { NextResponse } from 'next/server';

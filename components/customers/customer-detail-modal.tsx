@@ -1,12 +1,17 @@
 'use client';
 
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { QRCodeCanvas } from 'qrcode.react';
 import { Banknote, Building2, Check, Copy, Download, Landmark, QrCode, Wallet, X } from 'lucide-react';
 import { WorkspaceDialog } from '@/components/ui/WorkspaceDialog';
 import { Badge } from '@/components/ui/Badge';
 import { Field, FieldLabel } from '@/components/ui/Field';
 import { TextInput } from '@/components/ui/TextInput';
+import { Select } from '@/components/ui/Select';
+import { Button } from '@/components/ui/Button';
+import { Message } from '@/components/ui/Message';
+import { useSubmissionLock } from '@/lib/use-submission-lock';
+import type { PaymentMethod } from '@/lib/models/billing';
 import { buildUpiDeepLink, isValidUpiId, maskAccountNumber, paymentReference, upiAccentColor } from '@/lib/upi';
 import { useDukaanStore, type Customer } from '@/lib/store';
 import { customerBalance } from '@/lib/accounting';
@@ -14,9 +19,13 @@ import { useI18n } from '@/lib/i18n';
 
 export function CustomerDetailModal({ customer, onClose }: { customer: Customer; onClose: () => void }) {
   const { locale } = useI18n();
-  const { state } = useDukaanStore();
+  const { state, actions } = useDukaanStore();
   const outstanding = customerBalance(state.customers.find((row) => row.id === customer.id) ?? customer, state.transactions);
   const [amount, setAmount] = useState('');
+  const [collectionAmount, setCollectionAmount] = useState('');
+  const [collectionMethod, setCollectionMethod] = useState<PaymentMethod>('Cash');
+  const [collectionMessage, setCollectionMessage] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
+  const { acquire, release, locked: collectionLocked, getOperationId, resetOperationId } = useSubmissionLock();
   const [copied, setCopied] = useState(false);
   const qrWrapRef = useRef<HTMLDivElement>(null);
 
@@ -24,6 +33,32 @@ export function CustomerDetailModal({ customer, onClose }: { customer: Customer;
   const hasUpi = isValidUpiId(upiId);
   const accent = upiAccentColor(upiId);
   const amountValue = Number(amount || 0);
+  const history = useMemo(
+    () => state.transactions.filter((transaction) => transaction.customerId === customer.id).slice(-12).reverse(),
+    [state.transactions, customer.id],
+  );
+
+  useEffect(() => {
+    resetOperationId();
+    if (!collectionAmount) release();
+  }, [collectionAmount, collectionMethod, customer.id, release, resetOperationId]);
+
+  const collectDue = () => {
+    if (!acquire()) return;
+    const result = actions.collectDue({
+      amount: Number(collectionAmount),
+      method: collectionMethod,
+      customerId: customer.id,
+      operationId: getOperationId(),
+    });
+    if (result.ok) {
+      setCollectionAmount('');
+      setCollectionMessage({ tone: 'ok', text: 'Payment recorded separately' });
+    } else {
+      release();
+      setCollectionMessage({ tone: 'error', text: result.error ?? 'Could not record the payment.' });
+    }
+  };
 
   const deepLink = useMemo(() => {
     if (!hasUpi || !upiId) return '';
@@ -245,6 +280,66 @@ export function CustomerDetailModal({ customer, onClose }: { customer: Customer;
                     Request the full due amount via QR
                   </button>
                 ) : null}
+              </section>
+
+              {outstanding > 0 ? (
+                <section className="rounded-2xl border border-stone-200 bg-white p-4" aria-label="Collect payment">
+                  <h3 className="text-[11px] font-bold uppercase tracking-[0.18em] text-stone-600">Collect payment</h3>
+                  <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                    <Field>
+                      <FieldLabel htmlFor="customer-collection-amount">Amount received</FieldLabel>
+                      <TextInput
+                        id="customer-collection-amount"
+                        type="number"
+                        min="0.01"
+                        max={outstanding}
+                        step="0.01"
+                        value={collectionAmount}
+                        onChange={(event) => { setCollectionAmount(event.target.value); setCollectionMessage(null); release(); }}
+                        placeholder={String(outstanding)}
+                      />
+                    </Field>
+                    <Field>
+                      <FieldLabel htmlFor="customer-collection-method">Received via</FieldLabel>
+                      <Select
+                        id="customer-collection-method"
+                        value={collectionMethod}
+                        onChange={(event) => { setCollectionMethod(event.target.value as PaymentMethod); release(); }}
+                      >
+                        {(['Cash', 'UPI', 'Card', 'Bank Transfer'] as PaymentMethod[]).map((method) => <option key={method}>{method}</option>)}
+                      </Select>
+                    </Field>
+                  </div>
+                  {collectionMessage ? <Message tone={collectionMessage.tone} className="mt-3">{collectionMessage.text}</Message> : null}
+                  <Button
+                    className="mt-3 w-full"
+                    disabled={collectionLocked || !Number.isFinite(Number(collectionAmount)) || Number(collectionAmount) <= 0}
+                    aria-busy={collectionLocked}
+                    onClick={collectDue}
+                  >
+                    Record payment
+                  </Button>
+                </section>
+              ) : null}
+
+              <section aria-label="Audit history">
+                <h3 className="text-[11px] font-bold uppercase tracking-[0.18em] text-stone-600">Audit history</h3>
+                {history.length ? (
+                  <ol className="mt-3 space-y-2">
+                    {history.map((transaction) => (
+                      <li key={transaction.id} className="rounded-xl bg-stone-50 p-3 text-xs ring-1 ring-inset ring-stone-200">
+                        <div className="flex items-start justify-between gap-3">
+                          <span className="font-medium text-stone-800">{transaction.description}</span>
+                          <span className={`shrink-0 font-bold tabular-nums ${transaction.direction === 'in' ? 'text-emerald-700' : 'text-stone-700'}`}>
+                            {transaction.direction === 'in' ? '+' : '−'}₹{transaction.amount.toLocaleString(locale)}
+                          </span>
+                        </div>
+                        <p className="mt-1 text-stone-600">{transaction.date} · {transaction.account}</p>
+                        {transaction.operationId ? <p className="mt-1 break-all font-mono text-[10px] text-stone-500">{transaction.operationId}</p> : null}
+                      </li>
+                    ))}
+                  </ol>
+                ) : <p className="mt-3 text-sm text-stone-600">No sales recorded yet.</p>}
               </section>
             </div>
           </div>

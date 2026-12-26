@@ -1,0 +1,134 @@
+{
+  "round": "F01.1",
+  "date": "2026-12-25",
+  "node": {
+    "version": "24.24.0",
+    "binary": "/tmp/sornio-node24/node_modules/node-linux-x64/bin/node",
+    "repository_manifest_changes": []
+  },
+  "original_f01": {
+    "base_commit": "31e7103e4ca7185927ced907631ed80013afdcef",
+    "state_during_checks": "original working tree with reviewed F01 changes uncommitted",
+    "checks": [
+      {
+        "name": "typecheck",
+        "command": "node scripts/typecheck.mjs",
+        "exit_code": 0
+      },
+      {
+        "name": "eslint",
+        "command": "node node_modules/eslint/bin/eslint.js .",
+        "exit_code": 0
+      },
+      {
+        "name": "web_i18n",
+        "command": "node scripts/verify-i18n.mjs",
+        "exit_code": 0,
+        "phrases": 2741,
+        "catalogues": 22
+      },
+      {
+        "name": "desktop_i18n",
+        "command": "node scripts/verify-desktop-i18n.mjs",
+        "exit_code": 0,
+        "checks": 17
+      },
+      {
+        "name": "production_build",
+        "command": "node node_modules/next/dist/bin/next build --webpack",
+        "exit_code": 0
+      },
+      {
+        "name": "full_verification",
+        "command": "npm run verify",
+        "exit_code": 0,
+        "neon_tests": 31,
+        "replication_checks": 245
+      }
+    ],
+    "browser": {
+      "command": "node scripts/verify-workspace-browser.cjs --local-workspace",
+      "exit_code": 0,
+      "origin": "http://127.0.0.1:3000",
+      "result": "eight portals, responsive pages, bidirectional modal focus, subscription API transitions, and Growth entitlement journeys passed",
+      "direct_probes": {
+        "/subscription": "HTTP 200; zero console warnings/errors and zero page errors",
+        "/install": "HTTP 200; zero console warnings/errors and zero page errors"
+      }
+    }
+  },
+  "combined_r34_8_f01": {
+    "r34_8_head": "9572279b056c96c2efcb9b8da70c1c0b747c4c61",
+    "rehearsal": "detached disposable worktree; full F01 patch applied cleanly",
+    "dependency_install": {
+      "command": "npm ci --ignore-scripts --no-audit --no-fund",
+      "exit_code": 0,
+      "packages_added": 447,
+      "note": "Existing peer-dependency warnings were emitted; repository manifests remained unchanged."
+    },
+    "checks": [
+      {
+        "name": "typecheck",
+        "command": "node scripts/typecheck.mjs",
+        "exit_code": 0
+      },
+      {
+        "name": "eslint",
+        "command": "node node_modules/eslint/bin/eslint.js .",
+        "exit_code": 0
+      },
+      {
+        "name": "web_i18n",
+        "command": "node scripts/verify-i18n.mjs",
+        "exit_code": 0,
+        "phrases": 2741,
+        "catalogues": 22
+      },
+      {
+        "name": "desktop_i18n",
+        "command": "node scripts/verify-desktop-i18n.mjs",
+        "exit_code": 0,
+        "checks": 17
+      },
+      {
+        "name": "production_build",
+        "command": "node node_modules/next/dist/bin/next build --webpack",
+        "exit_code": 0
+      },
+      {
+        "name": "full_verification",
+        "command": "npm run verify",
+        "exit_code": 0,
+        "neon_tests": 40,
+        "replication_checks": 245
+      }
+    ],
+    "browser": {
+      "command": "same acceptance assertions with console and HTTP response logging",
+      "exit_code": 0,
+      "origin": "http://127.0.0.1:3001",
+      "result": "eight portals, responsive pages, bidirectional modal focus, subscription API transitions, and Growth entitlement journeys passed",
+      "direct_probes": {
+        "/subscription": "HTTP 200; zero console warnings/errors and zero page errors",
+        "/install": "HTTP 200; zero console warnings/errors and zero page errors"
+      }
+    }
+  },
+  "warning_disposition": {
+    "react_hydration": "Root-caused to Playwright's default screenshot caret hiding, which temporarily writes caret-color:transparent to inputs during streamed hydration. All eight screenshot calls in scripts/verify-workspace-browser.cjs now use caret:initial. No product suppression or product UI change was made; the instrumented rerun and clean probes had no hydration warnings.",
+    "install_destination_stream": "The previously reported warning was not reproduced in clean original or combined server logs or in fresh /install probes. No product change was made.",
+    "subscription_503": "Confirmed expected negative-path behavior: the focused POST /api/subscription response was 503 with 'Activation is not enabled on this deployment. Set DUKAANOS_ACTIVATION_SECRET on the server, or use the hosted service.' The browser acceptance intentionally submits an invalid key and verifies that access is not granted.",
+    "node_module_type": "Node 24 emitted MODULE_TYPELESS_PACKAGE_JSON performance warnings for tailwind.config.ts during Next dev/build and lib/neon/config.ts during verification in both trees. No package-wide module change or warning suppression was made."
+  },
+  "not_run_or_blocked": [
+    "Real PostgreSQL replication test: no DATABASE_URL/SORNIO_PG_URL; no database access or changes were made.",
+    "Passing staging preflight/deployment: required configuration is absent and the preflight failed closed.",
+    "Production deployment, managed-Neon qualification, physical-device/native acceptance, real assistive-technology testing, and native linguistic approval."
+  ],
+  "evidence_validation": {
+    "png_files_checked": 8,
+    "png_signatures_and_dimensions": "valid",
+    "json_files_checked": "all retained JSON files parsed successfully after final edits",
+    "logs_secrets_and_browser_binaries_committed": false
+  }
+}

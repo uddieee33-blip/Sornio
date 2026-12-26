@@ -10,6 +10,7 @@ import { Select } from '@/components/ui/Select';
 import { TextInput } from '@/components/ui/TextInput';
 import { calculateInvoice, formatInvoiceAmount, type InvoiceLine } from '@/lib/invoices';
 import { useDukaanStore } from '@/lib/store';
+import { useSubmissionLock } from '@/lib/use-submission-lock';
 import type { PaymentMethod } from '@/lib/models/billing';
 import styles from './invoice-composer.module.css';
 
@@ -22,13 +23,15 @@ export function InvoiceComposer({ onCreated }: { onCreated: (invoiceId: string, 
   const products = state.products.filter(product => product.status === 'Active');
   const id = useId();
   const nextKey = useRef(2);
+  const invoiceOperation = useRef<string | null>(null);
   const errorRef = useRef<HTMLParagraphElement>(null);
   // Once a cashier adds a line, start at its product picker, not back at the
   // Add line button. It saves traversing every existing bill item with Tab.
   const pendingLineFocus = useRef<number | null>(null);
-  const [form, setForm] = useState({ customerName: '', customerPhone: '', method: 'Cash' as PaymentMethod, taxRate: '0' });
+  const [form, setForm] = useState({ customerId: '', customerName: '', customerPhone: '', method: 'Cash' as PaymentMethod, taxRate: '0' });
   const [lines, setLines] = useState<DraftLine[]>([{ ...emptyLine, key: 1 }]);
   const [error, setError] = useState<string | null>(null);
+  const { acquire, release, locked: submissionLocked } = useSubmissionLock();
   const totals = calculateInvoice(lines, Number(form.taxRate));
 
   useEffect(() => {
@@ -41,22 +44,33 @@ export function InvoiceComposer({ onCreated }: { onCreated: (invoiceId: string, 
     }
   }, [id, lines]);
 
+  // A changed bill is a new command. A failed submission keeps its ID only
+  // while the draft is unchanged, so an exact retry can replay it.
+  useEffect(() => {
+    invoiceOperation.current = null;
+    release();
+  }, [form, lines, release]);
+
   const updateLine = (key: number, patch: Partial<InvoiceLine>) => {
+    release();
     setLines((current) => current.map((line) => line.key === key ? { ...line, ...patch } : line));
     setError(null);
   };
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!hydrated) return;
-    const result = actions.createInvoice({ ...form, lines, taxRate: Number(form.taxRate) });
+    if (!hydrated || !acquire()) return;
+    if (!invoiceOperation.current) invoiceOperation.current = `invoice-${crypto.randomUUID()}`;
+    const result = actions.createInvoice({ ...form, lines, taxRate: Number(form.taxRate), operationId: invoiceOperation.current });
     if (!result.ok || !result.invoiceId) {
+      release();
       setError(result.error ?? 'Could not create invoice.');
       requestAnimationFrame(() => errorRef.current?.focus());
       return;
     }
     const customer = form.customerName.trim() || 'Walk-in customer';
-    setForm({ customerName: '', customerPhone: '', method: 'Cash', taxRate: '0' });
+    invoiceOperation.current = null;
+    setForm({ customerId: '', customerName: '', customerPhone: '', method: 'Cash', taxRate: '0' });
     setLines([{ ...emptyLine, key: nextKey.current++ }]);
     setError(null);
     onCreated(result.invoiceId, customer);
@@ -69,6 +83,7 @@ export function InvoiceComposer({ onCreated }: { onCreated: (invoiceId: string, 
           <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
             <div id={`${id}-title`}><CardTitle icon={<FilePlus2 size={17} />}>Bill details</CardTitle></div>
             <Button type="button" variant="secondary" onClick={() => {
+              release();
               const key = nextKey.current++;
               pendingLineFocus.current = key;
               setLines((current) => [...current, { ...emptyLine, key }]);
@@ -76,13 +91,25 @@ export function InvoiceComposer({ onCreated }: { onCreated: (invoiceId: string, 
             }}><Plus size={15} /> Add line</Button>
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
+            <Field className="sm:col-span-2">
+              <FieldLabel htmlFor={`${id}-customer-account`}>Customer account</FieldLabel>
+              <Select id={`${id}-customer-account`} value={form.customerId} onChange={(e) => {
+                release();
+                const customer = state.customers.find((item) => item.id === e.target.value);
+                setForm({ ...form, customerId: e.target.value, customerName: customer?.name ?? '', customerPhone: customer?.phone ?? '' });
+                setError(null);
+              }}>
+                <option value="">Walk-in customer</option>
+                {state.customers.map((customer) => <option key={customer.id} value={customer.id}>{customer.name}{customer.phone ? ` — ${customer.phone}` : ''}</option>)}
+              </Select>
+            </Field>
             <Field>
               <FieldLabel htmlFor={`${id}-customer-name`}>Customer (optional)</FieldLabel>
-              <TextInput id={`${id}-customer-name`} value={form.customerName} onChange={(e) => setForm({ ...form, customerName: e.target.value })} placeholder="Walk-in customer" autoComplete="off" />
+              <TextInput id={`${id}-customer-name`} value={form.customerName} onChange={(e) => { release(); setForm({ ...form, customerId: '', customerName: e.target.value }); }} placeholder="Walk-in customer" autoComplete="off" />
             </Field>
             <Field>
               <FieldLabel htmlFor={`${id}-customer-phone`}>Phone (optional)</FieldLabel>
-              <TextInput id={`${id}-customer-phone`} type="tel" inputMode="tel" value={form.customerPhone} onChange={(e) => setForm({ ...form, customerPhone: e.target.value })} placeholder="Customer phone" autoComplete="off" />
+              <TextInput id={`${id}-customer-phone`} type="tel" inputMode="tel" value={form.customerPhone} onChange={(e) => { release(); setForm({ ...form, customerId: '', customerPhone: e.target.value }); }} placeholder="Customer phone" autoComplete="off" />
             </Field>
           </div>
 
@@ -124,6 +151,7 @@ export function InvoiceComposer({ onCreated }: { onCreated: (invoiceId: string, 
                     </Field>
                   </details>
                   <Button type="button" variant="ghost" disabled={lines.length === 1} aria-label={`Remove item ${index + 1}`} onClick={() => {
+                    release();
                     setLines((current) => current.filter((item) => item.key !== line.key));
                     setError(null);
                   }}><Trash2 size={15} /><span>Remove</span></Button>
@@ -137,13 +165,13 @@ export function InvoiceComposer({ onCreated }: { onCreated: (invoiceId: string, 
           <div className={`${styles.paymentFields} grid gap-3 sm:grid-cols-2`}>
             <Field>
               <FieldLabel htmlFor={`${id}-method`}>Expected payment method</FieldLabel>
-              <Select id={`${id}-method`} value={form.method} onChange={(e) => setForm({ ...form, method: e.target.value as PaymentMethod })}>
+              <Select id={`${id}-method`} value={form.method} onChange={(e) => { release(); setForm({ ...form, method: e.target.value as PaymentMethod }); }}>
                 {METHODS.map((method) => <option key={method}>{method}</option>)}
               </Select>
             </Field>
             <Field>
               <FieldLabel htmlFor={`${id}-tax-rate`}>Tax rate (%)</FieldLabel>
-              <TextInput id={`${id}-tax-rate`} required type="number" inputMode="decimal" min="0" max="100" step="0.01" value={form.taxRate} onChange={(e) => { setForm({ ...form, taxRate: e.target.value }); setError(null); }} />
+              <TextInput id={`${id}-tax-rate`} required type="number" inputMode="decimal" min="0" max="100" step="0.01" value={form.taxRate} onChange={(e) => { release(); setForm({ ...form, taxRate: e.target.value }); setError(null); }} />
             </Field>
           </div>
 
@@ -162,7 +190,7 @@ export function InvoiceComposer({ onCreated }: { onCreated: (invoiceId: string, 
             </div>
           ) : null}
           <p className="mt-4 text-xs leading-relaxed text-stone-600">This saves an unpaid bill. Catalogue items update stock when you save; custom items do not change stock. Confirm payment after the money arrives.</p>
-          <Button type="submit" disabled={!hydrated} className="mt-4 w-full"><FilePlus2 size={16} /> Save bill</Button>
+          <Button type="submit" disabled={!hydrated || submissionLocked} aria-busy={submissionLocked} className="mt-4 w-full"><FilePlus2 size={16} /> Save bill</Button>
         </Card>
       </form>
     </section>

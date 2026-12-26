@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import { Card, CardTitle } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
@@ -11,6 +11,7 @@ import { TextInput } from '@/components/ui/TextInput';
 import { formatCurrency, summarizeFinancials } from '@/lib/business-data';
 import type { PaymentMethod } from '@/lib/models/billing';
 import { useDukaanStore } from '@/lib/store';
+import { useSubmissionLock } from '@/lib/use-submission-lock';
 
 /** Money that customers still owe the business, and the form that records a payment against it. */
 export function CollectDuesPanel() {
@@ -26,12 +27,19 @@ export function CollectDuesPanel() {
   const [reference, setReference] = useState('');
   const [message, setMessage] = useState<{ tone: 'ok' | 'error'; text: string;
   } | null>(null);
+  const { acquire, release, locked: submissionLocked, getOperationId, resetOperationId } = useSubmissionLock();
+  useEffect(() => {
+    resetOperationId();
+    release();
+  }, [amount, method, customer, reference, release, resetOperationId]);
 
   const submit = () => {
+    if (!acquire()) return;
     const value = Number(amount);
     const result = actions.collectDue({ amount: value, method,
       customerId: customer || undefined,
       reference,
+      operationId: getOperationId(),
     });
     if (result.ok) {
       setMessage({ tone: 'ok', text: `${formatCurrency(value)} collected via ${method}. Dues are now ${formatCurrency(outstanding - value)}.`,
@@ -39,6 +47,7 @@ export function CollectDuesPanel() {
       setAmount('');
       setCustomer('');
     } else {
+      release();
       setMessage({
         tone: 'error',
         text: result.error ?? 'Could not record the payment.',
@@ -64,7 +73,7 @@ export function CollectDuesPanel() {
               min="0"
               step="0.01"
               value={amount}
-              onChange={(e) => setAmount(e.target.value)}
+              onChange={(e) => { setAmount(e.target.value); release(); }}
             />
           </Field>
           <Field>
@@ -72,7 +81,7 @@ export function CollectDuesPanel() {
             <Select
               id={`${fieldId}-method`}
               value={method}
-              onChange={(e) => setMethod(e.target.value as typeof method)}
+              onChange={(e) => { setMethod(e.target.value as typeof method); release(); }}
             >
               <option>Cash</option>
               <option>UPI</option>
@@ -82,7 +91,7 @@ export function CollectDuesPanel() {
           </Field>
           <Field>
             <FieldLabel htmlFor={`${fieldId}-customer`}>Customer account</FieldLabel>
-            <Select id={`${fieldId}-customer`} value={customer} onChange={(e) => setCustomer(e.target.value)}>
+            <Select id={`${fieldId}-customer`} value={customer} onChange={(e) => { setCustomer(e.target.value); release(); }}>
               <option value="">Unallocated older dues</option>
               {state.customers.map((c) => (
                 <option key={c.id} value={c.id}>
@@ -94,12 +103,12 @@ export function CollectDuesPanel() {
               id={`${fieldId}-reference`}
               aria-label="Payment reference"
               value={reference}
-              onChange={(e) => setReference(e.target.value)}
+              onChange={(e) => { setReference(e.target.value); release(); }}
               placeholder="Payment reference"
               className="mt-1.5"
             />
           </Field>
-          <Button type="button" onClick={submit} className="whitespace-nowrap">
+          <Button type="button" onClick={submit} disabled={submissionLocked} aria-busy={submissionLocked} className="whitespace-nowrap">
             Record payment
           </Button>
         </div>

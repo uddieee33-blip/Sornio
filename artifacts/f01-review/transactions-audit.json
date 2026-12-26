@@ -1,0 +1,9 @@
+{
+  "url": "http://127.0.0.1:3000/transactions",
+  "htmlLang": "pa-IN",
+  "rawTypeKeyVisible": false,
+  "stockLabelPresent": true,
+  "tableText": "ਲੈਣ-ਦੇਣ\nਮਿਤੀ\tਵਰਣਨ\tਟਾਈਪ ਕਰੋ\tਖਾਤਾ\tਰਕਮ\n2026-12-25\t\nਵਿਕਰੀ ਦੇ ਕਾਰਨ ਵਸਤੂ ਸੂਚੀ ਵਿੱਚ ਕਮੀ\n\tਸਟਾਕ\tਵਸਤੂ ਸੂਚੀ\t−₹ 8,000.00\n2026-12-25\t\nRetail sale - F01 Review Rice\n\tਵਿਕਰੀ\tਮਾਲੀਆ\t+₹ 12,500.00\n2026-12-25\t\nਕਿਰਾਏ ਦਾ ਭੁਗਤਾਨ\n\tਖਰਚਾ\tਖਰਚਾ\t−₹ 2,000.00",
+  "errors": [],
+  "consoleErrors": []
+}

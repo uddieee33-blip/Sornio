@@ -1,0 +1,23 @@
+{
+  "fixture": "synthetic only",
+  "calls": [
+    {
+      "role": "owner",
+      "kinds": [
+        "transactions",
+        "customers",
+        "settings"
+      ]
+    },
+    {
+      "role": "cashier",
+      "kinds": [
+        "transactions"
+      ]
+    },
+    {
+      "role": "auditor",
+      "kinds": []
+    }
+  ]
+}

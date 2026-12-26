@@ -1091,6 +1091,61 @@ try {
     rmSync(tlsDir, { recursive: true, force: true });
   }
 
+  // --- Durable-layer malformed-input atomicity (R34.5) ---------------------
+  // The projector-level cases live in verify-replication.mjs; these assert the
+  // PostgreSQL consequence: rejection leaves zero rows and an unpoisoned head.
+  const probePub = actor('publisher', { businessId: 'biz-pg-probe1', deviceId: 'device-pub-probe1' });
+  await enrollPrivileged(db, probePub);
+  const probeEvents = async () => (await admin.query(
+    'SELECT count(*)::int AS n FROM native_replication.events WHERE business_id = $1', [probePub.businessId],
+  )).rows[0].n;
+  const probeRejects = async (run, code, label) => {
+    try { await run(); } catch (error) {
+      check(error instanceof ReplicationError && error.code === code, `${label} rejected (${code})`);
+      return;
+    }
+    check(false, `${label} must reject`);
+  };
+  const probeAck = await ingestDurable(db, probePub, buildEnvelope(probePub, invoiceRow(1, { id: 'bill-probe-1' }), digest), digest, NOW);
+  check(probeAck.duplicate === false, 'probe anchor invoice commits');
+  await probeRejects(
+    () => ingestDurable(db, probePub, buildEnvelope(probePub, invoiceRow(2, { id: 'bill-probe-float', totalPaise: 100.5 }), digest), digest, NOW),
+    'INVALID_ENVELOPE', 'float paise at durable ingest',
+  );
+  await probeRejects(
+    () => ingestDurable(db, probePub, buildEnvelope(probePub, invoiceRow(2, { id: 'bill-probe-neg', totalPaise: '-100' }), digest), digest, NOW),
+    'INVALID_ENVELOPE', 'negative paise at durable ingest',
+  );
+  await probeRejects(
+    () => ingestDurable(db, probePub, buildEnvelope(probePub, invoiceRow(2, { id: 'bill-probe-huge', totalPaise: '9000000000001' }), digest), digest, NOW),
+    'INVALID_ENVELOPE', 'paise above native bounds at durable ingest',
+  );
+  const probeTampered = { ...buildEnvelope(probePub, invoiceRow(2, { id: 'bill-probe-2' }), digest) };
+  probeTampered.payloadText = probeTampered.payloadText.replace('100000', '100001');
+  await probeRejects(
+    () => ingestDurable(db, probePub, probeTampered, digest, NOW),
+    'INVALID_ENVELOPE', 'digest mismatch at durable ingest',
+  );
+  check((await probeEvents()) === 1, 'malformed durable ingests roll back completely (no partial rows)');
+  const probeAck2 = await ingestDurable(db, probePub, buildEnvelope(probePub, invoiceRow(2, { id: 'bill-probe-2' }), digest), digest, NOW);
+  check(probeAck2.duplicate === false, 'stream head unpoisoned after malformed rejections');
+  const foreignPub = { ...probePub, businessId: 'biz-pg-foreign1', deviceId: 'device-pub-foreign1' };
+  await probeRejects(
+    () => ingestDurable(db, probePub, buildEnvelope(foreignPub, invoiceRow(3, { id: 'bill-probe-x' }), digest), digest, NOW),
+    'WRONG_BUSINESS', 'cross-tenant envelope at durable ingest',
+  );
+  check((await probeEvents()) === 2, 'cross-tenant attempt writes nothing');
+  await ingestDurable(db, probePub, buildEnvelope(probePub, invoiceRow(3, { id: 'bill-probe-retail', tender: 'retail' }), digest), digest, NOW);
+  await probeRejects(
+    () => ingestDurable(db, probePub, buildEnvelope(probePub, retailSale(1, 'bill-probe-retail', [{ id: 'pay-probe', method: 'cash', amountPaise: 99999 }]), digest), digest, NOW),
+    'INVALID_ENVELOPE', 'payment parts sum mismatch at durable ingest',
+  );
+  const probeInvoice = (await admin.query(
+    'SELECT allocation_status FROM native_replication.invoices WHERE business_id = $1 AND invoice_id = $2',
+    [probePub.businessId, 'bill-probe-retail'],
+  )).rows[0];
+  check(probeInvoice?.allocation_status === 'pending', 'rejected linked sale leaves invoice pending (no partial financial effect)');
+
   await admin.end();
   console.log(`verify-replication-postgres: ${checks} checks passed on server PostgreSQL`);
 } finally {

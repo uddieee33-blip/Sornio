@@ -3,7 +3,7 @@ import { customerBalance } from '@/lib/accounting';
 
 import { useLocaleRefresh } from '@/lib/i18n';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { IndianRupee, QrCode, UserPlus, Users } from 'lucide-react';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { Card, CardTitle } from '@/components/ui/Card';
@@ -21,6 +21,7 @@ import { ExportButton } from '@/components/export/export-button';
 import { ImportButton } from '@/components/import/import-dialog';
 import { useDukaanStore, type Customer } from '@/lib/store';
 import { DueReminders } from '@/components/customers/due-reminders';
+import { useSubmissionLock } from '@/lib/use-submission-lock';
 
 const emptyForm = {
   name: '',
@@ -37,6 +38,12 @@ export default function CustomersPage() {
   } | null>(null);
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<Customer | null>(null);
+  const { acquire, release, locked: submissionLocked, getOperationId, resetOperationId } = useSubmissionLock();
+
+  useEffect(() => {
+    resetOperationId();
+    if (!form.name && !form.phone && !form.email && !form.details) release();
+  }, [form, release, resetOperationId]);
 
   const receivables = state.customers.reduce((sum, customer) => sum + customerBalance(customer, state.transactions), 0);
   const upiReadyCount = state.customers.filter((customer) => isValidUpiId(customer.bank?.upiId)).length;
@@ -52,12 +59,15 @@ export default function CustomersPage() {
   }, [state.customers, query]);
 
   const handleSubmit = () => {
+    if (!acquire()) return;
     const result = actions.addCustomer({ name: form.name, phone: form.phone, email: form.email, details: form.details,
+      operationId: getOperationId(),
     });
     if (result.ok) {
       setMessage({ tone: 'ok', text: `Customer "${form.name.trim()}" added.` });
       setForm(emptyForm);
     } else {
+      release();
       setMessage({ tone: 'error', text: result.error ?? 'Could not add customer.',
       });
     }
@@ -119,7 +129,7 @@ export default function CustomersPage() {
           {message ? <Message tone={message.tone} className="mt-4">{message.text}</Message> : null}
 
           <div className="mt-5 flex justify-end">
-            <Button onClick={handleSubmit}>
+            <Button onClick={handleSubmit} disabled={submissionLocked} aria-busy={submissionLocked}>
               <UserPlus size={16} /> Save customer
             </Button>
           </div>

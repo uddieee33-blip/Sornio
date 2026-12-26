@@ -156,11 +156,11 @@ console.log('Invoice arithmetic and settlement:');
   const helpers = new Map();
   const visit = (node) => {
     if (ts.isMethodDeclaration(node) && ['createInvoice', 'markInvoicePaid'].includes(node.name.getText(ast))) methods.set(node.name.getText(ast), node.getText(ast));
-    if (ts.isFunctionDeclaration(node) && ['newId', 'todayISO', 'methodAccount', 'methodGateway', 'buildRevenueTransactions'].includes(node.name?.text)) helpers.set(node.name.text, node.getText(ast));
+    if (ts.isFunctionDeclaration(node) && ['newId', 'todayISO', 'methodAccount', 'methodGateway', 'buildRevenueTransactions', 'operationKey', 'invalidOperation', 'operationConflict', 'sameMoney', 'sameText', 'sameBank', 'sameExactMoney', 'operationExists', 'customerWriteAllowed', 'currentBusinessId', 'invoiceInCurrentBusiness', 'paymentRecordInCurrentBusiness'].includes(node.name?.text)) helpers.set(node.name.text, node.getText(ast));
     ts.forEachChild(node, visit);
   };
   visit(ast);
-  if (methods.size !== 2 || helpers.size !== 5) throw Error('Invoice store action entry points moved; update the regression harness.');
+  if (methods.size !== 2 || helpers.size !== 17) throw Error('Invoice store action entry points moved; update the regression harness.');
   let state = { invoices: [invoice], paymentRecords: payments, transactions: [], products: [], customers: [], stockMovements: [], settings: { receiptMode: 'both' }, profile: { timezone: 'Asia/Kolkata' } };
   const stateRef = { current: state };
   const invoiceSequence = { current: 1000 };
@@ -174,6 +174,7 @@ console.log('Invoice arithmetic and settlement:');
     ...(await import(compile(join(root, 'lib/accounting.ts')))),
     ...(await import(compile(join(root, 'lib/accounting-posting.ts')))),
     ...(await import(compile(join(root, 'lib/offline-payments.ts')))),
+    ...(await import(compile(join(root, 'lib/security/rbac.ts')))),
     meterCollection: () => refusal ? { ok: false, code: 'collection-limit' } : { ok: true },
   };
   const js = ts.transpileModule([...helpers.values()].join('\n') + '\nconst actions = {' + [...methods.values()].join(',\n') + '};', {

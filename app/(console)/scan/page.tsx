@@ -32,7 +32,7 @@ import { useLocaleRefresh } from '@/lib/i18n';
  * `lib/portals/routes.ts`), and the blueprint says why in `capture.note`.
  */
 
-import { useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   AlertTriangle,
@@ -63,6 +63,7 @@ import { LabelSheet, type LabelSpec } from '@/components/scanning/label-sheet';
 import { formatCurrency } from '@/lib/business-data';
 import { describeStockChange } from '@/lib/inventory';
 import { useDukaanStore } from '@/lib/store';
+import { useSubmissionLock } from '@/lib/use-submission-lock';
 import { usePortal } from '@/lib/portals/portal-provider';
 import type { PaymentMethod } from '@/lib/models/billing';
 import {
@@ -77,7 +78,7 @@ import {
   type ScanTicketLine,
 } from '@/lib/scanning';
 
-const METHODS: PaymentMethod[] = ['Cash', 'UPI', 'Card', 'Bank Transfer', 'Credit', 'Other'];
+const METHODS: PaymentMethod[] = ['Cash', 'UPI', 'Card', 'Bank Transfer', 'Credit'];
 
 type Mode = 'counter' | 'inward' | 'labels' | 'devices';
 
@@ -85,12 +86,14 @@ export default function ScanStationPage() {
   const fieldId = useId();
   useLocaleRefresh();
   const { state, actions, hydrated } = useDukaanStore();
-  const { portal, terms } = usePortal();
+  const { portal } = usePortal();
 
   const [mode, setMode] = useState<Mode>('counter');
   const [ticket, setTicket] = useState<ScanTicketLine[]>([]);
   const [method, setMethod] = useState<PaymentMethod>('Cash');
-  const [customerName, setCustomerName] = useState('');
+  const [customerId, setCustomerId] = useState('');
+  const saleOperation = useRef<string | null>(null);
+  const { acquire, release, locked: submissionLocked } = useSubmissionLock();
   const [lastResult, setLastResult] = useState<ScanResolution | null>(null);
   const [flash, setFlash] = useState<{ tone: 'ok' | 'error' | 'info'; text: string } | null>(null);
 
@@ -105,6 +108,18 @@ export default function ScanStationPage() {
   const [looseWeightKg, setLooseWeightKg] = useState('1');
 
   const total = useMemo(() => ticketTotal(ticket), [ticket]);
+  const resetSaleOperation = () => {
+    saleOperation.current = null;
+    release();
+  };
+
+  useEffect(() => {
+    if (ticket.length === 0) {
+      saleOperation.current = null;
+      release();
+    }
+  }, [ticket.length, release]);
+
   const scannedToday = useMemo(
     () => state.scanEvents.filter((event) => event.at.slice(0, 10) === new Date().toISOString().slice(0, 10)),
     [state.scanEvents],
@@ -127,6 +142,7 @@ export default function ScanStationPage() {
     if (mode === 'counter') {
       if (resolution.status === 'matched') {
         const line = lineFromProduct(resolution.product, resolution.quantity);
+        resetSaleOperation();
         setTicket((current) => applyScanToTicket(current, { ...line, mergeable: resolution.via !== 'loose' }));
         actions.recordScan({
           code: resolution.profile.code,
@@ -206,11 +222,13 @@ export default function ScanStationPage() {
   };
 
   const commitSale = () => {
-    if (ticket.length === 0) return;
+    if (ticket.length === 0 || !acquire()) return;
+    if (!saleOperation.current) saleOperation.current = `scan-${crypto.randomUUID()}`;
     const result = actions.recordSale({
       lines: ticket.map((line) => ({ productId: line.productId, quantity: line.quantity, rate: line.rate })),
       method,
-      customerName,
+      customerId: customerId || undefined,
+      operationId: saleOperation.current,
       source: 'scan',
     });
     if (result.ok) {
@@ -219,12 +237,14 @@ export default function ScanStationPage() {
       const changed = (result.stockChanges ?? []).map(describeStockChange);
       note(
         'ok',
-        `${formatCurrency(total)} billed through the scanner — revenue, stock and cash updated.${changed.length ? ` ${changed.join(', ')}.` : ''}`,
+        `${formatCurrency(total)} billed through the scanner — revenue, stock and ${method === 'Credit' ? 'customer dues' : 'cash'} updated.${changed.length ? ` ${changed.join(', ')}.` : ''}`,
       );
       setTicket([]);
-      setCustomerName('');
+      setCustomerId('');
       setLastResult(null);
+      saleOperation.current = null;
     } else {
+      release();
       note('error', result.error ?? 'Could not record the sale.');
     }
   };
@@ -387,7 +407,7 @@ export default function ScanStationPage() {
                         min={0}
                         step={line.mergeable ? 1 : 0.001}
                         value={line.quantity}
-                        onChange={(event) => setTicket((current) => setTicketQuantity(current, line.id, Number(event.target.value || 0)))}
+                        onChange={(event) => { resetSaleOperation(); setTicket((current) => setTicketQuantity(current, line.id, Number(event.target.value || 0))); }}
                         aria-label={`Quantity for ${line.name}`}
                         compact
                         className="w-20 px-2 py-1.5 text-right tabular-nums"
@@ -397,7 +417,7 @@ export default function ScanStationPage() {
                       </span>
                       <button
                         type="button"
-                        onClick={() => setTicket((current) => removeTicketLine(current, line.id))}
+                        onClick={() => { resetSaleOperation(); setTicket((current) => removeTicketLine(current, line.id)); }}
                         className="rounded-lg p-2 text-stone-500 transition hover:bg-red-500/10 hover:text-red-700"
                         aria-label={`Remove ${line.name}`}
                       >
@@ -414,7 +434,7 @@ export default function ScanStationPage() {
                     <button
                       key={option}
                       type="button"
-                      onClick={() => setMethod(option)}
+                      onClick={() => { setMethod(option); resetSaleOperation(); }}
                       className={`min-h-11 rounded-lg px-3 py-2 text-xs font-semibold transition ${
                         method === option ? 'bg-portal-gradient text-white' : 'bg-white text-stone-600 ring-1 ring-inset ring-stone-200 hover:text-stone-900'
                       }`}
@@ -425,13 +445,17 @@ export default function ScanStationPage() {
                 </div>
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
                   <Field className="flex-1">
-                    <FieldLabel htmlFor={`${fieldId}-customer`}>{terms.customerOne} (optional)</FieldLabel>
-                    <TextInput
+                    <FieldLabel htmlFor={`${fieldId}-customer`}>Customer account</FieldLabel>
+                    <Select
                       id={`${fieldId}-customer`}
-                      value={customerName}
-                      onChange={(event) => setCustomerName(event.target.value)}
-                      placeholder="Walk-in"
-                    />
+                      value={customerId}
+                      onChange={(event) => { setCustomerId(event.target.value); resetSaleOperation(); }}
+                    >
+                      <option value="">Walk-in customer</option>
+                      {state.customers.map((customer) => (
+                        <option key={customer.id} value={customer.id}>{customer.name}{customer.phone ? ` — ${customer.phone}` : ''}</option>
+                      ))}
+                    </Select>
                   </Field>
                   <div className="text-right">
                     <p className="text-[11px] font-semibold uppercase tracking-wide text-stone-600">Bill total</p>
@@ -439,10 +463,10 @@ export default function ScanStationPage() {
                   </div>
                 </div>
                 <div className="flex justify-between gap-2">
-                  <Button variant="secondary" onClick={() => setTicket([])} disabled={ticket.length === 0}>
+                  <Button variant="secondary" onClick={() => { setTicket([]); setCustomerId(''); resetSaleOperation(); }} disabled={ticket.length === 0 || submissionLocked}>
                     Clear
                   </Button>
-                  <Button onClick={commitSale} disabled={ticket.length === 0}>
+                  <Button onClick={commitSale} disabled={ticket.length === 0 || submissionLocked || (method === 'Credit' && !customerId)} aria-busy={submissionLocked}>
                     <Zap size={16} /> Bill {formatCurrency(total)}
                   </Button>
                 </div>

@@ -1,6 +1,25 @@
 @import '@fontsource-variable/inter';
 @import '@fontsource-variable/space-grotesk';
 
+/* Reuse the desktop's offline Gurmukhi glyphs without another font package or
+   a network font request. The unicode range leaves Latin Inter rendering alone. */
+@font-face {
+  font-family: 'Sornio Gurmukhi';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400;
+  src: url('../apps/desktop/public/fonts/noto-sans-gurmukhi-400.woff2') format('woff2');
+  unicode-range: U+0951-0952, U+0964-0965, U+0A01-0A76, U+200C-200D, U+20B9, U+25CC, U+262C, U+A830-A839;
+}
+@font-face {
+  font-family: 'Sornio Gurmukhi';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 700;
+  src: url('../apps/desktop/public/fonts/noto-sans-gurmukhi-700.woff2') format('woff2');
+  unicode-range: U+0951-0952, U+0964-0965, U+0A01-0A76, U+200C-200D, U+20B9, U+25CC, U+262C, U+A830-A839;
+}
+
 /* Every paint DukaanOS ships. Generated — see scripts/build-themes.mjs. */
 @import './themes.css';
 
@@ -171,7 +190,7 @@ body {
 
 body {
   min-height: 100vh;
-  font-family: 'Inter Variable', ui-sans-serif, system-ui, sans-serif;
+  font-family: 'Inter Variable', 'Sornio Gurmukhi', ui-sans-serif, system-ui, sans-serif;
 }
 
 /* Keep console chrome clear of the notch and home indicator in installed Safari. */

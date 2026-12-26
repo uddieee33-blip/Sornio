@@ -293,7 +293,7 @@ export default function SettingsPage() {
                     key={option}
                     onClick={() => switchRole(option)}
                     aria-pressed={isActive}
-                    className={`rounded-2xl border p-4 text-left transition-all duration-200 active:scale-[0.98] ${
+                    className={`rounded-2xl border p-4 text-left transition-[transform,border-color,background-color,box-shadow] duration-200 active:scale-[0.98] ${
                       isActive
                         ? 'border-brand-500/50 bg-brand-500/[0.08] shadow-glow-sm'
                         : 'border-stone-200 bg-stone-50 hover:-translate-y-0.5 hover:border-brand-400/30 hover:shadow-card-hover'

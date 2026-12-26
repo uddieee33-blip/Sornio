@@ -62,13 +62,15 @@ export async function saveOperatingRecords(state: StoreState, role?: string): Pr
       error: 'Restore the cloud records before uploading this device.',
     };
   try {
+    // Reduce accidental payloads only. The hosted route and bound SQL remain
+    // authoritative; they currently admit Owner/Manager writes, not cashier writes.
     const changes =
       role === 'auditor'
         ? []
         : changesFor(state).filter(
             (row) =>
               role !== 'cashier' ||
-              !['products', 'plans', 'reminderTemplates', 'campaigns', 'settings'].includes(row.kind),
+              !['products', 'customers', 'plans', 'reminderTemplates', 'campaigns', 'settings'].includes(row.kind),
           );
     return await request('POST', {
       generation: state.cloud.generation,

@@ -1,0 +1,166 @@
+{
+  "review": "F04 — combined F03 + R34.8 tree verification",
+  "date": "2026-12-26",
+  "testedCommit": "ce676ee83fbbf92019887a7e72d22a7e22a981cc",
+  "testedTree": "0c58a3fc6d87a3a67748ad17b57453f3e426f8ff",
+  "fixture": "repository scripts and synthetic fixtures only; no real customer, payment, hosted or native data",
+  "environment": {
+    "node": "22.22.3",
+    "npm": "10.9.8",
+    "python": "3.11.2",
+    "declaredEngine": "24.x",
+    "engineMismatch": "npm ci reported EBADENGINE for the root package (dependencies installed successfully; all suites below ran on Node 22.22.3, not the Node 24 the repository declares and CI uses). No test was skipped or altered because of this.",
+    "cargo": "unavailable",
+    "rustc": "unavailable",
+    "psqlOrPostgresServer": "unavailable",
+    "docker": "unavailable",
+    "chromiumOrPlaywrightBrowser": "unavailable (cdn.playwright.dev is unreachable from this sandbox; browser binaries cannot be downloaded)",
+    "pglite": "available (@electric-sql/pglite) — a real PostgreSQL engine compiled to WASM, not a PostgreSQL server"
+  },
+  "results": [
+    {
+      "command": "npm ci",
+      "exitCode": 0,
+      "detail": "447 packages from package-lock.json; no lockfile drift",
+      "class": "install"
+    },
+    {
+      "command": "npm run typecheck",
+      "exitCode": 0,
+      "detail": "JavaScript-API compiler (typescript 6.0.3) reports no type errors",
+      "class": "static"
+    },
+    {
+      "command": "npm run typecheck:native",
+      "exitCode": 0,
+      "detail": "native compiler (tsgo, typescript-native 7.0.2) reports no type errors",
+      "class": "static"
+    },
+    {
+      "command": "npm run lint",
+      "exitCode": 0,
+      "detail": "0 errors, 1 warning: pre-existing unused eslint-disable directive at lib/store.tsx:1427 (unchanged by this integration)",
+      "class": "static"
+    },
+    {
+      "command": "npm run verify",
+      "exitCode": 0,
+      "detail": "34 chained verification suites passed",
+      "class": "suites",
+      "counts": {
+        "accounting": "64 passed, 0 failed",
+        "billing": "25 passed, 0 failed",
+        "inventory": "9 verification groups passed",
+        "reliability": "33 scenarios passed",
+        "security": "65 invariants hold",
+        "auth": "67 passed, 0 failed",
+        "money": "12 money contract checks passed",
+        "replication": "245 checks passed (PGlite engine)",
+        "neon": "40 tests passed (includes R34.8 staging-config tests)",
+        "i18n": "22 catalogues cover 2739 phrases",
+        "team": "team access guards hold; unported operations remain closed",
+        "recovery": "18 invariants hold",
+        "shopkeeper": "11 shopkeeper scenarios passed",
+        "workspace": "33 workspace scenarios passed",
+        "localSchema": "all 226 schema checks passed",
+        "desktopContract": "42 desktop contract checks passed",
+        "windowsRelease": "47 Windows release-identity checks passed",
+        "mobileContracts": "63 checks passed",
+        "businessDomain": "shared domain checks passed",
+        "appearance": "76 appearance contrast checks passed",
+        "typeFloor": "129 font-size declarations at least 11px",
+        "desktopI18n": "17 desktop i18n checks passed",
+        "scanning": "passed",
+        "import": "passed",
+        "render": "passed",
+        "pwa": "passed",
+        "motion": "passed",
+        "quietPrecision": "passed",
+        "r28": "16 R28.1 workspace composition contracts passed",
+        "onboarding": "67 focused onboarding assertions passed",
+        "profile": "passed",
+        "lock": "passed",
+        "theme": "passed",
+        "neonOnlyGuard": "Neon-only active source and dependency guard passed"
+      }
+    },
+    {
+      "command": "npm run verify:cargo-lock",
+      "exitCode": 0,
+      "detail": "24 declared native dependencies are all present in both Cargo.lock files (manifest/lockfile consistency only — no Rust execution)",
+      "class": "static"
+    },
+    {
+      "command": "python3 scripts/test-signing-manifest-contract.py -v",
+      "exitCode": 0,
+      "detail": "3 tests OK (GitHub-side signing workflow contract, not a Windows build)",
+      "class": "static"
+    },
+    {
+      "command": "npm run verify:i18n",
+      "exitCode": 0,
+      "detail": "22 locale catalogues cover all 2739 UI phrases",
+      "class": "suites"
+    },
+    {
+      "command": "npm run build",
+      "exitCode": 0,
+      "detail": "production build completed; compiled successfully in 25.4s; all app routes emitted",
+      "class": "build"
+    },
+    {
+      "command": "next start + HTTP smoke (served production build)",
+      "exitCode": 0,
+      "detail": "/ 200, /api/health 200 ({ok:false} with no hosted env — fail-closed), 13 protected routes 307 -> /auth?next=<path>; no application-error markers in any response; server log emitted the expected fail-closed 'cannot open sessions: DUKAANOS_SESSION_SECRET missing' warning",
+      "class": "server-render smoke (not a browser test)"
+    },
+    {
+      "command": "npm run verify:neon:staging-config",
+      "exitCode": 1,
+      "expected": true,
+      "detail": "Operator preflight reports FAIL for auth-base-url, cookie-secret, database-url, session-secret, app-url and hosted-mode because no Neon environment is configured in this sandbox; all three activation flags correctly read off. This is the designed fail-closed result with no staging configuration, not a defect, and no Neon environment was created or changed to make it pass.",
+      "class": "expected-fail-closed"
+    }
+  ],
+  "blocked": [
+    {
+      "check": "Real PostgreSQL server replication/concurrency (scripts/verify-replication-postgres.mjs)",
+      "status": "BLOCKED locally",
+      "reason": "No PostgreSQL server, Docker, or DATABASE_URL in this sandbox. The script fails closed (exit 2) offline and requires exit 0 in CI.",
+      "ciCoverage": "Replication PostgreSQL workflow provisions postgres:16 and runs this script with DATABASE_URL; qualified on GitHub CI, not here."
+    },
+    {
+      "check": "Native Rust tests (packages/local-store, apps/desktop)",
+      "status": "BLOCKED locally",
+      "reason": "cargo and rustc are not installed. Cargo.lock presence checks are static only and are not native execution."
+    },
+    {
+      "check": "Browser acceptance (Playwright/Chromium)",
+      "status": "BLOCKED locally",
+      "reason": "No browser binary exists and cdn.playwright.dev is unreachable, so Playwright cannot install Chromium. The HTTP smoke test is server-render evidence, not a browser test."
+    },
+    {
+      "check": "Physical device, installed native, encrypted vault, assistive technology, human visual and linguistic qualification",
+      "status": "NOT PERFORMED",
+      "reason": "Out of scope for this session and not reproducible in the sandbox."
+    }
+  ],
+  "evidenceClassification": {
+    "executed": [
+      "typecheck (both compilers), lint, production build",
+      "34 local verification suites including accounting, billing, inventory, reliability, security, auth, money, replication (PGlite), neon, i18n, local schema",
+      "served-production-build HTTP smoke test"
+    ],
+    "executedElsewhere": [
+      "real PostgreSQL 16 replication/concurrency (GitHub CI)",
+      "Chromium workspace browser review (GitHub CI)",
+      "native Rust and Windows workspace jobs (GitHub CI)"
+    ],
+    "notExecutedAnywhere": [
+      "physical-device, encrypted-vault, assistive-technology, human-visual and linguistic qualification",
+      "any hosted/staging/provider interaction"
+    ],
+    "note": "PGlite results are explicitly NOT reported as real-PostgreSQL-server evidence; native lockfile checks are explicitly NOT reported as native test execution."
+  },
+  "productionVerdict": "NO-GO"
+}

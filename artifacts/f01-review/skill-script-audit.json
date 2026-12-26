@@ -1,0 +1,93 @@
+{
+  "python_file_count": 37,
+  "syntax_results": [],
+  "executable_files": [
+    ".claude/skills/webapp-testing/scripts/with_server.py"
+  ],
+  "symlinks": [],
+  "runtime_findings": [
+    {
+      "file": ".claude/skills/ui-ux-pro-max/scripts/design_system.py",
+      "imports": [
+        "argparse",
+        "core",
+        "csv",
+        "datetime",
+        "io",
+        "json",
+        "os",
+        "pathlib",
+        "preview",
+        "re",
+        "reasoning_contract",
+        "sys",
+        "tempfile",
+        "typing",
+        "unicodedata"
+      ],
+      "sensitive_calls": [
+        {
+          "line": 1624,
+          "call": "design_system_dir.mkdir"
+        },
+        {
+          "line": 1625,
+          "call": "pages_dir.mkdir"
+        },
+        {
+          "line": 1583,
+          "call": "os.unlink"
+        }
+      ],
+      "environment_access": [
+        {
+          "line": 961,
+          "attribute": "os.environ"
+        }
+      ]
+    },
+    {
+      "file": ".claude/skills/ui-ux-pro-max/scripts/preview.py",
+      "imports": [
+        "design_system",
+        "html",
+        "os",
+        "pathlib",
+        "re",
+        "tempfile"
+      ],
+      "sensitive_calls": [
+        {
+          "line": 551,
+          "call": "path.parent.mkdir"
+        }
+      ],
+      "environment_access": []
+    },
+    {
+      "file": ".claude/skills/webapp-testing/scripts/with_server.py",
+      "imports": [
+        "argparse",
+        "socket",
+        "subprocess",
+        "sys",
+        "time"
+      ],
+      "sensitive_calls": [
+        {
+          "line": 88,
+          "call": "subprocess.run"
+        },
+        {
+          "line": 69,
+          "call": "subprocess.Popen"
+        },
+        {
+          "line": 28,
+          "call": "socket.create_connection"
+        }
+      ],
+      "environment_access": []
+    }
+  ]
+}

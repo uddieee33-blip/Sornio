@@ -1,0 +1,119 @@
+{
+  "fixture": "synthetic only",
+  "origin": "http://127.0.0.1:3000",
+  "expectFixed": true,
+  "scenarios": {
+    "sales-double-click": {
+      "timing": {
+        "elapsedMs": 4.7000000001862645,
+        "disabled": false
+      },
+      "saleCards": 1,
+      "message": [
+        "Sale of ₹120.00 recorded via Cash. Stock updated — synthetic Basmati rice: 40 → 39 kg."
+      ],
+      "persisted": {
+        "transactions": 3,
+        "invoices": 0,
+        "stockMovements": 4,
+        "riceStock": 39,
+        "saleEntries": 1,
+        "saleMovements": 1
+      },
+      "riceRow": "synthetic Basmati rice\n\nProduct · RICE-001\n\n8901234567890\n\n\tStaples\t₹120.00\t₹80.00\t33.3%\t39\t\nActive"
+    },
+    "product-blank-stock": {
+      "dialogStillOpen": true,
+      "error": [
+        "One of the price, cost, stock, reorder or tax cells is not a valid number."
+      ],
+      "riceRow": "synthetic Basmati rice\n\nProduct · RICE-001\n\n8901234567890\n\n\tStaples\t₹120.00\t₹80.00\t33.3%\t40\t\nActive",
+      "persisted": {
+        "transactions": 0,
+        "invoices": 0,
+        "stockMovements": 3,
+        "riceStock": 40,
+        "saleEntries": 0,
+        "saleMovements": 0
+      }
+    },
+    "product-negative-error-tone": {
+      "count": 1,
+      "color": "rgb(125, 25, 23)",
+      "persisted": {
+        "transactions": 0,
+        "invoices": 0,
+        "stockMovements": 3,
+        "riceStock": 40,
+        "saleEntries": 0,
+        "saleMovements": 0
+      }
+    },
+    "product-valid-stock": {
+      "persisted": {
+        "transactions": 0,
+        "invoices": 0,
+        "stockMovements": 4,
+        "riceStock": 41,
+        "saleEntries": 0,
+        "saleMovements": 0
+      },
+      "countMovements": 1,
+      "lastCount": {
+        "id": "mv-69c5b212-f3a4-48ca-808a-1ebd2abb7ee9",
+        "productId": "f02-rice",
+        "productName": "synthetic Basmati rice",
+        "at": "2026-12-25T19:53:54.941Z",
+        "reason": "count",
+        "delta": 1,
+        "balance": 41,
+        "note": "Shelf re-counted — figure corrected from 40 to 41",
+        "reference": "Owner correction",
+        "unit": "kg"
+      }
+    },
+    "product-mobile-focus": {
+      "closeHeight": 44,
+      "closeWidth": 44,
+      "overflow": -10,
+      "activeAfterEscape": {
+        "tag": "BUTTON",
+        "text": "synthetic Basmati rice"
+      }
+    },
+    "inventory-unchained": {
+      "badges": [
+        "Every unit that moves is written down: what left the shelf, why, and what was left. Open any item to read its history.",
+        "No history on file for Legacy stock item",
+        "History (1)",
+        "History (1)",
+        "History (1)",
+        "Legacy stock item",
+        "No movement history yet",
+        "History"
+      ],
+      "hasLegacy": true
+    },
+    "invoice-double-save": {
+      "timing": {
+        "elapsedMs": 13.299999999813735,
+        "disabled": false
+      },
+      "rows": 1,
+      "persisted": {
+        "transactions": 3,
+        "invoices": 1,
+        "stockMovements": 4,
+        "riceStock": 39,
+        "saleEntries": 1,
+        "saleMovements": 1
+      },
+      "text": [
+        "INV-20261226-65100c33-5050-4e36-a8f4-aea232a38a9f\t25 Dec 2026\tSynthetic double bill\t",
+        "pending\t"
+      ]
+    }
+  },
+  "pageErrors": [],
+  "http": []
+}

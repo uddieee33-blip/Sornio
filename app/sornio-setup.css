@@ -1,5 +1,5 @@
 /* The same three screens as the account journey, with a clear business choice. */
-.sornio-setup { background:rgb(var(--c-page)); padding-top:90px; padding-bottom:40px; font-family:'Inter Variable',Inter,sans-serif; }
+.sornio-setup { background:rgb(var(--c-page)); padding-top:90px; padding-bottom:40px; font-family:'Inter Variable','Sornio Gurmukhi',Inter,sans-serif; }
 .sornio-setup > div > div:first-child > svg[role='img'] { width:150px; height:auto; margin-bottom:12px; }
 .sornio-setup h1 { font-family:inherit; font-weight:550; letter-spacing:-.045em; }
 .sornio-setup h2 { font-family:inherit; font-weight:550; letter-spacing:-.025em; outline:none; }

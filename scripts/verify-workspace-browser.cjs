@@ -15,6 +15,7 @@ const origin = target.origin;
 const secret = process.env.DUKAANOS_SESSION_SECRET;
 assert(secret?.length >= 32, 'Supply the same local test secret to server and test runner');
 const out = process.env.SORNIO_SCREENSHOTS || '/tmp/sornio-screenshots';
+// Avoid Playwright's default inline caret-style mutation during streamed hydration.
 fs.mkdirSync(out, { recursive: true });
 const now = Math.floor(Date.now() / 1000);
 function sign(payload) {
@@ -147,7 +148,7 @@ function growthPlanValue() {
     assert(new URL(page.url()).pathname === route, `Unexpected redirect from ${route}: ${page.url()}`);
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     assert(overflow <= 1, `${name}: page overflows by ${overflow}px`);
-    await page.screenshot({ path: path.join(out, `${name}.png`), fullPage: true });
+    await page.screenshot({ caret: 'initial', path: path.join(out, `${name}.png`), fullPage: true });
   }
   try {
     const probe = await contextFor('monsoon', 'general', 1440);
@@ -235,7 +236,7 @@ function growthPlanValue() {
         await page.keyboard.press('Shift+Tab');
         assert(await dialog.evaluate(node => node.contains(document.activeElement)), 'Reverse Tab stays inside dialog');
       }
-      await page.screenshot({ path: path.join(out, `import-${width}.png`), fullPage: true });
+      await page.screenshot({ caret: 'initial', path: path.join(out, `import-${width}.png`), fullPage: true });
       await page.keyboard.press('Escape');
       await dialog.waitFor({ state: 'detached' });
       assert(await trigger.evaluate(node => node === document.activeElement), 'Focus returns to import trigger');
@@ -255,7 +256,7 @@ function growthPlanValue() {
     const customerDialog = page.getByRole('dialog', { name: 'Theme Review Customer', exact: true });
     await customerDialog.waitFor();
     assert(await customerDialog.evaluate(node => node.matches(':modal')));
-    await page.screenshot({ path: path.join(out, 'customer-dark-mobile.png'), fullPage: true });
+    await page.screenshot({ caret: 'initial', path: path.join(out, 'customer-dark-mobile.png'), fullPage: true });
     await page.keyboard.press('Escape');
     await customerDialog.waitFor({ state: 'detached' });
     await context.close();
@@ -276,13 +277,13 @@ function growthPlanValue() {
     const paidDate = await billing.page.getByText('Paid access ends', { exact: false }).textContent();
     const graceDate = await billing.page.getByText('Grace access ends', { exact: false }).textContent();
     assert(paidDate && graceDate && paidDate.replace('Paid access ends', '').trim() !== graceDate.replace('Grace access ends', '').trim(), 'Paid and grace dates are distinct');
-    await billing.page.screenshot({ path: path.join(out, 'subscription-paid-mobile.png'), fullPage: true });
+    await billing.page.screenshot({ caret: 'initial', path: path.join(out, 'subscription-paid-mobile.png'), fullPage: true });
     const before = await billing.context.request.get(origin + '/api/subscription');
     assert.equal((await before.json()).record.planId, 'growth');
     await billing.page.getByRole('button', { name: 'Move to the free plan', exact: true }).first().click();
     const review = billing.page.getByRole('dialog', { name: 'Move to Starter', exact: true });
     await review.waitFor();
-    await billing.page.screenshot({ path: path.join(out, 'subscription-review-mobile.png') });
+    await billing.page.screenshot({ caret: 'initial', path: path.join(out, 'subscription-review-mobile.png') });
     await review.getByRole('button', { name: 'Keep current plan', exact: true }).click();
     await review.waitFor({ state: 'detached' });
     const kept = await billing.context.request.get(origin + '/api/subscription');
@@ -302,7 +303,7 @@ function growthPlanValue() {
     await billing.page.getByRole('heading', { name: 'You are on Starter', exact: true }).waitFor();
     const rejectedKey = await billing.context.request.get(origin + '/api/subscription');
     assert.equal((await rejectedKey.json()).record.planId, 'starter', 'Invalid keys cannot grant access');
-    await billing.page.screenshot({ path: path.join(out, 'subscription-mobile.png'), fullPage: true });
+    await billing.page.screenshot({ caret: 'initial', path: path.join(out, 'subscription-mobile.png'), fullPage: true });
     await billing.context.close();
 
     // R32.3 entitlement journeys: the day book and the check-in desk are
@@ -331,7 +332,7 @@ function growthPlanValue() {
     const fitAndCapture = async (page, name) => {
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
       assert(overflow <= 1, `${name}: page overflows by ${overflow}px`);
-      await page.screenshot({ path: path.join(out, name), fullPage: true });
+      await page.screenshot({ caret: 'initial', path: path.join(out, name), fullPage: true });
     };
     const heightOf = async (locator) => locator.evaluate((node) => node.getBoundingClientRect().height);
 
@@ -466,7 +467,7 @@ function growthPlanValue() {
         await waitForStreamedHandover(visitor.page);
         assert.equal(new URL(visitor.page.url()).pathname, route, 'Marketing and download pages stay separate from the workspace');
         assert(await visitor.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'Public pages fit the viewport');
-        await visitor.page.screenshot({ path: path.join(out, `public-${route === '/' ? 'landing' : 'install'}-${width}.png`), fullPage: true });
+        await visitor.page.screenshot({ caret: 'initial', path: path.join(out, `public-${route === '/' ? 'landing' : 'install'}-${width}.png`), fullPage: true });
       }
       assert.equal(await visitor.page.getByRole('link', { name: 'Download Windows setup', exact: true }).count(), 0, 'No download link before a real release URL is configured');
       await visitor.context.close();

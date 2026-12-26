@@ -1,0 +1,52 @@
+{
+  "round": "F01.1",
+  "date": "2026-12-25",
+  "source": {
+    "base_commit": "31e7103e4ca7185927ced907631ed80013afdcef",
+    "current_branch": "arena/e3fec14f-sornio",
+    "r34_8_head": "9572279b056c96c2efcb9b8da70c1c0b747c4c61",
+    "merge_base": "877a3c9daee4b0b92b28efad0de8983e2705483f",
+    "github_compare": {
+      "ahead": 9,
+      "behind": 1
+    }
+  },
+  "method": {
+    "worktree": "/tmp/sornio-f01-r348-rehearsal-20261225",
+    "worktree_head": "detached at 9572279b056c96c2efcb9b8da70c1c0b747c4c61",
+    "tracked_patch": "git diff --binary HEAD -- . ':(exclude)next-env.d.ts'",
+    "untracked_files": "copied from a validated manifest; no secrets, logs, or browser binaries included",
+    "patch_check": "git apply --check passed",
+    "patch_apply": "git apply passed",
+    "text_conflicts": [],
+    "conflict_markers_found": [],
+    "rehearsal_target": "disposable detached worktree only; no branch or original workstream merge"
+  },
+  "path_comparison": {
+    "r34_8_changed_path_count": 16,
+    "overlap_with_f01_tracked_paths": [],
+    "note": "No textual path overlap was found. The F01 trend import/deletion and locale pruning were nevertheless applied explicitly because R34.8 still contains the base versions of those files."
+  },
+  "preserved_r34_8_changes": [
+    "neon/migrations/0010_customer_tenant_lookup_index.sql",
+    "lib/neon/staging-config.mjs and its tests",
+    "package.json verify:neon glob and verify:neon:staging-config script",
+    "R34.8 billing, authentication, settings, appearance, payment, and replication changes"
+  ],
+  "f01_resolution": [
+    "Apply the F01 dashboard removal of @/lib/trend and delete lib/trend.ts; do not restore the fabricated trend series.",
+    "Apply the F01 retired-phrase removal from English and all 22 catalogues; do not restore R34.8's base catalogue copies.",
+    "Leave R34.8's package.json and migration files untouched; F01 does not modify them."
+  ],
+  "results": {
+    "original_f01": "See verification-summary.json: Node 24 static/build/full verification and browser acceptance passed.",
+    "combined_r34_8_f01": "See verification-summary.json: independent dependency install, Node 24 static/build/full verification and browser acceptance passed.",
+    "combined_neon_tests": 40,
+    "combined_replication_checks": 245
+  },
+  "not_run_or_blocked": [
+    "Real PostgreSQL replication test: requires DATABASE_URL or SORNIO_PG_URL; no database URL was configured and no database changes were made.",
+    "Staging deployment or a passing staging preflight: required configuration is absent; the preflight failed closed.",
+    "Production deployment, PR #265 update, merge into main, or F02 implementation."
+  ]
+}

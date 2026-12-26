@@ -31,6 +31,10 @@ export async function normalizeLegacyState(state: StoreState, business: string):
           ...i,
           productId: productIds.get(i.productId) ?? i.productId,
         })),
+        sourceLines: t.sourceLines?.map((line) => ({
+          ...line,
+          productId: line.productId ? (productIds.get(line.productId) ?? line.productId) : undefined,
+        })),
       })),
     ),
     stockMovements: await Promise.all(

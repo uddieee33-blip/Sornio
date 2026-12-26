@@ -1,0 +1,110 @@
+{
+  "round": "F02 bounded counter integrity, collection, and UX fixes",
+  "date": "2026-12-25",
+  "branch": "arena/e3fec14f-sornio",
+  "baselineCommit": "1c4a6a1531b6203677bc3cdb1c98abcbdc6a7ccd",
+  "evidenceClass": "synthetic local Chromium fixtures and repository checks; not production or real-device acceptance",
+  "fixture": "F02 Synthetic Kirana; synthetic products, invoices, stock and ledger only",
+  "browser": {
+    "originBefore": "http://127.0.0.1:3001 (detached baseline)",
+    "originAfter": "http://127.0.0.1:3000 (working tree)",
+    "pageErrors": [],
+    "httpErrors": []
+  },
+  "checks": [
+    {
+      "command": "npm run typecheck",
+      "runtime": "Node 24.24.0",
+      "exitCode": 0,
+      "result": "JavaScript-API compiler reports no type errors"
+    },
+    {
+      "command": "npm run lint",
+      "runtime": "Node 24.24.0",
+      "exitCode": 0,
+      "result": "ESLint completed without errors"
+    },
+    {
+      "command": "npm run verify:accounting",
+      "runtime": "Node 24.24.0",
+      "exitCode": 0,
+      "result": "64 passed, 0 failed"
+    },
+    {
+      "command": "npm run verify:inventory",
+      "runtime": "Node 24.24.0",
+      "exitCode": 0,
+      "result": "9 verification groups passed"
+    },
+    {
+      "command": "npm run verify:billing",
+      "runtime": "Node 24.24.0",
+      "exitCode": 0,
+      "result": "25 passed, 0 failed"
+    },
+    {
+      "command": "npm run verify",
+      "runtime": "Node 24.24.0",
+      "exitCode": 0,
+      "result": "full verification passed; 31 Neon tests and 245 replication checks"
+    },
+    {
+      "command": "npm run build",
+      "runtime": "Node 24.24.0",
+      "exitCode": 0,
+      "result": "production build completed"
+    },
+    {
+      "command": "synthetic Chromium before/after probe",
+      "runtime": "Chromium 158.0.8127.0 / Playwright 1.62.1",
+      "exitCode": 0,
+      "result": "both runs completed; fixed assertions passed; captured page-error and HTTP-error arrays were empty"
+    },
+    {
+      "command": "synthetic Chromium collection probe",
+      "runtime": "Chromium 158.0.8127.0 / Playwright 1.62.1",
+      "exitCode": 0,
+      "result": "before/after completed; invoice and partial-dues fixed assertions passed; captured error arrays empty"
+    },
+    {
+      "command": "read-only skill/license/script inventory",
+      "runtime": "Python AST + local license/provenance review",
+      "exitCode": 0,
+      "result": "65 Python files parsed without syntax failures; skill tree unchanged; no helper scripts executed; React license gap remains open"
+    }
+  ],
+  "evidenceSha256": {
+    "after-customer-dues-partial-double-record.png": "a4e8df39d4550994cb9e5b2a7182ea192699afc50bb105dbbed9872fcd934d16",
+    "after-inventory-unchained.png": "bc7f0cf289ff83c19f91ca0bfda64c0f724892e4cc3725e327c7f268809fce89",
+    "after-invoice-collection-double-confirm.png": "83c9c9269551db1eec277978418116e961dd2b84d2d677c470a524799fb885ed",
+    "after-invoice-double-save.png": "aa8dbf646726094b5f9e84466044d650df679d75c06390e753f4dcac25dc1bca",
+    "after-product-blank-stock.png": "27ffad39b63292e8154f144e6529b881b92fb0da93ca6dce97325329d0fe7b62",
+    "after-product-mobile-focus.png": "32c5b115cd107154f73051bbcc6eb5cc6242480837a712a9f7540d44dfac5cae",
+    "after-product-negative-error.png": "03112ec133e7b1de0557710a9bd42314bd2fe63bf093efe454424ab6ba08930f",
+    "after-product-valid-stock.png": "3435b6b0a2c345aaa86496c3741f787236d99a17879a102201b90e57f82e8905",
+    "after-sales-double-click.png": "d9222fb958343c41bab1fbb11ef012b33d829f87821d9317c448bdaac1d2b270",
+    "after.json": "3678a9dbb5e02ffea7ac84a65d4c83b80af134766ac21fb389a84f1cc3518b84",
+    "before-customer-dues-partial-double-record.png": "b8b2cf901dac87bff076e502cb622cd0e83d88322600d4c127d46c5800701a15",
+    "before-invoice-collection-double-confirm.png": "5df55616d17c18c49f6f56f5451a220d35cc5b9edbb838408adfd1c51c61fbc2",
+    "before-invoice-double-save.png": "248d0ff81ac68397c12ff787976ee5ea7861065262c1fd402444e61f72b7a592",
+    "before-sales-double-click.png": "28f6d180040de4d9ec296a5bf39a3af8c066884e498c738b5a88ee0af3e26e1d",
+    "before.json": "23fa9ecff9c356ab719f1b30516181f79cd0086f2bf88a068edd82242974a7d7",
+    "collection-after.json": "7d0c2aa26fd116e6d3bf45d1d0f8b7ecd8bae6d02bd61c24e7edaa7d879b8fc5",
+    "collection-before.json": "8bd30587d3e964bf253677f41ad3b2a30e486bd25d16c45ccadc1d0857f9f27d",
+    "skill-license-script-review.json": "ed35a8dc1f2167a4f67020feaf15dd3ece898276e9d70c4d5ab9244659254089",
+    "static-python-audit.json": "2f4ce8e91c3224f2e99f3c242670c794010ab36c568df647bf540d5e4e449fdd"
+  },
+  "limits": [
+    "No real PostgreSQL or staging qualification",
+    "No production deployment or infrastructure change",
+    "No physical-device, installed-native, release-signing, or real assistive-technology acceptance",
+    "No human visual design approval or native linguistic review",
+    "No WCAG certification claim"
+  ],
+  "collection": {
+    "before": "collection-before.json",
+    "after": "collection-after.json",
+    "invoiceModal": "one ₹120 payment record in both runs; no duplicate",
+    "partialDues": "baseline ₹40 double gesture collected ₹80; fixed gesture collected ₹40 and a later deliberate ₹20 payment succeeded"
+  }
+}

@@ -71,7 +71,6 @@ export const ROLE_MATRIX: Record<Role, Permission[]> = {
     'sales.create',
     'sales.view',
     'customers.view',
-    'customers.manage',
     'memberships.manage',
     'attendance.manage',
     'appointments.manage',

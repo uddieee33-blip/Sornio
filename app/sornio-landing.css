@@ -1,5 +1,5 @@
 /* Sornio: quiet typography, clear structure, and a product people can explore. */
-.sornio-site { position:relative; isolation:isolate; overflow:clip; background:rgb(var(--c-page)); color:rgb(var(--c-stone-900)); font-family:'Inter Variable',Inter,sans-serif; }
+.sornio-site { position:relative; isolation:isolate; overflow:clip; background:rgb(var(--c-page)); color:rgb(var(--c-stone-900)); font-family:'Inter Variable','Sornio Gurmukhi',Inter,sans-serif; }
 .sornio-site * { box-sizing:border-box; }
 .sornio-container { width:min(1240px,calc(100% - 96px)); margin-inline:auto; }
 .sornio-site a { text-decoration:none; }
@@ -219,7 +219,7 @@ html[data-motion='off'] .sornio-site :is(a,button,summary) { transition:none !im
 .sornio-site .sornio-button:not(.sornio-button-secondary):hover { background:rgb(var(--c-brand-700)); }
 .sornio-hero-wrap { position:relative; background:radial-gradient(ellipse at 6% 85%,rgb(var(--c-brand-100) / .65),transparent 48%); }
 .sornio-hero { grid-template-columns:1.05fr 1fr; align-items:center; gap:42px; padding-block:74px 80px; }
-.sornio-hero h1 { font-family:'Space Grotesk Variable','Inter Variable',sans-serif; font-size:clamp(3rem,5.6vw,5.15rem); font-weight:550; letter-spacing:-.065em; line-height:1.06; }
+.sornio-hero h1 { font-family:'Space Grotesk Variable','Inter Variable','Sornio Gurmukhi',sans-serif; font-size:clamp(3rem,5.6vw,5.15rem); font-weight:550; letter-spacing:-.065em; line-height:1.06; }
 .sornio-hero h1 > span { color:var(--site-blue); }
 .sornio-hero .sornio-eyebrow { color:var(--site-blue); font-size:.625rem; letter-spacing:.12em; }
 .sornio-hero-description { font-size:1rem; max-width:440px; margin:28px 0; line-height:1.8; }

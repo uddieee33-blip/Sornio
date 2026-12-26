@@ -38,6 +38,10 @@ export type DataTableProps<T> = {
   caption?: ReactNode;
   /** Extra classes for the table element. */
   className?: string;
+  /** Minimum table width in pixels; the surrounding region scrolls on small screens. */
+  minWidth?: number;
+  /** Accessible name for a keyboard-focusable horizontal scroll region. */
+  scrollLabel?: string;
   /** Optional empty-state shown when there are no rows. */
   empty?: ReactNode;
   /** Optional row classes, for selection and hover treatment. */
@@ -52,13 +56,20 @@ export function DataTable<T>({
   rowKey,
   caption,
   className = '',
+  minWidth,
+  scrollLabel,
   empty,
   rowClassName,
   onRowClick,
 }: DataTableProps<T>) {
   return (
-    <div className="overflow-x-auto rounded-xl border border-stone-200 bg-white">
-      <table className={`min-w-full border-collapse text-left text-[13px] ${className}`}>
+    <div
+      className="overflow-x-auto rounded-xl border border-stone-200 bg-white"
+      role={scrollLabel ? 'region' : undefined}
+      aria-label={scrollLabel}
+      tabIndex={scrollLabel ? 0 : undefined}
+    >
+      <table className={`min-w-full border-collapse text-left text-[13px] ${className}`} style={minWidth ? { minWidth } : undefined}>
         {caption ? <caption className="sr-only">{caption}</caption> : null}
         <thead className="bg-stone-50 text-xs normal-case tracking-normal text-stone-600">
           <tr>

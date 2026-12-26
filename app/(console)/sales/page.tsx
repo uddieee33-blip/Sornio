@@ -16,12 +16,13 @@ import { TextInput } from '@/components/ui/TextInput';
 import { BarcodeScanner, type ScannerRead } from '@/components/scanning/barcode-scanner';
 import { formatCurrency } from '@/lib/business-data';
 import { useDukaanStore, type SaleLine } from '@/lib/store';
+import { useSubmissionLock } from '@/lib/use-submission-lock';
 import { describeStockChange } from '@/lib/inventory';
 import { usePortal } from '@/lib/portals/portal-provider';
 import { resolveScan, ticketTotal } from '@/lib/scanning';
 import type { PaymentMethod } from '@/lib/models/billing';
 
-const METHODS: PaymentMethod[] = ['Cash', 'UPI', 'Card', 'Bank Transfer', 'Other'];
+const METHODS: PaymentMethod[] = ['Cash', 'UPI', 'Card', 'Bank Transfer'];
 export default function SalesPage() {
   useLocaleRefresh();
   const { state, actions } = useDukaanStore();
@@ -36,24 +37,34 @@ export default function SalesPage() {
   const [customerName, setCustomerName] = useState('');
   const [message, setMessage] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
   const [limitHit, setLimitHit] = useState(false);
+  const { acquire, release, locked: submissionLocked, getOperationId, resetOperationId } = useSubmissionLock();
 
   const total = useMemo(() => ticketTotal(lines), [lines]);
 
   const addLine = () => {
+    release();
+    resetOperationId();
     const first = sellableProducts[0];
     if (!first) {
       setMessage({ tone: 'error', text: 'Add an item or service first. Then come back here to record a sale.' });
       return;
     }
     setMessage(null);
-    setLines((current) => [...current, { productId: first.id, quantity: 1, rate: first.sellingPrice }]);
+    // A new line is a deliberate choice, not an implicit sale of the first SKU.
+    setLines((current) => [...current, { productId: '', quantity: 1, rate: 0 }]);
   };
 
   const updateLine = (index: number, patch: Partial<SaleLine>) => {
+    release();
+    resetOperationId();
     setLines((current) => current.map((line, i) => (i === index ? { ...line, ...patch } : line)));
   };
 
-  const removeLine = (index: number) => setLines((current) => current.filter((_, i) => i !== index));
+  const removeLine = (index: number) => {
+    release();
+    resetOperationId();
+    setLines((current) => current.filter((_, i) => i !== index));
+  };
 
   const handleProductChange = (index: number, productId: string) => {
     const product = state.products.find((item) => item.id === productId);
@@ -61,8 +72,13 @@ export default function SalesPage() {
   };
 
   const handleRecord = (methodOverride?: PaymentMethod) => {
+    if (lines.length === 0 || lines.some((line) => !line.productId)) {
+      setMessage({ tone: 'error', text: 'Select a valid item on every line.' });
+      return;
+    }
+    if (!acquire()) return;
     const used = methodOverride ?? method;
-    const result = actions.recordSale({ lines, method: used, customerName });
+    const result = actions.recordSale({ lines, method: used, customerName, operationId: getOperationId() });
     if (result.ok) {
       // Say what the sale did to the shelves, in units the owner can go and
       // count: "Kidney beans — 108 → 105". A stock figure that changes without
@@ -75,7 +91,9 @@ export default function SalesPage() {
       setLimitHit(false);
       setLines([]);
       setCustomerName('');
+      resetOperationId();
     } else {
+      release();
       setLimitHit(result.code === 'collection-limit');
       setMessage({ tone: 'error', text: result.error ?? 'Could not record sale.' });
     }
@@ -89,6 +107,8 @@ export default function SalesPage() {
    * unknown code is reported with its closest matches rather than guessed at.
    */
   const handleScan = (read: ScannerRead) => {
+    release();
+    resetOperationId();
     const resolution = resolveScan(read.code, state.products);
     actions.recordScan({
       code: resolution.profile.code,
@@ -140,7 +160,7 @@ export default function SalesPage() {
                 <ShoppingCart size={28} className="mx-auto text-stone-600" />
                 <p className="mt-2 text-sm text-stone-600">No items on this bill yet. Tap Add line to begin.</p>
                 {sellableProducts.length === 0 ? (
-                  <Link href="/products" className="mt-3 inline-flex min-h-11 items-center rounded-xl bg-portal/10 px-4 text-sm font-semibold text-portal underline-offset-4 hover:underline">Add your first item or service <ArrowRight size={15} className="ml-2" /></Link>
+                  <Link href="/products?new=1" className="mt-3 inline-flex min-h-11 items-center rounded-xl bg-portal/10 px-4 text-sm font-semibold text-portal underline-offset-4 hover:underline">Add your first item or service <ArrowRight size={15} className="ml-2" /></Link>
                 ) : null}
               </div>
             ) : null}
@@ -151,8 +171,9 @@ export default function SalesPage() {
                   <div className="grid gap-3 md:grid-cols-[1.5fr_0.5fr_0.8fr_auto] md:items-end">
                     <Field>
                       <FieldLabel htmlFor={`sale-item-${index}`}>Item</FieldLabel>
-                      <Select id={`sale-item-${index}`} aria-label={`Item ${index + 1}`} value={line.productId} onChange={(e) => handleProductChange(index, e.target.value)}>
-                        {sellableProducts.map((item) => (
+              <Select id={`sale-item-${index}`} aria-label={`Item ${index + 1}`} value={line.productId} onChange={(e) => handleProductChange(index, e.target.value)}>
+                <option value="">Choose an item</option>
+                {sellableProducts.map((item) => (
                           <option key={item.id} value={item.id}>
                             {item.name}{item.itemType === 'product' ? ` (${item.stock} in stock)` : ''}
                           </option>
@@ -183,14 +204,14 @@ export default function SalesPage() {
           <div className="mt-5 space-y-4 rounded-xl bg-stone-50 p-4 ring-1 ring-inset ring-stone-200">
             <Field>
               <FieldLabel htmlFor="sale-customer">Customer (optional)</FieldLabel>
-              <TextInput id="sale-customer" value={customerName} onChange={(e) => setCustomerName(e.target.value)} placeholder="Walk-in customer" />
+              <TextInput id="sale-customer" value={customerName} onChange={(e) => { setCustomerName(e.target.value); release(); resetOperationId(); }} placeholder="Walk-in customer" />
             </Field>
             <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
               <div>
                 <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-stone-600">Payment method</p>
                 <div role="group" aria-label="Payment method" className="flex flex-wrap gap-2">
                   {METHODS.map((option) => (
-                    <button key={option} type="button" aria-pressed={method === option} onClick={() => { setMethod(option); setLimitHit(false); }} className={`min-h-11 rounded-lg px-3.5 py-2 text-xs font-semibold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500 ${method === option ? 'bg-brand-gradient text-white' : 'bg-stone-50 text-stone-600 ring-1 ring-inset ring-stone-200 hover:text-stone-900'}`}>
+                    <button key={option} type="button" aria-pressed={method === option} onClick={() => { setMethod(option); setLimitHit(false); release(); resetOperationId(); }} className={`min-h-11 rounded-lg px-3.5 py-2 text-xs font-semibold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500 ${method === option ? 'bg-brand-gradient text-white' : 'bg-stone-50 text-stone-600 ring-1 ring-inset ring-stone-200 hover:text-stone-900'}`}>
                       {option}
                     </button>
                   ))}
@@ -212,6 +233,8 @@ export default function SalesPage() {
                   <button
                     onClick={() => {
                       setMethod('Cash');
+                      release();
+                      resetOperationId();
                       handleRecord('Cash');
                     }}
                     className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white transition hover:brightness-110 active:scale-95"
@@ -232,7 +255,7 @@ export default function SalesPage() {
           ) : null}
 
           <div className="mt-5 flex justify-end">
-            <Button onClick={() => handleRecord()} disabled={lines.length === 0 || !Number.isFinite(total) || total <= 0}><Zap size={16} /> Record sale</Button>
+            <Button onClick={() => handleRecord()} disabled={submissionLocked || lines.length === 0 || lines.some((line) => !line.productId) || !Number.isFinite(total) || total <= 0} aria-busy={submissionLocked}><Zap size={16} /> Record sale</Button>
           </div>
         </Card>
         </div>

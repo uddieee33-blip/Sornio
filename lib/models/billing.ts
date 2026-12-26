@@ -14,6 +14,8 @@ export type InvoiceItem = {
 
 export type Invoice = {
   customerId?: string;
+  /** Stable caller-supplied identity for exact retry/replay protection. */
+  operationId?: string;
   posted?: boolean;
   id: string;
   businessId: string;
@@ -33,6 +35,8 @@ export type Invoice = {
 
 export type PaymentRecord = {
   customerId?: string;
+  /** Stable caller-supplied identity for exact retry/replay protection. */
+  operationId?: string;
   reference?: string;
   verification?: 'manual';
   recordedBy?: string;

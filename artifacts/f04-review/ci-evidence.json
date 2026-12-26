@@ -1,0 +1,152 @@
+{
+  "review": "F04 — GitHub CI qualification of the combined F03 + R34.8 tree",
+  "date": "2026-12-26",
+  "testedCommit": "ce676ee83fbbf92019887a7e72d22a7e22a981cc",
+  "testedTree": "0c58a3fc6d87a3a67748ad17b57453f3e426f8ff",
+  "pullRequest": {
+    "number": 266,
+    "url": "https://github.com/uddieee33-blip/Sornio/pull/266",
+    "state": "open",
+    "isDraft": true,
+    "base": "main",
+    "head": "arena/b53ab7c0-sornio"
+  },
+  "summary": {
+    "runsAtTestedCommit": 7,
+    "runsSuccessful": 7,
+    "runsFailed": 0,
+    "runsCancelled": 0,
+    "runsStillRunningAtRecord": 0,
+    "jobsSucceeded": 13,
+    "jobsSkippedByCondition": 2,
+    "jobsFailed": 0,
+    "jobsBlocked": 0,
+    "stepsSkipped": 1
+  },
+  "runs": [
+    {
+      "workflow": "CI",
+      "runId": 51930297722,
+      "event": "pull_request",
+      "conclusion": "success",
+      "createdAt": "2026-12-26T09:47:28Z",
+      "completedAt": "2026-12-26T09:56:16Z",
+      "url": "https://github.com/uddieee33-blip/Sornio/actions/runs/51930297722",
+      "jobs": [
+        { "name": "Lint, types, build", "conclusion": "success", "detail": "npm ci, lint, verify:cargo-lock, typecheck (TS 6.0.3), typecheck:native (tsgo 7.0.2), full npm run verify, Windows signing manifest contract, npm run build — on Node 24" },
+        { "name": "Dependency audit", "conclusion": "success", "detail": "npm audit at high level for root, desktop and mobile, plus cargo audit for both native lockfiles" },
+        { "name": "Historical SQLCipher compatibility (4.6.1 to 4.20.0)", "conclusion": "success", "detail": "native Rust build of the historical and current stores; historical fixture opened byte-identically — native Rust execution evidence at this commit" }
+      ]
+    },
+    {
+      "workflow": "CI",
+      "runId": 51930287797,
+      "event": "push",
+      "conclusion": "success",
+      "createdAt": "2026-12-26T09:47:22Z",
+      "completedAt": "2026-12-26T09:55:21Z",
+      "url": "https://github.com/uddieee33-blip/Sornio/actions/runs/51930287797",
+      "jobs": [
+        { "name": "Lint, types, build", "conclusion": "success" },
+        { "name": "Dependency audit", "conclusion": "success" },
+        { "name": "Historical SQLCipher compatibility (4.6.1 to 4.20.0)", "conclusion": "success" }
+      ]
+    },
+    {
+      "workflow": "Replication PostgreSQL",
+      "runId": 51930297705,
+      "event": "pull_request",
+      "conclusion": "success",
+      "createdAt": "2026-12-26T09:47:28Z",
+      "completedAt": "2026-12-26T09:50:29Z",
+      "url": "https://github.com/uddieee33-blip/Sornio/actions/runs/51930297705",
+      "jobs": [
+        { "name": "Real PostgreSQL concurrency", "conclusion": "success", "detail": "postgres:16 service; scripts/verify-replication-postgres.mjs with DATABASE_URL and CI=true; the only real-PostgreSQL-SERVER evidence for this candidate (local runs are PGlite only)" }
+      ],
+      "triggeredBy": "path filter matched neon/** (R34.8 migration 0010) and scripts/verify-replication-postgres.mjs"
+    },
+    {
+      "workflow": "Workspace browser review",
+      "runId": 51930297805,
+      "event": "pull_request",
+      "conclusion": "success",
+      "createdAt": "2026-12-26T09:47:28Z",
+      "completedAt": "2026-12-26T10:19:49Z",
+      "url": "https://github.com/uddieee33-blip/Sornio/actions/runs/51930297805",
+      "jobs": [
+        { "name": "browser", "conclusion": "success", "detail": "Chromium workspace review plus desktop checks on Ubuntu; one conditional step 'Upload the rustfmt result' skipped because rustfmt passed" }
+      ]
+    },
+    {
+      "workflow": "Workspace browser review",
+      "runId": 51930287796,
+      "event": "push",
+      "conclusion": "success",
+      "createdAt": "2026-12-26T09:47:22Z",
+      "completedAt": "2026-12-26T10:10:31Z",
+      "url": "https://github.com/uddieee33-blip/Sornio/actions/runs/51930287796",
+      "jobs": [{ "name": "browser", "conclusion": "success" }]
+    },
+    {
+      "workflow": "Windows local workspace",
+      "runId": 51930297736,
+      "event": "pull_request",
+      "conclusion": "success",
+      "createdAt": "2026-12-26T09:47:28Z",
+      "completedAt": "2026-12-26T11:49:23Z",
+      "url": "https://github.com/uddieee33-blip/Sornio/actions/runs/51930297736",
+      "jobs": [
+        { "name": "local-windows", "conclusion": "success", "detail": "96 of 96 steps; includes Type check the desktop app, bundled frontend build, encrypted-storage/vault/restart tests, debug and release native tests, independent installer build, Authenticode fail-closed contract, installed offline app recovery and lifecycle preservation" },
+        { "name": "Phase 23 upgrade (0.3.0 -> 0.4.0), offline install & 10k/50k scale", "conclusion": "success", "detail": "installed Windows upgrade, vault preservation, instance lock, downgrade refusal, WebView2 runtime behaviour and the 10,000-product / 50,000-invoice native SQLCipher workload" },
+        { "name": "Installed nonzero GST and persisted financial audit", "conclusion": "success" },
+        { "name": "Verified R28.4.6 candidate source recovery bundle", "conclusion": "skipped", "detail": "conditional job not required for this PR — skipped, not passed" },
+        { "name": "Bounded Phase 23 legacy retail diagnostic only", "conclusion": "skipped", "detail": "conditional diagnostic job — skipped, not passed" }
+      ]
+    },
+    {
+      "workflow": "Windows local workspace",
+      "runId": 51930287754,
+      "event": "push",
+      "conclusion": "success",
+      "createdAt": "2026-12-26T09:47:22Z",
+      "completedAt": "2026-12-26T12:27:58Z",
+      "url": "https://github.com/uddieee33-blip/Sornio/actions/runs/51930287754",
+      "jobs": [
+        { "name": "local-windows", "conclusion": "success" },
+        { "name": "Phase 23 upgrade (0.3.0 -> 0.4.0), offline install & 10k/50k scale", "conclusion": "success" },
+        { "name": "Installed nonzero GST and persisted financial audit", "conclusion": "success" },
+        { "name": "Verified R28.4.6 candidate source recovery bundle", "conclusion": "skipped" },
+        { "name": "Bounded Phase 23 legacy retail diagnostic only", "conclusion": "skipped" }
+      ]
+    }
+  ],
+  "workflowsNotTriggered": {
+    "reason": "path filters and event filters in the repository's workflow files; these are absences, not passes",
+    "list": [
+      { "workflow": "Mobile companion", "why": "no changes under apps/mobile, packages/mobile-contracts or packages/mobile-design" },
+      { "workflow": "Android review package", "why": "no changes under mobile/android, apps/mobile or packages/mobile-contracts" },
+      { "workflow": "macOS desktop workspace", "why": "no changes under apps/desktop, packages/local-store or packages/replication-cloud" },
+      { "workflow": "Native lockfile refresh", "why": "workflow_dispatch only; Cargo.lock files unchanged" },
+      { "workflow": "r17 native verify / r17 historical sqlcipher (separate workflow) / refresh catalogues / repair security locales / windows phase23 retail diagnostic / workspace browser bounded", "why": "dispatch-only or path-filtered workflows whose paths this candidate does not touch" }
+    ]
+  },
+  "policyAndCapacity": {
+    "requiredStatusChecks": "none",
+    "ruleset": "Repository ruleset 'Uddieee' (id 24486631, active) enforces only deletion and non-fast-forward protection. It defines no required status checks, so no check was 'blocked' by policy and no policy-driven skip occurred.",
+    "branchProtectionApi": "GET /branches/main/protection returned 403 to this token, so classic branch protection could not be read; the ruleset above is the readable source of truth.",
+    "capacity": "All 7 runs were scheduled and executed to completion on GitHub-hosted standard runners. No job queued indefinitely, no capacity blocker, no cancelled run, no rerun was needed.",
+    "billing": "No billing was enabled and no paid capacity was purchased. The repository is public, so these standard-runner minutes fall under GitHub's free allowance.",
+    "skipsInterpretedAs": "Skipped conditional jobs and the single conditional upload step are recorded as skips only. Nothing skipped is counted as a pass."
+  },
+  "verdict": {
+    "combinedCandidate": "QUALIFIED for independent review; NOT release-approved",
+    "basis": "7/7 workflow runs and 13/13 executed jobs succeeded at the exact published integration commit, including the only real-PostgreSQL-server, native-Rust, Windows installed-app and Chromium evidence for this candidate.",
+    "production": "NO-GO",
+    "notCovered": [
+      "Hosted/staging qualification against a live Neon provider (no configuration changed, no migration executed)",
+      "Physical-device, encrypted-vault on real hardware, assistive-technology, human-visual and linguistic qualification",
+      "Independent human review of the merged invariants and of the reconstruction disclosure",
+      "Cash-plus-credit split payment, which is unimplemented and belongs to a separate, native-tested milestone"
+    ]
+  }
+}
