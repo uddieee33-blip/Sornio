@@ -1804,6 +1804,30 @@ fn split_sale_validation_credit_limit_and_atomicity_are_enforced_natively() {
     journals_balance(&s);
 }
 #[test]
+fn split_sale_refuses_zero_and_negative_credit_parts() {
+    let d = tempfile::tempdir().unwrap();
+    let mut s = seed(&d.path().join("s.db"));
+    s.save_customer(customer_profile("c1", None)).unwrap();
+    let before = snapshots(&s);
+    // A zero or negative part still balances the invoice sum, so only the
+    // per-part amount bound can refuse it. Either way nothing may be written.
+    for (id, credit) in [("zero-credit", 0i64), ("negative-credit", -40000i64)] {
+        let parts = [("cash", 100000 - credit), ("credit", credit)];
+        let request = split_sale_req(&s, id, Some("c1"), &parts);
+        assert!(
+            matches!(s.prepare_retail(request.clone()), Err(StoreError::InvalidPayment)),
+            "{id} must be refused before any write"
+        );
+        assert!(
+            matches!(s.post_retail(request), Err(StoreError::InvalidPayment)),
+            "{id} must stay refused"
+        );
+        assert_eq!(snapshots(&s), before, "{id} left rows behind");
+    }
+    assert_eq!(s.list_invoices(0).unwrap().len(), 0);
+    assert_eq!(s.find_customers("c1", false).unwrap()[0].balance_paise, "0");
+}
+#[test]
 fn split_sale_repayment_and_credit_return_reconcile_without_duplicates() {
     let d = tempfile::tempdir().unwrap();
     let mut s = seed(&d.path().join("s.db"));

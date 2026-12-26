@@ -44,6 +44,19 @@ implementation predates both lineages and is not touched by this review.
   `method` per sale, so a browser counter session does **not** have split tender. Do not read
   this document as web parity — that would be a separate, native-tested change.
 
+### Status by surface (do not collapse these into one word)
+
+Added by the F04.1 independent review on 2026-12-26. "Implemented" is true only of the
+first row; the other rows are what a release decision still needs.
+
+| Surface | Status | Basis |
+| --- | --- | --- |
+| Native Windows/desktop implementation | **Implemented** since `94c5cfc6`; unchanged by F03, R34.8 and F04 | source read: `billing.rs`, `payments.rs`, `customers.rs`, `CheckoutPanel.tsx`, `payment-allocation.ts` |
+| Native behaviour under test | **CI-tested** on every push, release and debug profiles; desktop allocation contracts also pass locally | GitHub Actions Windows job; local `npm run test:split-payments` |
+| Physical Windows hardware | **Not accepted** — no printer, scanner, drawer or live mixed-tender shift has been exercised on real hardware | nothing in CI substitutes for this |
+| Hosted / web console | **Unsupported** — the web console posts a single tender; no hosted cashier write, no live provider | `lib/store.tsx` `recordSale` takes one `method`; hosted cashier writes remain unqualified |
+| Human financial sign-off | **Outstanding** | see the review report's human-review list |
+
 ## Verification
 
 Native (Rust) tests, all compiled into the library test target via `#[path = …]` in
