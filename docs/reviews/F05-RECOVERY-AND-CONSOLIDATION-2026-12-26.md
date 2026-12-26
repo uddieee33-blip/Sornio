@@ -63,7 +63,7 @@ is a faithful copy, verified by checksum; the history around it is new.
 | --- | --- |
 | `scripts/verify-tenant-isolation.mjs` | New regression harness — the substantive recovered asset. 35 checks over the real `recordSale`/`addCustomer` bodies. |
 | `package.json` | Adds `verify:tenant-isolation` and runs it inside `npm run verify`, so CI executes it instead of it being a file nobody runs. Two lines changed. |
-| `packages/local-store/src/payments_tests.rs` (+24) | Closes a real gap: no native test covered zero or negative split-payment parts. **Unverified locally — see §3.** |
+| `packages/local-store/src/payments_tests.rs` (+21) | Closes a real gap: no native test covered zero or negative split-payment parts. **Unverified locally — see §3.** |
 | `docs/design/cash-plus-credit-split.md` (+13) | Status-by-surface table for split payments (native implemented / CI-tested / physical hardware not accepted / hosted unsupported / sign-off outstanding). |
 | `docs/reviews/F04.2-…`, `F04.3-…` | The dated gate evidence matrix and the tenant-isolation determination, each with a post-merge status banner. Retained rather than paraphrased so no historical evidence is rewritten. |
 | `docs/reviews/F05-…` (this file) | Provenance and verification record. |
@@ -101,9 +101,19 @@ Static review against the merged source, since no Rust toolchain exists here:
 - `Request` is `Clone` and the snapshot type is comparable — both already relied on by the adjacent
   `split_sale_validation_credit_limit_and_atomicity_are_enforced_natively` test.
 
-**Verification status: BLOCKED.** `cargo` and `rustc` are absent from this environment and crates.io
-is unreachable, so the test has never been compiled, formatted or executed. It is **not** reported
-as passing. Its verification vehicle is the `Windows local workspace` workflow, whose
+**Verification status: BLOCKED.** `cargo` and `rustc` are absent from this environment and
+crates.io is unreachable, so the test has never been compiled or executed. It is **not** reported as
+passing.
+
+**One CI failure was already absorbed here, and it is recorded rather than hidden.** The first
+version of this test was written with two multi-line `assert!(matches!(…), "…")` calls. The native
+workflow's `cargo fmt --check` rejected it — rustfmt formats a nested macro by breaking its
+arguments once they pass 60 characters, and the shorter forms in this file's neighbours are all
+under that bound. The assertions were rewritten into single-line forms inside a two-iteration loop,
+which is what the crate's existing style does; **no assertion was weakened or removed**, and the
+same four properties are still checked (refused at prepare, refused at post, snapshots unchanged,
+no invoice and a zero balance afterwards). A second confirmation still depends on CI: rustfmt
+cannot be run here. Its verification vehicle is the `Windows local workspace` workflow, whose
 `Test encrypted storage…` steps run the native suites and will compile it; `Native local-store
 verification` covers the Linux native path. A compile failure on the candidate branch is a real
 possible outcome and would be caught there, not here.
